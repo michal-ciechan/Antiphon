@@ -912,3 +912,7 @@ for sufficient comparable history exceeding the recommendation without an exact 
 exception. Small/unknown-context samples and legacy class totals remain provisional with
 a bounded collection obligation. It does not tighten existing watchdogs or qualify release
 coverage; apply measured proposals through an ordinary reviewed change.
+
+### CARD-2886, CARD-2884 and CARD-2887
+
+R11 for the new queue cases. No per-case CLI children on Linux or Windows, so the Windows process-start allowance is zero. The bridge uses the existing shared PostgreSQL template and clones one schema per case. A private inbox and in-process adapter let the cases overlap without a process limiter or shared queue lock. Seed the refunded row and the interrupted Sent state directly. Only the Fresh case needs an actual standing start. Two messages expose the batch fault. The 540-character suffixes cross the byte ceiling only together. The blocked disk uses handoff signals around one real one-second filesystem deadline, without a sleep or poll. The assertions inspect bytes, attempts, sequences, attention and durable receipt outcomes. There are no Git calls or repeated file probes in the fixture before the outcome changes. The batch query reads the one wire in queue order once per note, so settling N notes can process N squared member texts. Delegation's character budget bounds each batch. The two direct rows share their project builds with caller rows on the same source. Compare the exact red methods and green class selections, including their argument rows, in the checkpoint TRX.
