@@ -1,0 +1,226 @@
+using System.Data.Common;
+using System.Diagnostics;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+[Category("Integration")]
+public sealed class CompletionNoteRetentionTests
+{
+    private static readonly DateTime Now = new(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public async Task Only_finished_caller_notes_go_with_old_trees_and_their_events_and_queue_rows()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Caller(db);
+        var confirmed = Add(db, session, LandNotificationState.Confirmed);
+        Add(db, session, LandNotificationState.LegacyUnverified, parent: confirmed);
+        Add(db, session, LandNotificationState.NotRequired);
+        Add(db, session, LandNotificationState.Canceled);
+        Add(db, session, LandNotificationState.Confirmed, kind: LandNotificationKind.DeliveryFailure);
+
+        var parent = Add(db, session, LandNotificationState.Confirmed);
+        var kept = new[]
+        {
+            parent,
+            Add(db, session, LandNotificationState.AwaitingReceipt, parent: parent),
+            Add(db, session, LandNotificationState.Queued),
+            Add(db, session, LandNotificationState.RetryPending),
+            Add(db, session, LandNotificationState.DestinationUnavailable),
+            Add(db, session, LandNotificationState.Confirmed, days: 179),
+            Add(db, session, LandNotificationState.Confirmed, days: 180),
+        };
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var service = Service(db);
+        (await service.PruneTasksAsync(default)).ShouldBe(5);
+        (await service.PruneTasksAsync(default)).ShouldBe(0);
+        var ids = kept.Select(n => n.TaskId).ToArray();
+        (await db.AgentTasks.Select(t => t.Id).ToArrayAsync()).ShouldBe(ids, ignoreOrder: true);
+        (await db.AgentTaskEvents.Select(e => e.Id).ToArrayAsync()).ShouldBe(kept.Select(n => n.SourceEventId), ignoreOrder: true);
+        (await db.AgentTaskLandNotifications.Select(n => n.Id).ToArrayAsync()).ShouldBe(kept.Select(n => n.Id), ignoreOrder: true);
+        var rows = await db.SessionQueuedMessages.ToListAsync();
+        rows.Select(m => m.Id).ShouldBe(kept.Select(n => n.QueueMessageId!.Value), ignoreOrder: true);
+        rows.ShouldAllBe(m => m.RemoteSpillBody == "keep these bytes");
+    }
+
+    [Test]
+    public async Task A_confirmation_between_discovery_and_execution_releases_the_tree()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var note = Add(db, Caller(db), LandNotificationState.AwaitingReceipt);
+        await db.SaveChangesAsync();
+        var service = Service(db);
+        (await service.PruneTasksAsync(default)).ShouldBe(0);
+
+        await using (var other = new AppDbContext(options))
+        {
+            var waiting = await other.AgentTaskLandNotifications.SingleAsync();
+            waiting.State = LandNotificationState.Confirmed;
+            waiting.ConfirmedAt = Now;
+            waiting.ConfirmingPromptSequence = 22;
+            await other.SaveChangesAsync();
+        }
+
+        (await service.PruneTasksAsync(default)).ShouldBe(1);
+        (await db.AgentTaskLandNotifications.AnyAsync(n => n.Id == note.Id)).ShouldBeFalse();
+        (await db.SessionQueuedMessages.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Twenty_thousand_finished_notes_are_pruned_in_bounded_transactions()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using (var seed = new AppDbContext(options))
+        {
+            var note = Add(seed, Caller(seed), LandNotificationState.Confirmed);
+            await seed.SaveChangesAsync();
+            // Ordinary queue retention has already removed these 181-day-old messages.
+            await seed.SessionQueuedMessages.ExecuteDeleteAsync();
+            // Clone one real row per table without tracking the backlog or copying a list of model columns.
+            await seed.Database.ExecuteSqlInterpolatedAsync($"""
+                CREATE TEMP TABLE copies ON COMMIT DROP AS
+                    SELECT gen_random_uuid() task, gen_random_uuid() event FROM generate_series(1, 19999);
+                INSERT INTO "AgentTasks"
+                    SELECT r.* FROM "AgentTasks" t CROSS JOIN copies c
+                    CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object('Id',c.task,'RootTaskId',c.task)) r
+                    WHERE t."Id" = {note.TaskId};
+                INSERT INTO "AgentTaskEvents"
+                    SELECT r.* FROM "AgentTaskEvents" e CROSS JOIN copies c
+                    CROSS JOIN LATERAL jsonb_populate_record(e, jsonb_build_object('Id',c.event,'AgentTaskId',c.task)) r
+                    WHERE e."Id" = {note.SourceEventId};
+                INSERT INTO "AgentTaskLandNotifications"
+                    SELECT r.* FROM "AgentTaskLandNotifications" n CROSS JOIN copies c
+                    CROSS JOIN LATERAL jsonb_populate_record(n, jsonb_build_object('Id',gen_random_uuid(),'TaskId',c.task,
+                        'SourceEventId',c.event,'QueueMessageId',gen_random_uuid())) r
+                    WHERE n."Id" = {note.Id};
+                """);
+            (await seed.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000);
+        }
+
+        var watch = new BatchWatch();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(watch).Options);
+        var service = Service(db);
+        var elapsed = Stopwatch.StartNew();
+        for (var sweep = 1; sweep <= 4; sweep++)
+        {
+            (await service.PruneTasksAsync(default)).ShouldBe(5_000);
+            watch.Milliseconds.Count.ShouldBe(sweep * 50);
+            (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000 - sweep * 5_000);
+        }
+        Console.WriteLine($"CARD-2892 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
+            $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
+        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
+    }
+
+    private sealed class BatchWatch : DbTransactionInterceptor
+    {
+        private long _start;
+        public List<double> Milliseconds { get; } = [];
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            _start = Stopwatch.GetTimestamp();
+            return ValueTask.FromResult(result);
+        }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            Milliseconds.Add(Stopwatch.GetElapsedTime(_start).TotalMilliseconds);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static Guid Caller(AppDbContext db)
+    {
+        var id = Guid.NewGuid();
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = id, DefinitionName = "caller", Cwd = ".", Status = SessionStatus.Running,
+            CreatedAt = Now.AddDays(-200), StartedAt = Now.AddDays(-200), LastSeenAt = Now,
+        });
+        return id;
+    }
+
+    private static AgentTaskLandNotification Add(AppDbContext db, Guid session, LandNotificationState state,
+        int days = 181, AgentTaskLandNotification? parent = null, LandNotificationKind kind = LandNotificationKind.TaskCompletion)
+    {
+        var at = Now.AddDays(-days);
+        var id = Guid.NewGuid();
+        var root = parent?.TaskId ?? id;
+        var failed = kind == LandNotificationKind.DeliveryFailure;
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = root, ParentTaskId = parent?.TaskId, Depth = parent is null ? 0 : 1,
+            Title = "retention", Goal = "report", WorkingDirectory = ".", ParentSessionId = session,
+            Status = failed ? AgentTaskStatus.Failed : AgentTaskStatus.Succeeded, ReplyTo = AgentTaskReplyTo.Session,
+            CreatedAt = at, CompletedAt = at,
+        });
+        var note = new AgentTaskLandNotification
+        {
+            Id = Guid.NewGuid(), TaskId = id, SourceEventId = Guid.NewGuid(), Kind = kind, State = state,
+            Body = "report", ContentDigest = DelegationNoteDigest.Compute("report"),
+            ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = session, CreatedAt = at, NextAttemptAt = at,
+            ConfirmedAt = state == LandNotificationState.Confirmed ? at : null,
+            ConfirmingPromptSequence = state == LandNotificationState.Confirmed ? 21 : null,
+            LastErrorCode = state switch
+            {
+                LandNotificationState.LegacyUnverified => AgentTaskLandNotificationService.ReceiptExpiredCode,
+                LandNotificationState.NotRequired => "task_end_superseded",
+                _ => null,
+            },
+            QueueMessageId = Guid.NewGuid(),
+        };
+        db.AgentTaskEvents.Add(new AgentTaskEvent
+        {
+            Id = note.SourceEventId, AgentTaskId = id, At = at,
+            Type = failed ? AgentTaskEventType.Failed : AgentTaskEventType.Completed, Detail = "report",
+        });
+        db.AgentTaskLandNotifications.Add(note);
+        db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = note.QueueMessageId.Value, SourceTaskId = id, SourceLandNotificationId = note.Id,
+            AgentSessionId = session, Sequence = db.SessionQueuedMessages.Local.Count + 1, Body = note.Body,
+            ConversationKey = $"task:{root:N}", Origin = QueuedMessageOrigin.Delegation, ContentDigest = note.ContentDigest,
+            CreatedAt = at, RemoteSpillBody = "keep these bytes", ChannelReplyDiscoveryClosedAt = at,
+            Status = state switch
+            {
+                LandNotificationState.Confirmed or LandNotificationState.AwaitingReceipt => QueuedMessageStatus.Sent,
+                LandNotificationState.Queued or LandNotificationState.RetryPending or LandNotificationState.DestinationUnavailable
+                    => QueuedMessageStatus.Pending,
+                _ => QueuedMessageStatus.Canceled,
+            },
+        });
+        return note;
+    }
+
+    private static DataRetentionService Service(AppDbContext db)
+    {
+        var work = new EfUnitOfWork(db);
+        var audit = Options.Create(new AuditSettings());
+        return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(new RetentionSettings()),
+            audit, new FakeTimeProvider(Now), NullLogger<DataRetentionService>.Instance,
+            new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
+    }
+}
