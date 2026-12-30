@@ -23,13 +23,15 @@ public class CandidateProbeRetentionTests
     [Arguments("queue-operation")]
     [Arguments("attachment")]
     [Arguments("user")]
+    [Arguments("idle user")]
     public void C2889_Claude_adoption_matches_the_input_log_against_the_body(string type)
     {
-        var wrapped = $"<pasted_content id=\"6768\">\n{Prompt}\n</pasted_content id=\"6768\">";
+        var wrapped = $"<pasted_content id=\"cb31\">\n{Prompt}\n</pasted_content id=\"cb31\">";
         var line = type switch
         {
             "queue-operation" => JsonSerializer.Serialize(new { type, operation = "enqueue", content = wrapped }),
             "attachment" => JsonSerializer.Serialize(new { type, attachment = new { type = "queued_command", prompt = wrapped } }),
+            "idle user" => ClaudeLine("/elsewhere", "\n\n" + wrapped + "\n"),
             _ => ClaudeLine("/elsewhere", wrapped),
         };
         var file = Path.GetTempFileName();

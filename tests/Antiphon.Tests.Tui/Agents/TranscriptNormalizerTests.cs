@@ -36,6 +36,20 @@ public class TranscriptNormalizerTests
     }
 
     [Test]
+    [Arguments("e72b", true)]
+    [Arguments("0fd8", true)]
+    [Arguments("E72B", false)]
+    [Arguments("e72", false)]
+    [Arguments("e72b0", false)]
+    [Arguments("e72g", false)]
+    public void C2889_Claude_frame_ids_are_four_hexadecimal_characters(string id, bool frame)
+    {
+        var prompt = $"<pasted_content id=\"{id}\">\nbody\n</pasted_content id=\"{id}\">";
+        var line = System.Text.Json.JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "queued_command", prompt } });
+        TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem().Text.ShouldBe(frame ? "body" : prompt);
+    }
+
+    [Test]
     [Arguments("quoted {0}")]
     [Arguments("{0} after")]
     [Arguments("{0}\n")]

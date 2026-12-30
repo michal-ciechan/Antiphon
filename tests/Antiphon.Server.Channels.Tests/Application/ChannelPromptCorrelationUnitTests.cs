@@ -42,7 +42,14 @@ public class ChannelPromptCorrelationUnitTests
         row.Body = "Machine notice with a distinct header";
         prompt.Text = $"<pasted_content id=\"6768\">\n{row.Body}\n</pasted_content id=\"6768\">";
         ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeTrue();
-        prompt.Text = "quoted " + prompt.Text;
+        var frame = prompt.Text;
+        prompt.Text = "quoted " + frame;
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeFalse();
+        // Claude 2.1.354 records the prompt of an idle session this way.
+        prompt.Kind = TranscriptKinds.UserPrompt;
+        prompt.Text = "\n\n" + frame + "\n";
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeTrue();
+        prompt.Text = "\n\nquoted " + frame + "\n";
         ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeFalse();
     }
 

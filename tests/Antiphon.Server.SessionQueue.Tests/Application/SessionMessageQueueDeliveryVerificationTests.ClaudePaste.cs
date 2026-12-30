@@ -15,13 +15,16 @@ public partial class SessionMessageQueueDeliveryVerificationTests
 
     private static string Paste(string text) => $"<pasted_content id=\"6768\">\n{text}\n</pasted_content id=\"6768\">";
 
+    /// <summary>Claude 2.1.354 draws four hexadecimal characters. An idle session's user record adds blank lines around the frame.</summary>
     [Test]
-    [Arguments(TranscriptKinds.QueuedUserPrompt)]
-    [Arguments(TranscriptKinds.UserPrompt)]
-    public async Task C2889_Claude_receipt_confirms_the_entire_refinement_once(string kind)
+    [Arguments(TranscriptKinds.QueuedUserPrompt, "6768", "", "")]
+    [Arguments(TranscriptKinds.QueuedUserPrompt, "e72b", "", "")]
+    [Arguments(TranscriptKinds.UserPrompt, "6768", "", "")]
+    [Arguments(TranscriptKinds.UserPrompt, "4bab", "\n\n", "\n")]
+    public async Task C2889_Claude_receipt_confirms_the_entire_refinement_once(string kind, string id, string before, string after)
     {
         await using var h = await ObservableHarnessAsync();
-        h.Adapter.OnSubmitted = text => h.InsertTranscriptEntryAsync(kind, Paste(text));
+        h.Adapter.OnSubmitted = text => h.InsertTranscriptEntryAsync(kind, before + Paste(text).Replace("6768", id) + after);
         var receipt = await h.Queue.EnqueueAsync(h.SessionId, Refinement, MessageSendMode.Now, CancellationToken.None);
         receipt.LastDelivery.ShouldNotBeNull().ConfirmedBy.ShouldBe(DeliveryConfirmedBy.Transcript);
         h.Adapter.SubmittedBodies.ShouldBe([Refinement]);
