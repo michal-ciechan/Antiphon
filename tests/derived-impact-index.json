@@ -75535,6 +75535,7 @@
         "DesktopAppHostProcessLifetimeTests",
         "DirectoryLinkFixtureWindowsTests",
         "HerdrLabelFollowSchedulingTests",
+        "LandAuditToolResolverTests",
         "LandVerifyFolderReleaseTests",
         "NativeWindowsFixtureGateTests",
         "NightlyTestsRunTests",
