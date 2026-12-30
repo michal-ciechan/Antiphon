@@ -563,10 +563,9 @@ public sealed partial class ReleaseImpactEnvelopeTests
             .ShouldBeTrue("explicit P2 admission case roster");
     }
 
-    // CARD-2069: group 138 measured 360 Git starts for these 21 receipt cases. On loaded 30a
-    // the old Linux guards expired at 6.631 s (receipt), 6.24 s (contract) and 5.12 s (graph).
-    // Use the provisional Windows hang guards for those matrices while collecting the next
-    // 20 samples. The rosters check every refusal independently of elapsed time.
+    // CARD-2069: group 138 measured 360 Git starts for these 21 receipt cases. The old 6 s Linux
+    // guard expired at 6.631 s on loaded 30a. Share the provisional Windows hang guard
+    // across hosts while collecting the next 20 samples. The roster checks every refusal.
     [Test]
     [Timeout(90_000)]
     public void ReceiptBindingsRefuse(CancellationToken cancellationToken) =>
@@ -577,6 +576,7 @@ public sealed partial class ReleaseImpactEnvelopeTests
     public void OriginBindingsRefuse(CancellationToken cancellationToken) =>
         CheckAdmission(cancellationToken, AdmissionCases.Origin, nameof(OriginBindingsRefuse));
 
+    // The 6 s Linux guard expired at 6.24 s on loaded 30a. Share the provisional Windows limit.
     [Test]
     [Timeout(30_000)]
     public void GlobalContractChangesRefuse(CancellationToken cancellationToken)
@@ -667,6 +667,7 @@ public sealed partial class ReleaseImpactEnvelopeTests
 
     private enum BindingCases { Graph, Trust, ProjectPaths }
 
+    // The 5 s Linux guard expired at 5.12 s on loaded 30a. Share the provisional Windows limit.
     [Test]
     [Timeout(90_000)]
     public void GraphAndTrustBindingsRefuse(CancellationToken cancellationToken) =>
