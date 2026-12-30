@@ -21,6 +21,11 @@ runner and FakeClaude together. The two added enum values use the existing
 storage. No migration or OS-specific product branch changes. Candidate controls
 are in [the unbound list](../mutations/2026-12-29-card-2889-candidates.md).
 
+CP-45 covers the 19 ordinary caller classes. The separate opt-in Windows
+CLI witness is `tests/Antiphon.Tests` with
+`/*/Antiphon.Tests.Agents/SpecialistToolPolicyTests/*` (RealCliStubProxy).
+The similarly named standing-session unit class has no CLI or queue call.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -69,7 +74,7 @@ are in [the unbound list](../mutations/2026-12-29-card-2889-candidates.md).
 | CP-42 | Repair | tests/Antiphon.SessionRunner.Tests | documentation | `/*/*/(C1818GcOwnerRobustnessTests*)/*` | R-2 | Pass | 1 | 4 |
 | CP-43 | Callers | tests/Antiphon.Server.PhoneHome.Tests | phonehome | `/*/*/(C0682CorrectionTests*)\|(MultiRunnerRecoveryTests*)\|(PhoneHomeImmediateSendTests*)\|(PhoneHomeLaunchTransportTests*)\|(PhoneHomePendingInventoryTests*)\|(PhoneHomeQueuedTurnTests*)\|(PhoneHomeStrandedQueueTests*)\|(PhoneHomeTaskDispatchProjectionTests*)/*` | R-1 | Pass | 8 | 10 |
 | CP-44 | Callers | tests/Antiphon.Server.SessionQueue.Tests | sessionqueue | `/*/*/(C2742OverflowRecoveryTests*)\|(C2742RefundedTypingTests*)\|(C2742SwallowedEnterTests*)\|(C2742UnconfirmedTypingAlarmTests*)\|(C2785RefusedReEnterTests*)\|(C2809RefocusAlwaysOnTests*)\|(C2821SendNowUnreadableScreenTests*)\|(C2822InterruptedBriefTests*)\|(C2822PersonsDraftTests*)\|(C2825GrokRunningTurnTests*)\|(C2835FrozenGrokTests*)\|(C2836RepeatedEnterTests*)\|(C2878FoldTests*)\|(DeliveryUnverifiedDiagnosticTests*)\|(PolledCompletionNoteShrinkTests*)\|(QueueDeliveryRealTimeTests*)\|(ReadyGateFailureNoticeDeliveryTests*)\|(SessionGenerationDeliveryOverlapTests*)\|(SessionMessageQueueBootWedgeTests*)\|(SessionMessageQueueSupervisionTests*)\|(SessionMessageQueueUnreadableDialogTests*)\|(SessionMessageQueueWedgedHeadTests*)/*` | R-1 | Pass | 22 | 18 |
-| CP-45 | Callers | tests/Antiphon.Tests | tests | `/*/*/(AgentTaskInputFallbackTests*)\|(AgentTaskInputSpillTests*)\|(AgentTaskPoolTests*)\|(AgentTaskSettlementRaceTests*)\|(C2800LaunchNoteTests*)\|(CallerWakeTests*)\|(ChannelBatchingTests*)\|(ChannelOutboundDeliveryTests*)\|(ChannelOutboundDispatchIntegrationTests*)\|(CheckNoteDeliveryHandoffWorkerTests*)\|(ClosingReportNudgeLifecycleTests*)\|(DispatcherSiblingInspectionSchedulingTests*)\|(GitHubReviewPickupAdmissionTests*)\|(HerdrQueueReplyTests*)\|(ReviewLayerReviewerCountTests*)\|(RolePolicyToolBundleDispatchTests*)\|(RoutingExhaustedPlacementTests*)\|(SettlementLockOrderTests*)\|(SpecialistToolPolicyTests*)\|(WatchdogServiceTests*)/*` | R-1 | Pass | 20 | 18 |
+| CP-45 | Callers | tests/Antiphon.Tests | tests | `/*/*/(AgentTaskInputFallbackTests*)\|(AgentTaskInputSpillTests*)\|(AgentTaskPoolTests*)\|(AgentTaskSettlementRaceTests*)\|(C2800LaunchNoteTests*)\|(CallerWakeTests*)\|(ChannelBatchingTests*)\|(ChannelOutboundDeliveryTests*)\|(ChannelOutboundDispatchIntegrationTests*)\|(CheckNoteDeliveryHandoffWorkerTests*)\|(ClosingReportNudgeLifecycleTests*)\|(DispatcherSiblingInspectionSchedulingTests*)\|(GitHubReviewPickupAdmissionTests*)\|(HerdrQueueReplyTests*)\|(ReviewLayerReviewerCountTests*)\|(RolePolicyToolBundleDispatchTests*)\|(RoutingExhaustedPlacementTests*)\|(SettlementLockOrderTests*)\|(WatchdogServiceTests*)/*` | R-1 | Pass | 20 | 18 |
 | CP-46 | Callers | tests/Antiphon.Server.Sessions.Tests | sessions | `/*/*/(AgentSessionLaunchFailureTests*)\|(AgentSessionLaunchQueueOwnershipTests*)\|(GrokRulesChannelTests*)\|(GrokRulesMidTurnReachTests*)\|(GrokRulesQueueBarrierTests*)\|(GrokRulesReceiptTests*)\|(StaleWorkingTranscriptWatchdogTests*)/*` | R-1 | Pass | 7 | 10 |
 | CP-47 | Callers | tests/Antiphon.Server.CapacityAdmission.Tests | capacityadmission | `/*/*/(PostClaimCallerNoteTests*)\|(ProviderQuotaRefusalAcceptanceTests*)/*` | R-1 | Pass | 2 | 6 |
 | CP-48 | Callers | tests/Antiphon.Server.CapacityRecovery.Tests | capacityrecovery | `/*/*/(CapacityObsoleteQueueTests*)/*` | R-1 | Pass | 1 | 6 |
