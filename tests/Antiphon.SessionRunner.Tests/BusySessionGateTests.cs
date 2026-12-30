@@ -141,15 +141,18 @@ public class BusySessionGateTests
     {
         await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
         world.Recovery.Gone = false;
-        world.Runtime.CustodyReadLimit = TimeSpan.FromMilliseconds(100);
-        _ = HostThatDoesNotAnswer(world);
+        var asked = HostThatDoesNotAnswer(world);
 
-        var reply = await Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
-            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None).WaitAsync(Wait);
+        var read = Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None);
+        await asked.WaitAsync(Wait);
+        world.Clock.Advance(TimeSpan.FromSeconds(40));
 
-        Answer(reply).ShouldBe(answer);
+        Answer(await read.WaitAsync(Wait)).ShouldBe(answer);
         world.Recovery.Kills.ShouldBeEmpty("no answer is no proof that the host is gone");
-        await world.Runtime.LaunchGateForTest(world.Binding.Generation.SessionId).WaitAsync(Wait);
+        var gate = world.Runtime.LaunchGateForTest(world.Binding.Generation.SessionId);
+        gate.Wait(0).ShouldBeTrue();
+        gate.Release();
         world.Runtime.CustodyForTests.AcquireSession(world.Binding.Generation.SessionId).Dispose();
     }
 
@@ -167,22 +170,25 @@ public class BusySessionGateTests
     {
         await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
         world.Recovery.Gone = hostGone;
-        world.Runtime.CustodyReadLimit = TimeSpan.FromMilliseconds(100);
+        var saved = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         world.Session!.CustodySealProbeForTests = async (_, ct) =>
         {
-            var saved = world.SaveExitedReceipt();
-            var limit = Task.Delay(Timeout.Infinite, ct);
-            if (!answersAtTheLimit) await limit;
-            await limit.ContinueWith(_ => { }, CancellationToken.None);
-            return new VerificationCustodyStatus(world.Binding, VerificationCustodyState.Exited, null, world.Host, saved);
+            var bytes = world.SaveExitedReceipt();
+            saved.SetResult(bytes);
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException) when (answersAtTheLimit) { }
+            return new VerificationCustodyStatus(world.Binding, VerificationCustodyState.Exited, null, world.Host, bytes);
         };
 
-        var reply = await Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
-            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None).WaitAsync(Wait);
+        var read = Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None);
+        var receipt = await saved.Task.WaitAsync(Wait);
+        world.Clock.Advance(TimeSpan.FromSeconds(40));
 
+        var reply = await read.WaitAsync(Wait);
         var status = reply.Payload!.Value.Deserialize<VerificationCustodyStatus>(PhoneHomeFraming.Json)!;
         status.State.ShouldBe(VerificationCustodyState.Exited, status.Reason);
-        status.Receipt.ShouldNotBeNull();
+        status.Receipt.ShouldBe(receipt);
         world.Recovery.Kills.ShouldBeEmpty();
     }
 
