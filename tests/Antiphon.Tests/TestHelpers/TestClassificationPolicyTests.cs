@@ -237,16 +237,19 @@ public sealed class TestClassificationPolicyTests
     public async Task C487_G065()
     {
         var errors = "";
-        // The probe directory is deleted when RunProbeAsync returns, so read the build inside it.
+        System.Reflection.Assembly? asm = null;
         var probe = await RunProbeAsync(includeMethodSlow: true, inspect: dir =>
         {
             var dll = Directory.GetFiles(dir, "Probe.dll", SearchOption.AllDirectories)
                 .FirstOrDefault(p => p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
                 ?? Directory.GetFiles(dir, "Probe.dll", SearchOption.AllDirectories).First();
-            var asm = System.Reflection.Assembly.LoadFrom(dll);
+            asm = System.Reflection.Assembly.LoadFrom(dll);
             C1383WithRegistry("# CARD-0487 probe SlowCases\nC487.Probe.SlowCases\n",
                 registry => errors = TestClassificationMetadata.AssertRegistryMatches(asm, registry, repositoryMode: true));
         });
+        // Keep the assembly live across teardown. Unix can unlink a mapped DLL, Windows cannot.
+        Directory.Exists(probe.Dir).ShouldBeFalse();
+        asm.ShouldNotBeNull().Location.ShouldBeEmpty();
         probe.Source.ShouldContain("MethodSlow");
         errors.ShouldContain("method-level-slow");
         errors.ShouldContain("C487.Probe.MethodSlow");
