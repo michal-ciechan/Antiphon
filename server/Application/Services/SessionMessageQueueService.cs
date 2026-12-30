@@ -2163,6 +2163,7 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException("The message's text could not be written to the session's inbox folder; nothing was typed.");
             }
             message.Body = sendNowBody;
+            baseline = LandNoteBaseline(baseline, session, message, sendNowBody);
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             await using var claim = firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
@@ -3560,7 +3561,7 @@ public sealed partial class SessionMessageQueueService
         // attempt happened, and the baseline is what the next attempt's late-confirm reads. A crash
         // between here and the write costs one attempt, which is the safe direction to be wrong in.
         var now = UtcNow();
-        var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
+        var baseline = LandNoteBaseline(await CaptureTranscriptBaselineAsync(store, sessionId, ct), rulesSession, head, body);
         if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
         var freeze = committedWire is null && completionRows.Count > 0;
         await using var claim = freeze || firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
@@ -5023,6 +5024,15 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     private readonly record struct TranscriptBaseline(
         bool Observable, long MaxSequence, DateTime? Generation = null, DateTime? CapturedAt = null);
+
+    // CARD-2887. A new standing conversation has no entries yet. Its first
+    // inline land note must use sequence zero for both confirmation and the
+    // carried receipt scan. An owned pointer keeps its distinct time floor.
+    private static TranscriptBaseline LandNoteBaseline(TranscriptBaseline baseline, AgentSession session,
+        SessionQueuedMessage row, string wire) =>
+        !baseline.Observable && session.StandingAgentId != null && row.SourceLandNotificationId is Guid id
+            && row.ConversationKey == $"land:{id:N}" && !IsOwnedSpillPointer(wire, row.Id)
+            ? baseline with { Observable = true } : baseline;
 
     private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(Guid sessionId, CancellationToken ct)
     {
