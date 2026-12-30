@@ -3926,7 +3926,7 @@
       "role": "primary",
       "consumers": [],
       "project": "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
-      "reason": "CARD-1830 mirrored test assembly for Antiphon.GitInProcess. Namespaces stay. The mirror is its own nightly and rc suite; the server-git consumers that stayed in Antiphon.Tests are members of the git-in-process selection set."
+      "reason": "CARD-1830 mirrored test assembly for Antiphon.GitInProcess. Namespaces stay. The mirror is its own nightly and rc suite; the server-git consumers in Antiphon.Server.Git.Tests and Antiphon.Server.LandProtocol.Tests are members of the git-in-process selection set."
     },
     {
       "role": "primary",

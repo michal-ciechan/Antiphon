@@ -2512,7 +2512,7 @@ No class moves. Read on ad0e42c871 on 2026-12-30: for each entry, the compiled f
 | Helper programs | OwnedChild, CustodyTestChild, ScriptHarnessHost, HostLoad.Probe, Checkpoints.LifecycleHost, Checkpoints.FilterHost, Checkpoints.RepeatHost, Checkpoints.GitFixture, DerivedImpactIndex, LandGraphAudit | in the projects whose tests start them |
 | Libraries | LandGraphAudit.Core, CliLauncher | Antiphon.Tests.Release, Antiphon.Tests.Scripts |
 | Packages | OpenTelemetry.Exporter.InMemory, OpenTelemetry.Exporter.OpenTelemetryProtocol, System.Security.Cryptography.ProtectedData | Resilience, Support.Core, OperatorCli |
-| Helper files | 17 linked files, and 17 files of this project that only other projects compile | their files stay where they are |
+| Helper files | 16 linked files, and 17 files of this project that only other projects compile | their files stay where they are |
 
 **The rows of BuildOutputNestingTests.** Six of the eleven programs go. The row of a program goes with it if a test starts that program on Windows and on Linux in a project that builds it.
 
