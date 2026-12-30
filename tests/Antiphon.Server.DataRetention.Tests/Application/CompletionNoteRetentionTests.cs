@@ -32,19 +32,19 @@ public sealed class CompletionNoteRetentionTests
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
 
-        var subject = TaskRow(181);
-        var owner = TaskRow(shape == "review" ? 0 : 181);
+        var subject = TaskRow(db, 181);
+        var owner = TaskRow(db, shape == "review" ? 0 : 181);
         owner.Role = AgentTaskRole.Review;
         owner.ReviewSubjectTaskId = subject.Id;
         var kept = new List<Guid> { subject.Id, owner.Id };
         var removable = new List<Guid>();
         if (shape is "chain" or "circle")
         {
-            var recent = TaskRow(0);
+            var recent = TaskRow(db, 0);
             recent.WorktreeBaseTaskId = owner.Id;
             kept.Add(recent.Id);
-            var oldOwner = TaskRow(181);
-            var oldSubject = TaskRow(181);
+            var oldOwner = TaskRow(db, 181);
+            var oldSubject = TaskRow(db, 181);
             oldOwner.RepairSourceTaskId = oldSubject.Id;
             removable.AddRange([oldOwner.Id, oldSubject.Id]);
             if (shape == "circle")
@@ -79,18 +79,48 @@ public sealed class CompletionNoteRetentionTests
                 .SingleAsync()).ShouldBe(AgentTaskStatus.Queued);
         }
 
-        AgentTask TaskRow(int days)
+    }
+
+    [Test]
+    public async Task A_retained_legacy_review_keeps_its_persisted_landing_subject()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var supersededSubject = TaskRow(db, 181);
+        var subject = TaskRow(db, 181);
+        var review = TaskRow(db, 0);
+        review.Role = AgentTaskRole.Review;
+        var previous = new StageOutcome
         {
-            var id = Guid.NewGuid();
-            var at = Now.AddDays(-days);
-            var task = new AgentTask
-            {
-                Id = id, RootTaskId = id, Title = "retention", Goal = "report", WorkingDirectory = ".",
-                Status = AgentTaskStatus.Succeeded, CreatedAt = at, CompletedAt = at,
-            };
-            db.AgentTasks.Add(task);
-            return task;
-        }
+            Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, Outcome = StageOutcomeKind.Clean,
+            Source = StageOutcomeSource.Delegate, StageTaskId = review.Id, SubjectTaskId = supersededSubject.Id,
+            RecordedAt = Now.AddHours(-1),
+        };
+        db.StageOutcomes.AddRange(previous, new StageOutcome
+        {
+            Id = Guid.NewGuid(), Stage = previous.Stage, Outcome = previous.Outcome, Source = previous.Source,
+            StageTaskId = review.Id, SubjectTaskId = subject.Id, RecordedAt = Now, SupersedesId = previous.Id,
+        });
+        await db.SaveChangesAsync();
+
+        var service = Service(db);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(1);
+        (await service.PruneTasksAsync(default)).ShouldBe(1);
+        (await db.AgentTasks.Select(t => t.Id).ToArrayAsync()).ShouldBe([subject.Id, review.Id], ignoreOrder: true);
+        (await db.StageOutcomes.CountAsync()).ShouldBe(2);
+    }
+
+    private static AgentTask TaskRow(AppDbContext db, int days)
+    {
+        var id = Guid.NewGuid();
+        var at = Now.AddDays(-days);
+        var task = new AgentTask
+        {
+            Id = id, RootTaskId = id, Title = "retention", Goal = "report", WorkingDirectory = ".",
+            Status = AgentTaskStatus.Succeeded, CreatedAt = at, CompletedAt = at,
+        };
+        db.AgentTasks.Add(task);
+        return task;
     }
 
     [Test]
