@@ -11,13 +11,13 @@ internal static class OwnedTempRoot
 {
     internal const string OwnedPrefix = "antiphon-owned-";
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> All = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Owner, bool Reported)> All = new();
 
     static OwnedTempRoot()
     {
         AppDomain.CurrentDomain.ProcessExit += static (_, _) =>
         {
-            try { ReleaseAll(); }
+            try { ReleaseAll(processExit: true); }
             catch (AggregateException ex) { Console.Error.WriteLine(ex); }
         };
     }
@@ -31,22 +31,37 @@ internal static class OwnedTempRoot
 
     internal static void Track(string path)
     {
-        if (!string.IsNullOrEmpty(path))
-            All[path] = 1;
+        if (string.IsNullOrEmpty(path))
+            return;
+        var test = TUnit.Core.TestContext.Current?.Metadata.TestDetails;
+        All[path] = (test is null ? "outside a test" : $"{test.ClassType.FullName}.{test.MethodName}", false);
     }
 
     internal static void Release(string path)
     {
-        TryDelete(path);
-        All.TryRemove(path, out _);
+        try
+        {
+            TryDelete(path);
+            All.TryRemove(path, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!All.TryGetValue(path, out var root))
+                throw;
+            All[path] = (root.Owner, true);
+            throw new IOException($"Temp root {path} owned by {root.Owner}: {ex.Message}", ex);
+        }
     }
 
-    /// <summary>Deletes every directory still tracked. The assembly hook calls this after every test.</summary>
-    internal static void ReleaseAll()
+    /// <summary>Report each cleanup failure once to TUnit. Process exit still retries every leftover.</summary>
+    internal static void ReleaseAll(bool processExit = false)
     {
         List<Exception>? failures = null;
-        foreach (var path in All.Keys)
+        foreach (var (path, root) in All)
         {
+            // TUnit attaches an assembly-hook failure to whichever test happened to finish last.
+            if (root.Reported && !processExit)
+                continue;
             try { Release(path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { (failures ??= []).Add(ex); }
