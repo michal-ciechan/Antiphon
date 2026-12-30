@@ -110,6 +110,61 @@ public sealed class CompletionNoteRetentionTests
         (await db.StageOutcomes.CountAsync()).ShouldBe(2);
     }
 
+    [Test]
+    public async Task A_recoverable_stored_review_report_keeps_only_its_authorized_subject()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+
+        var project = new Project { Id = Guid.NewGuid(), Name = "retention", CreatedAt = Now, UpdatedAt = Now };
+        var board = new Board { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "retention",
+            CreatedAt = Now, UpdatedAt = Now };
+        var column = new BoardColumn { Id = Guid.NewGuid(), BoardId = board.Id, StateKey = "backlog",
+            Name = "Backlog", CardStatus = CardStatus.Backlog, CreatedAt = Now, UpdatedAt = Now };
+        var card = new Card { Id = Guid.NewGuid(), BoardId = board.Id, BoardColumnId = column.Id,
+            Identifier = "CARD-2896", Title = "retention", CreatedAt = Now, UpdatedAt = Now };
+        db.AddRange(project, board, column, card);
+        var subject = TaskRow(db, 181);
+        subject.CardId = card.Id;
+        subject.Workspace = WorkspaceMode.Worktree;
+        var unrelated = TaskRow(db, 181);
+        unrelated.Workspace = WorkspaceMode.Worktree;
+        var review = ReviewOf(subject);
+        var otherReview = ReviewOf(unrelated);
+        await db.SaveChangesAsync();
+
+        var service = Service(db);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(1);
+        (await service.PruneTasksAsync(default)).ShouldBe(1);
+        (await db.AgentTasks.Select(t => t.Id).ToArrayAsync())
+            .ShouldBe([subject.Id, review.Id, otherReview.Id], ignoreOrder: true);
+
+        AgentTask ReviewOf(AgentTask candidate)
+        {
+            var row = TaskRow(db, 0);
+            row.CardId = card.Id;
+            row.Role = AgentTaskRole.Review;
+            row.Stage = OrchestrationStage.Review;
+            row.Workspace = WorkspaceMode.Worktree;
+            row.VerificationProfileVersion = 1;
+            row.VerificationRound = VerificationRound.Final;
+            row.Result = $"""
+                --- review evidence ---
+                subjectTaskId: {candidate.Id}
+                reviewedSourceSha: {new string('a', 40)}
+                reviewedSourceClean: true
+                ordinaryScopeCompleted: Full
+                [antiphon-finding:{DelegationReportFormatter.Short(row.Id)} clean]
+                """;
+            db.StageOutcomes.Add(new StageOutcome
+            {
+                Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, Outcome = StageOutcomeKind.Clean,
+                Source = StageOutcomeSource.Delegate, StageTaskId = row.Id, RecordedAt = Now,
+            });
+            return row;
+        }
+    }
+
     private static AgentTask TaskRow(AppDbContext db, int days)
     {
         var id = Guid.NewGuid();
