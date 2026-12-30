@@ -28,6 +28,11 @@ public sealed class DataRetentionHostedService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (_settings.TaskRetentionDays > 0)
+            _logger.LogWarning(
+                "CARD-2896: Retention:TaskRetentionDays={Days} allows retention sweeps to delete tasks still in use. Set it to 0 until task deletion is repaired.",
+                _settings.TaskRetentionDays);
+
         if (_settings.SweepHours <= 0)
         {
             _logger.LogInformation("Data retention sweep disabled (SweepHours <= 0)");

@@ -183,8 +183,9 @@ oversize incident and spill path — no new size rule is needed for it.
 | card moved column (incl. → Review / Blocked) | `CardRevision{Kind: Move, FromStatus, ToStatus, CreatedAt}` (`CardRevision.cs:52-55`, `:81`) | `CardRevisionLog.cs:39` |
 | incidents / alerts | `AgentIncident.CreatedAt`, `Alert.CreatedAt` | many |
 
-Retention comfortably exceeds any away window: tasks 180 days, sessions 90, queued messages and
-transcripts 30 (`server/Application/Settings/RetentionSettings.cs:11-17`).
+Task history stays indefinitely by default (CARD-2896 sets `TaskRetentionDays` to 0 until pruning
+protects tasks still in use). Session, queue and transcript windows remain independent in
+`server/Application/Settings/RetentionSettings.cs`.
 
 ### 1.9 What does not exist (the build list, before design)
 

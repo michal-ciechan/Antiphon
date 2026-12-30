@@ -370,7 +370,7 @@ public sealed class CompletionNoteRetentionTests
     {
         var work = new EfUnitOfWork(db);
         var audit = Options.Create(new AuditSettings());
-        return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(new RetentionSettings()),
+        return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(new RetentionSettings { TaskRetentionDays = 180 }),
             audit, new FakeTimeProvider(Now), NullLogger<DataRetentionService>.Instance,
             new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
