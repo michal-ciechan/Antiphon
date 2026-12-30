@@ -824,7 +824,7 @@ public sealed class LandingGitTests
     [Test]
     [Timeout(60_000)]
     [NativeLinuxOnly("POSIX double-fork witness; the in-tree pre-push sleeper is C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal.")]
-    public async Task C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder(CancellationToken ct)
+    public async Task C1076_BudgetKillsTheDetachedPipeHolderAndClearsTheJournal(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -849,33 +849,9 @@ public sealed class LandingGitTests
             thrown.Message.ShouldBe("git_timeout");
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
             var holder = int.Parse(File.ReadAllText(pidFile).Trim());
-            HolderAlive(holder).ShouldBeTrue(
-                "the reparented grandchild still holds stdout; waiting for pipe EOF would run out its sleep");
+            HolderAlive(holder).ShouldBeFalse("CARD-1852 joins even the reparented writer on timeout");
             var common = await git.CommonDirectoryAsync(repo.Path, ct);
-            var children = Path.Combine(common, "antiphon", "children");
-            // The call has returned and the Process handle is done. The holder is still alive,
-            // so the journal must still fence admission until both redirected pipes reach EOF.
-            JournalFiles(children).ShouldNotBeEmpty(
-                "a live pipe holder keeps the repository child journal until the abandoned streams close");
-            var preview = RunRecovery(repo.Path);
-            preview.Exit.ShouldBe(3, preview.Output);
-            preview.Output.ShouldContain("retained (");
-            preview.Output.ShouldNotContain("recovered (");
-            JournalFiles(children).ShouldNotBeEmpty("preview recovery leaves a live descendant's journal");
-            var execute = RunRecovery(repo.Path, "--execute");
-            execute.Exit.ShouldBe(3, execute.Output);
-            execute.Output.ShouldNotContain("recovered (");
-            JournalFiles(children).ShouldNotBeEmpty(
-                "--execute without --confirm-descendants-exited still treats the descendant as owned");
-            KillHolder(pidFile);
-            var cleared = Stopwatch.StartNew();
-            while (JournalFiles(children).Length > 0)
-            {
-                if (cleared.Elapsed > TimeSpan.FromSeconds(5)) break;
-                await Task.Delay(50, ct);
-            }
-            JournalFiles(children).ShouldBeEmpty(
-                "once the holder exits, the abandon continuation removes the journal");
+            JournalFiles(Path.Combine(common, "antiphon", "children")).ShouldBeEmpty();
         }
         finally
         {
@@ -969,15 +945,6 @@ public sealed class LandingGitTests
 
     private static string[] JournalFiles(string children) =>
         Directory.Exists(children) ? Directory.EnumerateFiles(children).ToArray() : [];
-
-    // The recover-repository-children command (unit 23 of the 2026-11-22 plan) in this process: stdout then stderr.
-    private static (int Exit, string Output) RunRecovery(string repository, params string[] options)
-    {
-        var run = RepositoryRecoveryCommand.Run(repository, options);
-        var output = run.Output + run.Error;
-        Console.WriteLine($"C1076_RECOVERY exit={run.Exit} output={output}");
-        return (run.Exit, output);
-    }
 
     // CARD-1076 V-2. The live push journal names the task and purpose, then the owner deletes it on exit.
     [Test]
@@ -1104,11 +1071,11 @@ public sealed class LandingGitTests
     }
 
     // Review 22c9afa6 A-2. The batch path's budget is the fixed five minutes, so cancellation
-    // is the kill. A detached stdout holder keeps the journal until that pipe reaches EOF.
+    // is the kill. The owned detached stdout writer must be gone at return.
     [Test]
     [Timeout(60_000)]
     [NativeLinuxOnly("POSIX double-fork witness for the update-ref --stdin abandon path.")]
-    public async Task C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits(CancellationToken ct)
+    public async Task C1076_UpdateRefsCancellationJoinsTheDetachedStdoutHolder(CancellationToken ct)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1150,19 +1117,8 @@ public sealed class LandingGitTests
             watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15),
                 "cancellation returns inside the kill grace, not the stand-in's own sleep");
             var holder = int.Parse((await File.ReadAllTextAsync(pidFile, ct)).Trim());
-            HolderAlive(holder).ShouldBeTrue(
-                "the reparented grandchild still holds stdout after the batch call has returned");
-            JournalFiles(children).ShouldNotBeEmpty(
-                "a live pipe holder keeps the batch journal until the abandoned reads close");
-            KillHolder(pidFile);
-            var cleared = Stopwatch.StartNew();
-            while (JournalFiles(children).Length > 0)
-            {
-                if (cleared.Elapsed > TimeSpan.FromSeconds(5)) break;
-                await Task.Delay(50, ct);
-            }
-            JournalFiles(children).ShouldBeEmpty(
-                "once the holder exits, the abandon continuation removes the batch journal");
+            HolderAlive(holder).ShouldBeFalse("CARD-1852 joins the batch writer before returning");
+            JournalFiles(children).ShouldBeEmpty();
         }
         finally
         {
@@ -1219,11 +1175,11 @@ public sealed class LandingGitTests
     }
 
     // The opposite witness: the same outside holder carrying the child's marker is ours. The walk
-    // cannot see it, so the record stays (reason=owned_holder) until that holder closes the pipe.
+    // cannot see it. The Linux marker sweep must join it before releasing the journal (CARD-1852).
     [Test]
     [Timeout(60_000)]
     [NativeLinuxOnly("Linux /proc stand-in for an owned pipe holder outside the parent-pid walk.")]
-    public async Task C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal(CancellationToken ct)
+    public async Task C1076_CancellationJoinsTheOwnedPipeHolderOutsideTheTree(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -1239,15 +1195,11 @@ public sealed class LandingGitTests
             cancel.Cancel();
             await Should.ThrowAsync<OperationCanceledException>(async () => await call);
             Console.WriteLine($"C1076_OWNED_HOLDER lines={string.Join(" | ", git.Lines)}");
-            HolderAlive(holder).ShouldBeTrue("the owned holder still holds the pipe");
-            JournalFiles(children).ShouldNotBeEmpty("a live process carrying the child's marker keeps the fence");
-            git.Lines.ShouldContain(line => line.StartsWith("repository_child_journal_handoff ", StringComparison.Ordinal)
-                && line.Contains("reason=owned_holder", StringComparison.Ordinal));
-            KillHolder(holder);
-            var cleared = Stopwatch.StartNew();
-            while (JournalFiles(children).Length > 0 && cleared.Elapsed < TimeSpan.FromSeconds(5))
-                await Task.Delay(50, ct);
-            JournalFiles(children).ShouldBeEmpty("once the owned holder exits, the EOF continuation removes the journal");
+            HolderAlive(holder).ShouldBeFalse("the exact invocation marker survives reparenting");
+            JournalFiles(children).ShouldBeEmpty();
+            git.Lines.ShouldContain(line => line.StartsWith("repository_child_journal_release ", StringComparison.Ordinal)
+                && line.Contains("reason=removed", StringComparison.Ordinal));
+            git.Lines.ShouldNotContain(line => line.Contains("journal_handoff", StringComparison.Ordinal));
         }
         finally
         {
@@ -1262,6 +1214,7 @@ public sealed class LandingGitTests
     // process that started after the owned root and whose environ is unreadable (another uid, an
     // undumpable or setuid descendant) may be a writer, so the record stays (reason=pipe_open).
     [Test]
+    [NotInParallel] // Unrelated test spawns can inherit the same Linux lock.
     [Timeout(60_000)]
     [NativeLinuxOnly("Linux /proc environ scan.")]
     public async Task C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal(CancellationToken ct)
@@ -1692,7 +1645,7 @@ public sealed class LandingGitTests
 
     /// <summary>A commit stand-in whose sleeper is hidden from the sealed snapshot and injected,
     /// parented to the killed root, on the read after the reap.</summary>
-    private sealed class LateHolderGit(string scriptPath, string pidFile) : LandingGit
+    private sealed class LateHolderGit(string scriptPath, string pidFile) : WindowsTreeStandIn
     {
         private readonly List<string> _lines = [];
         private int _rootPid;
@@ -1766,9 +1719,21 @@ public sealed class LandingGitTests
         }
     }
 
+    // These Windows tree/handoff witnesses supply their own kill result. Select the
+    // existing job stand-in so a second, native Linux sweep cannot mask that result.
+    private abstract class WindowsTreeStandIn : LandingGit
+    {
+        internal override OwnedChildMarker CreateOwnedMarker(Action<string> log)
+        {
+            var marker = base.CreateOwnedMarker(log);
+            marker.JobProbe = () => 0;
+            return marker;
+        }
+    }
+
     /// <summary>A commit stand-in that closes both pipes and stays alive. The tree kill is suppressed
     /// so the handoff observes a living root.</summary>
-    private sealed class LivingRootGit(string scriptPath) : LandingGit
+    private sealed class LivingRootGit(string scriptPath) : WindowsTreeStandIn
     {
         public static string Script(string pidFile)
         {

@@ -321,6 +321,8 @@ public sealed class CardFileRepository(
     {
         Process? process = null;
         OwnedChildMarker? owned = null;
+        // The gate covers cleanup too. A lease inside the try ends before its catch.
+        using var lease = await _processGate.EnterAsync(ct);
         try
         {
             var psi = new ProcessStartInfo
@@ -342,16 +344,14 @@ public sealed class CardFileRepository(
             foreach (var argument in arguments)
                 psi.ArgumentList.Add(argument);
 
-            using var lease = await _processGate.EnterAsync(ct);
+            // Linux passes the marker through exec. Windows attaches the job after start.
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+                owned = OwnedChildMarker.Create(LogJob);
+            if (owned?.UsesLinuxCensus == true) owned.Apply(psi);
             process = Process.Start(psi);
             if (process is null)
                 return new GitCommandResult(-1, "", $"{_gitSettings.ExecutableName} failed to start");
-            // Windows: hold git, its conhost and its hooks in one job so a kill ends them together.
-            if (OperatingSystem.IsWindows())
-            {
-                owned = OwnedChildMarker.Create(LogJob);
-                owned.Attach(process, LogJob);
-            }
+            owned?.Attach(process, LogJob);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var timeout = TimeSpan.FromSeconds(Math.Max(1, _gitSettings.TimeoutSeconds));
@@ -368,7 +368,7 @@ public sealed class CardFileRepository(
         }
         catch (OperationCanceledException)
         {
-            TryKill(process, owned);
+            await TryKillAsync(process, owned);
             if (ct.IsCancellationRequested)
                 throw;
 
@@ -377,7 +377,7 @@ public sealed class CardFileRepository(
         }
         catch (Exception)
         {
-            TryKill(process, owned);
+            await TryKillAsync(process, owned);
             _logger.LogDebug("Card-file Git command failed");
             return new GitCommandResult(-1, "", "Git command failed");
         }
@@ -389,6 +389,17 @@ public sealed class CardFileRepository(
     }
 
     private void LogJob(string line) => _logger.LogDebug("Card-file Git {Line}", line);
+
+    private async Task TryKillAsync(Process? process, OwnedChildMarker? owned)
+    {
+        if (process is null) return;
+        if (owned?.UsesLinuxCensus == true)
+            await owned.TerminateLinuxMembersAsync(process, LogJob);
+        else
+            TryKill(process, owned);
+        // Card files have no recovery journal. The next writer needs actual exit.
+        if (!process.HasExited) await process.WaitForExitAsync(CancellationToken.None);
+    }
 
     private void TryKill(Process? process, OwnedChildMarker? owned)
     {

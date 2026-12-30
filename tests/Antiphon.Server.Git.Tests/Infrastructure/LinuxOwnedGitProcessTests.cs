@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Infrastructure;
 
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
-public sealed class LinuxOwnedGitProcessTests
+public sealed partial class LinuxOwnedGitProcessTests
 {
     [Test]
     [Timeout(10_000)]
@@ -282,6 +282,7 @@ public sealed class LinuxOwnedGitProcessTests
     }
 
     [Test]
+    [NotInParallel] // The deliberately unreadable child would invalidate other concurrent procfs censuses.
     [Timeout(15_000)]
     [NativeLinuxOnly("Linux procfs must keep a live child visible after its environment becomes unreadable.")]
     public async Task Previously_proved_unreadable_child_prevents_native_join(CancellationToken ct)
@@ -701,6 +702,8 @@ public sealed class LinuxOwnedGitProcessTests
         public IEnumerable<string> EnumerateEntries() => ListFailure ? throw new IOException() : Entries;
         public LinuxProcIdentity? ReadIdentity(int pid) { StatReads++; return Stat(pid); }
         public bool HasDisjointUserIds(int pid) => DisjointUserIds(pid);
+        public bool IsSameUser(int pid) => !DisjointUserIds(pid);
+        public bool IsSharedHelper(int pid) => false;
         public ValueTask<byte[]> ReadEnvironmentAsync(int pid, CancellationToken token) =>
             ValueTask.FromResult(EnvironmentRead?.Invoke(++EnvironmentReads) ?? EnvironmentBytes);
         public ValueTask SignalAsync(int pid, CancellationToken token)
@@ -718,6 +721,8 @@ public sealed class LinuxOwnedGitProcessTests
         public IEnumerable<string> EnumerateEntries() => _native.EnumerateEntries();
         public LinuxProcIdentity? ReadIdentity(int pid) => _native.ReadIdentity(pid);
         public bool HasDisjointUserIds(int pid) => _native.HasDisjointUserIds(pid);
+        public bool IsSameUser(int pid) => _native.IsSameUser(pid);
+        public bool IsSharedHelper(int pid) => _native.IsSharedHelper(pid);
         public ValueTask<byte[]> ReadEnvironmentAsync(int pid, CancellationToken token) => _native.ReadEnvironmentAsync(pid, token);
         public async ValueTask SignalAsync(int pid, CancellationToken token)
         {
