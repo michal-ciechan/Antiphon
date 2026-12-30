@@ -1,3 +1,4 @@
+using Antiphon.Checkpoints;
 using Antiphon.Tests.Checkpoints;
 using TUnit.Core;
 
@@ -30,6 +31,9 @@ internal static class AssemblyHooks
     [Before(Assembly)]
     public static void Initialize(AssemblyHookContext context)
     {
+        // Exercise the default file cap in this host and its children, even when the enclosing
+        // qualification run allows larger evidence files.
+        Environment.SetEnvironmentVariable(EvidenceContentPolicy.FileLimitVariable, null);
         foreach (var name in QuietDotnetVariables)
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)))
                 Environment.SetEnvironmentVariable(name, "1");
