@@ -4545,14 +4545,16 @@ public sealed class RemoteScriptContractTests
     private void CheckHelperReceipt(string remote)
     {
         var trap = remote.Split('\n').Single(line => line.StartsWith("trap 'ec=$?;", StringComparison.Ordinal));
-        var output = LinuxShell("set -u\n" + """
-            root="$(mktemp -d /tmp/c976-receipt-XXXXXXXX)"
-            printf 'C976_ROOT=%s\n' "$root"
-            mkdir -p "$root/case"
-            """ + "\n" + Block(remote, "json_escape") + "\n" + Block(remote, "scrub_file") + "\n" +
+        var output = C849ExtractedShell("set -u\n" + Block(remote, "json_escape") + "\n" +
+            Block(remote, "scrub_file") + "\n" + Block(remote, "c849_seed_cleanup") + "\n" +
             Block(remote, "write_result") + "\n" + Block(remote, "c849_image") + "\n" + Block(remote, "c849_prepare") + "\n" + """
             docker() { return 1; }; compose_host() { :; }; c849_optional_donor() { :; }
             c849_volume() { echo UNEXPECTED_VOLUME; }; c849_lock() { :; }
+            # C1210_PREFLIGHT
+            root="$(mktemp -d /tmp/c976-receipt-XXXXXXXX)"
+            printf 'C976_ROOT=%s\n' "$root"
+            mkdir -p "$root/case"
+            C849_SEED_STAGE=''
             CASE_DIR="$root/case"; C849_READY="$root/missing"; CASE=runner-cache-seed
             SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; HOST_PROJECT=main; WROTE=0
             """ + "\n( set -e; " + trap + "\nc849_prepare yes\n) > \"$root/out\" 2>&1\n" + """
