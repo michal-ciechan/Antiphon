@@ -57,18 +57,14 @@ public sealed class BuildSlotBroker
     }
 
     /// <summary>True only for a grant; <paramref name="outcome"/> says what to tell the wrapper.</summary>
-    public bool TryAcquire(BuildSlotRequest request, out BuildSlotOutcome outcome)
+    public bool TryAcquire(BuildSlotRequest? request, out BuildSlotOutcome outcome)
     {
+        if (request is null)
+            return Invalid("request body required", out outcome);
         if (request.Pid <= 0)
-        {
-            outcome = new BuildSlotOutcome.Invalid("pid must be positive");
-            return false;
-        }
+            return Invalid("pid must be positive", out outcome);
         if (string.IsNullOrWhiteSpace(request.Label))
-        {
-            outcome = new BuildSlotOutcome.Invalid("label must not be blank");
-            return false;
-        }
+            return Invalid("label must not be blank", out outcome);
         if (!_settings.Enabled)
         {
             outcome = new BuildSlotOutcome.Granted(new BuildSlotGrant(null, _settings.MaxCpuCount, 0, _settings.MaxConcurrent, null, Unlimited: true));
@@ -77,10 +73,7 @@ public sealed class BuildSlotBroker
 
         var start = request.ProcessStartUtc?.ToUniversalTime() ?? _liveness.TryGetStartTimeUtc(request.Pid);
         if (start is null)
-        {
-            outcome = new BuildSlotOutcome.Invalid($"holder pid {request.Pid} is not running and no processStartUtc was given");
-            return false;
-        }
+            return Invalid($"holder pid {request.Pid} is not running and no processStartUtc was given", out outcome);
         var label = request.Label.Trim();
         lock (_gate)
         {
@@ -96,6 +89,7 @@ public sealed class BuildSlotBroker
             }
 
             var waiter = _waiters.FirstOrDefault(w => w.Pid == request.Pid && w.ProcessStartUtc == start.Value);
+            var firstPoll = waiter is null;
             if (waiter is null)
             {
                 waiter = new Waiter(request.Pid, start.Value, label, now, _history?.Requested(now, label) ?? Guid.Empty);
@@ -107,6 +101,8 @@ public sealed class BuildSlotBroker
             if (position > free)
             {
                 _metrics.Refused(now, memoryFloor: false);
+                if (firstPoll)
+                    _history?.Record(new(now, "busy", waiter.RequestId, null, label));
                 outcome = new BuildSlotOutcome.Busy(new BuildSlotBusy(_leases.Count, _settings.MaxConcurrent, position, _settings.RetryAfterMs));
                 return false;
             }
@@ -115,6 +111,8 @@ public sealed class BuildSlotBroker
                 && available / (1024 * 1024) < _settings.MinAvailableMemoryMb)
             {
                 _metrics.Refused(now, memoryFloor: true);
+                if (firstPoll)
+                    _history?.Record(new(now, "memory_floor", waiter.RequestId, null, label));
                 outcome = new BuildSlotOutcome.MemoryFloor(new BuildSlotMemoryFloor(
                     available / (1024 * 1024), _settings.MinAvailableMemoryMb, position, _settings.RetryAfterMs));
                 return false;
@@ -133,6 +131,17 @@ public sealed class BuildSlotBroker
             outcome = new BuildSlotOutcome.Granted(GrantOf(lease));
             return true;
         }
+    }
+
+    private bool Invalid(string reason, out BuildSlotOutcome outcome)
+    {
+        outcome = new BuildSlotOutcome.Invalid(reason);
+        if (_history is not null)
+        {
+            lock (_gate)
+                _history.Record(new(UtcNow, "invalid", Guid.NewGuid(), null, "other"));
+        }
+        return false;
     }
 
     /// <summary>False when the lease is unknown (already released, reaped, or never granted).</summary>

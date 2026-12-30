@@ -56,7 +56,7 @@ namespace Antiphon.Nightly
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "build-slot --label <what> [--slot-wait-minutes 45] [--no-slot] [--holder-pid <pid>] -- <command...>";
 
-        /// <summary>What the lease is for; blank: the command's first two tokens.</summary>
+        /// <summary>What the lease is for. Blank selects a fixed operation category.</summary>
         public string Label { get; init; } = "";
 
         /// <summary>How long to wait for a slot while the broker answers busy or below its memory floor.</summary>
@@ -329,6 +329,21 @@ namespace Antiphon.Nightly
     {
         private static readonly Regex NodeSwitch = new Regex("^(-{1,2}|/)(m|maxcpucount)(:.*)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         private static readonly string[] CappedVerbs = { "build", "test", "publish", "pack", "msbuild" };
+
+        internal static string DefaultLabel(IReadOnlyList<string> command)
+        {
+            if (command.Count < 2) return "other";
+            if (IsDotnet(command[0]))
+                return command[1] switch
+                {
+                    "build" or "publish" or "pack" or "msbuild" => "build",
+                    "test" => "test",
+                    "run" when command.Count >= 4 && command[2] == "--project"
+                        && command[3].Replace('\\', '/').StartsWith("tests/", StringComparison.Ordinal) => "test",
+                    _ => "other"
+                };
+            return command[1] == "regenerate-derived-impact-index" ? "index" : "other";
+        }
 
         /// <summary>True when the token names dotnet or dotnet.exe (a path's leaf, ignoring case).</summary>
         public static bool IsDotnet(string token)
@@ -963,7 +978,7 @@ namespace Antiphon.Nightly
             if (command.Count == 0) throw new NightlyUsageException("missing command: build-slot --label <what> -- <command...>");
             if (!options.ConfirmPhaseCleanup && (options.OutputFile != null || options.Timeout != null))
                 throw new ArgumentException("an output file and a time limit need ConfirmPhaseCleanup", nameof(options));
-            var label = string.IsNullOrWhiteSpace(options.Label) ? string.Join(" ", command.Take(2)) : options.Label;
+            var label = string.IsNullOrWhiteSpace(options.Label) ? BuildSlotCommandLine.DefaultLabel(command) : options.Label;
 
             BuildSlotLease lease = null;
             string exported = null;

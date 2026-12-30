@@ -72,6 +72,7 @@ internal static class BuildSlotHistoryCommand
         }
 
         Console.Error.WriteLine($"{Name}: broker started {Utc(page.StartedAtUtc)}, history retained from {Utc(page.RetainedFromUtc)}."
+            + $" Total dropped events: {page.DroppedEvents}."
             + (page.EventsTruncated ? " Earlier slot events in this window may have been evicted." : ""));
         var rows = Rows(page);
         if (flags.Switch("--csv"))
@@ -122,11 +123,10 @@ internal static class BuildSlotHistoryCommand
     private static void WriteTable(IEnumerable<string[]> rows)
     {
         // Keep full request/lease IDs and sub-second timestamps in CSV. Fit the common table on a terminal.
-        Console.WriteLine($"{"Time (UTC)",-20} {"Event",-9} {"Label",-30} {"Wait s",8} {"Held s",8} {"Load1",7} {"CPU %",7} {"Mem MiB",9} {"Disk %",7} Device");
+        Console.WriteLine($"{"Time (UTC)",-20} {"Event",-12} {"Label",-14} {"Wait s",8} {"Held s",8} {"Load1",7} {"CPU %",7} {"Mem MiB",9} {"Disk %",7} Device");
         foreach (var row in rows)
         {
-            var label = string.Concat(row[5].Take(30).Select(ch => char.IsControl(ch) ? ' ' : ch));
-            Console.WriteLine($"{row[1][..19],-20} {row[2],-9} {label,-30} {row[6],8} {row[7],8} {row[8],7} {row[9],7} {row[10],9} {row[11],7} {row[12]}");
+            Console.WriteLine($"{row[1][..19],-20} {row[2],-12} {row[5],-14} {row[6],8} {row[7],8} {row[8],7} {row[9],7} {row[10],9} {row[11],7} {row[12]}");
         }
     }
 }
