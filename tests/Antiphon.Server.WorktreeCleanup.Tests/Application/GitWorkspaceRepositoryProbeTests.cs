@@ -65,6 +65,14 @@ public sealed class GitWorkspaceRepositoryProbeTests
             active.Value = true;
             try
             {
+                if (OperatingSystem.IsLinux())
+                {
+                    // Git can exit before the worktree scan attaches. Exercise both outcomes
+                    // of the procfs lookup regardless of how quickly this host runs Git.
+                    LinuxProcOperations.ReadIdentityFile(int.MaxValue).ShouldBeNull();
+                    LinuxProcOperations.ReadIdentityFile(Environment.ProcessId).ShouldNotBeNull().Alive.ShouldBeTrue();
+                }
+
                 for (var iteration = 0; iteration < 10; iteration++)
                 {
                     foreach (var path in new[] { child.FullName, missing })
