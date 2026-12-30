@@ -23,11 +23,18 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("landing", "unconfirmed")]
     [Arguments("card", "closed")]
     [Arguments("worktree", "closed")]
+    [Arguments("worktree", "stranger")]
+    [Arguments("worktree", "hidden")]
     [NotInParallel] // Other concurrent spawns inherit the lock whose last close we assert.
     [Timeout(30_000)]
     [NativeLinuxOnly("Linux Git hooks can leave a reparented process with or without redirected output.")]
     public async Task Cancelled_git_joins_the_double_forked_hook(string caller, string mode, CancellationToken ct)
     {
+        if (mode is "stranger" or "hidden")
+        {
+            await CancelledWorktreeIsRolledBackOnlyWithoutAFenceAsync(mode == "stranger", ct);
+            return;
+        }
         using var repo = new ScratchGitRepo("c1852");
         using var safety = DescendantLeakScope.Create();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -123,13 +130,7 @@ public sealed partial class LinuxOwnedGitProcessTests
         }
     }
 
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    [NotInParallel] // Other concurrent spawns inherit the lock whose last close we assert.
-    [Timeout(45_000)]
-    [NativeLinuxOnly("Linux decides from the environment whether a pipe holder belongs to Git.")]
-    public async Task Cancelled_worktree_is_rolled_back_only_after_its_fence_is_gone(bool stranger, CancellationToken ct)
+    private static async Task CancelledWorktreeIsRolledBackOnlyWithoutAFenceAsync(bool stranger, CancellationToken ct)
     {
         using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("c2858-rollback", "README.md", "seed");
         using var safety = DescendantLeakScope.Create();

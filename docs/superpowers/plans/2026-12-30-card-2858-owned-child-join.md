@@ -9,6 +9,10 @@ Base `78cface3b582e1ac51b5928e41a4357b2c01faa2`. The repository mutation lease m
 - `LandingGit.ExecuteProcessAsync` and `RunGitInputBytesAsync` already handle fast exit and preserve custody across a pending drain. The shared cancellation path uses actual EOF or the existing proof that no owned holder survives. The ref-only provisioner, remote workspace and source resolver use these Git entry points.
 - `CardFileRepository.RunGitInputAsync` waits for output inside its guarded block and does not sample start time before ownership. Its process gate handles an unjournaled child. Worktree discovery, diagnostic and maintenance launchers do not supply repository-child journal custody.
 
+- When only a stranger holds the pipe, the join is handed off but the journal entry is removed at once. The rollback follows the entry, not the handoff. A retained entry leaves the creation record, branch and folder. The next creation of the same task reattaches or removes them, and the unclaimed-creation sweep (CARD-2829) removes them when no task claims them. Until the holder exits, creations, landings and clean-up in that repository are refused as busy.
+
+Restart scope: the server. `AgentTaskLandService`, `LandingVerifier`, `LandingGit`, `RepositoryChildJournal` and `WorktreeManager` run in the server process, so the change is active only after a server restart. The session runner needs none.
+
 ## Verification
 
 - V-1 lets a real verifier child exit before the observer reads its start time. Preserve both the passing result and the nonzero build verdict, then acquire the next mutation lease.

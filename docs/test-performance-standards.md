@@ -563,6 +563,9 @@ LandingGit and adds no Git query. The observer uses the journal's start-identity
 build per project and runs one analyzer build of the two changed test projects. The
 selected filters name the touched classes, affected callers and required guards.
 
+The Linux rollback arguments `stranger` and `hidden` took 4.6 and 2.4 seconds. The first waits
+out the two-second drain grace twice, because its holder is not Git's to stop.
+
 #### Old-card repair witnesses
 
 The [six-card verification design](superpowers/plans/2026-12-29-old-card-repairs.md) groups the
