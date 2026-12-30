@@ -31,6 +31,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private readonly LinkedList<PhoneHomeQueuedEvent> _pending = new();
     private HashSet<Guid>? _recoveringOutputs;
     private readonly Dictionary<Guid, ChannelWriter<Guid>?> _held = new();
+    private readonly HashSet<Guid> _replayed = [];
     public PhoneHomeOverflowSnapshot? OverflowAt { get; private set; }
     public PhoneHomeEventDiagnostics Diagnostics { get; }
     private string? _disconnectReason;
@@ -218,7 +219,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     void IPhoneHomeRecoveryConnection.ReleaseSession(Guid id)
     {
         lock (_accountGate)
+        {
+            if (_recoveringOutputs is not null) _replayed.Add(id);
             if (_held.Remove(id, out var ready)) ready?.TryWrite(id);
+        }
     }
 
     void IPhoneHomeRecoveryConnection.EndCatchUp()
@@ -228,6 +232,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             // A whole-attempt budget can leave sessions unverified (CARD-1964).
             foreach (var (id, ready) in _held) ready?.TryWrite(id);
             _held.Clear();
+            _replayed.Clear();
             _recoveringOutputs = null;
         }
     }
@@ -757,24 +762,26 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                 {
                     var countFull = _pendingEvents >= _limits.MaxPendingEvents;
                     var bytesFull = (long)_pendingEventBytes + size > _limits.MaxPendingEventBytes;
-                    // Screen paints are replaceable from Snapshot. During replay reserve at
-                    // most one per session and leave room for durable frames. A discarded
+                    // Screen paints are replaceable from Snapshot. Until a session is replayed
+                    // reserve at most one, and leave room for durable frames. A discarded
                     // paint is consumed at ingress, including both negotiated credits.
+                    // A replayed session is observed at once, and its output carries agent mentions.
                     Guid? paint = null;
                     if (_recoveringOutputs is { } outputs && frame.EventName == SessionRunnerEventNames.SessionOutput
                         && frame.Payload is { ValueKind: JsonValueKind.Object } payload
                         && payload.TryGetProperty("sessionId", out var value) && value.ValueKind == JsonValueKind.String
                         && value.TryGetGuid(out var id))
                     {
+                        var replayed = _replayed.Contains(id);
                         if (_pendingEvents >= _limits.MaxPendingEvents / 2 || bytesFull
-                            || _pendingEventBytes >= _limits.MaxPendingEventBytes / 2 || !outputs.Add(id))
+                            || _pendingEventBytes >= _limits.MaxPendingEventBytes / 2 || !replayed && !outputs.Add(id))
                         {
                             RecordReceived(frame, size);
                             RecordReleased(frame, size);
                             OnEventReleased(true);
                             continue;
                         }
-                        paint = id;
+                        paint = replayed ? null : id;
                     }
                     if (countFull || bytesFull)
                     {
