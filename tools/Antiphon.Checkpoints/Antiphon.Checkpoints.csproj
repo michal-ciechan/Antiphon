@@ -32,6 +32,7 @@
     <ProjectReference Include="../Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageReference Include="System.IO.Hashing" Version="9.0.4" />
+    <Compile Include="../../src/Antiphon.RepoCommands/BoundedYaml.cs" Link="BoundedYaml.cs" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 

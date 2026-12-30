@@ -912,9 +912,11 @@ public static partial class ReviewEvals
             ReviewEvalCase? parsed = null;
             try
             {
-                parsed = Parse(text);
+                var stream = SafeYaml.Load(text);
+                parsed = DeserializeCase(text);
                 parsed.Name = name;
-                UnknownFields(text, name, warnings);
+                if (stream.Documents.Count > 0)
+                    UnknownFields(stream.Documents[0].RootNode, typeof(ReviewEvalCase), name, warnings);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or YamlDotNet.Core.YamlException)
             {
@@ -940,14 +942,6 @@ public static partial class ReviewEvals
         Score(c, new ReviewEvalRunState(Guid.Empty, ReviewRunStatus.Closed, [], [], [], 0m)).Checks.Count > 0;
 
     /// <summary>GitHub #207: the case's fields the format does not know (a misspelt <c>anyPhrase</c>), which a run ignores.</summary>
-    private static void UnknownFields(string text, string name, List<ReviewEvalProblem> warnings)
-    {
-        var stream = new YamlDotNet.RepresentationModel.YamlStream();
-        stream.Load(new StringReader(text));
-        if (stream.Documents.Count > 0)
-            UnknownFields(stream.Documents[0].RootNode, typeof(ReviewEvalCase), name, warnings);
-    }
-
     private static void UnknownFields(YamlDotNet.RepresentationModel.YamlNode node, Type type, string path, List<ReviewEvalProblem> warnings)
     {
         if (node is not YamlDotNet.RepresentationModel.YamlMappingNode map)
@@ -1055,8 +1049,11 @@ public static partial class ReviewEvals
     public static ReviewEvalCase Parse(string yaml)
     {
         SafeYaml.Check(yaml);
-        return Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
+        return DeserializeCase(yaml);
     }
+
+    private static ReviewEvalCase DeserializeCase(string yaml) =>
+        Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
 
     /// <summary>GitHub #206: a case file's content hash: SHA-256 (lower-case hex) of its text with line endings as <c>\n</c>.</summary>
     public static string CaseHash(string text) =>
