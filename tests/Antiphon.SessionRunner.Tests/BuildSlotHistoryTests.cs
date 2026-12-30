@@ -5,6 +5,8 @@ using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -23,16 +25,16 @@ public sealed class BuildSlotHistoryTests
         await using var host = await OpenAsync(time);
         var blocker = await GrantAsync(host, 101, "holder");
         time.Advance(TimeSpan.FromSeconds(1));
-        using var queued = await host.Http.PostAsJsonAsync("build-slots", Request(102, "compile"));
+        using var queued = await host.Http.PostAsJsonAsync("build-slots", Request(102, "build"));
         queued.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         time.Advance(TimeSpan.FromSeconds(10));
-        using var poll = await host.Http.PostAsJsonAsync("build-slots", Request(102, "compile"));
+        using var poll = await host.Http.PostAsJsonAsync("build-slots", Request(102, "build"));
         poll.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         using var free = await host.Http.DeleteAsync("build-slots/" + blocker.LeaseId);
         free.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         time.Advance(TimeSpan.FromSeconds(5));
-        var grant = await GrantAsync(host, 102, "compile");
-        (await GrantAsync(host, 102, "compile")).LeaseId.ShouldBe(grant.LeaseId);
+        var grant = await GrantAsync(host, 102, "build");
+        (await GrantAsync(host, 102, "build")).LeaseId.ShouldBe(grant.LeaseId);
         time.Advance(TimeSpan.FromSeconds(20));
         using var released = await host.Http.DeleteAsync("build-slots/" + grant.LeaseId);
         released.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -41,18 +43,19 @@ public sealed class BuildSlotHistoryTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var rows = json.RootElement.GetProperty("events").EnumerateArray()
-            .Where(row => row.GetProperty("label").GetString() == "compile").ToArray();
-        rows.Select(row => row.GetProperty("kind").GetString()).ShouldBe(["requested", "granted", "released"]);
+            .Where(row => row.GetProperty("label").GetString() == "build").ToArray();
+        rows.Select(row => row.GetProperty("kind").GetString()).ShouldBe(["requested", "busy", "granted", "released"]);
         var requestId = rows[0].GetProperty("requestId").GetGuid();
         requestId.ShouldNotBe(Guid.Empty);
         rows.All(row => row.GetProperty("requestId").GetGuid() == requestId).ShouldBeTrue();
-        rows[1].GetProperty("leaseId").GetGuid().ShouldBe(grant.LeaseId!.Value);
-        rows[2].GetProperty("leaseId").GetGuid().ShouldBe(grant.LeaseId.Value);
+        rows[2].GetProperty("leaseId").GetGuid().ShouldBe(grant.LeaseId!.Value);
+        rows[3].GetProperty("leaseId").GetGuid().ShouldBe(grant.LeaseId.Value);
         rows[0].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(1));
-        rows[1].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(16));
-        rows[1].GetProperty("waitSeconds").GetDouble().ShouldBe(15);
-        rows[2].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(36));
-        rows[2].GetProperty("heldSeconds").GetDouble().ShouldBe(20);
+        rows[1].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(1));
+        rows[2].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(16));
+        rows[2].GetProperty("waitSeconds").GetDouble().ShouldBe(15);
+        rows[3].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(36));
+        rows[3].GetProperty("heldSeconds").GetDouble().ShouldBe(20);
         var startupSample = json.RootElement.GetProperty("samples").EnumerateArray().First();
         startupSample.GetProperty("diskDevice").ValueKind.ShouldBe(JsonValueKind.Null);
         startupSample.GetProperty("diskBusyPercent").ValueKind.ShouldBe(JsonValueKind.Null);
@@ -62,6 +65,101 @@ public sealed class BuildSlotHistoryTests
             startupSample.GetProperty("load1").GetDouble().ShouldBeGreaterThanOrEqualTo(0);
             startupSample.GetProperty("memoryAvailableMiB").GetInt64().ShouldBeGreaterThan(0);
         }
+    }
+
+    [Test]
+    public async Task A_stalled_snapshot_or_expiry_cannot_delay_a_free_slot()
+    {
+        var time = new FakeTimeProvider(Start);
+        var history = new BuildSlotHistory(time);
+        var broker = new BuildSlotBroker(Options.Create(new BuildSlotSettings()), new BuildSlotBrokerTests.FakeLiveness(),
+            new BuildSlotBrokerTests.FakeMemory(), time, NullLogger<BuildSlotBroker>.Instance, history);
+        Task<bool> grant;
+        bool completed;
+        lock (history.ReaderGate)
+        {
+            grant = Task.Factory.StartNew(() => broker.TryAcquire(Request(101, "build"), out _),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            completed = grant.Wait(TimeSpan.FromSeconds(2));
+        }
+        (await grant).ShouldBeTrue();
+        completed.ShouldBeTrue("admission must finish while observation is stalled");
+        history.Read(Start, Start.AddMinutes(1), Start).Events.Select(e => e.Kind).ShouldBe(["requested", "granted"]);
+    }
+
+    [Test]
+    public void Overflow_counts_lost_events_and_retains_the_newest_in_order()
+    {
+        var history = new BuildSlotHistory(new FakeTimeProvider(Start));
+        var first = new BuildSlotHistoryEvent(Start, "requested", Guid.NewGuid(), null, "build");
+        history.Record(first);
+        var middle = first with { AtUtc = Start.AddSeconds(1) };
+        for (var i = 1; i < BuildSlotHistory.EventCapacity; i++)
+            history.Record(middle);
+        var last = first with { AtUtc = Start.AddSeconds(2), Kind = "granted" };
+        history.Record(last);
+        var page = history.Read(Start, Start.AddMinutes(1), last.AtUtc);
+        page.EventsTruncated.ShouldBeTrue();
+        page.Events.Count.ShouldBe(BuildSlotHistory.EventCapacity);
+        page.Events[0].ShouldBe(middle);
+        page.Events[^1].ShouldBe(last);
+        var recent = history.Read(last.AtUtc, Start.AddMinutes(1), last.AtUtc);
+        recent.EventsTruncated.ShouldBeFalse();
+        recent.Events.ShouldBe([last]);
+        JsonSerializer.SerializeToElement(recent, JsonSerializerOptions.Web)
+            .GetProperty("droppedEvents").GetInt64().ShouldBe(1);
+    }
+
+    [Test]
+    public async Task History_keeps_only_controlled_categories_even_on_release()
+    {
+        await using var host = await OpenAsync(new FakeTimeProvider(Start));
+        foreach (var (label, expected) in new[]
+        {
+            ("tool private-argument", "other"), ("build:private-project", "build"),
+            ("CP-1@private-project", "checkpoint row"), ("test", "test"), ("index", "index")
+        })
+        {
+            var grant = await GrantAsync(host, 101, label);
+            using var release = await host.Http.DeleteAsync("build-slots/" + grant.LeaseId);
+            release.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            var page = (await host.Http.GetFromJsonAsync<BuildSlotHistoryPage>(Window))!;
+            page.Events.TakeLast(3).Select(e => e.Label).ShouldBe([expected, expected, expected]);
+        }
+    }
+
+    [Test]
+    public async Task Refusals_preserve_the_first_reason_across_polls_and_abandonment()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var memory = new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 1 };
+        await using var host = await OpenAsync(clock, memory);
+        using var invalid = await host.Http.PostAsJsonAsync("build-slots", Request(0, "private-argument"));
+        invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var blank = await host.Http.PostAsJsonAsync("build-slots", Request(101, " "));
+        blank.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var missing = await host.Http.PostAsJsonAsync("build-slots", new BuildSlotRequest(103, null, "build"));
+        missing.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var empty = await host.Http.PostAsJsonAsync<BuildSlotRequest?>("build-slots", null);
+        empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        foreach (var pid in new[] { 101, 102, 101, 102 })
+        {
+            using var poll = await host.Http.PostAsJsonAsync("build-slots", Request(pid, "test"));
+            poll.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        memory.AvailableBytes = 64L * 1024 * 1024 * 1024;
+        await GrantAsync(host, 101, "test");
+        clock.Advance(TimeSpan.FromSeconds(61));
+        host.Broker.Sweep();
+        var events = (await host.Http.GetFromJsonAsync<BuildSlotHistoryPage>(Window))!.Events;
+        var requests = events.GroupBy(e => e.RequestId).ToArray();
+        requests.Select(group => string.Join(",", group.Select(e => e.Kind))).ShouldBe([
+            "invalid", "invalid", "invalid", "invalid", "requested,memory_floor,granted", "requested,busy,abandoned"]);
+        requests.All(group => group.Key != Guid.Empty).ShouldBeTrue();
+        requests[4].Last().WaitSeconds.ShouldBe(4);
+        requests[5].Last().WaitSeconds.ShouldBe(2);
+        events.Any(e => e.Label.Contains("private")).ShouldBeFalse();
     }
 
     [Test]
@@ -115,7 +213,7 @@ public sealed class BuildSlotHistoryTests
         activity.Read().ShouldBe(("dm-0", (double?)null));
     }
 
-    private static Task<BuildSlotTestHost> OpenAsync(FakeTimeProvider time)
+    private static Task<BuildSlotTestHost> OpenAsync(FakeTimeProvider time, BuildSlotBrokerTests.FakeMemory? memory = null)
     {
         var liveness = new BuildSlotBrokerTests.FakeLiveness();
         liveness.Start(101, Start.UtcDateTime);
@@ -127,7 +225,7 @@ public sealed class BuildSlotHistoryTests
         };
         settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskMount").ShouldBeFalse();
         return BuildSlotTestHost.StartAsync(settings, liveness,
-            new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 64L * 1024 * 1024 * 1024 }, time);
+            memory ?? new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 64L * 1024 * 1024 * 1024 }, time);
     }
 
     private static BuildSlotRequest Request(int pid, string label) => new(pid, Start.UtcDateTime, label);

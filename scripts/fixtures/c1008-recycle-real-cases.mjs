@@ -215,7 +215,6 @@ function fixture(mainReplacement=true, previousMain=false) {
     const production=materialize(f.root,project,project===f.temp);
     const model=structuredClone(production.model);
     cacheRoles.forEach((r,i)=>model.volumes['runner-'+r].name=f.caches[i]);
-    delete model.services['build-slots'];
     for(const [name,service] of Object.entries(model.services)) {
       for(const key of ['build','healthcheck','environment','depends_on','privileged','stop_grace_period','restart','user','entrypoint'])delete service[key];
       Object.assign(service,{image:name==='state-init'?serverImage:image,init:true,command:name==='state-init'?['true']:['sleep','infinity'],labels:{[label]:prefix},networks:{default:null}});
@@ -237,9 +236,9 @@ function fixture(mainReplacement=true, previousMain=false) {
   fs.writeFileSync(f.root+'/codex/provider-sentinel','inert-provider');fs.writeFileSync(f.root+'/grok/provider-sentinel','inert-grok');
   f.bindHashes=Object.fromEntries(['deploy-key','phone-home','claude-token','gitconfig','codex/provider-sentinel','grok/provider-sentinel'].map(n=>[n,hash(fs.readFileSync(f.root+'/'+n))]));
   f.marker=fs.readFileSync(f.root+'/server/cache/seed-accepted','utf8');
-  runDocker('compose','-p',f.main,'-f',f.root+'/'+(previousMain?f.main+'.previous.json':f.main+'.json'),'up','-d');
+  runDocker('compose','--profile','broker','-p',f.main,'-f',f.root+'/'+(previousMain?f.main+'.previous.json':f.main+'.json'),'up','-d');
   f.originalRunner=containers(f.main).find(id=>JSON.parse(docker('inspect',id))[0].Config.Labels['com.docker.compose.service']==='session-runner');
-  f.broker=createContainer(f,'build-slots',true,[]);
+  f.broker=runDocker('ps','-q','--no-trunc','--filter','label=com.docker.compose.project='+f.main,'--filter','label=com.docker.compose.service=build-slots');
   f.mainStarted=JSON.parse(docker('inspect',f.originalRunner))[0].State.StartedAt;
   f.imageDigest=shared?.digest ?? docker('image','inspect','--format','{{.Id}}',image);
   fs.writeFileSync(f.root+'/server/audit-current.json',JSON.stringify({image:f.imageDigest,policyVersion:1,protocol:2,schema:1}),{mode:0o600});

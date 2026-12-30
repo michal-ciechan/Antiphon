@@ -903,10 +903,20 @@ public sealed class BuildSlotScriptTests
         (body.RootElement.GetProperty("sessionId").GetString(), body.RootElement.GetProperty("taskId").ValueKind).ShouldBe(("s-1", JsonValueKind.Null));
         w.Timeline()[0].ShouldEndWith(" uri=http://127.0.0.1:1/build-slots");
 
-        // Without --holder-pid the lease names this process; a blank label is the command's first two tokens.
+        // Without --holder-pid the lease names this process. Only a fixed category leaves the wrapper.
         using var own = new SlotWorld();
         BuildSlot.Run(BuildSlotOptions.Parse(["--", "dotnet", "build", "x"], own.Fixture.Root), own.Host()).ShouldBe(0);
-        own.Timeline()[0].ShouldStartWith("SLOT POST label=dotnet build pid=4242 ");
+        own.Timeline()[0].ShouldStartWith("SLOT POST label=build pid=4242 ");
+    }
+
+    [Test]
+    public void Command_arguments_never_become_the_default_slot_label()
+    {
+        using var own = new SlotWorld("busy", "granted");
+        own.Run("--", "bash", "private-argument").ShouldBe(0);
+        own.Timeline()[0].ShouldStartWith("SLOT POST label=other ");
+        own.Bodies.All(body => !body.Contains("private-argument")).ShouldBeTrue();
+        own.LineCount("private-argument").ShouldBe(0);
     }
 
     // The client against the real broker routes (BuildSlotRoutes in process, renew mode): grant, renewals, release.
