@@ -104,6 +104,11 @@ public sealed partial class ExternalTrackerSyncService
             try
             {
                 issues = await cache.FetchCandidatesAsync(tracker, config, ct);
+                if (tracker.ListLimitNotice is { Length: > 0 } limit)
+                {
+                    seen?.Notices.Add(limit);
+                    _logger.LogWarning("Tracker sync for board {BoardId}: {Notice}", board.Id, limit);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -610,13 +615,31 @@ public sealed partial class ExternalTrackerSyncService
         if (staleRefs.Count == 0)
             return false;
 
+        IReadOnlyList<ExternalIssueRef> reading = staleRefs;
+        var deferred = false;
+        if (config.Kind == TrackerKind.GitHubIssues && staleRefs.Count > MaxLinkedReadsPerRun)
+        {
+            reading = staleRefs
+                .OrderBy(issueRef => issueRef.LastSyncedAt)
+                .ThenBy(issueRef => issueRef.ExternalId, StringComparer.Ordinal)
+                .Take(MaxLinkedReadsPerRun)
+                .ToList();
+            deferred = true;
+            var left = staleRefs.Count - reading.Count;
+            var notice = left == 1
+                ? $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. 1 linked issue was not read and was left as it is."
+                : $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. {left} linked issues were not read and were left as they are.";
+            seen?.Notices.Add(notice);
+            _logger.LogWarning("Tracker sync for board {BoardId}: {Notice}", board.Id, notice);
+        }
+
         TrackedIssueLookup lookup;
         try
         {
             lookup = await cache.LookUpByIdsAsync(
                 tracker,
                 config,
-                staleRefs.Select(r => r.ExternalId).ToList(),
+                reading.Select(r => r.ExternalId).ToList(),
                 ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -628,7 +651,7 @@ public sealed partial class ExternalTrackerSyncService
         // CARD-2879: that an issue is gone says nothing about the work, so its card stays as it is.
         var goneIds = lookup.Gone.Select(issue => issue.ExternalId).ToHashSet(StringComparer.Ordinal);
         seen?.Gone.AddRange(lookup.Gone);
-        var finished = staleRefs.Where(IsFinished).Select(r => r.ExternalId).ToHashSet(StringComparer.Ordinal);
+        var finished = reading.Where(IsFinished).Select(r => r.ExternalId).ToHashSet(StringComparer.Ordinal);
         var missed = lookup.Gone.Where(issue => !finished.Contains(issue.ExternalId)).ToList();
         if (missed.Count > 0)
             _logger.LogWarning(
@@ -648,8 +671,15 @@ public sealed partial class ExternalTrackerSyncService
             return false;
 
         var changed = false;
-        foreach (var staleRef in staleRefs)
+        foreach (var staleRef in reading)
         {
+            if (deferred)
+            {
+                // The next run starts with the issues this one left, which are now the oldest.
+                staleRef.LastSyncedAt = utcNow;
+                changed = true;
+            }
+
             if (goneIds.Contains(staleRef.ExternalId))
             {
                 changed |= TrackerPushRefusal.Clear(staleRef);

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -155,6 +156,7 @@ public sealed class TrackerBidirectionalSyncService
         // (1) read-side issue upsert
         var seen = new SeenIssues();
         var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, seen, ct);
+        skips.AddRange(seen.Notices);
 
         if (tracker is not IBidirectionalIssueTracker bi)
         {
@@ -175,6 +177,11 @@ public sealed class TrackerBidirectionalSyncService
         try
         {
             pulledIssues = await bi.FetchCandidatesAsync(config, ct);
+        }
+        catch (IssueListIncompleteException ex)
+        {
+            _logger.LogWarning(ex, "Issue re-fetch for board {BoardId} failed during bidirectional push", board.Id);
+            skips.Add(ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

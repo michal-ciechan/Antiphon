@@ -48,22 +48,65 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         IReadOnlyList<string> states,
         CancellationToken ct)
     {
+        ListLimitNotice = null;
         var repository = RequireRepository(config);
         var issues = new List<TrackedIssue>();
         var budget = ReadBudget();
+        var pagesRead = 0;
         foreach (var state in states.Count == 0 ? ["open"] : states)
         {
-            var path = $"repos/{repository}/issues?state={Uri.EscapeDataString(state)}&per_page=100";
-            using var response = await SendAsync(
-            config, HttpMethod.Get, path, ct, operation: ResilienceOperations.GitHubIssuesByStates, budget: budget);
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            foreach (var issue in doc.RootElement.EnumerateArray())
+            // The first address stays the one-page request. Later addresses are GitHub's own next link.
+            string? next = $"repos/{repository}/issues?state={Uri.EscapeDataString(state)}&per_page=100";
+            for (var page = 1; next is not null; page++)
             {
-                if (issue.TryGetProperty("pull_request", out _))
-                    continue;
+                HttpResponseMessage response;
+                try
+                {
+                    response = await SendAsync(
+                        config, HttpMethod.Get, next, ct, operation: ResilienceOperations.GitHubIssuesByStates, budget: budget);
+                }
+                catch (Exception ex) when (pagesRead > 0 && IsIncompleteList(ex, ct))
+                {
+                    throw IncompleteList(page, ex);
+                }
 
-                issues.Add(ParseIssue(repository, issue));
+                using (response)
+                {
+                    JsonDocument doc;
+                    try
+                    {
+                        using var stream = await response.Content.ReadAsStreamAsync(ct);
+                        doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                    }
+                    catch (Exception ex) when (pagesRead > 0 && IsIncompleteList(ex, ct))
+                    {
+                        throw IncompleteList(page, ex);
+                    }
+
+                    using (doc)
+                    {
+                        foreach (var issue in doc.RootElement.EnumerateArray())
+                        {
+                            if (issue.TryGetProperty("pull_request", out _))
+                                continue;
+
+                            issues.Add(ParseIssue(repository, issue));
+                        }
+                    }
+
+                    pagesRead++;
+                    var following = NextPage(response);
+                    if (following is not null && page >= MaxIssueListPages)
+                    {
+                        ListLimitNotice =
+                            $"GitHub issue list reached its limit of {MaxIssueListPages} pages. Later issues were not read, and issues that were not listed were not treated as gone.";
+                        next = null;
+                    }
+                    else
+                    {
+                        next = following;
+                    }
+                }
             }
         }
 
@@ -97,7 +140,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
     }
 
     /// <summary>
-    /// CARD-2879: 404 and 410 for one issue, or an answer from another place, mean that the issue is gone. That holds only
+    /// CARD-2879: 404, 410, or a 301 that was not followed, for one issue, or an answer from another place, mean that the issue is gone. That holds only
     /// while the repository itself answers, so one listing at the end confirms all of them, however many they are; it also
     /// tells a transferred issue from a renamed repository, which sends every address on under the same numbers. Any other
     /// failure, and a failing listing, fails the lookup as in <see cref="FetchByIdsAsync"/>. An issue of another repository
@@ -132,7 +175,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
                 else
                     elsewhere.Add((externalId, issue, home));
             }
-            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.MovedPermanently)
             {
                 gone.Add(new GoneIssue(
                     externalId, $"GitHub answers {(int)ex.StatusCode} for this issue (deleted, moved or not visible)"));
@@ -429,9 +472,68 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
             throw new TrackerRateLimitedException("GitHub limits the number of requests: 403 (Forbidden).");
         }
 
-        response.EnsureSuccessStatusCode();
+        try
+        {
+            response.EnsureSuccessStatusCode();
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+
         return response;
     }
+
+    /// <summary>CARD-2882: the <c>rel="next"</c> URL from a GitHub <c>Link</c> header, or null when this page is the last.</summary>
+    private static string? NextPage(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Link", out var values))
+            return null;
+
+        foreach (var value in values)
+        {
+            foreach (var part in value.Split(','))
+            {
+                var pieces = part.Split(';');
+                if (pieces.Length < 2 || !pieces.Skip(1).Any(IsNextRel))
+                    continue;
+
+                var url = pieces[0].Trim();
+                if (url.Length >= 2 && url[0] == '<' && url[^1] == '>')
+                    url = url[1..^1].Trim();
+                if (url.Length > 0)
+                    return url;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsNextRel(string piece)
+    {
+        var rel = piece.Trim();
+        return rel.Equals("rel=\"next\"", StringComparison.OrdinalIgnoreCase)
+            || rel.Equals("rel=next", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A failure after at least one page. The caller cancelling the run is not one.</summary>
+    private static bool IsIncompleteList(Exception ex, CancellationToken ct) =>
+        ex is JsonException or HttpRequestException
+        || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+
+    private static IssueListIncompleteException IncompleteList(int page, Exception ex) =>
+        new(
+            $"GitHub issue list stopped on page {page}: {ListStopReason(ex)}. This run is incomplete, so issues that were not listed were left as they are.",
+            ex);
+
+    private static string ListStopReason(Exception ex) => ex switch
+    {
+        TrackerRateLimitedException => "403 (rate limit)",
+        HttpRequestException { StatusCode: { } status } => ((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        OperationCanceledException => "the request timed out",
+        _ => "the page could not be read",
+    };
 
     /// <summary>
     /// CARD-2879: GitHub answers 403 for "too many requests" as well as for "you may not". The secondary limit can come
