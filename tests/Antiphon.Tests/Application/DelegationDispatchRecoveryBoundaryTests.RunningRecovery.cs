@@ -571,7 +571,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 Status: ListedStatus, ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
                 Pending: Pending, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: false,
                 TranscriptUnboundReason: "awaiting-input");
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -580,7 +580,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class OnceQueuedInsertFault(Exception? error = null) : DbCommandInterceptor
     {

@@ -244,7 +244,7 @@ public class PhoneHomeSessionRoutingTests
         }
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) => Empty();
         private static async IAsyncEnumerable<SessionRunnerEvent> Empty() { await Task.CompletedTask; yield break; }
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
 
@@ -256,7 +256,7 @@ public class PhoneHomeSessionRoutingTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class ForwardingDirectory(ISessionRunnerClient remote, Antiphon.Server.Domain.Entities.AgentSession session) : ISessionRunnerDirectory
     {

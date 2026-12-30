@@ -692,7 +692,7 @@ public sealed class TaskPlatformPlacementTests
                 await Task.CompletedTask;
                 yield break;
             }
-        
+
             public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
                 Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
             public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
@@ -701,6 +701,6 @@ public sealed class TaskPlatformPlacementTests
                 Task.FromResult<RunnerTranscriptRangePage?>(null);
             public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
                 Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+        }
     }
 }

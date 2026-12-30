@@ -632,7 +632,7 @@ public sealed class SeatOccupancySamplerPostgresTests
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
 
@@ -644,7 +644,7 @@ public sealed class SeatOccupancySamplerPostgresTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     /// <summary>Returns one inventory for every host. Budgets stay on the rig directory.</summary>
     internal sealed class FixedInventoryDirectory(ISessionRunnerClient local, RunnerInventory inventory)

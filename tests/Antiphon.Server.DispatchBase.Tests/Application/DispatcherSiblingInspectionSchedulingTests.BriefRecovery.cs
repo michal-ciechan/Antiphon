@@ -339,7 +339,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             return Task.FromResult(RunnerAbsenceEvidenceValidator.Validate(shape,
                 new RunnerAbsenceExpectation(id, generation, runnerStore, nonce), RunnerAbsenceAuthentication.Verified, now, now, now));
         }
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -348,5 +348,5 @@ public partial class DispatcherSiblingInspectionSchedulingTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 }

@@ -993,7 +993,7 @@ public class RunnerGrokAdapterReadyTests
         public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         { await Task.CompletedTask; yield break; }
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
 
@@ -1005,7 +1005,7 @@ public class RunnerGrokAdapterReadyTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class JumpClock : TimeProvider
     {

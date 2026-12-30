@@ -654,7 +654,7 @@ public class AgentSessionInterruptedLaunchResumeTests
             new(SessionId, Pid: 4242, StartedAt: DateTime.UtcNow.AddMinutes(-2),
                 Status: "Running", ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
                 GrokRulesReceipt: Receipt, AcceptedStartedAt: AcceptedStartedAt);
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
 
@@ -666,7 +666,7 @@ public class AgentSessionInterruptedLaunchResumeTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class NonAttachableAdapter : IAgentProtocolAdapter
     {
