@@ -1687,6 +1687,9 @@ namespace Antiphon.Server.Migrations
                         .HasDatabaseName("IX_AgentTasks_ReviewerAttempt")
                         .HasFilter("\"ReviewerRunId\" IS NOT NULL");
 
+                    b.HasIndex(new[] { "Id" }, "IX_AgentTasks_WithTaskReferences")
+                        .HasFilter("\"FollowUpOfTaskId\" IS NOT NULL OR \"RepairSourceTaskId\" IS NOT NULL OR \"ReviewSubjectTaskId\" IS NOT NULL\nOR \"VerificationSubjectTaskId\" IS NOT NULL OR \"WorktreeBaseTaskId\" IS NOT NULL\nOR \"RequestedWorktreeBaseTaskId\" IS NOT NULL OR \"WorktreeBasePreviewJson\" IS NOT NULL\nOR \"VerificationAdmissionJson\" IS NOT NULL");
+
                     b.ToTable("AgentTasks", (string)null);
                 });
 
@@ -2080,6 +2083,9 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("TaskId");
 
                     b.HasIndex("State", "NextAttemptAt", "Id");
+
+                    b.HasIndex(new[] { "TaskId" }, "IX_AgentTaskLandNotifications_WithSnapshot")
+                        .HasFilter("\"CompletionSnapshotJson\" IS NOT NULL");
 
                     b.ToTable("AgentTaskLandNotifications", (string)null);
                 });
