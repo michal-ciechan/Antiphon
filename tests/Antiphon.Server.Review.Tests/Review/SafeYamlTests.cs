@@ -31,6 +31,25 @@ public class SafeYamlTests
     }
 
     [Test]
+    [Arguments(101)]
+    [Arguments(128)]
+    public void C2860_Load_accepts_the_full_depth_budget(int depth)
+    {
+        var yaml = new string('[', depth) + new string(']', depth);
+        var node = SafeYaml.Load(yaml).Documents.Single().RootNode;
+        for (var i = 1; i < depth; i++)
+            node = ((YamlSequenceNode)node).Children.Single();
+        ((YamlSequenceNode)node).Children.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void C2860_Load_rejects_depth_129_with_the_alias_aware_guard()
+    {
+        var yaml = new string('[', 128) + "leaf" + new string(']', 128);
+        Should.Throw<YamlException>(() => SafeYaml.Load(yaml)).Message.ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void C2222_A_self_containing_alias_key_is_refused_before_load()
     {
         Should.Throw<YamlException>(() => SafeYaml.Check(SelfAliasKey)).Message.ShouldContain("contains itself");

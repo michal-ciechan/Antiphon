@@ -19,13 +19,25 @@ adds CP-29 to R-2. It reads the committed tree with one git call and checks the
 selector, count and digest against the embedded and on-disk manifest.
 Run the three rows serially in the repair group, sharing native build outputs.
 
+## Review repair
+
+CP-40 through CP-45 isolate the production reads on the replay before the fix.
+They must expose the library failure. The final class rows include the same cases
+and must pass. Count every collection and scalar, including the root and expanded
+aliases. Accept 101 and 128, reject 129 through Antiphon's validation path, and
+keep the last active workflow on a failed reload. Preserve stricter caller limits.
+
+For V-1 and V-3, exercise the actual AppHost resource model before and after
+alignment. Stop at host construction, before the supervisor or any listener starts.
+Check the resolved YamlDotNet assembly against the server pin. No desktop launch.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | Final | tests/Antiphon.GitInProcess.Tests | dependencies | `/*/*/(GitInProcessAssemblyTests*)\|(InProcessGitCommandsTests*)\|(LibGit2VsGitDifferentialTests*)\|(LibGit2VsGitJunctionTests*)\|(LibGit2VsGitWorkingTreeVerdictTests*)\|(LibGit2VsGitWorktreeListTests*)/*` | R-2 | All selected classes | 6 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-2 | Final | tests/Antiphon.Herdr.Tests | dependencies | `/*/*/FakeHerdrServerListenerTests/*` | V-2, R-1 | All selected classes | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-3 | Final | tests/Antiphon.HostCleanup.Tests | dependencies | `/*/*/HostCleanupCheckpointExtractionTests/*` | R-2 | All selected classes | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-3 | Final | tests/Antiphon.HostCleanup.Tests | dependencies | `/*/*/(HostCleanupCheckpointExtractionTests*)\|(HostCleanupCheckpointReceiptTests*)/*` | R-2 | All selected classes | 2 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-4 | Final | tests/Antiphon.MarkdownPdf.Tests | dependencies | `/*/*/FakeBrowserSolutionInvariantTests/*` | R-2 | All selected classes | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-5 | Final | tests/Antiphon.Messaging.Tests | dependencies | `/*/*/(EfInboxReceiptStoreTests*)\|(InboxConversationMigrationTests*)/*` | V-2, R-1, R-2 | All selected classes | 2 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-6 | Final | tests/Antiphon.Migrations.Tests | dependencies | `/*/*/(BaselineEquivalenceTests*)\|(DatabaseReleaseMigrationTests*)\|(HostLoadPendingEventsMigrationTests*)\|(LegacyMigrationChainTests*)\|(MigrationTargetModelTests*)\|(MigrationWindowGuardTests*)\|(WholeMigrationHistoryTests*)/*` | R-2 | All selected classes | 7 | 14 | TUNIT_DISABLE_JSON_REPORT=true |
@@ -45,13 +57,20 @@ Run the three rows serially in the repair group, sharing native build outputs.
 | CP-20 | Final | tests/Antiphon.Server.TrackerSync.Tests | dependencies | `/*/*/(IssueTrackerConfigParserTests*)\|(WorkflowDefinitionLoaderTests*)\|(WorkflowEngineParsingTests*)\|(WorkflowTrackerActivationTests*)/*` | V-2, R-1 | All selected classes | 4 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-21 | Final | tests/Antiphon.ServerStack.Tests | dependencies | `/*/*/ServerDockerInputsTests/*` | R-2 | All selected classes | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-22 | Final | tests/Antiphon.TestHarness.Tests | dependencies | `/*/*/TestTraceSummaryTests/*` | V-2, R-1 | All selected classes | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-23 | Final | tests/Antiphon.Tests | dependencies | `/*/*/(C1729LayeringGuardTests*)\|(HostCleanupCheckpointReceiptTests*)\|(MechanicalPcContractTests*)\|(NativeLinuxPolicyWitnessTests*)\|(ObservabilityCompositionTests*)\|(ServerGitProcessTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(TaskPlatformGuidanceTests*)\|(TestClassificationGuardTests*)\|(TestClassificationPolicyTests*)\|(TestDbFixtureLifecycleTests*)\|(TestLaneCategoryGuardTests*)/*` | V-2, R-1, R-2 | All selected classes | 13 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-23 | Final | tests/Antiphon.Tests | dependencies | `/*/*/(C1729LayeringGuardTests*)\|(MechanicalPcContractTests*)\|(NativeLinuxPolicyWitnessTests*)\|(ObservabilityCompositionTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(TaskPlatformGuidanceTests*)\|(TestClassificationGuardTests*)\|(TestClassificationPolicyTests*)\|(TestDbFixtureLifecycleTests*)\|(TestLaneCategoryGuardTests*)/*` | V-2, R-1, R-2 | All selected classes | 11 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-24 | Final | tests/Antiphon.Tests.Checkpoints | dependencies | `/*/*/(BuildLabelTests*)\|(CheckpointManifestTests*)\|(CheckpointReceiptSafetyTests*)/*` | V-2, R-1, R-2 | All selected classes | 3 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-25 | Final | tests/Antiphon.Tests.Checkpoints.Contracts | dependencies | `/*/*/(C1981LeaseTempDriverTests*)\|(CheckpointBoundedReaderTests*)\|(CheckpointColdBuildTests*)\|(CheckpointFixtureGitEnvironmentTests*)\|(CheckpointFixtureProcessTests*)\|(CheckpointLargeStampTests*)\|(CheckpointRecoveryFixtureTests*)\|(CheckpointRecoveryLinuxTests*)\|(CheckpointRepeatHostTests*)\|(CheckpointShadowCustodyTests*)\|(CheckpointSourceGitBoundsTests*)\|(CheckpointStatePublicationTests*)\|(CheckpointStepDeadlineProcessContractTests*)\|(CheckpointTempLifecycleTests*)\|(CheckpointTerminalReceiptTests*)\|(DetachedLauncherTests*)\|(HeldPipeProcessContractTests*)\|(RerunFilterHostTests*)\|(SafeDeleteProcessBoundaryTests*)\|(TempRootSweepAnchoredDeleteTests*)/*` | R-2 | All selected classes | 20 | 14 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-26 | Final | tests/Antiphon.Tests.Invariants | dependencies | `/*/*/(AdditiveMigrationRuleWitnessTests*)\|(AntiphonTestsProjectReferenceGuardTests*)\|(CheckpointToolProjectContractTests*)\|(CustomBuildOutputGuardTests*)\|(DotnetToolManifestContractTests*)\|(E2ECopyOwnedPtyHostAppHostContractTests*)\|(LandGraphAuditProjectInstanceTests*)\|(LinkedTestHelperClosureTests*)\|(PackageVersionPinContractTests*)\|(PlanCoverageBindingInvariantTests*)\|(RepositoryAnalyzerWiringGuardTests*)\|(StagedHelperGuardTests*)\|(TestProjectSolutionMembershipTests*)/*` | V-2, R-1, R-2 | All selected classes | 13 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-27 | Final | tests/Antiphon.Tests.Release | dependencies | `/*/*/(C2607ImpactReleaseTests*)\|(IncrementalSelectionSoundnessInvariantTests*)\|(LandGraphEvaluationTests*)\|(LandGraphLandRefreshTests*)\|(QualificationRestartTests*)\|(RcImpactSelectionTests*)\|(RcInputOwnersMapTests*)\|(RcManifestIntegrationTests*)\|(ReleaseImpactEvaluationTests*)\|(ReleaseImpactRuntimeTests*)\|(ReleasePublishTests*)/*` | R-2 | All selected classes | 11 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-28 | Final | tests/Antiphon.Tests.Scripts | dependencies | `/*/*/(CheckpointToolCommandTests*)\|(DerivedImpactIndexTests*)\|(ImpactedClassesCensusTests*)\|(ImpactedClassesSelectorTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyPolicyTests*)\|(NightlyPrerequisiteTests*)\|(ReleaseGateE2EEvidenceTests*)\|(ReleaseGatePlatformTests*)\|(ReleaseGatePolicyTests*)\|(RepoCommandsFileTests*)\|(TestSelectionCatalogTests*)/*` | V-2, R-1, R-2 | All selected classes | 12 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-29 | Repair | tests/Antiphon.Tests | graph | `/*/*/LandNonCodeSkipInvariantTests/*` | R-2 | LandNonCodeSkipInvariantTests | 1 | 3 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-30 | Final | tests/Antiphon.Server.Git.Tests | dependencies | `/*/*/ServerGitProcessTests/*` | R-2 | ServerGitProcessTests | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-40 | Red | tests/Antiphon.Server.Review.Tests | depth | `/*/*/(SafeYamlTests*)\|(ReviewSummaryLayoutTests*)/C2860_*` | V-2 | Depth boundary | 4 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-41 | Red | tests/Antiphon.Server.TrackerSync.Tests | depth | `/*/*/WorkflowDefinitionLoaderTests/C2860_*` | V-2 | Depth boundary | 3 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-42 | Red | tests/Antiphon.Server.TeamHome.Tests | depth | `/*/*/(ScreensUnitTests*)\|(FlowUnitTests*)/C2860_*` | V-2 | Depth boundary | 2 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-43 | Red | tests/Antiphon.Tests.Scripts | depth | `/*/*/RepoCommandsFileTests/C2860_*` | V-2 | Depth boundary | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-44 | Red | tests/Antiphon.Server.ReviewWeb.Tests | depth | `/*/*/ReviewEvalsTests/C2860_*` | V-2 | Depth boundary | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-45 | Red | tests/Antiphon.Tests.Checkpoints | depth | `/*/*/CheckpointManifestTests/C2860_*` | V-2 | Depth boundary | 1 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 
 ### Native Windows
 - tests/Antiphon.Tests.Checkpoints.Contracts `/*/*/(CheckpointFixtureGitEnvironmentTests*)|(CheckpointLargeStampTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryWindowsTests*)|(CheckpointRepeatHostTests*)|(CheckpointShadowCustodyTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointWindowsAnchoredDeleteTests*)|(CheckpointWindowsAnchoredPathDeleteWitnessTests*)|(RerunFilterHostTests*)|(TimeoutProcessContractTests*)/*`

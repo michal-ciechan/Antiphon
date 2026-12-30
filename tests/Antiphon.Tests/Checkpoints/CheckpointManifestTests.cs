@@ -8,6 +8,17 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointManifestTests : CheckpointTestBase
 {
     [Test]
+    public void C2860_Manifest_extensions_respect_the_yaml_budget()
+    {
+        static string Manifest(int depth) =>
+            $"schemaVersion: 1\nmetadata: {new string('[', depth - 1)}{new string(']', depth - 1)}";
+        var root = TempDir();
+        ManifestLoader.LoadYaml(Manifest(128), root, validate: false).SchemaVersion.ShouldBe(1);
+        Should.Throw<ManifestValidationException>(() => ManifestLoader.LoadYaml(Manifest(129), root, validate: false))
+            .Message.ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void parses_yaml_and_defaults()
     {
         var root = TempDir();

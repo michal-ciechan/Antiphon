@@ -19,6 +19,41 @@ namespace Antiphon.Tests.Application;
 [Category("Unit")]
 public class WorkflowDefinitionLoaderTests
 {
+    private static string WorkflowAtDepth(int depth) =>
+        $"---\nname: Deep\nmetadata: {new string('[', depth - 1)}{new string(']', depth - 1)}\n---\nPrompt";
+
+    [Test]
+    [Arguments(101)]
+    [Arguments(128)]
+    public void C2860_Workflow_allows_nested_metadata(int depth)
+    {
+        var parsed = WorkflowDefinitionLoader.Parse(WorkflowAtDepth(depth));
+        parsed.Name.ShouldBe("Deep");
+        parsed.PromptMarkdown.ShouldBe("Prompt");
+    }
+
+    [Test]
+    public async Task C2860_Reload_keeps_the_last_good_definition_after_depth_129()
+    {
+        var tables = new InMemoryBoardWorkflowTables();
+        var graph = NewGraph(NewTempRoot(), localRepositoryPath: null);
+        tables.Seed(graph.Project);
+        var file = new FakeWorkflowFileStore { Content = WorkflowAtDepth(128) };
+        var loader = new WorkflowDefinitionLoader(tables.Open(), file, new FakeFileSystemWatcher(),
+            new MockEventBus(), new WorkflowDefinitionVersionGate(), TimeProvider.System);
+
+        var good = (await loader.ReloadFromFileAsync(graph.Board.Id, CancellationToken.None)).ShouldNotBeNull();
+        good.Content.ShouldBe(file.Content);
+        file.Content = WorkflowAtDepth(129);
+        Should.Throw<ValidationException>(() => WorkflowDefinitionLoader.Parse(file.Content))
+            .Errors["yaml"].Single().ShouldContain("nests deeper than 128");
+
+        var retained = (await loader.ReloadFromFileAsync(graph.Board.Id, CancellationToken.None)).ShouldNotBeNull();
+        retained.DefinitionId.ShouldBe(good.DefinitionId);
+        retained.Content.ShouldBe(good.Content);
+        tables.DefinitionsOf(graph.Board.Id).ShouldHaveSingleItem().IsActive.ShouldBeTrue();
+    }
+
     [Test]
     public void Loader_parses_front_matter_and_body_separately()
     {

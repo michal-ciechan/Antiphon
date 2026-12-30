@@ -41,6 +41,28 @@ public class ReviewEvalsTests
         """;
 
     [Test]
+    public void C2860_Eval_validation_warns_for_deep_unknown_fields_within_the_yaml_budget()
+    {
+        static string Eval(int depth) => $"{Case}\nmetadata: {new string('[', depth - 1)}{new string(']', depth - 1)}";
+        var root = Directory.CreateTempSubdirectory("antiphon-evals-");
+        try
+        {
+            var suite = root.CreateSubdirectory("core");
+            File.WriteAllText(Path.Combine(suite.FullName, "good.yaml"), Eval(128));
+            File.WriteAllText(Path.Combine(suite.FullName, "bad.yaml"), Eval(129));
+            var cases = ReviewEvals.Validate(root.FullName, "core").Cases;
+            var good = cases.Single(c => c.Case == "good");
+            good.Errors.ShouldBeEmpty();
+            good.Warnings.ShouldContain(w => w.Field == "good.metadata");
+            cases.Single(c => c.Case == "bad").Errors.ShouldHaveSingleItem().Message.ShouldContain("nests deeper than 128");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public void Verify_expectations_distinguish_summary_only_from_dropped_and_missing_candidates()
     {
         var c = ReviewEvals.Parse("""
