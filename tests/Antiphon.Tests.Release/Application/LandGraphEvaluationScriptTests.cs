@@ -371,7 +371,7 @@ public sealed partial class LandGraphEvaluationTests
         update.ExitCode.ShouldBe(0, update.Text);
         var sdk = (await File.ReadAllLinesAsync(repo.Full(EvaluationFile)))[1];
 
-        var slow = await RunCheckWithFakeDotnetAsync(repo.Root, sdk, sleepSeconds: 30, budgetSeconds: 1);
+        var slow = await RunCheckHeldUntilSignalAsync(repo.Root, budgetSeconds: 1, shimSdk: sdk);
         slow.ExitCode.ShouldBe(1, slow.Text);
         slow.Lines.Count(line => line == "could not evaluate (time), graph not judged: evaluating Antiphon.sln exceeded 1 s").ShouldBe(1, slow.Text);
         slow.Text.ShouldNotContain("audit refused:", Case.Sensitive);
@@ -489,8 +489,7 @@ public sealed partial class LandGraphEvaluationTests
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before, update.Text);
             // The evaluator waits until this test signals. A fast machine cannot finish the
             // tiny graph inside the one-second budget. The command still has to exit 1 and leave no canary.
-            var sdk = (await File.ReadAllLinesAsync(Path.Combine(moved, EvaluationFile)))[1];
-            var check = await RunCheckHeldUntilSignalAsync(moved, sdk, budgetSeconds: 1);
+            var check = await RunCheckHeldUntilSignalAsync(moved, budgetSeconds: 1);
             check.ExitCode.ShouldBe(1, check.Text);
             check.Lines.Count(line => line == "could not evaluate (time), graph not judged: evaluating Antiphon.sln exceeded 1 s").ShouldBe(1, check.Text);
             check.Text.ShouldNotContain("audit refused:", Case.Sensitive);
@@ -585,9 +584,14 @@ public sealed partial class LandGraphEvaluationTests
     }
 
     // Hold only the evaluator launch. The audit must kill it when the budget expires.
-    private static async Task<ToolRun> RunCheckHeldUntilSignalAsync(string root, string sdk, int budgetSeconds)
+    private static async Task<ToolRun> RunCheckHeldUntilSignalAsync(string root, int budgetSeconds, string? shimSdk = null)
     {
         string[] arguments = ["--check", "--evaluation-budget-seconds", budgetSeconds.ToString(CultureInfo.InvariantCulture)];
+        // A dotnet host can resolve its own executable before searching PATH. Hold that launch too.
+        var environment = new Dictionary<string, string?>
+        {
+            ["DOTNET_STARTUP_HOOKS"] = TestHelperOutput.PathOf("Antiphon.CustodyTestChild"),
+        };
         if (OperatingSystem.IsWindows())
         {
             // ProcessStartInfo launches dotnet.exe directly, bypassing any dotnet.cmd on PATH.
@@ -595,30 +599,28 @@ public sealed partial class LandGraphEvaluationTests
             using var release = new EventWaitHandle(false, EventResetMode.ManualReset, name);
             try
             {
-                return await RunGraphScriptAsync(root, arguments, new Dictionary<string, string?>
-                {
-                    ["DOTNET_STARTUP_HOOKS"] = TestHelperOutput.PathOf("Antiphon.CustodyTestChild"),
-                    ["ANTIPHON_TEST_EVALUATOR_GATE"] = name,
-                }, timeoutSeconds: 120);
+                environment["ANTIPHON_TEST_EVALUATOR_GATE"] = name;
+                return await RunGraphScriptAsync(root, arguments, environment, timeoutSeconds: 120);
             }
             finally { release.Set(); }
         }
 
         using var hold = ShellHold.Create();
-        if (sdk.Contains('\'') || sdk.Contains('\n') || sdk.Contains('\r'))
+        environment["ANTIPHON_TEST_EVALUATOR_GATE"] = hold.Path;
+        if (shimSdk is null) return await RunGraphScriptAsync(root, arguments, environment, timeoutSeconds: 120);
+        if (shimSdk.Contains('\'') || shimSdk.Contains('\n') || shimSdk.Contains('\r'))
             throw new InvalidOperationException("recorded SDK cannot be embedded in the dotnet shim");
         var shimDir = Path.Combine(Path.GetTempPath(), "c1483-dotnet-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(shimDir);
         var shim = Path.Combine(shimDir, "dotnet");
-        var shimBody = UnixHeldDotnetShim(sdk, hold);
+        var shimBody = UnixHeldDotnetShim(shimSdk, hold);
         shimBody.ShouldNotContain("approved", Case.Sensitive);
         await File.WriteAllTextAsync(shim, shimBody);
         File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
-            var path = shimDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
-            return await RunGraphScriptAsync(root, arguments,
-                new Dictionary<string, string?> { ["PATH"] = path }, timeoutSeconds: 120);
+            environment["PATH"] = shimDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+            return await RunGraphScriptAsync(root, arguments, environment, timeoutSeconds: 60);
         }
         finally
         {
@@ -661,68 +663,6 @@ public sealed partial class LandGraphEvaluationTests
         real=$(real_dotnet) || { printf 'real dotnet missing\n'; exit 127; }
         exec "$real" "$@"
         """.Replace("SDK_VERSION", sdk, StringComparison.Ordinal).Replace("READ_COMMAND", hold.ReadCommand, StringComparison.Ordinal);
-
-    private static async Task<ToolRun> RunCheckWithFakeDotnetAsync(string root, string sdk, int sleepSeconds, int budgetSeconds)
-    {
-        var shimDir = Path.Combine(Path.GetTempPath(), "c1483-dotnet-" + Guid.NewGuid().ToString("N")[..12]);
-        Directory.CreateDirectory(shimDir);
-        var shim = Path.Combine(shimDir, "dotnet");
-        // The command hosts the audit as `dotnet <dll> audit` (the pre-check runs inside it). That launch is not the
-        // evaluator (and this process starts it from its own PATH); the tool's own children get the shim first. Forward an
-        // audit launch to the real dotnet and keep every other invocation slow.
-        var sleep = sleepSeconds.ToString(CultureInfo.InvariantCulture);
-        var shimBody = """
-            #!/bin/sh
-            if [ "$1" = "--version" ]; then
-              printf '%s\n' "SDK_VERSION"
-              exit 0
-            fi
-            for arg in "$@"; do
-              if [ "$arg" = "audit" ]; then
-                selfdir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-                rest=$PATH
-                real=
-                while [ -n "$rest" ]; do
-                  dir=${rest%%:*}
-                  case $rest in
-                    *:*) rest=${rest#*:} ;;
-                    *) rest= ;;
-                  esac
-                  if [ "$dir" = "$selfdir" ]; then
-                    continue
-                  fi
-                  if [ -x "$dir/dotnet" ] && [ ! -d "$dir/dotnet" ]; then
-                    real=$dir/dotnet
-                    break
-                  fi
-                done
-                if [ -z "$real" ]; then
-                  printf 'real dotnet missing\n'
-                  exit 127
-                fi
-                exec "$real" "$@"
-              fi
-            done
-            if [ "SLEEP_SECONDS" != "0" ]; then
-              sleep SLEEP_SECONDS
-            fi
-            printf 'refused\n'
-            exit 1
-            """.Replace("SDK_VERSION", sdk, StringComparison.Ordinal).Replace("SLEEP_SECONDS", sleep, StringComparison.Ordinal);
-        shimBody.ShouldNotContain("approved", Case.Sensitive);
-        await File.WriteAllTextAsync(shim, shimBody);
-        File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        try
-        {
-            var path = shimDir + ":" + Environment.GetEnvironmentVariable("PATH");
-            return await RunGraphScriptAsync(root, ["--check", "--evaluation-budget-seconds", budgetSeconds.ToString(CultureInfo.InvariantCulture)],
-                new Dictionary<string, string?> { ["PATH"] = path }, timeoutSeconds: 60);
-        }
-        finally
-        {
-            if (Directory.Exists(shimDir)) Directory.Delete(shimDir, recursive: true);
-        }
-    }
 
     [Test]
     [Arguments("10.0.300", null)]

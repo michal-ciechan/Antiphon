@@ -14,3 +14,4 @@ These single-method variants remain pending for SourceLanding Mutation on a boun
 | PC-8a | Accept every completed wait without checking its duration. | `/*/*/LandGraphEvaluationTests/C2897_LateTimerCannotApproveOverduePass` | The late second pass gets approval. |
 | PC-8b | Require completion strictly before the budget. | `/*/*/LandGraphEvaluationTests/PerPassClocksApproveWhenEachPassUsesItsWholeBudget` | Exact boundary completion fails. |
 | PC-9a | Skip deleting the admitted directory in LandGraphCanaryRemoval.Remove. | `/*/*/LandGraphEvaluationTests/KillDuringPass2LeavesParentListingUnchanged` | The killed evaluator's published copy remains. |
+| PC-10a | Relay the killed evaluator's partial output with the gate timeout line. | `/*/*/LandGraphEvaluationTests/C2897_SupervisorTimeoutDiscardsLateApproval` | The verdict includes an approval from a late child. |
