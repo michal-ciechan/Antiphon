@@ -37,6 +37,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
     private readonly ILogger<WorktreeManager> _logger;
     private readonly ICardFileBoardLookup? _cardFiles;
     internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
+    // Worktree metadata can use a frozen clock. Git must still time out against wall time.
+    internal TimeProvider GitDeadlineClock { get; init; } = TimeProvider.System;
 
     public WorktreeManager(
         IOptions<GitSettings> settings,
@@ -1491,7 +1493,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
             return new GitCommandResult(answered.ExitCode, answered.Output, "");
         }
         var budget = TimeoutFor(arguments);
-        using var deadline = new CancellationTokenSource(budget, _timeProvider);
+        using var deadline = new CancellationTokenSource(budget, GitDeadlineClock);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
 
         var psi = new ProcessStartInfo

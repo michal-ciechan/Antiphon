@@ -34,8 +34,9 @@ public partial class WorktreeManagerFilterChildTests
         var clock = new FakeTimeProvider();
         var settings = Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot });
         var addStarted = new TaskCompletionSource<Process>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var manager = new WorktreeManager(settings, clock, NullLogger<WorktreeManager>.Instance)
+        var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance)
         {
+            GitDeadlineClock = clock,
             StartProcess = start =>
             {
                 var process = Process.Start(start);
