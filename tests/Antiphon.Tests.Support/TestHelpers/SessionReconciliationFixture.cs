@@ -152,10 +152,15 @@ internal static class SessionReconciliationFixture
             return Task.FromResult<RunnerCapabilitiesDto?>(Capabilities(_features));
         }
 
+        /// <summary>Thrown from <see cref="KillGenerationAsync"/> after the call is recorded. A deadline is an <see cref="OperationCanceledException"/>.</summary>
+        public Func<Guid, Exception?>? KillFault { get; set; }
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(
             Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             KillGenerationCalls.Add((sessionId, expectedAcceptedStartedAt));
+            if (KillFault?.Invoke(sessionId) is { } fault)
+                throw fault;
             if (KillGenerationResult is { } forced)
                 return Task.FromResult(forced);
 
