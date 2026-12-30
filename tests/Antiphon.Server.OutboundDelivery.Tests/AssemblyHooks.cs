@@ -16,10 +16,10 @@ internal static partial class AssemblyHooks
     public static Task InitializeAsync(AssemblyHookContext context)
     {
         // Check each limiter in the assembly that owns it.
-        RequireLimiter<ProcessSpawnLimit>(typeof(ChannelOutboundComposedTransportTests), typeof(ChannelOutboundDeadlineTests), typeof(ChannelOutboundDeliveryTests),
-            typeof(ChannelOutboundProbeModelTests), typeof(ChannelOutboundRecoveryTests), typeof(ChannelOutboundUnifiedCrashTests),
-            typeof(ChannelOutboundUnifiedPathTests), typeof(ChannelOutboundUnifiedTransportTests),
-            typeof(ReviewGateAskIdentityDeliveryTests));
+        RequireLimiter<ProcessSpawnLimit>(typeof(AlertRoutingTests), typeof(ChannelOutboundComposedTransportTests), typeof(ChannelOutboundDeadlineTests),
+            typeof(ChannelOutboundDeliveryTests), typeof(ChannelOutboundProbeModelTests), typeof(ChannelOutboundRecoveryTests),
+            typeof(ChannelOutboundUnifiedCrashTests), typeof(ChannelOutboundUnifiedPathTests),
+            typeof(ChannelOutboundUnifiedTransportTests), typeof(ReviewGateAskIdentityDeliveryTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel);
     }
 
