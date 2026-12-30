@@ -62,7 +62,7 @@ public sealed class SessionReconciliationExitEvidenceTests
     }
 
     [Test]
-    public async Task C2883_Secondary_probe_deadline_leaves_the_next_failed_session_for_another_scan()
+    public async Task C2890_One_buffer_deadline_probes_the_next_failed_session_in_the_same_pass()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = Db(schema);
@@ -70,16 +70,30 @@ public sealed class SessionReconciliationExitEvidenceTests
         db.AddRange(rows);
         await db.SaveChangesAsync();
         var calls = 0;
+        Guid? hung = null;
         var runner = new SessionReconciliationFixture.FakeRunnerClient
         {
             Sessions = rows.Select(s => Exited(s.Id, null, null, null, Generation) with { Status = "Running" }).ToList(),
-            OnProbe = (_, _) => ++calls == 1 ? throw new OperationCanceledException() : Task.CompletedTask,
+            OnProbe = (id, _) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    hung = id;
+                    throw new OperationCanceledException();
+                }
+
+                return Task.CompletedTask;
+            },
         };
         var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
 
-        (await service.ScanAsync(default)).ShouldBe(0);
-        calls.ShouldBe(1);
-        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Failed)).ShouldBe(2);
+        (await service.ScanAsync(default)).ShouldBe(1);
+        calls.ShouldBe(2);
+        hung.ShouldNotBeNull();
+        var saved = await db.AgentSessions.AsNoTracking().ToListAsync();
+        saved.Single(s => s.Id == hung).Status.ShouldBe(SessionStatus.Failed);
+        saved.Single(s => s.Id != hung).Status.ShouldBe(SessionStatus.Running);
     }
 
     [Test]
@@ -130,6 +144,80 @@ public sealed class SessionReconciliationExitEvidenceTests
         runner.GetOverride = null;
         (await service.ScanAsync(default)).ShouldBe(2, "the next pass can ask this runner again");
     }
+
+    /// <summary>
+    /// One session answers 500, or its buffer read or kill hangs, on every pass. The other three must still be asked.
+    /// Before the miss is recorded, the same first session ends every pass and the others stay at zero.
+    /// </summary>
+    [Test]
+    [Arguments("get")]
+    [Arguments("buffer")]
+    [Arguments("kill")]
+    public async Task C2890_One_session_fault_still_reaches_the_other_three_in_ten_passes(string fault)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var bad = Id(1);
+        var others = new[] { Id(2), Id(3), Id(4) };
+        var status = fault switch
+        {
+            "buffer" => SessionStatus.Failed,
+            "kill" => SessionStatus.Stopped,
+            _ => SessionStatus.Running,
+        };
+        var rows = new[] { bad }.Concat(others).Select(id =>
+        {
+            var row = status == SessionStatus.Running ? LiveSession() : Session(id, status);
+            row.Id = id;
+            return row;
+        }).ToArray();
+        db.AddRange(rows);
+        await db.SaveChangesAsync();
+
+        var seen = new List<Guid>();
+        var runner = new SessionReconciliationFixture.FakeRunnerClient();
+        if (fault == "get")
+        {
+            runner.GetOverride = id =>
+            {
+                seen.Add(id);
+                if (id == bad)
+                    throw new HttpRequestException("runner 500", null, System.Net.HttpStatusCode.InternalServerError);
+                throw new KeyNotFoundException();
+            };
+        }
+        else
+        {
+            runner.Sessions = rows.Select(r => Exited(r.Id, null, null, null, Generation) with { Status = "Running" }).ToList();
+            if (fault == "buffer")
+            {
+                runner.OnProbe = (id, _) =>
+                {
+                    seen.Add(id);
+                    if (id == bad)
+                        throw new OperationCanceledException("deadline");
+                    return Task.CompletedTask;
+                };
+            }
+            else
+            {
+                runner.KillFault = id =>
+                {
+                    seen.Add(id);
+                    return id == bad ? new OperationCanceledException("deadline") : null;
+                };
+            }
+        }
+
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+        for (var pass = 0; pass < 10; pass++)
+            await service.ScanAsync(default);
+
+        var reached = others.Count(id => seen.Contains(id));
+        reached.ShouldBe(3, $"{fault}: {reached} of 3 others in 10 passes");
+    }
+
+    private static Guid Id(int n) => Guid.Parse($"00000000-0000-0000-0000-00000000000{n}");
 
     [Test]
     public async Task C2868_Stall_and_reconciliation_can_lock_the_same_live_and_ended_sessions()
