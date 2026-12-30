@@ -14,3 +14,4 @@ Base `78cface3b582e1ac51b5928e41a4357b2c01faa2`. The repository mutation lease m
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---|---|---|---|
 | CP-1 | red | tests/Antiphon.Server.LandProtocol.Tests | verifier-red | `/*/*/AgentTaskLandVerifierTests/Already_exited_build_child_keeps_its_result_and_releases_the_fence*` | V-1 | 2 assertions fail at the pre-fix verifier | 2 | 12 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-2 | red | tests/Antiphon.Server.Git.Tests | worktree-base | `/*/*/WorktreeManagerFilterChildTests/Finished_git_root_joins_its_pipe_holder_on_cancel_or_timeout*` | V-2 V-3 | Linux already joins the marked holder. Windows must keep the fence if the holder survives. | 2 | 8 | true | TUNIT_DISABLE_JSON_REPORT=true |
