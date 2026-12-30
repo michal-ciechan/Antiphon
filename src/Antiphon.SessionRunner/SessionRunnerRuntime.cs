@@ -148,9 +148,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// CARD-2791: how long a custody read waits for the session's host. Longer than one request to a host
     /// (30 s) and shorter than the server waits for the answer (60 s). It does not cover the helper that ends
     /// what a dead host left, which has 45 s of its own, so that answer can come too late for the server.
-    /// Only a test changes it.
     /// </summary>
-    internal TimeSpan CustodyReadLimit { get; set; } = TimeSpan.FromSeconds(40);
+    private static readonly TimeSpan CustodyReadLimit = TimeSpan.FromSeconds(40);
 
     // Most commands hold a session's gate for less. An older server asks for a decision when a compaction
     // stop is refused, so a refusal must mean a session that is really stuck.
@@ -606,8 +605,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     : _custody.Value.ReleaseDeadHost(binding));
             }
             _sessions.TryGetValue(binding.Generation.SessionId, out var session);
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, session?.HostWaits ?? CancellationToken.None);
-            wait.CancelAfter(CustodyReadLimit);
+            using var deadline = new CancellationTokenSource(CustodyReadLimit, _labelClock);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, session?.HostWaits ?? CancellationToken.None, deadline.Token);
             try
             {
                 if (session?.VerificationBinding == binding)
