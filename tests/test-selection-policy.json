@@ -2099,6 +2099,7 @@
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824WorkspaceSlotServerTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C2549TerminalLeaseReleaseTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/Card1619ExitConsumerTests.cs",
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/Application/C1677TempSweepServerTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs",
         "tests/Antiphon.Tests.Tui/Application/UnixDelegateLaunchArgvTests.cs"

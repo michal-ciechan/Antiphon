@@ -35,8 +35,6 @@ Antiphon.Tests.Application.ContinuationSettlementTests
 
 # CARD-1061: native NTFS junction lifecycle and bounded child process/pipe cleanup.
 Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests
-# CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
-Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
 
 # CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
 Antiphon.Tests.Application.BlockedReplyReportRetentionTests

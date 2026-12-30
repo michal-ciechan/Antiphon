@@ -319,7 +319,7 @@
         "server/Application/Services/DelegationWorkspaceResolver.cs",
         "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
         "tests/Antiphon.Tests.Support/TestHelpers/FakeRepoToplevel.cs",
-        "tests/Antiphon.Tests/Application/RepoToplevelFidelityTests.cs"
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/Application/RepoToplevelFidelityTests.cs"
       ],
       "classes": [
         "RepoToplevelFidelityTests"

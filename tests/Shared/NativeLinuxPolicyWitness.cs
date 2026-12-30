@@ -127,7 +127,9 @@ public static class NativeLinuxPolicyWitness
     // Record count, order and every other field are unchanged.
     // Smaller builds group 5b moves the two Linux records of WorktreeNoFollowDeleteTests from suite antiphon to suite server-git with
     // their class. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "105617baa3d02d257553bb2a2f75d274b8984abc1735a4ed652edb6671f61f6f";
+    // Smaller builds group 5b moves the GitWorkspaceRepositoryProbeTests record (Linux) from suite antiphon to suite
+    // server-worktree-cleanup with its class. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "d7ffe094ce6b8e6f780a3036c295237b15345214530d0b379e94af1bdbb2f70d";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -211,6 +213,7 @@ public static class NativeLinuxPolicyWitness
         "server-task-commits",
         "server-phonehome",
         "server-runner-settlement",
+        "server-worktree-cleanup",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -231,6 +234,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Server.TaskCommits.Tests" => "server-task-commits",
         "Antiphon.Server.PhoneHome.Tests" => "server-phonehome",
         "Antiphon.Server.RunnerSettlement.Tests" => "server-runner-settlement",
+        "Antiphon.Server.WorktreeCleanup.Tests" => "server-worktree-cleanup",
         _ => null,
     };
 

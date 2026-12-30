@@ -1096,7 +1096,7 @@
           "until": "2027-02-22"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-worktree-cleanup",
           "class": "GitWorkspaceRepositoryProbeTests",
           "methods": [
             "C2137_Refresh_through_a_Windows_case_alias_clears_the_original_key"
@@ -1675,7 +1675,7 @@
           "until": "2027-03-29"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-worktree-cleanup",
           "class": "C1677TempSweepServerTests",
           "methods": [
             "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",

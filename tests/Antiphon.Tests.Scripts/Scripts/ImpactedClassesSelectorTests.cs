@@ -1760,7 +1760,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.PhoneHome.Tests",
-            "tests/Antiphon.Server.RunnerSettlement.Tests", "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.RunnerSettlement.Tests", "tests/Antiphon.Server.TaskCommits.Tests",
+            "tests/Antiphon.Server.WorktreeCleanup.Tests", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
     }

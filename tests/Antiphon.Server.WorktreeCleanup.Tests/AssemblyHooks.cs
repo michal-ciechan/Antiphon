@@ -17,10 +17,10 @@ internal static partial class AssemblyHooks
     {
         // Check each limiter in the assembly that owns it.
         RequireLimiter<ProcessSpawnLimit>(typeof(C1818RepositoryMaintenanceStatusTests), typeof(C2696BuildOutputPruneNativeTests), typeof(CardWorktreeMirrorCleanupTests),
-            typeof(RepositoryChildAdmissionTests), typeof(RepositoryChildRecoveryTests), typeof(RepositoryGitMaintenanceTests),
-            typeof(RepositoryMutationLeaseTests), typeof(WorkerModeTests), typeof(WorktreeResidueRecoveryTests));
+            typeof(GitWorkspaceRepositoryProbeTests), typeof(RepositoryChildAdmissionTests), typeof(RepositoryChildRecoveryTests), typeof(RepositoryGitMaintenanceTests),
+            typeof(RepositoryMutationLeaseTests), typeof(ScratchCheckoutTests), typeof(WorkerModeTests), typeof(WorktreeResidueRecoveryTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(C0824PublishedBranchDeletionTests), typeof(C2696BuildOutputPruneTests), typeof(CardDoneWorktreeCleanupTests),
-            typeof(CompletedCardWorktreeRemovalTests), typeof(RepositoryChildJournalInspectorTests), typeof(RepositoryMaintenanceTests),
+            typeof(CardWorktreeCleanupRecoveryTests), typeof(CompletedCardWorktreeRemovalTests), typeof(RepoToplevelFidelityTests), typeof(RepositoryChildJournalInspectorTests), typeof(RepositoryMaintenanceTests),
             typeof(RepositoryMutationLeaseOwnerTests), typeof(SettledWorktreeRemovalTests), typeof(TaskWorktreeRetirementTests),
             typeof(WorktreeGuardedCleanupTests), typeof(WorktreeLandingCleanupRetryTests), typeof(WorktreeRemovalAuthorityTests),
             typeof(WorktreeResiduePublicationLaneTests), typeof(WorktreeResidueSweepTests));

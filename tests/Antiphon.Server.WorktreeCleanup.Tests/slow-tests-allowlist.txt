@@ -10,3 +10,5 @@ Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests
 Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests
 # CARD-0443: isolated PostgreSQL journal commits/reloads; measured 36.7-38.5s including shared cold setup.
 Antiphon.Tests.Application.WorktreeCleanupJournalTests
+# CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
+Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
