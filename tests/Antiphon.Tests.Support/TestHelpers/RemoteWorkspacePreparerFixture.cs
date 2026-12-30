@@ -1,5 +1,6 @@
 using Antiphon.Server.Composition;
 using System.Data.Common;
+using System.Reflection;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -104,12 +105,13 @@ internal static class RemoteWorkspacePreparerFixture
         /// <summary>
         /// Moves the shared fake clock. The runner's lease is on the same clock, so the heartbeat
         /// is renewed with it: this test is about the mirror budget, not lease expiry.
+        /// A request timer is armed after its frame is written. Moving the clock first leaves that
+        /// timer waiting out a budget that never arrives. Nothing in flight, or a timeout this
+        /// move cannot reach, advances at once.
         /// </summary>
         public async Task AdvanceAsync(TimeSpan by)
         {
-            // The request's budget timer is armed right after its frame is written; let the server
-            // reach it before moving the clock (as PhoneHomeConnectionTests does).
-            await Task.Delay(100);
+            await WaitUntilAdvanceCanFireInFlightAsync(by);
             Clock.Advance(by);
             Live.NoteHeartbeat(Clock.GetUtcNow());
             if (_recovered)
@@ -117,15 +119,102 @@ internal static class RemoteWorkspacePreparerFixture
         }
 
         /// <summary>
-        /// Waits for the request. The default budget follows an awaited tick. A caller that has not
-        /// awaited its tick passes the tick and its bound: the wait then covers the whole tick, which
-        /// on a cold process under load took up to 6.8 s before the first request (Debug c4b4ad81).
+        /// Polls until every in-flight request whose timeout this advance would spend has its
+        /// timer armed, or until those requests finish. An auto-reply drops <see cref="PhoneHomeLiveConnection.InFlight"/>
+        /// and cancels the timer, which ends the wait.
+        /// </summary>
+        private async Task WaitUntilAdvanceCanFireInFlightAsync(TimeSpan by)
+        {
+            while (Live.InFlight > 0)
+            {
+                var budgets = InFlightBudgets();
+                if (budgets.Count == 0)
+                {
+                    await Task.Delay(5);
+                    continue;
+                }
+
+                var firing = new Dictionary<long, int>();
+                foreach (var budget in budgets)
+                {
+                    if (budget > by)
+                        continue;
+                    firing[budget.Ticks] = firing.GetValueOrDefault(budget.Ticks) + 1;
+                }
+
+                if (firing.Count == 0 || FiringTimersArmed(firing))
+                    return;
+
+                await Task.Delay(5);
+            }
+        }
+
+        private List<TimeSpan> InFlightBudgets()
+        {
+            var dictionary = WaitersField.GetValue(Live)
+                ?? throw new InvalidOperationException("PhoneHomeLiveConnection waiters are missing.");
+            var values = (System.Collections.IEnumerable)dictionary.GetType().GetProperty("Values")!.GetValue(dictionary)!;
+            var budgets = new List<TimeSpan>();
+            foreach (var value in values)
+            {
+                var operation = (PhoneHomeOperation)value!.GetType().GetProperty("Operation")!.GetValue(value)!;
+                budgets.Add(PhoneHomeLiveConnection.RequestTimeoutFor(operation));
+            }
+
+            return budgets;
+        }
+
+        private bool FiringTimersArmed(Dictionary<long, int> firing)
+        {
+            var waiters = (System.Collections.IEnumerable)FakeWaitersField.GetValue(Clock)!;
+            lock (waiters)
+            {
+                var now = ((DateTimeOffset)FakeNowField.GetValue(Clock)!).Ticks;
+                var seen = new Dictionary<long, int>();
+                foreach (var waiter in waiters)
+                {
+                    var wake = (long)waiter.GetType().GetProperty("WakeupTime")!.GetValue(waiter)!;
+                    var remaining = wake - now;
+                    foreach (var budget in firing.Keys)
+                    {
+                        if (remaining >= budget - TimeSpan.FromSeconds(2).Ticks
+                            && remaining <= budget + TimeSpan.FromSeconds(2).Ticks)
+                            seen[budget] = seen.GetValueOrDefault(budget) + 1;
+                    }
+                }
+
+                foreach (var (budget, needed) in firing)
+                {
+                    if (seen.GetValueOrDefault(budget) < needed)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static readonly FieldInfo WaitersField =
+            typeof(PhoneHomeLiveConnection).GetField("_waiters", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("PhoneHomeLiveConnection no longer exposes _waiters.");
+
+        private static readonly FieldInfo FakeWaitersField =
+            typeof(FakeTimeProvider).GetField("Waiters", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("FakeTimeProvider no longer exposes Waiters.");
+
+        private static readonly FieldInfo FakeNowField =
+            typeof(FakeTimeProvider).GetField("_now", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("FakeTimeProvider no longer exposes its clock.");
+
+        /// <summary>
+        /// Waits until the request frame is there. A caller that has not awaited its tick passes the
+        /// tick so a missing frame can name it. On a cold process under load the first request took
+        /// up to 6.8 s (Debug c4b4ad81); the wait is the frame, not a clock.
         /// </summary>
         public async Task<PhoneHomeFrame> WaitForRequestsAsync(PhoneHomeOperation operation, int count,
             TimeSpan? within = null, Task? tick = null)
         {
             var started = DateTime.UtcNow;
-            var deadline = started + (within ?? TimeSpan.FromSeconds(10));
+            var deadline = within is { } bound ? started + bound : DateTime.MaxValue;
             while (DateTime.UtcNow < deadline)
             {
                 if (Peer.RequestCount(operation) >= count)
