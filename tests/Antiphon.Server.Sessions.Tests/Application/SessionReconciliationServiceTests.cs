@@ -389,7 +389,7 @@ public class SessionReconciliationServiceTests
         finally
         {
             await using var db = CreateContext();
-            await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync([taskId]);
             await db.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
             await CleanupAsync(marker);
         }
@@ -2681,7 +2681,7 @@ public class SessionReconciliationServiceTests
     private static async Task DeleteTaskAsync(Guid taskId)
     {
         await using var db = CreateContext();
-        await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync([taskId]);
         await db.SessionQueuedMessages.Where(m => m.ExecutionTaskId == taskId || m.SourceTaskId == taskId)
             .ExecuteDeleteAsync();
         await db.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();

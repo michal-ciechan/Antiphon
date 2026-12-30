@@ -2359,7 +2359,7 @@ public class AgentTaskServiceIntegrationTests
     {
         var taskIds = ids.Where(id => id != Guid.Empty).Distinct().ToArray();
         await using var db = CreateContext();
-        await db.AgentTaskEvents.Where(e => taskIds.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync(taskIds);
         await db.SessionQueuedMessages.Where(m => m.SourceTaskId != null && taskIds.Contains(m.SourceTaskId.Value))
             .ExecuteDeleteAsync();
         await db.AgentTasks.Where(t => taskIds.Contains(t.Id)).ExecuteDeleteAsync();

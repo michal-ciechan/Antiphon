@@ -45,7 +45,7 @@ public class GrokSignInRuntimeTests
     // slowest row in run 28bbb58e chunk all-group-80 (n=1, loaded desktop,
     // not a p95). The method timeout is above those sequential caps so each
     // cap can report before TUnit cancels, and under the 190s run-28bbb58e
-    // bound. This class is two tests on ProcessSpawnLimit (limit 1).
+    // bound. This class runs on ProcessSpawnLimit (limit 1).
     private static readonly TimeSpan SignInWallCap = TimeSpan.FromSeconds(64);
     private static readonly TimeSpan FailedPollWallCap = TimeSpan.FromSeconds(90);
 
@@ -61,7 +61,6 @@ public class GrokSignInRuntimeTests
         using var grokHome = new TempDir("antiphon-signin-home");
         var inputLog = Path.Combine(grokHome.Path, "signin-input.log");
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var harness = BuildHarness(workspace.Path, grokHome.Path, inputLog, clock);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var parentSessionId = Guid.NewGuid();
@@ -102,9 +101,12 @@ public class GrokSignInRuntimeTests
             await db.SaveChangesAsync();
         }
 
-        Guid sessionId;
+        Harness? harness = null;
+        Exception? bodyError = null;
         try
         {
+            harness = BuildHarness(workspace.Path, grokHome.Path, inputLog, clock);
+            Guid sessionId;
             using (var scope = harness.Provider.CreateScope())
             {
                 var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
@@ -149,10 +151,13 @@ public class GrokSignInRuntimeTests
                 typed.ShouldBeEmpty("the brief must never be typed into the sign-in screen");
             }
 
-            (await CreateContext().AgentIncidents.CountAsync(i =>
-                i.Kind == AgentIncidentKind.ProviderSignInRequired
-                && i.FailureReason == GrokSignInIncident.EpisodeKey(grokHome.Path)))
-                .ShouldBe(1);
+            await using (var incidents = CreateContext())
+            {
+                (await incidents.AgentIncidents.CountAsync(i =>
+                    i.Kind == AgentIncidentKind.ProviderSignInRequired
+                    && i.FailureReason == GrokSignInIncident.EpisodeKey(grokHome.Path)))
+                    .ShouldBe(1);
+            }
 
             // Gate 2 forgets the grace stamp while the runner still lists the session
             // Running, so one advance after that listing is not a wait for Failed.
@@ -205,22 +210,32 @@ public class GrokSignInRuntimeTests
                 .ToListAsync();
             notes.ShouldContain(b => b.Contains("grok login"));
         }
+        catch (Exception error)
+        {
+            bodyError = error;
+            throw;
+        }
         finally
         {
-            await using var cleanup = CreateContext();
-            await cleanup.SessionQueuedMessages.Where(m => m.AgentSessionId == parentSessionId)
-                .ExecuteDeleteAsync();
-            await DeleteEventsAsync(cleanup, taskId);
-            await cleanup.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
-            await cleanup.AgentIncidents.Where(i =>
-                i.Kind == AgentIncidentKind.ProviderSignInRequired
-                && i.FailureReason == GrokSignInIncident.EpisodeKey(grokHome.Path))
-                .ExecuteDeleteAsync();
+            try
+            {
+                if (harness is not null) await harness.DisposeAsync();
+                await using var cleanup = CreateContext();
+                await cleanup.SessionQueuedMessages.Where(m => m.AgentSessionId == parentSessionId)
+                    .ExecuteDeleteAsync();
+                await cleanup.DeleteTaskEventsAsync([taskId]);
+                await cleanup.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
+                await cleanup.AgentIncidents.Where(i =>
+                    i.Kind == AgentIncidentKind.ProviderSignInRequired
+                    && i.FailureReason == GrokSignInIncident.EpisodeKey(grokHome.Path))
+                    .ExecuteDeleteAsync();
+            }
+            catch (Exception cleanupError) when (bodyError is not null)
+            {
+                throw new AggregateException("Grok sign-in and cleanup both failed.", bodyError, cleanupError);
+            }
         }
     }
-
-    private static Task DeleteEventsAsync(AppDbContext db, Guid taskId) =>
-        db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
 
     [Test]
     public async Task Cleanup_removes_the_completion_notification_only_for_the_owned_event()
@@ -237,13 +252,13 @@ public class GrokSignInRuntimeTests
             db.AgentTaskEvents.Add(new AgentTaskEvent { Id = source, AgentTaskId = id, Type = AgentTaskEventType.Failed, At = now });
             db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
             {
-                Id = Guid.NewGuid(), TaskId = id, SourceEventId = source, Kind = LandNotificationKind.TaskCompletion,
+                Id = Guid.NewGuid(), TaskId = id, SourceEventId = source, Kind = LandNotificationKind.DeliveryFailure,
                 CreatedAt = now, NextAttemptAt = now,
             });
         }
         await db.SaveChangesAsync();
 
-        await DeleteEventsAsync(db, owned);
+        await db.DeleteTaskEventsAsync([owned]);
 
         (await db.AgentTaskLandNotifications.Select(n => n.TaskId).ToListAsync()).ShouldBe([other]);
         (await db.AgentTaskEvents.Select(e => e.AgentTaskId).ToListAsync()).ShouldBe([other]);
@@ -280,8 +295,6 @@ public class GrokSignInRuntimeTests
         string workspacePath, string grokHome, string inputLog, FakeTimeProvider clock)
     {
         var sessionLogPath = Path.Combine(Path.GetTempPath(), $"antiphon-signin-runner-{Guid.NewGuid():N}");
-        var runner = new RecordingRunnerClient(
-            new DirectSessionRunnerClient(sessionLogPath, ptyBackend: ModernBackend));
         var deadSessions = new DeadSessionFirstSeenState();
 
         var services = new ServiceCollection();
@@ -340,7 +353,9 @@ public class GrokSignInRuntimeTests
             };
         });
         services.AddSingleton<AgentRegistry>();
-        services.AddSingleton<ISessionRunnerClient>(runner);
+        // A factory registration makes the provider responsible for disposing the runner and its hosts.
+        services.AddSingleton<ISessionRunnerClient>(_ => new RecordingRunnerClient(
+            new DirectSessionRunnerClient(sessionLogPath, ptyBackend: ModernBackend)));
         services.AddSingleton<IAgentProtocolAdapterFactory, AgentProtocolAdapterFactory>();
         services.AddSingleton<IWorkspaceHookRunner, WorkspaceHookRunner>();
         services.AddScoped<WorkspaceHookService>();
@@ -380,7 +395,12 @@ public class GrokSignInRuntimeTests
     private sealed record Harness(ServiceProvider Provider, AgentSessionLaunchQueue LaunchQueue)
         : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync() => await Provider.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            // An assertion can fail before the normal idle wait. Join with a live clock even then.
+            try { await LaunchQueue.WaitForIdleAsync(SignInWallCap, CancellationToken.None); }
+            finally { await Provider.DisposeAsync(); }
+        }
     }
 
     private sealed class TempDir(string prefix) : IDisposable

@@ -61,7 +61,7 @@ public sealed class CommitRecoveryObligationsLoaderTests
     private static async Task CleanupAsync(List<Guid> owned)
     {
         await using var db = CreateContext();
-        await db.AgentTaskEvents.Where(e => owned.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync(owned);
         await db.AgentTasks.Where(t => owned.Contains(t.Id)).ExecuteDeleteAsync();
     }
 

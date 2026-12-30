@@ -702,7 +702,7 @@ public class TaskProgressStallSweepTests
             await using var db = CreateContext();
             await db.AgentIncidents.Where(i => i.AgentId == _agentId || i.SessionId == _sessionId).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => e.AgentSessionId == _sessionId).ExecuteDeleteAsync();
-            await db.AgentTaskEvents.Where(e => _tasks.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync(_tasks);
             await db.AgentTasks.Where(t => _tasks.Contains(t.Id)).ExecuteDeleteAsync();
             await db.ChatChannels.Where(c => _channels.Contains(c.Id)).ExecuteDeleteAsync();
             await db.AgentSessions.Where(s => s.Id == _sessionId).ExecuteDeleteAsync();
@@ -764,7 +764,7 @@ public class TaskProgressStallSweepTests
             await using var db = CreateContext();
             await db.AgentIncidents.Where(i => i.AgentId != null && _agents.Contains(i.AgentId.Value)).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => _sessions.Contains(e.AgentSessionId)).ExecuteDeleteAsync();
-            await db.AgentTaskEvents.Where(e => _tasks.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync(_tasks);
             await db.AgentTasks.Where(t => _tasks.Contains(t.Id)).ExecuteDeleteAsync();
             await db.AgentSessions.Where(s => _sessions.Contains(s.Id)).ExecuteDeleteAsync();
             await db.Agents.Where(a => _agents.Contains(a.Id)).ExecuteDeleteAsync();
