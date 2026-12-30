@@ -312,7 +312,7 @@ public sealed class PtyHostReconnectTests
                 await agent.UntilAsync(() => agent.SweepAsync().Result.Count > 0 || agent.Exits.Length > 0, "the exit was reported");
                 var ended = runtime.Get(agent.Id);
                 (ended.Status, ended.Pending, ended.ExitCode).ShouldBe(("Exited", null, 0));
-                agent.Exits.ShouldHaveSingleItem();
+                await agent.SingleExitAsync();
                 await agent.ShouldBeGoneAsync();
                 break;
             default:
@@ -539,7 +539,7 @@ public sealed class PtyHostReconnectTests
         await agent.UntilAsync(() => agent.SweepAsync().Result.Count > 0 || agent.Exits.Length > 0, "the exit was reported");
 
         elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), "nobody waits for the next regular attempt");
-        var exit = agent.Exits.ShouldHaveSingleItem();
+        var exit = await agent.SingleExitAsync();
         (exit.ExitCode, exit.ExitReason == "ProcessVanished").ShouldBe(answers ? (7, false) : ((int?)null, true));
         agent.Output.TrimEnd().ShouldBe(answers ? "bye" : "");
         await agent.ShouldBeGoneAsync();
@@ -558,7 +558,7 @@ public sealed class PtyHostReconnectTests
         agent.Runner.Runtime.SweepVanishedSessions(new Dead()).ShouldBeEmpty();
 
         await agent.UntilAsync(() => agent.Runner.Runtime.SweepVanishedSessions(new Dead()).Count > 0, "a host that owes the exit is given up");
-        agent.Exits.ShouldHaveSingleItem().ExitReason.ShouldBe("ProcessVanished");
+        (await agent.SingleExitAsync()).ExitReason.ShouldBe("ProcessVanished");
         agent.SignalHost("KILL"); // The agent lives here, so the host does not end by itself.
         await agent.ShouldBeGoneAsync();
     }
@@ -580,7 +580,7 @@ public sealed class PtyHostReconnectTests
 
         await agent.UntilAsync(() => agent.Runner.Runtime.SweepVanishedSessions(new Dead()).Count > 0, "the end was reported");
 
-        agent.Exits.ShouldHaveSingleItem().ExitReason.ShouldBe("ProcessVanished");
+        (await agent.SingleExitAsync()).ExitReason.ShouldBe("ProcessVanished");
         await agent.ShouldBeGoneAsync();
     }
 
@@ -687,6 +687,14 @@ public sealed class PtyHostReconnectTests
         public string Output => string.Concat(Of<RunnerOutputEvent>(SessionRunnerEventNames.SessionOutput).Where(one => one.SessionId == Id).Select(one => one.Text));
         public long[] Sequences => [.. Of<RunnerOutputEvent>(SessionRunnerEventNames.SessionOutput).Select(one => one.Sequence)];
         public RunnerSessionExitedEvent[] Exits => Of<RunnerSessionExitedEvent>(SessionRunnerEventNames.SessionExited);
+
+        // A sweep can report a transition before CollectAsync has read its event from the channel.
+        public async Task<RunnerSessionExitedEvent> SingleExitAsync()
+        {
+            await UntilAsync(() => Exits.Length > 0, "the collector received the exit");
+            return Exits.ShouldHaveSingleItem();
+        }
+
         public string Log => File.ReadAllText(Path.Combine(Root, $"{Id:N}.ansi.log"));
 
         /// <summary>How many clients the host has served, one after the other.</summary>
