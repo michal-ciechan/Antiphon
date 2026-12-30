@@ -23,7 +23,7 @@ public sealed class DeadSessionFirstSeenState
     private readonly ConcurrentDictionary<Guid, (DateTime? Generation, long At)> _firstSeen = new();
     private readonly ConcurrentDictionary<string, long> _slowRunners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, DeadSessionHold> _holds = new();
-    private readonly ConcurrentDictionary<(Guid SessionId, bool Living), DateTime?> _callerTold = new();
+    private readonly ConcurrentDictionary<(Guid SessionId, bool Living, bool Records), DateTime?> _callerTold = new();
 
     /// <summary>
     /// Records the <see cref="TimeProvider"/> timestamp from the first sweep that saw this task
@@ -90,14 +90,16 @@ public sealed class DeadSessionFirstSeenState
     public void MarkSlow(string runnerId, long timestamp) => _slowRunners[runnerId] = timestamp;
 
     /// <summary>
-    /// CARD-2792. The caller hears of each reason once per start of the session (CARD-2814). A server restart repeats the
-    /// note. Without a session row the start is not known, and then a note for any start counts.
+    /// CARD-2792. The caller hears of each reason once per start of the session (CARD-2814). A later different note for
+    /// the same start is its own reason and is sent once (CARD-2890). A server restart repeats the note. Without a
+    /// session row the start is not known, and then a note for any start counts.
     /// <see cref="KeepOnly"/> leaves these entries: it cannot tell a task that ended from one that is Blocked for a moment.
     /// </summary>
-    public bool CallerTold(Guid sessionId, bool living, DateTime? generation) =>
-        _callerTold.TryGetValue((sessionId, living), out var told) && (generation is null || told == generation);
+    public bool CallerTold(Guid sessionId, bool living, DateTime? generation, bool records = false) =>
+        _callerTold.TryGetValue((sessionId, living, records), out var told) && (generation is null || told == generation);
 
-    public void MarkCallerTold(Guid sessionId, bool living, DateTime? generation) => _callerTold[(sessionId, living)] = generation;
+    public void MarkCallerTold(Guid sessionId, bool living, DateTime? generation, bool records = false) =>
+        _callerTold[(sessionId, living, records)] = generation;
 }
 
 /// <summary>

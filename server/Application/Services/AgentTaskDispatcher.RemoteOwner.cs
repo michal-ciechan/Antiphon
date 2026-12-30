@@ -113,7 +113,7 @@ public sealed partial class AgentTaskDispatcher
             : _phoneHome?.IsRunnerBound(runnerId) == false ? "is disabled in the configuration" : null;
         if (!silentLaunch && !living && lost is null && _timeProvider.GetElapsedTime(hold.Since) < SilenceBeforeNote
             || task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parent
-            || _deadSessions.CallerTold(sessionId, living, generation))
+            || _deadSessions.CallerTold(sessionId, living, generation, endReported))
             return;
 
         var cancel = $"cancel the task (POST /api/agent-tasks/{task.Id:D}/cancel)";
@@ -142,17 +142,17 @@ public sealed partial class AgentTaskDispatcher
                     + $"If the runner does not come back, make sure on that host that the process is gone, then {cancel}."),
                 MessageSendMode.WhenIdle, ct, QueuedMessageOrigin.System, noteHeader: header,
                 // The queue asks the caller's own runner only after it stored the note, and that question can fail.
-                onCreated: _ => _deadSessions.MarkCallerTold(sessionId, living, generation));
+                onCreated: _ => _deadSessions.MarkCallerTold(sessionId, living, generation, endReported));
         }
         catch (NotFoundException ex) when (ex.EntityName == nameof(AgentSession))
         {
             _logger.LogDebug(ex, "Task {ShortId} has no caller session left to tell", shortId);
-            _deadSessions.MarkCallerTold(sessionId, living, generation);
+            _deadSessions.MarkCallerTold(sessionId, living, generation, endReported);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
         {
             _logger.LogWarning(ex, "Could not {What} session {SessionId} the note that task {ShortId} waits for runner {RunnerId}",
-                _deadSessions.CallerTold(sessionId, living, generation) ? "deliver yet to" : "store for", parent, shortId, runnerId);
+                _deadSessions.CallerTold(sessionId, living, generation, endReported) ? "deliver yet to" : "store for", parent, shortId, runnerId);
         }
     }
 
