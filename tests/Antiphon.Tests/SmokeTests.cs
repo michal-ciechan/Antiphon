@@ -6,10 +6,13 @@ using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using TUnit.Core;
 using Testcontainers.PostgreSql;
 
@@ -39,18 +42,7 @@ public class SmokeTests
     {
         await _container.StartAsync();
 
-        // Set env var before factory builds so WebApplication.CreateBuilder sees it —
-        // affects both the DbContext registration and the AddNpgSql health check.
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection",
-            _container.GetConnectionString());
-        Environment.SetEnvironmentVariable("GitHub__Enabled", "false");
-        Environment.SetEnvironmentVariable("Llm__DefaultProvider", "disabled");
-        Environment.SetEnvironmentVariable("Llm__DefaultModel", "disabled-model");
-        Environment.SetEnvironmentVariable("Llm__Providers__anthropic__ApiKey", " ");
-        Environment.SetEnvironmentVariable("Llm__Providers__openai__ApiKey", " ");
-        Environment.SetEnvironmentVariable("Llm__Providers__ollama__ApiKey", " ");
-
-        _factory = new WebApplicationFactory<ServerProgram>();
+        _factory = new SmokeFactory(_container.GetConnectionString());
         _client = _factory.CreateClient();
     }
 
@@ -60,13 +52,6 @@ public class SmokeTests
         _client.Dispose();
         await _factory.DisposeAsync();
         await _container.DisposeAsync();
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", null);
-        Environment.SetEnvironmentVariable("GitHub__Enabled", null);
-        Environment.SetEnvironmentVariable("Llm__DefaultProvider", null);
-        Environment.SetEnvironmentVariable("Llm__DefaultModel", null);
-        Environment.SetEnvironmentVariable("Llm__Providers__anthropic__ApiKey", null);
-        Environment.SetEnvironmentVariable("Llm__Providers__openai__ApiKey", null);
-        Environment.SetEnvironmentVariable("Llm__Providers__ollama__ApiKey", null);
     }
 
     [Test]
@@ -394,5 +379,31 @@ public class SmokeTests
                 // Best-effort cleanup for test temp directory.
             }
         }
+    }
+
+    /// <summary>
+    /// The settings of this one host. As variables of the process, every host that boots beside this class would read them,
+    /// the database of this class too.
+    /// </summary>
+    private sealed class SmokeFactory(string connectionString) : WebApplicationFactory<ServerProgram>
+    {
+        private readonly string _data = Path.Combine(Path.GetTempPath(), "antiphon-test-data", Guid.NewGuid().ToString("N"));
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            // Program reads the connection string before Build, for the DbContext and for the AddNpgSql health check. Host
+            // settings become the command-line args that CreateBuilder loads, so that read sees them.
+            builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            builder.UseSetting("GitHub:Enabled", "false");
+            builder.UseSetting("Llm:DefaultProvider", "disabled");
+            builder.UseSetting("Llm:DefaultModel", "disabled-model");
+            builder.UseSetting("Llm:Providers:anthropic:ApiKey", " ");
+            builder.UseSetting("Llm:Providers:openai:ApiKey", " ");
+            builder.UseSetting("Llm:Providers:ollama:ApiKey", " ");
+        }
+
+        // Under the lock of the other hosts, so that this one does not boot with their key ring, store and token paths.
+        protected override IHost CreateHost(IHostBuilder builder) =>
+            ProductionRunnerGuard.WithHostDataPaths(ProductionRunnerGuard.For(_data), () => base.CreateHost(builder));
     }
 }

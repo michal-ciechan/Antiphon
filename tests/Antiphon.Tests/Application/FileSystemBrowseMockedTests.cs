@@ -11,11 +11,12 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// HTTP-level tests for <c>/api/filesystem/browse</c> with mocked filesystem dependencies, so
 /// the exact suggestion contract is asserted independent of the host machine. Uses the shared
-/// <see cref="MockedFileSystemWebAppFactory"/> (one host for the whole session); state is reset
-/// before each test via <see cref="MockedFileSystemWebAppFactory.ResetAsync"/>.
+/// <see cref="MockedFileSystemWebAppFactory"/> (one host for the class); state is reset
+/// before each test via <see cref="MockedFileSystemWebAppFactory.ResetAsync"/>. The key keeps the
+/// cases apart that share the drives, the directories and the browse cache of that host.
 /// </summary>
-[NotInParallel]
-[ClassDataSource<MockedFileSystemWebAppFactory>(Shared = SharedType.PerTestSession)]
+[NotInParallel("MockedFileSystemHost")]
+[ClassDataSource<MockedFileSystemWebAppFactory>(Shared = SharedType.PerClass)]
 [Category("Integration")]
 public class FileSystemBrowseMockedTests
 {

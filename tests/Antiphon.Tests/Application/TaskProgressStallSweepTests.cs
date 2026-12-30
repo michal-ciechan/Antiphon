@@ -20,14 +20,25 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-0153 S1 — <c>AgentTaskDispatcher.DetectStalledProgressAsync</c>. Fleet-global sweep
-/// cases on the shared test Postgres run with <c>[NotInParallel]</c> and scope assertions to
-/// the seeded session. The same-tick dispatch witnesses each use a cloned database.
+/// CARD-0153 S1 — <c>AgentTaskDispatcher.DetectStalledProgressAsync</c>. The sweep reads the
+/// tasks of the whole fleet, so each case has a database of its own (<see cref="CaseDatabase"/>,
+/// or a schema it opens itself).
 /// </summary>
 [Category("Integration")]
-[NotInParallel]
 public class TaskProgressStallSweepTests
 {
+    private CaseDatabase? _database;
+
+    [Before(Test)]
+    public void OpenDatabase() => _database = CaseDatabase.Open();
+
+    [After(Test)]
+    public async Task CloseDatabaseAsync()
+    {
+        if (_database is not null)
+            await _database.DisposeAsync();
+    }
+
     [Test]
     public async Task Dedup_one_episode()
     {
@@ -212,7 +223,6 @@ public class TaskProgressStallSweepTests
     [Test]
     public async Task A_stalled_task_whose_agent_row_is_gone_records_its_stall_and_does_not_poison_the_tick()
     {
-        // Admission counts local Working rows across the database, including rows left by other tests.
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var scenario = new Scenario(schema.ConnectionString);
         var (harness, _) = CreateHarness(connectionString: schema.ConnectionString);
@@ -471,6 +481,7 @@ public class TaskProgressStallSweepTests
         DbCommandInterceptor? interceptor = null,
         string? connectionString = null)
     {
+        connectionString ??= CaseDatabase.ConnectionString;
         var stopper = new RecordingSessionStopper();
         var settings = new DelegationSettings();
         configure?.Invoke(settings);
@@ -478,7 +489,7 @@ public class TaskProgressStallSweepTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o =>
         {
-            o.UseNpgsql(connectionString ?? TestDbFixture.ConnectionString);
+            o.UseNpgsql(connectionString);
             if (interceptor is not null)
                 o.AddInterceptors(interceptor);
         });
@@ -514,7 +525,7 @@ public class TaskProgressStallSweepTests
         return (provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(), stopper);
     }
 
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions(CaseDatabase.ConnectionString));
 
     private sealed class Scenario(string? connectionString = null) : IAsyncDisposable
     {
@@ -526,7 +537,7 @@ public class TaskProgressStallSweepTests
         private readonly List<Guid> _channels = [];
         private long _seq;
 
-        public AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions(connectionString));
+        public AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions(connectionString ?? CaseDatabase.ConnectionString));
 
         public async Task<Guid> SeedStalledAsync(
             bool channelBound = false, int dispatchedMinutesAgo = 50, int spanMinutes = 40)

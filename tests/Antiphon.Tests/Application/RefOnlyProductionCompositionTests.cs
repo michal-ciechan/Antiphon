@@ -9,10 +9,9 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-// Startup and provider validation are the subject; one isolated Program host per session.
+// Startup and provider validation are the subject; one isolated Program host with its own database.
 [Category("Integration")]
-[NotInParallel]
-[ClassDataSource<RefOnlyProductionCompositionFactory>(Shared = SharedType.PerTestSession)]
+[ClassDataSource<RefOnlyProductionCompositionFactory>(Shared = SharedType.PerClass)]
 public sealed class RefOnlyProductionCompositionTests(RefOnlyProductionCompositionFactory factory)
 {
     [Test]

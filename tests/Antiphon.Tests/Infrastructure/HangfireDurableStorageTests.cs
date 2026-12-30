@@ -17,9 +17,13 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Infrastructure;
 
-/// <summary>CARD-1743. Desktop storage stays in-memory unless Hangfire:Storage is PostgreSql.</summary>
+/// <summary>
+/// CARD-1743. Desktop storage stays in-memory unless Hangfire:Storage is PostgreSql.
+/// Alone, without a key: a storage that AddHangfire registers is resolved from JobStorage.Current, one static of the process,
+/// and every server host that boots sets it.
+/// </summary>
 [Category("Unit")]
-[NotInParallel("HangfireStorage")]
+[NotInParallel]
 public sealed class HangfireStorageSelectionTests
 {
     [Test]
@@ -350,6 +354,7 @@ public sealed class HangfireStorageSelectionTests
 
 /// <summary>
 /// CARD-1743. Recurring rows survive a new storage instance, and a second worker lease is refused.
+/// Alone, for the reason of <see cref="HangfireStorageSelectionTests"/>: CreateStorage returns what that static holds.
 /// </summary>
 [Category("Integration")]
 [NotInParallel]

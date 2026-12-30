@@ -28,14 +28,12 @@ namespace Antiphon.Tests.Application;
 /// CARD-0040 S2: the sweep that moves a card from the delegated work bound to it.
 /// </summary>
 /// <remarks>
-/// <para><b>[NotInParallel] with NO group key.</b> This drives a GLOBAL sweep, and a group key is
-/// exactly the mistake <c>AgentSupervisionTests</c> made: it serialised the suite only against
-/// itself while other suites' sweeps ticked concurrently. Every test additionally takes its own
-/// migrated schema, so the sweep cannot see another test's cards at all, and every assertion is
-/// scoped to rows the test created.</para>
+/// <para>This drives a GLOBAL sweep. Every test takes its own migrated schema, so the sweep cannot
+/// see another test's cards at all, and it runs beside the others without a key. On a shared store
+/// a group key would not be enough: it serialises a suite only against itself
+/// (<c>AgentSupervisionTests</c> made that mistake).</para>
 /// </remarks>
 [Category("Integration")]
-[NotInParallel]
 public class CardWorkTransitionServiceTests
 {
     [Test]

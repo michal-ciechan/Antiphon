@@ -20,8 +20,10 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[NotInParallel]
-[ClassDataSource<C2667ReviewPublicationTests.Fixture>(Shared = SharedType.PerTestSession)]
+// The key keeps the two cases apart that share the fixture: each counts the SQL commands of the host, compares every row and
+// empties the tables at its end.
+[NotInParallel("C2667ReviewPublication")]
+[ClassDataSource<C2667ReviewPublicationTests.Fixture>(Shared = SharedType.PerClass)]
 public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixture fixture)
 {
     private const string Route = "/api/cards/review-publications";

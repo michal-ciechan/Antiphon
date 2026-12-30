@@ -16,7 +16,10 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-[NotInParallel]
+// The key keeps the cases apart that share this host and its one in-process land queue: C498 starts the hosted consumer, which
+// takes whatever is queued, and that starts git.
+[NotInParallel("LandContractHost")]
+[ParallelLimiter<GitProcessSpawnLimit>]
 [ClassDataSource<LandContractWebAppFactory>(Shared = SharedType.PerClass)]
 [Category("Integration")]
 public sealed class AgentTaskLandContractEndpointTests
@@ -230,19 +233,12 @@ public sealed class AgentTaskLandContractEndpointTests
         (await db.AgentTaskLandRequests.CountAsync(r => r.TaskId == taskId)).ShouldBe(0);
     }
 
-    private async Task WaitTerminalAsync(Guid taskId)
+    private Task WaitTerminalAsync(Guid taskId) => HangGuard.UntilAsync(async () =>
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            using var scope = _factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == taskId && e.IsLandTerminal))
-                return;
-            await Task.Delay(50);
-        }
-        throw new TimeoutException("terminal event");
-    }
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == taskId && e.IsLandTerminal);
+    }, "the terminal event of the land");
 
     private static async Task<LandBody> ReadLandAsync(HttpResponseMessage response)
     {

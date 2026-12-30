@@ -25,9 +25,11 @@ namespace Antiphon.Tests.Api;
 /// (403 <c>operator_token_required</c> otherwise, a child task token included) and is refused 409
 /// <c>land_note_expiry_disabled</c> while <c>LandNoteReceiptExpiryDays</c> is 0. A refused apply
 /// writes nothing. The hosted reconcile is removed so only the route can settle a note.
+/// The key keeps the cases apart that share this host and its database: one settles every aged note, and the others compare
+/// all notes before and after their request.
 /// </summary>
 [Category("Integration")]
-[NotInParallel]
+[NotInParallel("C0747LandNoteExpire")]
 [ClassDataSource<C0747ExpireWebAppFactory>(Shared = SharedType.PerClass)]
 public sealed class C0747LandNoteExpireEndpointTests(C0747ExpireWebAppFactory factory)
 {
@@ -95,7 +97,7 @@ public sealed class C0747LandNoteExpireEndpointTests(C0747ExpireWebAppFactory fa
 
 /// <summary>CARD-0747 D-1: the expire route on a host whose expiry off switch is set.</summary>
 [Category("Integration")]
-[NotInParallel]
+[NotInParallel("C0747LandNoteExpire")]
 [ClassDataSource<C0747ExpireDisabledWebAppFactory>(Shared = SharedType.PerClass)]
 public sealed class C0747LandNoteExpireOffSwitchEndpointTests(C0747ExpireDisabledWebAppFactory factory)
 {

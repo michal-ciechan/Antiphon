@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
@@ -21,6 +23,18 @@ internal static class HangGuard
         catch (TimeoutException error) when (!awaited.IsCompleted) { throw Hung(what, error); }
     }
 
-    private static TimeoutException Hung(string what, TimeoutException error) =>
+    /// <summary>For a state that can only be read, such as a row or a lock of the database.</summary>
+    public static async Task UntilAsync(Func<Task<bool>> reached, string what)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (!await reached())
+        {
+            if (Stopwatch.GetElapsedTime(started) >= Limit)
+                throw Hung(what);
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+    }
+
+    private static TimeoutException Hung(string what, TimeoutException? error = null) =>
         new($"Waited {Limit.TotalSeconds:0} s for {what}", error);
 }
