@@ -209,6 +209,17 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+CARD-2888 uses two private loopback broker fixtures and an in-process disk counter
+fixture. They start zero children on either platform. The CLI wire case starts
+one staged `dotnet` child on Linux or Windows (allow roughly 0.6 s for Windows
+startup). It reads one loopback response. The fixtures create the queue and
+counter inputs directly. Fake time drives the queue and expiry and the CLI
+fixture waits on process exit. There is no database, repository, fixture build,
+sleep or global lock in the new cases. The ordinary red runs measured 1.48 s for
+the two broker cases and 0.43 s for the CLI case. The exact case rows share the
+verified native project builds with their affected caller rows. History reads
+take one snapshot and group the rows in one pass per stream before ordering.
+
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
@@ -242,17 +253,6 @@ fake HTTP state. The endpoint cases share a host and run serially under their
 existing class guard. The selection needs one build per project at each proved
 SHA, with incremental reuse across SHAs. The two-case red filter and the named
 Final class filters keep execution to the regression and its affected callers.
-
-CARD-2888 uses two private loopback broker fixtures and an in-process disk counter
-fixture. They start zero children on either platform. The CLI wire case starts
-one staged `dotnet` child on Linux or Windows (allow roughly 0.6 s for Windows
-startup). It reads one loopback response. The fixtures create the queue and
-counter inputs directly. Fake time drives the queue and expiry and the CLI
-fixture waits on process exit. There is no database, repository, fixture build,
-sleep or global lock in the new cases. The ordinary red runs measured 1.48 s for
-the two broker cases and 0.43 s for the CLI case. The exact case rows share the
-verified native project builds with their affected caller rows. History reads
-take one snapshot and group the rows in one pass per stream before ordering.
 
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
