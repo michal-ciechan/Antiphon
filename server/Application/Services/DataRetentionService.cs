@@ -515,10 +515,9 @@ public sealed class DataRetentionService
     /// CARD-1654. The whole-table eligibility query outgrew the 30 s Npgsql default command
     /// timeout on the desktop, and its failure aborted the sweep. Candidate roots are now taken
     /// <see cref="RetentionSettings.TaskPruneBatchSize"/> at a time in RootTaskId order, and each
-    /// batch runs the unchanged eligibility rules restricted to its roots, then deletes the eligible
-    /// trees in its own transaction with the batch command timeout. A candidate needs one row older
-    /// than the cutoff, which every row of an eligible tree is, so no eligible tree is skipped and
-    /// no kept tree becomes eligible. At most <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/>
+    /// batch checks eligibility and incoming task references, then deletes the eligible trees in its
+    /// own transaction with the batch command timeout. Referencing trees can join a batch across
+    /// a cursor boundary so that all owners of a deleted tree go with it. At most <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/>
     /// batches run per sweep; the shared cursor resumes there next sweep.
     /// CARD-1658: the outbound-task-id protection is loaded for every batch attempt, so a task that
     /// became referenced after an earlier batch is never deleted by a later one. A batch that fails
@@ -547,13 +546,14 @@ public sealed class DataRetentionService
         var batchTimeout = TimeSpan.FromSeconds(
             _settings.TaskPruneBatchCommandTimeoutSeconds > 0 ? _settings.TaskPruneBatchCommandTimeoutSeconds : 60);
 
+        HashSet<Guid>? previewed = preview ? [] : null;
         Exception? skipped = null;
         Exception? lastFailure = null;
         using (_store.UseCommandTimeout(batchTimeout))
         {
             while (tally.Batches < maxBatches)
             {
-                var batch = await _store.ReadTaskRootsAsync(cutoff, cursor.After, batchSize, ct);
+                var batch = await _store.ReadTaskRootsAsync(cutoff, cursor.After, batchSize, previewed, ct);
                 if (batch.Count == 0)
                 {
                     cursor.After = null;
@@ -570,8 +570,8 @@ public sealed class DataRetentionService
                     var outboundTaskIds = await LoadOutboundTaskIdsAsync(ct);
                     try
                     {
-                        var (trees, rows) = preview
-                            ? await _store.PreviewTaskTreesAsync(batch, cutoff, outboundTaskIds, ct)
+                        var (trees, rows) = previewed is not null
+                            ? await _store.PreviewTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed, ct)
                             : await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
                         tally.Trees += trees;
                         tally.Rows += rows;
