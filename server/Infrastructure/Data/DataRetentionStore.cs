@@ -234,6 +234,9 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
 
     private sealed record TaskBatch(List<Guid> Roots, int Rows, Guid[] Notes);
 
+    private static readonly LandNotificationState[] FinishedNotes =
+        [LandNotificationState.Confirmed, LandNotificationState.LegacyUnverified, LandNotificationState.NotRequired, LandNotificationState.Canceled];
+
     private async Task<TaskBatch> EligibleTaskTreesAsync(List<Guid> batch, DateTime cutoff,
         HashSet<Guid> outboundTaskIds, CancellationToken ct)
     {
@@ -291,13 +294,18 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         var notes = await (from task in db.AgentTasks
                            join note in db.AgentTaskLandNotifications on task.Id equals note.TaskId
                            where roots.Contains(task.RootTaskId)
-                           select new { task.RootTaskId, note.Id, note.IsLegacy, note.Kind, note.State })
+                           select new
+                           {
+                               task.RootTaskId, note.Id, note.IsLegacy, note.Kind, note.State,
+                               // Attention still shows a note that the queue gave up, by this verdict.
+                               Lost = note.State == LandNotificationState.Canceled && db.SessionQueuedMessages.Any(m =>
+                                   m.Id == note.QueueMessageId && m.DeliveryVerdict == DeliveryVerdict.SpillBodyMissing),
+                           })
             .ToListAsync(ct);
         foreach (var note in notes)
         {
-            if (note.IsLegacy || note.Kind is not (LandNotificationKind.TaskCompletion or LandNotificationKind.DeliveryFailure)
-                || note.State is not (LandNotificationState.Confirmed or LandNotificationState.LegacyUnverified
-                    or LandNotificationState.NotRequired or LandNotificationState.Canceled))
+            if (note.IsLegacy || note.Lost || !FinishedNotes.Contains(note.State)
+                || note.Kind is not (LandNotificationKind.TaskCompletion or LandNotificationKind.DeliveryFailure))
                 roots.Remove(note.RootTaskId);
         }
 
@@ -341,12 +349,14 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
 
         if (selection.Notes.Length > 0)
         {
-            // One round trip under the write locks. Only the selected ids go, so a new obligation
-            // still restricts the event cascade. Either side can hold the only message link.
+            // One round trip under the write locks. Only the selected ids go, and only while they are still
+            // finished, so a new or reopened obligation restricts the event cascade and rolls the batch back.
+            // Either side can hold the only message link.
             // Spill bytes in the row go too. Shared files stay with their workspace.
+            var finished = FinishedNotes.Select(s => (int)s).ToArray();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 WITH finished AS (
-                    DELETE FROM "AgentTaskLandNotifications" WHERE "Id" = ANY({selection.Notes})
+                    DELETE FROM "AgentTaskLandNotifications" WHERE "Id" = ANY({selection.Notes}) AND "State" = ANY({finished})
                     RETURNING "Id", "QueueMessageId", "TaskId"
                 )
                 DELETE FROM "SessionQueuedMessages" m USING finished n
@@ -360,9 +370,13 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         foreach (var depth in depths)
         {
             removed += await db.AgentTasks
-                .Where(t => eligibleTaskIds.Contains(t.Id) && t.Depth == depth)
+                .Where(t => eligibleTaskIds.Contains(t.Id) && t.Depth == depth
+                    && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled))
                 .ExecuteDeleteAsync(ct);
         }
+        // A task that reopened after the choice keeps its whole tree. The next attempt chooses again.
+        if (removed != eligibleTaskIds.Count)
+            throw new InvalidOperationException("A task tree reopened during its deletion.");
 
         await tx.CommitAsync(ct);
         return (eligibleRootIds.Count, removed);
@@ -381,7 +395,9 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
     public Task<int> DeleteTerminalCompactionRecoveriesAsync(DateTime cutoff, CheckCompactionRecoveryState[] unresolved, CancellationToken ct)
     {
         return db.CheckCompactionRecoveries
-            .Where(r => !unresolved.Contains(r.State) && r.DetectedAt < cutoff)
+            .Where(r => !unresolved.Contains(r.State) && r.DetectedAt < cutoff
+                // A publication stays for ever as the tombstone of its note, and it names its recovery.
+                && !db.LegacyCheckNotePublications.Any(p => p.RecoveryId == r.Id))
             .ExecuteDeleteAsync(ct);
     }
 
