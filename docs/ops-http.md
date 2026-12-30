@@ -1466,22 +1466,18 @@ Release and reap rows include elapsed hold time. The requested row starts when
 the acquire enters the broker's queue. The first refusal adds one `busy` or
 `memory_floor` row with the same request ID. Later polls and retries of held
 leases add no rows. A rejected invalid acquire has a single `invalid` row.
-History and both exports show only `build`, `test`, `checkpoint row`, `index`
-or `other`. The wrapper assigns a category when the caller omits the label.
-Use the request ID to follow the lifecycle across minutes. The CSV output stays
-on stdout and retention and overflow notices go to stderr.
+The broker and wrapper log only the categories `build`, `test`, `checkpoint row`,
+`index` and `other` for labels, including those sent by older clients. History
+and exports use the same categories. The live listing keeps the caller's label.
+An HTTP 400 ends the command with exit 2 before retry or child launch.
+Use the request ID to follow a lifecycle. CSV goes to stdout and notices to stderr.
 
-Host readings use one sample per minute. CPU busy and disk busy are deltas
-since the preceding sample. Memory is available MiB and load is the one-minute
-load average. Disk busy is the fraction of elapsed time with I/O on the Linux
-block device backing the work volume. Deployment passes its major and minor
-numbers from the host. Between removal and creation of a plain local volume,
-deployment uses the device of Docker's volumes directory. The broker reads
-`/proc/diskstats` without attaching to the volume. The first delta and unreadable
-counters remain blank. I/O from every workload on that device contributes.
+The shared broker uses its existing `BuildSlotsOnly` profile. The new image
+samples one-minute load, CPU busy since the previous sample and available
+memory in MiB once per minute. The first CPU value is blank. The host load
+sample has no disk activity metric. No rollout setting or mount changes.
 
-Collection starts when the shared broker runs the new image and Compose
-configuration. The broker holds up to seven days in memory, capped at 98,304
+The broker holds up to seven days in memory, capped at 98,304
 slot events and 10,081 host samples. Old records age out on the minute tick.
 An event overflow evicts the oldest event and flags affected queries. The API's
 `droppedEvents` and the CLI's stderr count those losses since broker startup.

@@ -3,36 +3,35 @@
 Original Code owner `69c86f7d` on `4c2f6cad3cac300eaaa44d09e1a0b83adca90b47`.
 Continuation `15eebb08` replays the content on `4db2552b61b1b24bb22e17c99c2aea83c265fa0f`.
 
-Observe admission transitions on the shared broker and sample the physical host once a minute.
-History must report exactly one logical request across polls, the actual grant and release or reap,
-and the elapsed queue or hold time. Reads must not sweep or influence admission. The CLI joins
-events and host readings only within the same UTC minute and leaves missing values blank.
-Bound both streams. Use the configured broker address and the device backing the configured work
-mount. Cover the native disk counter choice and nullable first delta.
+The shared broker uses its existing `BuildSlotsOnly` configuration. Keep seven days
+of bounded, read-only observations. Reads never sweep or influence admission.
 
-- **V-1/R-1** Drive the real broker endpoints with a fake clock. Assert busy polls, idempotent
-  acquire, wait, explicit release, and the bounded time window.
-- **V-2/R-2** Run the compiled CLI against the loopback history route. Assert the GET, CSV escaping,
-  alignment and blanks. Inspect the human table using the same input.
-- **V-3/R-3** Witness native load and disk sampling on Linux, and check omitted disk configuration.
-- **PC-1** Count each poll as a request. Expect the lifecycle sequence assertion to reject it.
-- **PC-2** Attach the preceding minute to an event. Expect the CSV metric/blank assertions to reject it.
-- **PC-3** Read the sector counter in place of the I/O milliseconds column. Expect the disk-counter witness to reject it.
+- **V-1/R-1** Use the real routes and fake time. Prove one request across busy polls,
+  idempotent grants, waits, releases, expiry and bounded loss.
+- **V-2/R-2** Exercise the compiled CLI on loopback. Check GET, CSV escaping,
+  UTC minute alignment and blanks. Inspect the table with the same inputs.
+- **V-3/R-3** Check native Linux load and the first CPU delta. Verify Compose and
+  the rollout script match `4db2552b61` byte for byte. Disk activity is out of scope.
+- **V-4/R-4** Capture real broker logs for legacy labels and real wrapper output.
+  HTTP 400 must produce one invalid event, exit 2 and no child.
+- **PC-1** Count each poll as a request. The lifecycle sequence must fail.
+- **PC-2** Join the preceding minute. The CSV metrics and blanks must fail.
+- **PC-3** Retired with the disk counter by the round-two repair brief.
 
-The first Final guard run used checkpoint owner redirection. Its CP-5.tests receipt covers CP-5 below, and its CP-5.tests.checkpoints receipt covers CP-14. CP-6 and CP-7 were redirected to the now explicit Checkpoints project.
-
-The continuation runs the full caller classes in CP-6 through CP-8. Check their TRX for
+Run rows serially. Verify CP-6 through CP-8 include
 `C2103_broker_and_custody_telemetry_gaps_are_explicit`,
 `C1616_admission_timeout_publishes_readable_nonexecuted_receipt` and
-`ShadowProjectionCannotChangeAdmission`, respectively. Run serially, then build
-`Antiphon.sln` incrementally with analyzers enabled.
+`ShadowProjectionCannotChangeAdmission`. Build `Antiphon.sln` once with analyzers on.
+The second repair red selection narrows CP-1 through CP-5 to the changed witnesses
+and broker classes. CP-15 retains both Docker failures from Review 621dbd53.
 
-For the round-one repairs, first run CP-1 and CP-2 plus the affected methods in CP-4
-(`Command_arguments_never_become_the_default_slot_label` and `The_endpoint_and_the_request_name_the_host_and_the_holder`),
-CP-9 (`C1008_Recycle_exact_default_volumes`) and CP-15 (`C1008_Real_docker_comparison`).
-The full rows below include these witnesses after repair. CP-17 and CP-18 cover
-the server test command and the E2E client page that also call the slot wrapper.
-The shared broker uses the host-reported device without mounting the runner's work volume.
+## Performance budget
+
+Use project groups to share builds. See the CARD-2888 Code entry in
+[test performance standards](../../test-performance-standards.md) for fixture costs.
+Keep phase, admission and TRX durations under the run ID. Estimates remain provisional.
+Review measured 10m for CP-9 and 11m56s for CP-15. Split the stack rows from the
+other projects and retain existing deadlines. The earlier 31m54s run needs timing Debug.
 
 ### Checkpoints
 
@@ -40,7 +39,7 @@ The shared broker uses the host-reported device without mounting the runner's wo
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | red and final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/BuildSlotHistoryTests/*` | V-1, R-1, V-3, R-3 | Green after fix | 7 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-2 | red and final | `tests/Antiphon.OperatorCli.Tests` | operator-history | `/*/*/BuildSlotHistoryCommandTests/*` | V-2, R-2 | Green after fix | 2 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-3 | final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/(BuildSlotBrokerTests*)\|(BuildSlotEndpointTests*)\|(BuildSlotEndToEndTests*)\|(BuildSlotMaxHoldTests*)\|(BuildSlotMetricsTests*)\|(BuildSlotSettingsTests*)\|(C1514HostLoadAuthorityTests*)\|(HostStatsProbeParseTests*)\|(ProcessSpawnLimitTests*)/*` | Admission and adjacent authority | Green | 8 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-3 | final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/(BuildSlotBrokerTests*)\|(BuildSlotEndpointTests*)\|(BuildSlotEndToEndTests*)\|(BuildSlotMaxHoldTests*)\|(BuildSlotMetricsTests*)\|(BuildSlotSettingsTests*)\|(C1514HostLoadAuthorityTests*)\|(HostStatsProbeParseTests*)\|(ProcessSpawnLimitTests*)/*` | V-4, R-4, admission and adjacent authority | Green | 8 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-4 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(BuildSlotScriptTests*)\|(LinuxTestsRunTests*)\|(CliEntryTests*)\|(CliLauncherTests*)/*` | Real broker callers and CLI wrapper | Green | 2 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-5 | final | `tests/Antiphon.Tests` | main-history | `/*/*/(DockerStackContractTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(ProcessSpawnLimitTests*)/*` | Compose and policy guards | Green | 12 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-6 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/RunSchedulerTests/*` | Broker-backed scheduler | Green | 34 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
@@ -57,3 +56,8 @@ The shared broker uses the host-reported device without mounting the runner's wo
 | CP-17 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/ServerTestsCommandTests/*` | Server test command slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-18 | final | `tests/Antiphon.E2E` | client-page | `/*/*/ClientPageTests/*` | Client page slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-19 | final | `tests/Antiphon.Tests` | main-history | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/(C1210_Roster_closure_matches_source_gates*)` | native-linux-gate-roster impact row | Green | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-20 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(BuildSlotLauncherTests*)\|(LinuxBuildSlotPhaseTests*)\|(C0824BranchDeletionRecycleAuditTests*)\|(Server2RollingDeployTests*)\|(Server2RollingDriverTests*)\|(Server2RollingStubTests*)/*` | Launcher, phase, recycle audit and rollout wrapper | Green | 6 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-21 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(C1008HostFixtureSetupInsertionTests*)\|(C1008PlatformContractTests*)\|(C1364BoundLandWaitProofTests*)\|(RetiredTempContainerHostInvariantTests*)\|(RetiredTempContainerHostTests*)\|(RetiredTempContainerScriptTests*)\|(RollingProductionMountInvariantTests*)\|(RollingProductionMountTests*)\|(RollingVolumeRecycleCensusChurnTests*)\|(RollingVolumeRecycleScriptTests*)\|(Server2RollingWitnessTests*)\|(ServerStackScriptLaneTests*)/*` | Recycle and rollout contracts | Green | 12 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-22 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(VolumeRetirementApplyGateTests*)\|(VolumeRetirementContentTests*)\|(VolumeRetirementReceiptTests*)\|(VolumeRetirementWrapperTests*)/*` | Retirement callers of the recycle fixture | Green | 4 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-23 | final | `tests/Antiphon.Tests` | main-history | `/*/*/(HostJqPrerequisiteScriptTests*)/*` | Host preflight fixture | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-24 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(VolumeRetirementDockerTests*)/*` | Shared real Docker fixture | Green | 1 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
