@@ -13,6 +13,20 @@ namespace Antiphon.Tests.RepoCommands;
 public sealed class RepoCommandsFileTests
 {
     [Test]
+    public void C2860_Commands_are_available_only_within_the_yaml_budget()
+    {
+        static string Commands(int depth) =>
+            $"commands:\n  build:\n    run: [make]\n---\n{new string('[', depth)}{new string(']', depth)}";
+        var valid = RepoCommandsFile.Parse(Commands(128));
+        valid.Problems.ShouldBeEmpty();
+        valid.Commands["build"].Run.ShouldBe(["make"]);
+
+        var invalid = RepoCommandsFile.Parse(Commands(129));
+        invalid.Commands.ShouldBeEmpty();
+        invalid.Problems.ShouldHaveSingleItem().ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void A_command_is_argv_with_os_needs_timeout_and_env()
     {
         var file = RepoCommandsFile.Parse("""

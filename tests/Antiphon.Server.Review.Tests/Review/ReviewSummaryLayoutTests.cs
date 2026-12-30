@@ -35,6 +35,15 @@ public class ReviewSummaryLayoutTests
     private const string Zw = "\u200B";
 
     [Test]
+    public void C2860_Layout_observes_the_yaml_budget_across_documents()
+    {
+        static string Layout(int depth) => $"title: Deep\n---\n{new string('[', depth)}{new string(']', depth)}";
+        ReviewSummaryLayout.Parse(Layout(128)).Title.ShouldBe("Deep");
+        Should.Throw<FormatException>(() => ReviewSummaryLayout.Parse(Layout(129)))
+            .Message.ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void A_title_takes_inline_placeholders_conditions_and_balanced_inline_html_only()
     {
         foreach (var kind in Enum.GetValues<ReviewSummaryTemplateKind>())

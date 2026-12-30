@@ -70,6 +70,20 @@ public sealed class FlowUnitTests
         new(title, null, labels, "feature/x", paths, paths.Count * 10);
 
     [Test]
+    public void C2860_Flow_preserves_nested_fix_data_within_the_yaml_budget()
+    {
+        static string Flow(int depth) =>
+            $"name: feature\nstages: [build]\nfix:\n  data: {new string('[', depth - 2)}{new string(']', depth - 2)}";
+        var problems = new List<string>();
+        var flow = FlowParser.Parse("feature.yaml", Flow(128), problems).ShouldNotBeNull();
+        problems.ShouldBeEmpty();
+        flow.Fix!["data"].ShouldNotBeNull();
+
+        FlowParser.Parse("feature.yaml", Flow(129), problems).ShouldBeNull();
+        problems.ShouldHaveSingleItem().ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void Flow_files_parse_with_review_kinds_and_keep_phase_5_fields()
     {
         var problems = new List<string>();

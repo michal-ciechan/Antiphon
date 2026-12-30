@@ -18,6 +18,18 @@ namespace Antiphon.Tests.TeamHome;
 public sealed class ScreensUnitTests
 {
     [Test]
+    public void C2860_Screens_apply_the_valid_config_only_within_the_yaml_budget()
+    {
+        static string Config(int depth) => $"workdir: web\n---\n{new string('[', depth)}{new string(']', depth)}";
+        var problems = new List<string>();
+        ScreensConfig.Parse(Config(128), problems).Workdir.ShouldBe("web");
+        problems.ShouldBeEmpty();
+
+        ScreensConfig.Parse(Config(129), problems).ShouldBe(ScreensConfig.Default);
+        problems.ShouldHaveSingleItem().ShouldContain("nests deeper than 128");
+    }
+
+    [Test]
     public void Screens_yaml_parses_every_key_and_keeps_defaults_for_bad_values()
     {
         var problems = new List<string>();
