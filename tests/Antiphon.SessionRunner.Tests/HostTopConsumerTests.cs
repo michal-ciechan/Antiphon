@@ -416,11 +416,14 @@ public class HostTopConsumerTests
     public void Live_proc_scan_reads_proc_off_the_tick()
     {
         OperatingSystem.IsLinux().ShouldBeTrue();
-        var table = new LinuxHostProcessTable("/proc");
-        var rows = table.Read(HostTopConsumerLimits.ScanCap, Array.Empty<int>());
+        // Exercise real proc parsing even when enumeration alone would exhaust the CPU budget.
+        // Enumeration_cost_exhausts_the_budget_before_any_process_read covers that stop separately.
+        var table = new LinuxHostProcessTable("/proc", pageSize: 0, ticksPerSecond: 0,
+            threadCpu: null, cpuBudget: TimeSpan.Zero);
+        var rows = table.Read(HostTopConsumerLimits.ScanCap, [Environment.ProcessId]);
         Console.WriteLine("CARD-1884 proc scan rows=" + rows.Count.ToString(CultureInfo.InvariantCulture)
             + " truncated=" + table.LastReadTruncated.ToString());
-        rows.Count.ShouldBeGreaterThan(0);
+        rows.ShouldContain(row => row.Pid == Environment.ProcessId);
         rows.Count.ShouldBeLessThanOrEqualTo(HostTopConsumerLimits.ScanCap);
     }
 
