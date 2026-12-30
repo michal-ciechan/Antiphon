@@ -22,7 +22,7 @@ public partial class TrackerBidirectionalSyncTests
         world.FailListPage = pageLimit ? 0 : 2;
         var incomplete = await world.SyncAsync();
 
-        world.Issues.Keys.ShouldBe([1], "the first POST succeeded even though its link was lost");
+        world.Issues.Keys.ShouldHaveSingleItem().ShouldBe(1, "the first POST succeeded even though its link was lost");
         incomplete.Error.ShouldBeNull();
         incomplete.Skips.ShouldHaveSingleItem().ShouldContain(pageLimit ? "limit" : "page 2: 502");
         (await world.LinkAsync(cardId)).ShouldBeNull();
