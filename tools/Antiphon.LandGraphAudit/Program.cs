@@ -101,10 +101,11 @@ public static class Program
 
             // This static gate runs before loading MSBuild. A matching pin is only permission
             // to continue to the unchanged evaluation checks, never sufficient for approval.
+            TargetPins.AuditInputs? inputs = null;
             if (!probe)
             {
                 var pinRefusals = new SortedSet<string>(StringComparer.Ordinal);
-                TargetPins.Check(repo, pinRefusals);
+                inputs = TargetPins.Check(repo, pinRefusals);
                 if (pinRefusals.Count > 0)
                 {
                     foreach (var refusal in pinRefusals) Console.Out.WriteLine(refusal);
@@ -136,7 +137,7 @@ public static class Program
                 return probed;
             }
 
-            return Evaluation.Audit(repo, solution!, instance.MSBuildPath, Console.Out, projectTimings);
+            return Evaluation.Audit(repo, solution!, instance.MSBuildPath, Console.Out, projectTimings, inputs!);
         }
         catch (Exception ex)
         {
@@ -376,6 +377,6 @@ internal static class Evaluation
     public static int Probe(string sdkVersion, TextWriter output) => ApiProbe.Run(sdkVersion, output);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static int Audit(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings) =>
-        SolutionAudit.Run(repo, solution, sdkDirectory, output, projectTimings);
+    public static int Audit(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings,
+        TargetPins.AuditInputs inputs) => SolutionAudit.Run(repo, solution, sdkDirectory, output, projectTimings, inputs);
 }

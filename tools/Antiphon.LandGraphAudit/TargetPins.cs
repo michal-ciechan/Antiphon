@@ -16,12 +16,16 @@ internal static class TargetPins
     private static StringComparer PathComparer => OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    public static void Check(string repo, ISet<string> refusals)
+    internal sealed record AuditInputs(string[] Tracked, (string Relative, XmlDocument Document)[] Definitions);
+
+    public static AuditInputs Check(string repo, ISet<string> refusals)
     {
-        var tracked = TrackedFiles(repo);
+        var paths = ListFiles(repo);
+        var tracked = TrackedPaths(repo, paths);
         var pins = ReadPins(repo, tracked, refusals);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (relative, document) in DefinitionDocuments(repo, tracked))
+        var definitions = DefinitionDocuments(repo, tracked).ToArray();
+        foreach (var (relative, document) in definitions)
         {
             foreach (var element in Elements(document.DocumentElement!))
             {
@@ -45,14 +49,15 @@ internal static class TargetPins
         }
         foreach (var key in pins.Keys.Where(key => !seen.Contains(key)))
             refusals.Add($"refused: {key.Replace('\t', ' ')} (stale pin)");
+        return new AuditInputs(paths, definitions);
     }
 
     // Shared with the post-Locator evaluation-expression gate; the census and XML loader
     // must not drift from the exact definition/pin boundary.
-    internal static IEnumerable<(string Relative, XmlDocument Document)> DefinitionDocuments(
+    private static IEnumerable<(string Relative, XmlDocument Document)> DefinitionDocuments(
         string repo, IReadOnlySet<string>? tracked = null)
     {
-        foreach (var file in (tracked ?? TrackedFiles(repo)).Where(Definition).Order(StringComparer.Ordinal))
+        foreach (var file in (tracked ?? TrackedPaths(repo, ListFiles(repo))).Where(Definition).Order(StringComparer.Ordinal))
         {
             var text = File.ReadAllText(file);
             var extension = Path.GetExtension(file);
@@ -171,14 +176,24 @@ internal static class TargetPins
                    or "packages.config" or "directory.packages.props";
     }
 
-    private static HashSet<string> TrackedFiles(string repo)
+    private static HashSet<string> TrackedPaths(string repo, string[] paths) =>
+        paths.Select(path => Path.GetFullPath(Path.Combine(repo, path))).ToHashSet(PathComparer);
+
+    internal static string[] ListFiles(string repo, bool untracked = false)
     {
         var start = new ProcessStartInfo("git")
         {
             WorkingDirectory = repo, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true,
         };
-        foreach (var arg in new[] { "ls-files", "--cached", "-z" }) start.ArgumentList.Add(arg);
+        start.ArgumentList.Add("ls-files");
+        start.ArgumentList.Add("-z");
+        if (untracked)
+        {
+            start.ArgumentList.Add("--others");
+            start.ArgumentList.Add("--exclude-standard");
+        }
+        else start.ArgumentList.Add("--cached");
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
@@ -186,12 +201,11 @@ internal static class TargetPins
         {
             process.Kill(entireProcessTree: true);
             process.WaitForExit();
-            throw new InvalidOperationException("git pin inventory timed out");
+            throw new InvalidOperationException("git file inventory timed out");
         }
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"git pin inventory failed: {stderr.GetAwaiter().GetResult()}");
-        return stdout.GetAwaiter().GetResult().Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .Select(path => Path.GetFullPath(Path.Combine(repo, path))).ToHashSet(PathComparer);
+            throw new InvalidOperationException($"git file inventory failed: {stderr.GetAwaiter().GetResult()}");
+        return stdout.GetAwaiter().GetResult().Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 
     private static IEnumerable<XmlElement> Elements(XmlElement element)

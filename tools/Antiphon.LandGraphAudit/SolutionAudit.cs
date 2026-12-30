@@ -17,8 +17,10 @@ internal static class SolutionAudit
 {
     private const string SolutionConfiguration = "Debug";
     private const string SolutionPlatform = "Any CPU";
+    internal static int WorkerLimit => Math.Min(6, Environment.ProcessorCount);
 
-    public static int Run(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings)
+    public static int Run(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings,
+        TargetPins.AuditInputs inputs)
     {
         // Each pass has its own budget. The old single wait covered both passes and the copy.
         var passBudget = EvaluationBudget.PassTimeout;
@@ -28,22 +30,18 @@ internal static class SolutionAudit
         CanaryRepository? canary = null;
         using var diagnostics = new StringWriter();
 
-        // CARD-2737: the expression scan and the file listing run before the pass clocks, like the
-        // pin check in Program. On a busy disk they cost seconds that belong to no evaluation pass.
-        // The process watchdog (EvaluationBudget.ToolCeilingSeconds) still ends a runaway here, and
-        // the listing keeps its own 10 s git limit.
-        // Locator has registered the SDK before this method is entered. Inspect every
-        // repository evaluation expression, including inactive branches and metadata.
-        var scanClock = System.Diagnostics.Stopwatch.StartNew();
+        // Locator has registered the SDK. Check expressions in the same XML that the pin check
+        // read, including inactive branches and metadata, before starting either evaluation clock.
+        var scanClock = Stopwatch.StartNew();
         var expressionRefusals = new SortedSet<string>(StringComparer.Ordinal);
-        EvaluationExpressionPolicy.Check(repo, expressionRefusals);
+        EvaluationExpressionPolicy.Check(inputs.Definitions, expressionRefusals);
         if (expressionRefusals.Count > 0)
         {
             foreach (var refusal in expressionRefusals) output.WriteLine(refusal);
             return Program.Refused;
         }
 
-        var tracked = BuildInputPolicy.TrackedFiles(repo);
+        var tracked = inputs.Tracked;
         var timings = projectTimings ? output : null;
         output.WriteLine($"timing: {solution} scan elapsed {scanClock.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s (no phase budget)");
         output.Flush();
@@ -63,7 +61,7 @@ internal static class SolutionAudit
                 },
                 copy: () =>
                 {
-                    canary = CanaryRepository.Create(repo);
+                    canary = CanaryRepository.Create(repo, tracked);
                     return Program.Approved;
                 },
                 pass2: () =>
@@ -189,7 +187,7 @@ internal static class SolutionAudit
         // so a reference cycle or overlap between solution members never waits or evaluates twice.
         Parallel.ForEach(solutionProjects, new ParallelOptions
         {
-            MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
+            MaxDegreeOfParallelism = WorkerLimit
         }, entry => Evaluate(entry.Path, entry.Globals));
 
         void Evaluate(string projectPath, Dictionary<string, string> globals)
