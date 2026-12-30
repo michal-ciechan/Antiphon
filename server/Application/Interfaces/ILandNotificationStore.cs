@@ -21,6 +21,7 @@ public interface ILandNotificationStore
     Task<SessionQueuedMessage?> MessageBySourceNotificationAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage?> MessageOrDefaultByIdAsync(Guid id, CancellationToken ct);
+    Task<List<SpillNoteMember>> ListSpillMembersAsync(Guid session, string wire, CancellationToken ct);
     Task StampCompletionAsync(Guid taskId, string digest, DateTime at, CancellationToken ct);
     Task<AgentTaskStatus?> TaskStatusAsync(Guid taskId, CancellationToken ct);
     Task<bool?> RequestPendingAsync(Guid requestId, CancellationToken ct);
@@ -32,6 +33,8 @@ public sealed record CurrentTaskEnd
     public required Guid RootTaskId { get; init; }
     public string? FailureReason { get; init; }
 }
+
+public sealed record SpillNoteMember(SessionQueuedMessage Row, AgentTaskLandNotification? Note);
 
 public sealed record LandSessionScan(SessionStatus Status, DateTime StartedAt);
 
