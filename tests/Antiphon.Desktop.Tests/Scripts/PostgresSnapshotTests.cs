@@ -730,6 +730,22 @@ public sealed class PostgresSnapshotTests
             return path;
         }
 
+        void WithStaging(Action<string> check)
+        {
+            var session = world.Session();
+            session.InitializeStaging(dir).ShouldBeTrue();
+            var run = session.RunStaging;
+            try
+            {
+                check(run);
+            }
+            finally
+            {
+                session.RemoveStaging(run).ShouldBeTrue();
+            }
+            Directory.Exists(run).ShouldBeFalse();
+        }
+
         var stale = Run("aa", "stale", true);
         var live = Run("bb", "live", false);
         using (File.Open(Path.Combine(live, "run.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
@@ -737,33 +753,30 @@ public sealed class PostgresSnapshotTests
             Directory.SetLastWriteTimeUtc(live, old);
             var fresh = Run("cc", "fresh", false);
             var mixed = Run("dd", "mixed", true, "notes.txt", "dev-backup-20261020.dump");
-            var session = world.Session();
-            session.InitializeStaging(dir).ShouldBeTrue();
-            File.Exists(Path.Combine(dir, "old.dump")).ShouldBeTrue();
-            File.Exists(Path.Combine(dir, "keep.dump.age")).ShouldBeTrue();
-            File.Exists(Path.Combine(dir, "notes.txt")).ShouldBeTrue();
-            Directory.Exists(stale).ShouldBeFalse("an old empty run directory is removed");
-            File.Exists(Path.Combine(live, dumpName)).ShouldBeTrue("a locked run keeps its plaintext");
-            File.Exists(Path.Combine(live, "run.lock")).ShouldBeTrue("a locked run keeps its lock");
-            File.Exists(Path.Combine(fresh, dumpName)).ShouldBeTrue("a fresh run keeps its plaintext");
-            File.Exists(Path.Combine(mixed, dumpName)).ShouldBeFalse("an old run's plaintext is swept");
-            File.Exists(Path.Combine(mixed, "notes.txt")).ShouldBeTrue();
-            File.Exists(Path.Combine(mixed, "dev-backup-20261020.dump")).ShouldBeTrue();
-            var run = session.RunStaging;
-            Regex.IsMatch(Path.GetFileName(run), "^run-[0-9a-f]{32}$").ShouldBeTrue(run);
-            Directory.GetDirectories(dir).Length.ShouldBe(4, "live, fresh, mixed and this run");
-            var lockPath = Path.Combine(run, "run.lock");
-            File.Exists(lockPath).ShouldBeTrue();
-            PostgresSnapshotSession.RunLockFree(lockPath).ShouldBeFalse("this run's lock is held against another open");
-            session.RemoveStaging(run).ShouldBeTrue();
-            Directory.Exists(run).ShouldBeFalse();
+            WithStaging(run =>
+            {
+                File.Exists(Path.Combine(dir, "old.dump")).ShouldBeTrue();
+                File.Exists(Path.Combine(dir, "keep.dump.age")).ShouldBeTrue();
+                File.Exists(Path.Combine(dir, "notes.txt")).ShouldBeTrue();
+                Directory.Exists(stale).ShouldBeFalse("an old empty run directory is removed");
+                File.Exists(Path.Combine(live, dumpName)).ShouldBeTrue("a locked run keeps its plaintext");
+                File.Exists(Path.Combine(live, "run.lock")).ShouldBeTrue("a locked run keeps its lock");
+                File.Exists(Path.Combine(fresh, dumpName)).ShouldBeTrue("a fresh run keeps its plaintext");
+                File.Exists(Path.Combine(mixed, dumpName)).ShouldBeFalse("an old run's plaintext is swept");
+                File.Exists(Path.Combine(mixed, "notes.txt")).ShouldBeTrue();
+                File.Exists(Path.Combine(mixed, "dev-backup-20261020.dump")).ShouldBeTrue();
+                Regex.IsMatch(Path.GetFileName(run), "^run-[0-9a-f]{32}$").ShouldBeTrue(run);
+                Directory.GetDirectories(dir).Length.ShouldBe(4, "live, fresh, mixed and this run");
+                var lockPath = Path.Combine(run, "run.lock");
+                File.Exists(lockPath).ShouldBeTrue();
+                PostgresSnapshotSession.RunLockFree(lockPath).ShouldBeFalse("this run's lock is held against another open");
+            });
         }
 
         // A run directory that is not the caller's is left alone (the sweep checks ownership first).
         var foreign = Run("ee", "foreign", true);
         world.FakePlatform!.Open.Add(Path.GetFullPath(foreign));
-        world.Session().InitializeStaging(dir).ShouldBeTrue();
-        File.Exists(Path.Combine(foreign, dumpName)).ShouldBeTrue("a foreign run keeps its files");
+        WithStaging(_ => File.Exists(Path.Combine(foreign, dumpName)).ShouldBeTrue("a foreign run keeps its files"));
     }
 
     [Test]
