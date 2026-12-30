@@ -59,9 +59,8 @@ internal sealed class BuildSlotBrokerFixture : IAsyncDisposable
         return new BuildSlotBrokerFixture(app);
     }
 
-    public HttpMessageHandler Recording(bool omitStart = false, int omitStartAfter = 0,
-        int invalidateGrantAfter = 0) =>
-        new Recorder(_app.GetTestServer().CreateHandler(), omitStart, omitStartAfter, invalidateGrantAfter);
+    public Recorder Recording(bool omitStart = false, int omitStartAfter = 0) =>
+        new(_app.GetTestServer().CreateHandler(), omitStart, omitStartAfter);
 
     public async ValueTask DisposeAsync()
     {
@@ -71,10 +70,13 @@ internal sealed class BuildSlotBrokerFixture : IAsyncDisposable
         await _app.DisposeAsync();
     }
 
-    public sealed class Recorder(HttpMessageHandler inner, bool omitStart, int omitStartAfter,
-        int invalidateGrantAfter) : DelegatingHandler(inner)
+    public sealed class Recorder(HttpMessageHandler inner, bool omitStart, int omitStartAfter) : DelegatingHandler(inner)
     {
         public List<(string Method, string Path, string Body)> Calls { get; } = [];
+        public bool DropNextReply { get; set; }
+        public bool InvalidateGrant { get; set; }
+        public bool SawBusy { get; private set; }
+        public int Acquisitions => _acquisitions;
         private int _acquisitions;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -91,8 +93,14 @@ internal sealed class BuildSlotBrokerFixture : IAsyncDisposable
                 request.Content = new StringContent(JsonSerializer.Serialize(data), Encoding.UTF8, "application/json");
             }
             var response = await base.SendAsync(request, cancellationToken);
-            if (acquire && invalidateGrantAfter > 0 && index > invalidateGrantAfter
-                && response.StatusCode == HttpStatusCode.OK)
+            if (DropNextReply)
+            {
+                DropNextReply = false;
+                response.Dispose();
+                throw new HttpRequestException("The broker answered but the reply was lost.");
+            }
+            if (acquire && response.StatusCode == HttpStatusCode.Conflict) SawBusy = true;
+            if (acquire && InvalidateGrant && response.StatusCode == HttpStatusCode.OK)
             {
                 var original = await response.Content.ReadAsStringAsync(cancellationToken);
                 using var doc = JsonDocument.Parse(original);

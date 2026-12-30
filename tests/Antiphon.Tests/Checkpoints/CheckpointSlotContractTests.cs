@@ -17,29 +17,36 @@ public sealed class CheckpointSlotContractTests
     public async Task holder_identity_is_preserved_in_acquire_and_retry()
     {
         await using var host = await BuildSlotBrokerFixture.StartAsync(budget: 1);
-        var recorder = (BuildSlotBrokerFixture.Recorder)host.Recording();
+        var recorder = host.Recording();
         CheckpointLeaseOwner? blocker = null;
-        // The client reaches its retry delay only after the broker has answered busy.
+        // Probe and transport recovery use the same delay as a queued holder.
         var client = new BuildSlotClient(recorder, "http://slots.test/build-slots",
-            delay: (_, _) => blocker!.ReleaseAsync(), holders: new Holders(100, 101));
+            delay: (_, _) => recorder.SawBusy && blocker is not null ? blocker.ReleaseAsync() : Task.CompletedTask,
+            holders: new Holders(100, 101));
+        recorder.DropNextReply = true;
         var session = await client.ProbeAsync(CancellationToken.None);
+        recorder.DropNextReply = true;
         var first = await client.AcquireAsync(session, "first", CancellationToken.None);
         blocker = new CheckpointLeaseOwner(first);
         await blocker.VerifyAsync(async () =>
         {
             first.State.ShouldBe("granted");
+            var firstAttempts = recorder.Acquisitions;
+            firstAttempts.ShouldBeGreaterThanOrEqualTo(2, "the first holder must retry its lost grant");
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await using var second = await client.AcquireAsync(session, "second", deadline.Token);
             second.State.ShouldBe("granted");
-            var posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots").ToArray();
-            posts.Length.ShouldBeGreaterThanOrEqualTo(3);
-            var expectedPid = 100;
-            foreach (var post in posts)
+            recorder.SawBusy.ShouldBeTrue();
+            string[] posts;
+            lock (recorder.Calls)
+                posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots")
+                    .Select(call => call.Body).ToArray();
+            posts.Length.ShouldBeGreaterThanOrEqualTo(firstAttempts + 2);
+            for (var index = 0; index < posts.Length; index++)
             {
-                using var payload = JsonDocument.Parse(post.Body);
+                using var payload = JsonDocument.Parse(posts[index]);
                 payload.RootElement.GetProperty("processStartUtc").GetString().ShouldBe(Start);
-                payload.RootElement.GetProperty("pid").GetInt32().ShouldBe(expectedPid);
-                expectedPid = 101;
+                payload.RootElement.GetProperty("pid").GetInt32().ShouldBe(index < firstAttempts ? 100 : 101);
             }
             host.Broker.List().Occupied.ShouldBe(1);
         });
@@ -198,11 +205,15 @@ public sealed class CheckpointSlotContractTests
         invalid.Calls.Count(call => call.Method == "DELETE" && call.Uri.EndsWith("/L-cleanup", StringComparison.Ordinal))
             .ShouldBe(1, "invalid-grant-released: an identifiable invalid grant must be released");
         await using var host = await BuildSlotBrokerFixture.StartAsync();
-        var recorder = (BuildSlotBrokerFixture.Recorder)host.Recording(invalidateGrantAfter: 1);
-        var client = new BuildSlotClient(recorder, "http://slots.test/build-slots", holders: new Holders(100, 101));
+        var recorder = host.Recording();
+        var client = new BuildSlotClient(recorder, "http://slots.test/build-slots",
+            delay: (_, _) => Task.CompletedTask, holders: new Holders(100, 101));
+        recorder.DropNextReply = true;
         var first = await client.AcquireAsync(Enabled, "sibling", CancellationToken.None);
         PrintOutcome("sibling", first);
         first.State.ShouldBe("granted");
+        // A transport retry of the first holder still needs its original, valid grant.
+        recorder.InvalidateGrant = true;
         var second = await client.AcquireAsync(Enabled, "invalid-second", CancellationToken.None);
         PrintOutcome("invalid-second", second);
         second.ExitCode.ShouldBe(2);
