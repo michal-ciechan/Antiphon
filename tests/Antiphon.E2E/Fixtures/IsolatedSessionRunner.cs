@@ -41,6 +41,8 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
     public string RunDirectory { get; }
 
+    public bool DisableBuildSlotMemoryFloor { get; init; }
+
     public string BaseUrl { get; private set; } = null!;
 
     public async Task StartAsync()
@@ -159,6 +161,8 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         if (useDll) startInfo.ArgumentList.Add(runnerDll);
         startInfo.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
         startInfo.Environment["SessionRunner__PtyHostLingerHours"] = "0.02";
+        // The Land fixture builds Owned.csproj under a real lease, independent of desktop free memory.
+        if (DisableBuildSlotMemoryFloor) startInfo.Environment["SessionRunner__BuildSlots__MinAvailableMemoryMb"] = "0";
         // false omits configuration: the platform default is modern on Windows, UnixPty on Unix.
         if (_modernPty) startInfo.Environment["SessionRunner__PtyBackend"] = "modern";
         startInfo.Environment["Serilog__LogPath"] = RunDirectory;
