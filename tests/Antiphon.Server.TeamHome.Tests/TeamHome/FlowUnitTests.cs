@@ -84,6 +84,34 @@ public sealed class FlowUnitTests
     }
 
     [Test]
+    [Arguments(128, false, null)]
+    [Arguments(129, false, "nests deeper than 128")]
+    [Arguments(128, true, "no preceding anchor")]
+    [Arguments(129, true, "no preceding anchor")]
+    public void C2860_Flow_checks_alias_order_and_expanded_depth(int depth, bool aliasFirst, string? error)
+    {
+        // The root and fix mappings, anchored sequence and its scalar account for four levels.
+        const string template = "  template: &v [ok]\n";
+        var data = $"  data: {new string('[', depth - 4)}*v{new string(']', depth - 4)}\n";
+        var yaml = "name: feature\nstages: [build]\nfix:\n" + (aliasFirst ? data + template : template + data);
+        var problems = new List<string>();
+        var flow = FlowParser.Parse("feature.yaml", yaml, problems);
+
+        if (error is not null)
+        {
+            flow.ShouldBeNull();
+            problems.ShouldHaveSingleItem().ShouldContain(error);
+            return;
+        }
+
+        problems.ShouldBeEmpty();
+        var node = flow.ShouldNotBeNull().Fix!["data"];
+        for (var level = 3; level < depth; level++)
+            node = node!.AsArray().Single();
+        node!.GetValue<string>().ShouldBe("ok");
+    }
+
+    [Test]
     public void Flow_files_parse_with_review_kinds_and_keep_phase_5_fields()
     {
         var problems = new List<string>();

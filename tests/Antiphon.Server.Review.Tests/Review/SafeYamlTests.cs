@@ -50,6 +50,24 @@ public class SafeYamlTests
     }
 
     [Test]
+    public void C2860_An_alias_cannot_bypass_the_node_budget_by_preceding_its_anchor()
+    {
+        // The outer sequence plus two copies of [ok] expand to five nodes.
+        Should.Throw<YamlException>(() => SafeYaml.Load("[*v, &v [ok]]", maxNodes: 4))
+            .Message.ShouldContain("no preceding anchor");
+    }
+
+    [Test]
+    public void C2860_Backward_aliases_count_toward_stricter_caller_limits()
+    {
+        const string yaml = "[&v [ok], [*v]]";
+        var root = (YamlSequenceNode)SafeYaml.Load(yaml, maxDepth: 4, maxNodes: 6).Documents.Single().RootNode;
+        ((YamlScalarNode)root[1][0][0]).Value.ShouldBe("ok");
+        Should.Throw<YamlException>(() => SafeYaml.Load(yaml, maxDepth: 3)).Message.ShouldContain("nests deeper than 3");
+        Should.Throw<YamlException>(() => SafeYaml.Load(yaml, maxNodes: 5)).Message.ShouldContain("more than 5 nodes");
+    }
+
+    [Test]
     public void C2222_A_self_containing_alias_key_is_refused_before_load()
     {
         Should.Throw<YamlException>(() => SafeYaml.Check(SelfAliasKey)).Message.ShouldContain("contains itself");
