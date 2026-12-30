@@ -1494,8 +1494,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
             return new GitCommandResult(answered.ExitCode, answered.Output, "");
         }
         var budget = TimeoutFor(arguments);
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(budget);
+        using var deadline = new CancellationTokenSource(budget, _timeProvider);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
 
         var psi = new ProcessStartInfo
         {
