@@ -2241,7 +2241,10 @@ only their trust keys.
 
 **Claude paste receipts (CARD-2889).** Claude Code 2.1.354 can surround a busy
 session's input with a pair of `pasted_content` lines. `ClaudePaste` removes
-one frame with identical decimal IDs at the two ends. The queue operations
+one frame with the same four-character hexadecimal ID at the two ends. The user
+record of an idle session has two line breaks before that frame and one after it.
+Claude writes a quoted `<pasted_content` tag as `<\pasted_content`, so a body
+with such a tag is held as Mismatched. The queue operations
 remain housekeeping. Only the drained attachment supplies a QueuedUserPrompt.
 The queue also compares older stored records this way and keeps the existing
 attempt floor, provider and prompt-kind requirements. A matching full refinement
