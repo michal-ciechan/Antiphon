@@ -88,7 +88,8 @@ public class C1514HostLoadSpoolTests(C1514HostLoadFixture fixture)
         page.Samples.Select(s => s.Source).ShouldBe([old.Source, fresh.Source]);
         page.Samples.Select(s => s.CpuPercent).ShouldBe([40d, 40d]);
     }
-    [Test]
+    // Allow the durable writes and reopens to finish under load. The fake clock controls retention.
+    [Test, Timeout(22_000)]
     public void CapsPersistExplicitGaps()
     {
         var settings = C1514HostLoadFixture.Config(fixture.PrivatePath()); settings.SpoolMaxBytes = 8192;
