@@ -57146,6 +57146,7 @@
     {
       "path": "server/Infrastructure/Git/OwnedProcessTree.cs",
       "classes": [
+        "LandIndexCustodyTests",
         "LandingGitTests",
         "OwnedProcessTreeTests"
       ]
@@ -61923,6 +61924,7 @@
       "path": "src/Antiphon.SessionRunner.Contracts/RepositoryChildLock.cs",
       "classes": [
         "AgentTaskLandRemoteSourceRetentionDTests",
+        "LandIndexCustodyTests",
         "LinuxOwnedGitProcessTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryCommandTests",
