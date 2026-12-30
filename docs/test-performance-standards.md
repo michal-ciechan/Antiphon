@@ -256,6 +256,11 @@ CP-4 includes the refresh arguments. CP-11
 shares the policy build. Review 29b42891 measured 7m24s for CP-6 against its
 provisional four minutes. The repair keeps all deadlines.
 
+CP-4's file-lock witness uses the shared Windows gate before opening a fixture.
+Its recording launcher starts no process. CP-15 checks the decreased raw skip
+counts with the existing checkout scan and shares CP-5's build. This marker
+repair changes no native assertion. The Linux receipt still owes Windows.
+
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The

@@ -2,11 +2,11 @@ using System.IO.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Scripts.Nightly;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
-using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Application;
 
@@ -183,8 +183,7 @@ public sealed class LandAuditToolResolverTests
     [Test]
     public void AToolInUseCannotBeReplacedAndRefuses()
     {
-        if (!OperatingSystem.IsWindows())
-            throw new SkipTestException("Only Windows refuses to move a folder that holds an open file.");
+        NativeWindowsGate.Require("Only Windows refuses to move a folder that holds an open file.");
         using var fixture = NightlyFixture.Create("antiphon-land-tool");
         var root = fixture.Root;
         WriteProject(root);
