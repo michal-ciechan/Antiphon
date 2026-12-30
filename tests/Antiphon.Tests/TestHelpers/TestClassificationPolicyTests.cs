@@ -237,16 +237,16 @@ public sealed class TestClassificationPolicyTests
     public async Task C487_G065()
     {
         var errors = "";
-        // The probe directory is deleted when RunProbeAsync returns, so read the build inside it.
-        var probe = await RunProbeAsync(includeMethodSlow: true, inspect: dir =>
+        System.Reflection.Assembly? asm = null;
+        var probe = await RunProbeAsync(includeMethodSlow: true, inspect: dll =>
         {
-            var dll = Directory.GetFiles(dir, "Probe.dll", SearchOption.AllDirectories)
-                .FirstOrDefault(p => p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-                ?? Directory.GetFiles(dir, "Probe.dll", SearchOption.AllDirectories).First();
-            var asm = System.Reflection.Assembly.LoadFrom(dll);
+            asm = System.Reflection.Assembly.Load(File.ReadAllBytes(dll));
             C1383WithRegistry("# CARD-0487 probe SlowCases\nC487.Probe.SlowCases\n",
                 registry => errors = TestClassificationMetadata.AssertRegistryMatches(asm, registry, repositoryMode: true));
         });
+        // Keep the assembly live across teardown. Unix can unlink a mapped DLL, Windows cannot.
+        Directory.Exists(probe.Dir).ShouldBeFalse();
+        asm.ShouldNotBeNull().Location.ShouldBeEmpty();
         probe.Source.ShouldContain("MethodSlow");
         errors.ShouldContain("method-level-slow");
         errors.ShouldContain("C487.Probe.MethodSlow");
@@ -815,7 +815,7 @@ public sealed class TestClassificationPolicyTests
             var written = new DateTimeOffset(Directory.GetLastWriteTimeUtc(full), TimeSpan.Zero);
             if (utcNow - written <= StaleProbeAge)
                 continue;
-            ReleaseTempDirectory(full);
+            StartRefGit.DeleteDirectory(full);
             if (!Directory.Exists(full))
                 removed++;
         }
@@ -843,88 +843,7 @@ public sealed class TestClassificationPolicyTests
         dir = NormalizeDirectory(dir);
         OwnedTempRoot.Track(dir);
         try { return await body(dir); }
-        // Best-effort: a failed delete (a Probe.dll still loaded on Windows) never fails the test.
-        finally { ReleaseTempDirectory(dir); }
-    }
-
-    private static void ReleaseTempDirectory(string path)
-    {
-        for (var attempt = 1; attempt <= 3; attempt++)
-        {
-            if (!Directory.Exists(path))
-            {
-                OwnedTempRoot.Release(path);
-                return;
-            }
-
-            ClearReadOnlyAttributes(path);
-            StartRefGit.DeleteDirectory(path);
-            if (!Directory.Exists(path))
-            {
-                OwnedTempRoot.Release(path);
-                return;
-            }
-
-            if (attempt < 3)
-                Thread.Sleep(TimeSpan.FromMilliseconds(50 * attempt));
-        }
-    }
-
-    private static void ClearReadOnlyAttributes(string path)
-    {
-        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
-            return;
-        FileAttributes attributes;
-        try
-        {
-            attributes = File.GetAttributes(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        if (attributes.HasFlag(FileAttributes.ReparsePoint))
-            return;
-        if (attributes.HasFlag(FileAttributes.ReadOnly))
-        {
-            try { File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-
-        IEnumerable<string> entries;
-        try
-        {
-            entries = Directory.EnumerateFileSystemEntries(path).ToArray();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var entry in entries)
-        {
-            FileAttributes entryAttributes;
-            try
-            {
-                entryAttributes = File.GetAttributes(entry);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            if (entryAttributes.HasFlag(FileAttributes.ReparsePoint))
-                continue;
-            if (entryAttributes.HasFlag(FileAttributes.ReadOnly))
-            {
-                try { File.SetAttributes(entry, entryAttributes & ~FileAttributes.ReadOnly); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-
-            if (entryAttributes.HasFlag(FileAttributes.Directory))
-                ClearReadOnlyAttributes(entry);
-        }
+        finally { OwnedTempRoot.Release(dir); }
     }
 
     // The tripwire in process (Antiphon.Nightly.DurationTripwire, the test-duration-tripwire command; unit 33 deleted the
@@ -1026,7 +945,7 @@ public sealed class TestClassificationPolicyTests
         var slowCount = CountTrx(Path.Combine(slowDir, "slow.trx"));
         var json = "{\"discovery\":" + discoveryCount + (includeMethodSlow ? ",\"method-level\":true" : "") + "}";
         var trxAll = File.Exists(Path.Combine(allDir, "all.trx")) ? File.ReadAllText(Path.Combine(allDir, "all.trx")) : "";
-        inspect?.Invoke(dir);
+        inspect?.Invoke(Path.ChangeExtension(exe, ".dll"));
         return new ProbeResult(dir, source, discoveryCount, defaultPassed, slowCount, trxAll.IndexOf("ManualOne", StringComparison.Ordinal) < 0, json);
     }
 
