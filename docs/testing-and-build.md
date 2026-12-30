@@ -2066,8 +2066,9 @@ The land-graph evaluator (`scripts/antiphon land-graph-audit`, `scripts\antiphon
 
 CARD-1629 step 2 (reusing a checkpoint build at the same commit) is separate and is not part of this rule.
 
-The wait is visible in the transcript: `BUILD SLOT waiting label=<l> position=<n> occupied=<o>/<b> elapsed=<m>m` (or `reason=memory_floor available=<a>MB floor=<f>MB`) on each new reason and once a minute, then `BUILD SLOT granted lease=<id> waited=<s>s maxcpucount=<n>` and `BUILD SLOT released lease=<id> held=<s>s`. Two failure modes:
+The wait is visible in the transcript: `BUILD SLOT waiting label=<l> position=<n> occupied=<o>/<b> elapsed=<m>m` (or `reason=memory_floor available=<a>MB floor=<f>MB`) on each new reason and once a minute, then `BUILD SLOT granted lease=<id> waited=<s>s maxcpucount=<n>` and `BUILD SLOT released lease=<id> held=<s>s`. The wrapper and broker log labels as `build`, `test`, `index`, `checkpoint row` or `other`.
 
+- **Invalid request** (HTTP 400) ends the wrapper with **exit 2** after one refusal. It never retries or runs the command unleased.
 - **Timeout** (busy or below the floor for the whole `-SlotWaitMinutes`, default 45): `BUILD SLOT timeout after 45m position=<n>`, **exit 4**, nothing built and no `dotnet` call. Report the row as not run, or end `blocked`; never retry it unleased or with `-NoSlot`.
 - **Unreachable runner** (connection refused, a timeout, or an old runner answering 404 on `/build-slots`) for 60 s, or for about 1 s when `ANTIPHON_BUILD_SLOTS_URL` is unset on a host that is not Windows and the default address refuses the connection twice in a row (the checkpoint tool's probe has the same rule): the command runs unleased at `-maxcpucount:4` and prints `BUILD SLOT unleased reason=runner_unreachable maxcpucount=4 last=<no answer|http 404>`, so Review can tell a budgeted run from an unbudgeted one. A delegate stalled behind a restarting runner is the CARD-0448 shape; the outage needs many concurrent builds, which nothing dispatches while the runner is down.
 
