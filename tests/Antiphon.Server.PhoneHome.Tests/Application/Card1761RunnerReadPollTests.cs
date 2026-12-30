@@ -531,7 +531,16 @@ public class Card1761RunnerReadPollTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
+            Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     /// <summary>
     /// Each poll delay advances logical time by its due time and completes off the caller

@@ -66,6 +66,7 @@ public sealed class AgentTaskLandReceiptWatermarkTests
     {
         h.Bridge.Adapter.Inputs.ShouldBeEmpty("receipt reconciliation must never type");
         h.Runner.KillCalls.ShouldBe(0);
+        h.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     private static async Task ShouldBeConfirmedAtAsync(LandReceiptScanHarness h, AgentTaskLandNotification note, long expected,
@@ -646,6 +647,7 @@ public sealed class AgentTaskLandReceiptWatermarkTests
             await ShouldBeConfirmedAtAsync(h, note, confirmed.ShouldNotBeNull(), floor);
             h.Cache!.GetMetrics().Publishes.ShouldBe(0, "a live destination is never certified (A-1)");
             h.Runner.KillCalls.ShouldBe(0);
+            h.Runner.GenerationStopCalls.ShouldBe(0);
         }
         else
         {

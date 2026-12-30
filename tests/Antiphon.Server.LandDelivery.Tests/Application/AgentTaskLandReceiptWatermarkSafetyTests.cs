@@ -256,6 +256,7 @@ public sealed class AgentTaskLandReceiptWatermarkSafetyTests
         h.Cache!.GetMetrics().Proofs.ShouldBe(0, "confirmation leaves no proof");
         h.Bridge.Adapter.Inputs.ShouldBeEmpty("receipt reconciliation must never type");
         h.Runner.KillCalls.ShouldBe(0);
+        h.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     // V-8 -------------------------------------------------------------------------------------------
@@ -584,6 +585,7 @@ public sealed class AgentTaskLandReceiptWatermarkSafetyTests
         h.Cache!.GetMetrics().Proofs.ShouldBe(0, "confirmation removes any proof");
         runner.Submissions.ShouldBe(typed, "receipt reconciliation never types");
         h.Runner.KillCalls.ShouldBe(0);
+        h.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     private static async Task<int> PromptSequenceCountAsync(LandReceiptScanHarness h, string body)

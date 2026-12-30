@@ -265,6 +265,7 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
     {
         Stopper.Killed.ShouldBeEmpty("no boot evidence ever requests a stop");
         Runner.Kills.ShouldBe(0, "no runner kill");
+        Runner.GenerationStops.ShouldBe(0, "no runner kill");
         Runner.Starts.ShouldBe(0, "no runner start");
         Runner.Releases.ShouldBe(0, "no seat release");
         Runner.CompactionStops.ShouldBe(0, "no conditional compaction stop");

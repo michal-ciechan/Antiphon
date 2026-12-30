@@ -1987,7 +1987,19 @@ public class AgentServiceIntegrationTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
+            Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     /// <summary>
     /// CARD-0223. A local runner whose list never answers. It honours the token the way a real
@@ -2050,7 +2062,19 @@ public class AgentServiceIntegrationTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
+            Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private sealed class BindingRunnerClient : ISessionRunnerClient
     {
@@ -2107,7 +2131,19 @@ public class AgentServiceIntegrationTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
+            Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private sealed class NoOpDirectoryWriter : IDirectoryWriter
     {

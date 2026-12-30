@@ -425,6 +425,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var roster = counter.Roster();
         adapter.KillCount.ShouldBe(0, roster);
         runner.Kills.ShouldBe(0, roster);
+        runner.GenerationStops.ShouldBe(0, roster);
         runner.Starts.ShouldBe(0, roster);
         return (counter.Total, roster);
     }
@@ -490,6 +491,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         var roster = counter.Roster();
         adapter.KillCount.ShouldBe(0, roster);
         runner.Kills.ShouldBe(0, roster);
+        runner.GenerationStops.ShouldBe(0, roster);
         world.Stopper.Killed.ShouldBeEmpty(roster);
         return (counter.Total, roster);
     }

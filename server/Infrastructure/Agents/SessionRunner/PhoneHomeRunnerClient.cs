@@ -1005,4 +1005,16 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
 
     private static InvalidOperationException Missing(string op) =>
         new($"Phone-home {op} returned an empty payload.");
+
+    public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+        throw new NotSupportedException("A phone-home runner has no herdr pane to place.");
+
+    public Task<string?> GetSessionBackendCapabilityMismatchAsync(CancellationToken ct) =>
+        throw new NotSupportedException("A phone-home runner does not host herdr.");
+
+    public Task<RunnerBuildSlotAnswer?> AcquireBuildSlotAsync(BuildSlotRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerBuildSlotAnswer?>(null);
+
+    public Task<bool> ReleaseBuildSlotAsync(Guid leaseId, CancellationToken ct) =>
+        Task.FromResult(false);
 }

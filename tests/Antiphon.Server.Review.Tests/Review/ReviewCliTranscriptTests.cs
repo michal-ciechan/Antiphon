@@ -102,6 +102,10 @@ public sealed class ReviewCliTranscriptTests
 
     private sealed class NativeRunner : IRunnerTaskTranscriptReader
     {
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(
+            Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
         public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId,
             RunnerTranscriptRangeRequest request, CancellationToken ct)
         {

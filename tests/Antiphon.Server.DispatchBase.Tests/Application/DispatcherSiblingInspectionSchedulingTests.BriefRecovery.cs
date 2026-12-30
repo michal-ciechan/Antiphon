@@ -159,7 +159,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                 payload.Contains(goal, StringComparison.Ordinal).ShouldBeTrue(
                     "the delivered brief pointer must retain the entire owned input");
                 PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt.Text!).ShouldBeTrue();
-                runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0);
+                runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0); runner.GenerationStops.ShouldBe(0);
             }
             else
             {
@@ -207,7 +207,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                     held.FailureReason.ShouldContain(SessionReconciliationService.RunnerUnknownSessionReason);
                     held.Attempt.ShouldBe(original.Attempt); held.AgentSessionId.ShouldBe(original.AgentSessionId); held.Goal.ShouldBe(goal);
                     (await check.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Blocked)).ShouldBe(0);
-                    sink.Calls.ShouldBe(1); runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0); h.Adapter.Started.ShouldBeFalse();
+                    sink.Calls.ShouldBe(1); runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0); runner.GenerationStops.ShouldBe(0); h.Adapter.Started.ShouldBeFalse();
                     return;
                 }
                 held.Status.ShouldBe(AgentTaskStatus.Blocked); held.FailureReason.ShouldBe(AgentTaskDispatcher.DispatchLaunchAbsentReason);
@@ -234,7 +234,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                 var delivered = await check.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == note.Id);
                 delivered.Status.ShouldBe(QueuedMessageStatus.Sent);
                 delivered.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
-                sink.Calls.ShouldBe(1); runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0); h.Adapter.Started.ShouldBeFalse();
+                sink.Calls.ShouldBe(1); runner.Starts.ShouldBe(0); runner.Kills.ShouldBe(0); runner.GenerationStops.ShouldBe(0); h.Adapter.Started.ShouldBeFalse();
             }
         }
         finally
@@ -310,6 +310,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         public SessionRunnerSessionDto? Caller { get; set; }
         public int Starts { get; private set; }
         public int Kills { get; private set; }
+        public int GenerationStops { get; private set; }
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>(
                 new[] { Caller, Live }.Where(s => s is not null).Select(s => s!).ToList());
@@ -321,6 +322,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         { Starts++; throw new NotSupportedException(); }
         public Task<SessionRunnerSessionDto> KillAsync(Guid id, CancellationToken ct)
         { Kills++; throw new NotSupportedException(); }
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        { GenerationStops++; throw new NotSupportedException(); }
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid id, CancellationToken ct) => Task.FromResult(new SessionRunnerBufferDto(id, "", 0));
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid id, CancellationToken ct) => Task.FromResult(new SessionRunnerSnapshotDto(id, "", "", 0, DateTime.UtcNow));
         public async Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
@@ -336,5 +339,14 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             return Task.FromResult(RunnerAbsenceEvidenceValidator.Validate(shape,
                 new RunnerAbsenceExpectation(id, generation, runnerStore, nonce), RunnerAbsenceAuthentication.Verified, now, now, now));
         }
-    }
+    
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 }

@@ -137,12 +137,11 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
         throw new NotSupportedException("This session-runner client cannot attach herdr panes.");
 
     /// <summary>
-    /// CARD-0384: read-only named-tab placement check. Default returns <c>create</c> so untouched
-    /// fakes still compile; production posts <c>POST /herdr/placement/check</c>.
+    /// CARD-0384: read-only named-tab placement check. No default: answering <c>create</c> claims the
+    /// pane is absent. Production posts <c>POST /herdr/placement/check</c>.
     /// </summary>
     Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(
-        HerdrPlacementCheckRequest request, CancellationToken ct) =>
-        Task.FromResult(new HerdrPlacementCheckResult("create"));
+        HerdrPlacementCheckRequest request, CancellationToken ct);
 
     /// <summary>
     /// Null when this runner can host herdr. A message means refuse (old runner / no herdr).
@@ -201,13 +200,11 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
 
     /// <summary>
     /// CARD-0502: kill only the runner object whose accepted generation matches.
-    /// Default returns an explicit non-kill so untouched fakes never fall through to
-    /// <see cref="KillAsync"/>. Production posts <c>POST /sessions/{id}/kill-generation</c>.
+    /// No default: <see cref="KillGenerationOutcomes.Missing"/> is a finished stop, so a client that
+    /// forgets the method must not compile. Production posts <c>POST /sessions/{id}/kill-generation</c>.
     /// </summary>
     Task<RunnerKillGenerationResult> KillGenerationAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
-        Task.FromResult(new RunnerKillGenerationResult(
-            sessionId, false, KillGenerationOutcomes.Missing, null));
+        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct);
 
     /// <summary>Desktop operator stop. Older clients retain strict generation matching.</summary>
     Task<RunnerKillGenerationResult> StopGenerationAsync(

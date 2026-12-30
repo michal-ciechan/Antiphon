@@ -606,6 +606,7 @@ public sealed class ReceiptScanDestinationIntegrationTests
     {
         h.Bridge.Adapter.Inputs.ShouldBeEmpty("receipt reconciliation must never type");
         h.Runner.KillCalls.ShouldBe(0);
+        h.Runner.GenerationStopCalls.ShouldBe(0);
         var after = await h.RowAsync(fx.Row.Id);
         after.Status.ShouldBe(fx.Row.Status);
         after.SentAt.ShouldBe(fx.Row.SentAt);

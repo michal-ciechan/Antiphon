@@ -15,6 +15,7 @@ internal static class BootStallAssertions
     {
         world.Stopper.Killed.ShouldBeEmpty(world.Warnings());
         world.Runner.Kills.ShouldBe(0);
+        world.Runner.GenerationStops.ShouldBe(0);
         world.Runner.Starts.ShouldBe(0);
         world.Runner.Releases.ShouldBe(0);
         world.Runner.CompactionStops.ShouldBe(0);

@@ -45,6 +45,7 @@ internal static class AttentionServiceFixture
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; init; } = [];
         public Exception? ListError { get; init; }
         public int KillCalls { get; private set; }
+        public int GenerationStopCalls { get; private set; }
         public int InputCalls { get; private set; }
         public int StartCalls { get; private set; }
 
@@ -88,6 +89,21 @@ internal static class AttentionServiceFixture
             KillCalls++;
             throw new NotSupportedException();
         }
+
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStopCalls++;
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();

@@ -41,6 +41,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         adapter.KillCount.ShouldBe(0);
         runner.Starts.ShouldBe(0);
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
         await using (var db = world.Read())
         {
             var session = await db.AgentSessions.SingleAsync(s => s.Id == seeded.SessionId);
@@ -74,6 +75,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         adapter.Disposed.ShouldBeFalse();
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
         adapter.StartedAcceptedGeneration.ShouldBeNull();
         runner.AcceptedStartedAt = seeded.StartedAt;
         world.Harness.Runtime.SetTestAcceptedStartedAt(seeded.SessionId, seeded.StartedAt);
@@ -145,6 +147,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         runner.Starts.ShouldBe(0);
         adapter.StartedAcceptedGeneration.ShouldBeNull();
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
     }
 
     [Test]
@@ -306,6 +309,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         adapter.Disposed.ShouldBeFalse(flip);
         runner.Starts.ShouldBe(0, flip);
         runner.Kills.ShouldBe(0, flip);
+        runner.GenerationStops.ShouldBe(0, flip);
         await using (var mid = world.Read())
         {
             (await mid.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == seeded.SessionId)).ShouldBe(0, flip);
@@ -344,6 +348,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         adapter.Attached.ShouldBeTrue(flip);
         runner.Kills.ShouldBe(0, flip);
+        runner.GenerationStops.ShouldBe(0, flip);
         await using var verify = world.Read();
         var recovered = await verify.SessionQueuedMessages.Where(m => m.ExecutionTaskId == seeded.TaskId).ToListAsync();
         recovered.Count.ShouldBe(1, flip);
@@ -386,6 +391,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         adapter.KillCount.ShouldBe(0, "killCountStaysZero");
         runner.Kills.ShouldBe(0, "killCountStaysZero");
+        runner.GenerationStops.ShouldBe(0, "killCountStaysZero");
         adapter.Disposed.ShouldBeTrue("recoverySuccessDisposes");
 
         await using var earlySchema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -514,6 +520,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public SessionRunnerTranscriptDto? Transcript { get; init; }
         public int Starts { get; private set; }
         public int Kills { get; private set; }
+        public int GenerationStops { get; private set; }
 
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([Row(sessionId)]);
@@ -529,6 +536,12 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             Kills++;
             return Task.FromResult(Row(id) with { Status = "Exited", ExitCode = 0 });
+        }
+
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStops++;
+            return Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Missing, null));
         }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid id, AgentLaunchSpec spec, CancellationToken ct)
@@ -558,7 +571,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 Status: ListedStatus, ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
                 Pending: Pending, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: false,
                 TranscriptUnboundReason: "awaiting-input");
-    }
+    
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private sealed class OnceQueuedInsertFault(Exception? error = null) : DbCommandInterceptor
     {

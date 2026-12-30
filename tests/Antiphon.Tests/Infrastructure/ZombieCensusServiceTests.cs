@@ -322,12 +322,14 @@ public class ZombieCensusServiceTests
         var wmi = await Should.ThrowAsync<InvalidOperationException>(() => world.RunAsync());
         wmi.Message.ShouldContain("OS process list");
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
 
         world.Census.Exception = null;
         world.Runner.ListException = new HttpRequestException("runner down");
         var runner = await Should.ThrowAsync<InvalidOperationException>(() => world.RunAsync());
         runner.Message.ShouldContain("session-runner");
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     [Test]
@@ -338,6 +340,7 @@ public class ZombieCensusServiceTests
         var ex = await Should.ThrowAsync<InvalidOperationException>(() => world.RunAsync());
         ex.Message.ShouldContain("AgentSessions");
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     [Test]
@@ -368,6 +371,7 @@ public class ZombieCensusServiceTests
         row.SessionId.ShouldBe(sessionId);
         row.Class.ShouldBe(ZombieCensusClass.PoolExpired);
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
         world.Runner.ListCalls.ShouldBe(1);
         world.Census.Calls.ShouldBe(1);
     }
@@ -401,6 +405,7 @@ public class ZombieCensusServiceTests
         logger.Messages.ShouldContain(m => m.Contains("Warning") && m.Contains("candidate"));
         logger.Messages.ShouldContain(m => m.Contains("Information") && m.Contains("completed"));
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     [Test]
@@ -416,6 +421,7 @@ public class ZombieCensusServiceTests
         await Should.ThrowAsync<InvalidOperationException>(() => job.ExecuteAsync(CancellationToken.None));
         state.Latest.ShouldBeSameAs(result);
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     [Test]
@@ -428,6 +434,7 @@ public class ZombieCensusServiceTests
         await Should.ThrowAsync<InvalidOperationException>(() => job.ExecuteAsync(CancellationToken.None));
         logger.Messages.ShouldContain(m => m.Contains("Error") && m.Contains("failed"));
         world.Runner.KillCalls.ShouldBe(0);
+        world.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     private sealed class World : IAsyncDisposable
@@ -574,6 +581,7 @@ public class ZombieCensusServiceTests
         public Exception? ListException { get; set; }
         public int ListCalls { get; private set; }
         public int KillCalls { get; private set; }
+        public int GenerationStopCalls { get; private set; }
 
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
         {
@@ -611,7 +619,22 @@ public class ZombieCensusServiceTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStopCalls++;
+            throw new InvalidOperationException("CARD-0298 v1 must not kill.");
+        }
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private sealed class ListLogger<T> : ILogger<T>
     {
