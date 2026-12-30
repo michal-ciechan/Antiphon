@@ -427,6 +427,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     {
         runner.Starts.ShouldBe(0, label);
         runner.Kills.ShouldBe(0, label);
+        runner.GenerationStops.ShouldBe(0, label);
         runner.Releases.ShouldBe(0, label);
         runner.Inputs.ShouldBe(0, label);
         stopper.Killed.ShouldBeEmpty(label);
@@ -764,6 +765,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public int Lists { get; private set; }
         public int Starts { get; private set; }
         public int Kills { get; private set; }
+        public int GenerationStops { get; private set; }
         public int Releases { get; private set; }
         public int Inputs { get; private set; }
 
@@ -812,9 +814,12 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
 
         public Func<Guid, DateTime, RunnerKillGenerationResult>? StopGeneration { get; set; }
-        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime generation, CancellationToken ct) =>
-            Task.FromResult(StopGeneration?.Invoke(sessionId, generation)
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime generation, CancellationToken ct)
+        {
+            GenerationStops++;
+            return Task.FromResult(StopGeneration?.Invoke(sessionId, generation)
                 ?? new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing));
+        }
 
         public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
         {
