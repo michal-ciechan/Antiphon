@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -27,13 +28,13 @@ public sealed class BuildSlotHistoryTests
         time.Advance(TimeSpan.FromSeconds(10));
         using var poll = await host.Http.PostAsJsonAsync("build-slots", Request(102, "compile"));
         poll.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        using var free = await host.Http.DeleteAsync($"build-slots/{blocker.LeaseId}");
+        using var free = await host.Http.DeleteAsync("build-slots/" + blocker.LeaseId);
         free.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         time.Advance(TimeSpan.FromSeconds(5));
         var grant = await GrantAsync(host, 102, "compile");
         (await GrantAsync(host, 102, "compile")).LeaseId.ShouldBe(grant.LeaseId);
         time.Advance(TimeSpan.FromSeconds(20));
-        using var released = await host.Http.DeleteAsync($"build-slots/{grant.LeaseId}");
+        using var released = await host.Http.DeleteAsync("build-slots/" + grant.LeaseId);
         released.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         using var response = await host.Http.GetAsync(Window);
@@ -69,7 +70,7 @@ public sealed class BuildSlotHistoryTests
         var time = new FakeTimeProvider(Start);
         await using var host = await OpenAsync(time);
         var old = await GrantAsync(host, 101, "expired");
-        using var released = await host.Http.DeleteAsync($"build-slots/{old.LeaseId}");
+        using var released = await host.Http.DeleteAsync("build-slots/" + old.LeaseId);
         released.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         time.Advance(TimeSpan.FromDays(7) + TimeSpan.FromSeconds(1));
         await GrantAsync(host, 102, "retained");
@@ -88,6 +89,12 @@ public sealed class BuildSlotHistoryTests
     public void Disk_busy_uses_the_work_device_and_elapsed_time()
     {
         var clock = new FakeTimeProvider(Start);
+        static IEnumerable<string> UnexpectedRead(string path) => throw new InvalidOperationException(path);
+        var absent = new BuildSlotDiskActivity(null, clock, UnexpectedRead);
+        var empty = new BuildSlotDiskActivity("", clock, UnexpectedRead);
+        absent.Read().ShouldBe(((string?)null, (double?)null));
+        empty.Read().ShouldBe(((string?)null, (double?)null));
+
         long busyMs = 2_000;
         var activity = new BuildSlotDiskActivity("/work", clock, path => path switch
         {
@@ -95,7 +102,7 @@ public sealed class BuildSlotHistoryTests
             "/proc/diskstats" =>
             [
                 "8 0 sda 1 2 3 4 5 6 7 8 9 9999999 11",
-                FormattableString.Invariant($"253 0 dm-0 1 2 3 4 5 6 7 8 9 {busyMs} 11")
+                "253 0 dm-0 1 2 3 4 5 6 7 8 9 " + busyMs.ToString(CultureInfo.InvariantCulture) + " 11"
             ],
             _ => throw new ArgumentException(path),
         });
