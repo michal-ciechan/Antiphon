@@ -92,7 +92,7 @@ namespace Antiphon.Nightly
     {
         /// <summary>
         /// One audit with the options the refresh chose (--check, or --update --land-refresh; output captured, 900 s): its
-        /// exit code (124 when it timed out, with no text) and its text. Production: LandGraphAuditRun.Run in this process.
+        /// exit code (124 when the outer launcher times out) and its text. Production: LandGraphAuditRun.Run in this process.
         /// </summary>
         public Func<LandGraphAuditRunOptions, LandGraphStep> Audit { get; init; }
 
@@ -262,6 +262,7 @@ namespace Antiphon.Nightly
                     throw new RefreshStop(0);
                 }
                 var checkText = first.Text ?? "";
+                StopIfAuditTimedOut(checkText);
                 if (checkText.Contains("-Update cannot approve it", StringComparison.Ordinal)) Refuse("property-or-construct");
                 foreach (var phrase in new[] { "manifest missing", "manifest must be two lines", "manifest digest is not 64 uppercase hex characters", "manifest count is not a decimal integer" })
                     if (checkText.Contains(phrase, StringComparison.Ordinal)) Refuse("malformed-manifest");
@@ -389,11 +390,21 @@ namespace Antiphon.Nightly
 
             private void Refuse(string reason, string childText = null)
             {
+                StopIfAuditTimedOut(childText);
                 var notice = new StringBuilder();
                 notice.Append("LAND-GRAPH-NOTICE action=refuse reason=").Append(reason).Append('\n');
                 foreach (var line in Tail(childText))
                     notice.Append(line).Append('\n');
                 WriteOut(notice.ToString());
+                throw new RefreshStop(1);
+            }
+
+            private void StopIfAuditTimedOut(string childText)
+            {
+                var line = childText?.Split('\n').FirstOrDefault(raw =>
+                    raw.StartsWith(LandGraphAuditRun.TimeoutPrefix, StringComparison.Ordinal));
+                if (line == null) return;
+                WriteOut(line.TrimEnd() + "\n");
                 throw new RefreshStop(1);
             }
 
@@ -495,7 +506,7 @@ namespace Antiphon.Nightly
             };
 
             // The audit in this process (land-graph-audit), its tool's output and its own lines captured; a timeout is 124
-            // with no text.
+            // with its time-specific diagnostic.
             private LandGraphStep ProductionAudit(LandGraphAuditRunOptions options)
             {
                 using var capture = new StringWriter(CultureInfo.InvariantCulture);
@@ -514,7 +525,7 @@ namespace Antiphon.Nightly
                     Qualification = _host.Qualification,
                 };
                 var result = LandGraphAuditRun.Run(options, captured, _files);
-                return result.TimedOut ? new LandGraphStep(124, "") : new LandGraphStep(result.ExitCode, capture.ToString());
+                return new LandGraphStep(result.TimedOut ? 124 : result.ExitCode, capture.ToString());
             }
 
             // Get-PinText: the default tool (rebuilt when stale) prints the repository's target pins.

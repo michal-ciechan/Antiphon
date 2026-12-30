@@ -52,7 +52,7 @@ public static class LandGraphAuditGate
     /// pre-check. The closing source checks still run against it.
     /// </param>
     public sealed record Options(string RepoRoot, bool Check, bool Update, bool LandRefresh, string ToolPath,
-        int EvaluationBudgetSeconds = 0, string? Head = null);
+        int EvaluationBudgetSeconds = 0, string? Head = null, bool ProjectTimings = false);
 
     /// <summary>The script body: 0 approved (both passes, the canary copy and the comparison), 1 refused.</summary>
     /// <param name="stdout">The script's output stream (Write-Output).</param>
@@ -147,7 +147,7 @@ public static class LandGraphAuditGate
 
                     if (options.Update)
                     {
-                        AssertEvaluatedGraph(toolPath);
+                        if (!EvaluateGraph(toolPath)) return Refused;
                         AssertHeadSource(head, allowPendingPins);
                         temporaryEvaluation = PsPath.Join(RecordDirectory, ".land-evaluation-" + Guid.NewGuid().ToString("N"));
                         var text = string.Join("\n", expected.Select(static line => line ?? "")) + "\n";
@@ -171,13 +171,12 @@ public static class LandGraphAuditGate
                         // SDK provenance never replaces evaluation: even a host-equal record must
                         // not approve imports, items or globs without checking the actual graph.
                         AssertSelectableSdk(record[1]);
-                        AssertEvaluatedGraph(toolPath);
+                        if (!EvaluateGraph(toolPath)) return Refused;
                         AssertHeadSource(head, false);
                     }
                 }
                 catch (Exception refusal)
                 {
-                    ClearAuditCanary();
                     stderr.WriteLine("audit refused: " + refusal.Message);
                     code = Refused;
                 }
@@ -264,7 +263,7 @@ public static class LandGraphAuditGate
             return EvaluationBudget.ToolCeilingSeconds;
         }
 
-        private void AssertEvaluatedGraph(string? evaluatorPath)
+        private bool EvaluateGraph(string? evaluatorPath)
         {
             if (string.IsNullOrEmpty(evaluatorPath))
                 evaluatorPath = PsPath.Join(_repoRoot, "tools/Antiphon.LandGraphAudit/bin-land-audit/Release/net10.0/Antiphon.LandGraphAudit.dll");
@@ -276,7 +275,8 @@ public static class LandGraphAuditGate
             _auditCanaryRecord = record;
             _auditCanaryRepo = _repoRoot;
             var full = PsNet.Call("GetFullPath", 1, () => Path.GetFullPath(evaluatorPath));
-            string[] toolArguments = [full, "--repo", _repoRoot, "--solution", "Antiphon.sln", "--canary-record", record];
+            List<string> toolArguments = [full, "--repo", _repoRoot, "--solution", "Antiphon.sln", "--canary-record", record];
+            if (options.ProjectTimings) toolArguments.Add("--project-timings");
             try
             {
                 // [int]$TimeoutMs: the script's parameter binding refused a wait past Int32.
@@ -288,11 +288,11 @@ public static class LandGraphAuditGate
                 }
 
                 var evaluation = InvokeChild("dotnet", toolArguments, (int)timeoutMs, evaluationTimeout: true);
-                // The tool watchdog exits the child on its own ceiling. Drop the recorded canary here too.
-                if (Ps.IndexOf(evaluation.Text, "the audit exceeded") >= 0) ClearAuditCanary();
                 if (evaluation.Text.Length > 0) stdout.WriteLine(evaluation.Text.TrimEnd());
+                if (evaluation.Code == PhaseClock.Refusal && HasTimeoutLine(evaluation.Text)) return false;
                 if (evaluation.Code != 0)
                     throw new AuditRefusal("land graph evaluation refused (exit " + evaluation.Code.ToString(CultureInfo.InvariantCulture) + ")");
+                return true;
             }
             finally
             {
@@ -339,16 +339,16 @@ public static class LandGraphAuditGate
                 {
                     if (evaluationTimeout)
                     {
-                        var seconds = (int)Math.Round(timeoutMs / 1000.0, MidpointRounding.ToEven);
-                        var note = "evaluation-failed: evaluating Antiphon.sln exceeded " + seconds.ToString(CultureInfo.InvariantCulture) + " s";
                         try { process.Kill(true); }
                         catch { try { process.Kill(); } catch { } }
                         try { process.WaitForExit(10000); } catch { }
-                        ClearAuditCanary();
                         var partial = "";
                         try { if (stdoutText.Wait(5000)) partial = stdoutText.Result; } catch { }
                         try { if (stderrText.Wait(5000)) partial += stderrText.Result; } catch { }
-                        return new ChildRun(2, partial + "\n" + note);
+                        if (!HasTimeoutLine(partial))
+                            partial = partial.TrimEnd() + "\n" + PhaseClock.TimeoutPrefix
+                                + "evaluating Antiphon.sln exceeded " + WholeSeconds(timeoutMs) + " s";
+                        return new ChildRun(PhaseClock.Refusal, partial);
                     }
 
                     throw new AuditRefusal("subprocess exceeded " + WholeSeconds(timeoutMs) + " s: " + executable);
@@ -356,7 +356,12 @@ public static class LandGraphAuditGate
 
                 var remaining = (int)Math.Max(1, timeoutMs - clock.ElapsedMilliseconds);
                 if (!PsNet.Call("WaitAll", 2, () => Task.WaitAll([stdoutText, stderrText], remaining)))
+                {
+                    if (evaluationTimeout)
+                        return new ChildRun(PhaseClock.Refusal, PhaseClock.TimeoutPrefix
+                            + "reading Antiphon.sln evaluation output exceeded " + WholeSeconds(timeoutMs) + " s");
                     throw new AuditRefusal("subprocess output exceeded " + WholeSeconds(timeoutMs) + " s: " + executable);
+                }
                 return new ChildRun(process.ExitCode, stdoutText.Result + stderrText.Result);
             }
             finally
@@ -371,7 +376,6 @@ public static class LandGraphAuditGate
                         try { process.Kill(true); }
                         catch { PsNet.Call("Kill", 0, () => process.Kill()); }
                         process.WaitForExit(10000);
-                        ClearAuditCanary();
                     }
                 }
                 finally
@@ -380,6 +384,9 @@ public static class LandGraphAuditGate
                 }
             }
         }
+
+        private static bool HasTimeoutLine(string text) =>
+            text.Split('\n').Any(line => line.StartsWith(PhaseClock.TimeoutPrefix, StringComparison.Ordinal));
 
         private static string WholeSeconds(int milliseconds) =>
             ((int)Math.Round(milliseconds / 1000.0, MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture);

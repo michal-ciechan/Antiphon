@@ -48,16 +48,51 @@ internal static class LandGraphCanaryRemoval
         if (Guard("rebuilt") && (hasTrailingSeparator || !string.Equals(strippedFull, roundTrip, StringComparison.Ordinal))) return;
         if (Guard("repo-root") && string.Equals(strippedFull, PsNet.Call("GetFullPath", 1, () => Path.GetFullPath(repositoryRoot)), StringComparison.Ordinal)) return;
         if (!Directory.Exists(strippedFull)) return;
-        var link = (PsNet.Call("GetAttributes", 1, () => File.GetAttributes(strippedFull)) & FileAttributes.ReparsePoint) != 0;
         try
         {
-            if (link) PsNet.Call("Delete", 2, () => Directory.Delete(strippedFull, false));
-            else PsNet.Call("Delete", 2, () => Directory.Delete(strippedFull, true));
+            PsNet.Call("Delete", 2, () => DeleteOwnedDirectory(strippedFull));
         }
         catch (AuditRefusal failed)
         {
             stderr.WriteLine("canary delete failed: " + failed.Message);
         }
+    }
+
+    internal static void DeleteOwnedDirectory(string path)
+    {
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            Directory.Delete(path);
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Windows can leave the read-only entries of a partially deleted tree.
+            // Clear attributes only on ordinary entries inside the owned directory.
+            DeleteReadOnlyTree(path, attributes);
+        }
+    }
+
+    private static void DeleteReadOnlyTree(string path, FileAttributes attributes)
+    {
+        var isDirectory = (attributes & FileAttributes.Directory) != 0;
+        if ((attributes & FileAttributes.ReparsePoint) == 0)
+        {
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+            if (isDirectory)
+                foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                    DeleteReadOnlyTree(entry, File.GetAttributes(entry));
+        }
+
+        if (isDirectory) Directory.Delete(path);
+        else File.Delete(path);
     }
 
     /// <summary><c>$text.EndsWith('x')</c>: the string overload, current culture.</summary>

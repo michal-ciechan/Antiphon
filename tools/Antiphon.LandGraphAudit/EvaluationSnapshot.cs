@@ -6,6 +6,8 @@ namespace Antiphon.LandGraphAudit;
 internal sealed class EvaluationSnapshot(string repo, string sourceRepo)
 {
     private readonly SortedDictionary<string, string[]> _projects = new(StringComparer.Ordinal);
+    private readonly (string Full, string WithoutRoot)[] _roots = new[] { repo, sourceRepo }.Distinct()
+        .OrderByDescending(path => path.Length).Select(path => (path, path[Path.GetPathRoot(path)!.Length..])).ToArray();
 
     // The unnormalised FullPath behind each item row, so a comparison can ask what the file is.
     private readonly Dictionary<string, string> _itemPaths = new(StringComparer.Ordinal);
@@ -14,23 +16,28 @@ internal sealed class EvaluationSnapshot(string repo, string sourceRepo)
     {
         // Repository relocation is the only normalization. Do not discard arbitrary properties,
         // item types, environment properties, or values changed by documentation.
-        foreach (var root in new[] { repo, sourceRepo }.Distinct().OrderByDescending(p => p.Length))
+        foreach (var (root, withoutRoot) in _roots)
         {
             value = value.Replace(root, "{repo}", StringComparison.Ordinal);
-            value = value.Replace(root[Path.GetPathRoot(root)!.Length..], "{repo-no-root}", StringComparison.Ordinal);
+            value = value.Replace(withoutRoot, "{repo-no-root}", StringComparison.Ordinal);
         }
         return value;
     }
 
-    public void Add(Project project, Dictionary<string, string> globals)
+    public void Add(Project project, Dictionary<string, string> globals, (ProjectItem Item, string Path)[] items)
     {
         var key = Normalize(project.FullPath + "\0" + string.Join('\0', globals.OrderBy(p => p.Key, StringComparer.Ordinal)
             .Select(p => p.Key + "=" + p.Value)));
-        var items = project.AllEvaluatedItems.Select(i => (Row: "item\0" + i.ItemType + "\0" + Normalize(i.GetMetadataValue("FullPath")),
-            Path: i.GetMetadataValue("FullPath"))).ToArray();
-        foreach (var (row, path) in items) _itemPaths.TryAdd(row, path);
+        var itemRows = new string[items.Length];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var (item, path) = items[i];
+            var row = "item\0" + item.ItemType + "\0" + Normalize(path);
+            itemRows[i] = row;
+            if (repo == sourceRepo) _itemPaths.TryAdd(row, path);
+        }
         var rows = project.AllEvaluatedProperties.Select(p => "property\0" + p.Name + "\0" + Normalize(p.EvaluatedValue))
-            .Concat(items.Select(i => i.Row))
+            .Concat(itemRows)
             .Concat(project.ImportsIncludingDuplicates.Select(i => "import\0" + Normalize(i.ImportedProject.FullPath)))
             .Order(StringComparer.Ordinal).ToArray();
         _projects.Add(key, rows);
