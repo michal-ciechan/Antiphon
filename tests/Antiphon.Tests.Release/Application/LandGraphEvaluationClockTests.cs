@@ -36,6 +36,20 @@ public sealed partial class LandGraphEvaluationTests
     }
 
     [Test]
+    public void C2897_SupervisorTimeoutDiscardsLateApproval()
+    {
+        var second = TimeSpan.FromSeconds(1);
+        var completed = RunTimedPhases(second, second, second);
+        completed.Text.ShouldContain("approved");
+        LandGraphAuditGate.TimedOutOutput(completed.Text, 1000).ShouldBe(
+            "could not evaluate (time), graph not judged: evaluating Antiphon.sln exceeded 1 s");
+
+        var late = RunTimedPhases(second, second, TimeSpan.FromSeconds(12));
+        LandGraphAuditGate.TimedOutOutput(late.Text, 1000).Trim().ShouldBe(
+            "could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 2 exceeded 10 s (elapsed 12.0 s)");
+    }
+
+    [Test]
     public void PerPassClocksApproveWhenEachPassUsesItsWholeBudget()
     {
         var clock = new ManualPhaseClock();

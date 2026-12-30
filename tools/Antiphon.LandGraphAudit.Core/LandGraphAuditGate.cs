@@ -60,6 +60,20 @@ public static class LandGraphAuditGate
     public static int Run(Options options, TextWriter stdout, TextWriter stderr) =>
         new Gate(options, stdout, stderr).Execute();
 
+    internal static string TimedOutOutput(string partial, int timeoutMs)
+    {
+        if (!HasTimeoutLine(partial))
+            partial = partial.TrimEnd() + "\n" + PhaseClock.TimeoutPrefix
+                + "evaluating Antiphon.sln exceeded " + WholeSeconds(timeoutMs) + " s";
+        return partial;
+    }
+
+    private static bool HasTimeoutLine(string text) =>
+        text.Split('\n').Any(line => line.StartsWith(PhaseClock.TimeoutPrefix, StringComparison.Ordinal));
+
+    private static string WholeSeconds(int milliseconds) =>
+        ((int)Math.Round(milliseconds / 1000.0, MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Assert-SelectableSdk: the recorded SDK must be a stable release that the committed global.json policy
     /// (read only after the record's own checks, as the script did) can select. Throws the refusal.
@@ -345,10 +359,7 @@ public static class LandGraphAuditGate
                         var partial = "";
                         try { if (stdoutText.Wait(5000)) partial = stdoutText.Result; } catch { }
                         try { if (stderrText.Wait(5000)) partial += stderrText.Result; } catch { }
-                        if (!HasTimeoutLine(partial))
-                            partial = partial.TrimEnd() + "\n" + PhaseClock.TimeoutPrefix
-                                + "evaluating Antiphon.sln exceeded " + WholeSeconds(timeoutMs) + " s";
-                        return new ChildRun(PhaseClock.Refusal, partial);
+                        return new ChildRun(PhaseClock.Refusal, TimedOutOutput(partial, timeoutMs));
                     }
 
                     throw new AuditRefusal("subprocess exceeded " + WholeSeconds(timeoutMs) + " s: " + executable);
@@ -385,11 +396,6 @@ public static class LandGraphAuditGate
             }
         }
 
-        private static bool HasTimeoutLine(string text) =>
-            text.Split('\n').Any(line => line.StartsWith(PhaseClock.TimeoutPrefix, StringComparison.Ordinal));
-
-        private static string WholeSeconds(int milliseconds) =>
-            ((int)Math.Round(milliseconds / 1000.0, MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture);
     }
 
     private readonly record struct ChildRun(int Code, string Text);
