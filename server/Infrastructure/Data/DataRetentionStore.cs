@@ -232,7 +232,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return (selection.Roots.Count, selection.Rows);
     }
 
-    private sealed record TaskBatch(List<Guid> Roots, int Rows, List<Guid> Notes, List<Guid> Messages);
+    private sealed record TaskBatch(List<Guid> Roots, int Rows, Guid[] Notes);
 
     private async Task<TaskBatch> EligibleTaskTreesAsync(List<Guid> batch, DateTime cutoff,
         HashSet<Guid> outboundTaskIds, CancellationToken ct)
@@ -287,11 +287,11 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         // Look up just this page by task id. A single outstanding note anywhere holds the whole tree.
         // Keep other history (including DispatchBase and legacy Check), even after confirmation.
         var roots = trees.Select(t => t.Root).ToHashSet();
-        if (roots.Count == 0) return new([], 0, [], []);
+        if (roots.Count == 0) return new([], 0, []);
         var notes = await (from task in db.AgentTasks
                            join note in db.AgentTaskLandNotifications on task.Id equals note.TaskId
                            where roots.Contains(task.RootTaskId)
-                           select new { task.RootTaskId, note.Id, note.QueueMessageId, note.IsLegacy, note.Kind, note.State })
+                           select new { task.RootTaskId, note.Id, note.IsLegacy, note.Kind, note.State })
             .ToListAsync(ct);
         foreach (var note in notes)
         {
@@ -301,10 +301,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 roots.Remove(note.RootTaskId);
         }
 
-        var finished = notes.Where(n => roots.Contains(n.RootTaskId)).ToList();
         return new(roots.ToList(), trees.Where(t => roots.Contains(t.Root)).Sum(t => t.Rows),
-            finished.Select(n => n.Id).ToList(),
-            finished.Where(n => n.QueueMessageId.HasValue).Select(n => n.QueueMessageId!.Value).ToList());
+            notes.Where(n => roots.Contains(n.RootTaskId)).Select(n => n.Id).ToArray());
     }
 
     public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
@@ -341,17 +339,21 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 .ExecuteDeleteAsync(ct);
         }
 
-        if (selection.Notes.Count > 0)
+        if (selection.Notes.Length > 0)
         {
-            // Either side can hold the only queue link. Spill bytes in the row go too. Physical
-            // files can be shared with another task's rendering and stay with their workspace.
-            await db.SessionQueuedMessages.Where(m =>
-                (m.SourceLandNotificationId != null && selection.Notes.Contains(m.SourceLandNotificationId.Value))
-                || (m.SourceLandNotificationId == null && selection.Messages.Contains(m.Id)
-                    && m.SourceTaskId != null && eligibleTaskIds.Contains(m.SourceTaskId.Value)))
-                .ExecuteDeleteAsync(ct);
-            // Only the selected ids. A new obligation still restricts the event cascade.
-            await db.AgentTaskLandNotifications.Where(n => selection.Notes.Contains(n.Id)).ExecuteDeleteAsync(ct);
+            // One round trip under the write locks. Only the selected ids go, so a new obligation
+            // still restricts the event cascade. Either side can hold the only message link.
+            // Spill bytes in the row go too. Shared files stay with their workspace.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                WITH finished AS (
+                    DELETE FROM "AgentTaskLandNotifications" WHERE "Id" = ANY({selection.Notes})
+                    RETURNING "Id", "QueueMessageId", "TaskId"
+                )
+                DELETE FROM "SessionQueuedMessages" m USING finished n
+                WHERE m."SourceLandNotificationId" = n."Id"
+                    OR (m."SourceLandNotificationId" IS NULL
+                        AND m."Id" = n."QueueMessageId" AND m."SourceTaskId" = n."TaskId")
+                """, ct);
         }
 
         var removed = 0;
