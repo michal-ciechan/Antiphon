@@ -44,7 +44,9 @@ public sealed class DataRetentionPolicyTests
             CreatedAt = Now.AddDays(-200), CompletedAt = Now.AddDays(-200),
         });
 
-        var result = await CreateService(store, work).RunOnceAsync(CancellationToken.None);
+        var service = CreateService(store, work);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
+        var result = await service.RunOnceAsync(CancellationToken.None);
 
         result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
         result.Tasks.ShouldBe(0);
