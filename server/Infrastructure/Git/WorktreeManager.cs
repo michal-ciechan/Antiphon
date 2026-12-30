@@ -1540,7 +1540,6 @@ public sealed partial class WorktreeManager : IWorktreeManager
             throw;
         }
         var handedOff = false;
-        var joined = false;
         GitCommandResult result;
         try
         {
@@ -1578,11 +1577,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
                 {
                     LogChild("repository_child_join_failed " + cleanup.GetType().Name);
                 }
-                if (drained)
-                {
-                    journal?.StreamsClosed();
-                    joined = true;
-                }
+                if (drained) journal?.StreamsClosed();
                 _cardFiles?.NoteServerGit(workingDirectory, arguments);
                 if (ex is OperationCanceledException && !ct.IsCancellationRequested)
                     throw new GitCommandTimeoutException(
@@ -1591,7 +1586,6 @@ public sealed partial class WorktreeManager : IWorktreeManager
             }
 
             journal?.StreamsClosed();
-            joined = true;
             _cardFiles?.NoteServerGit(workingDirectory, arguments);
             result = new GitCommandResult(process.ExitCode, await stdout, await stderr);
         }
@@ -1602,7 +1596,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
                 journal?.Dispose();
                 process.Dispose();
             }
-            if (!joined && journal is not null) onUnconfirmedChild?.Invoke();
+            // A pipe that only a stranger holds is handed off too, but its fence is already gone.
+            if (journal is { Removed: false }) onUnconfirmedChild?.Invoke();
         }
 
         if (throwOnError && result.ExitCode != 0)

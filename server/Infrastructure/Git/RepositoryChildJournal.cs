@@ -20,6 +20,9 @@ internal sealed class RepositoryChildJournal : IDisposable
     private ChildRecord _record;
     private readonly IDisposable _entryLock;
 
+    /// <summary>True once the entry is deleted: the repository is no longer fenced by this child.</summary>
+    internal bool Removed { get; private set; }
+
     private RepositoryChildJournal(string path, ChildRecord record, Action<string> deleteRecord, Action<string, string> replaceRecord)
     {
         _path = path;
@@ -173,7 +176,11 @@ internal sealed class RepositoryChildJournal : IDisposable
 
     private void Remove()
     {
-        try { DeleteRecord(); }
+        try
+        {
+            DeleteRecord();
+            Removed = true;
+        }
         finally { Dispose(); }
         RepositoryChildLock.Delete(_path);
     }
