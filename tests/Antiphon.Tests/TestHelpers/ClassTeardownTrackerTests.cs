@@ -6,12 +6,20 @@ namespace Antiphon.Tests.TestHelpers;
 // Run ae84478d g80 (rc/2026-11-17, Windows): AgentTaskLandNotificationParkFollowUpTests' After(Class)
 // was still disposing its harness when the assembly's last test (C458_DownThenUpPreservesLegacyWorkspace,
 // another class) finished 240 ms later and ran After(Assembly). TestDbFixture was disposed first, so the
-// class's clone drop threw ObjectDisposedException. TUnit 1.44 decrements the class and assembly
+// class's clone drop threw ObjectDisposedException. TUnit (1.44 and 1.95.10) decrements the class and assembly
 // counters together before After(Class) runs, so the assembly teardown must wait for open classes itself.
 [Category("Unit")]
 public sealed class ClassTeardownTrackerTests
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
+
+    [Test]
+    public async Task The_class_hooks_feed_the_tracker_that_the_assembly_teardown_waits_for()
+    {
+        var open = await ClassTeardownTracker.Default.WaitForIdleAsync(TimeSpan.Zero);
+
+        open.ShouldContain(typeof(ClassTeardownTrackerTests).FullName!, "this class is running, so its teardown is still to come");
+    }
 
     [Test]
     public async Task Assembly_teardown_waits_for_an_open_class_teardown()
@@ -22,7 +30,7 @@ public sealed class ClassTeardownTrackerTests
         tracker.Exit("Fast.Class");
         var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var teardown = TestDbFixtureAssemblyHook.DisposeAfterClassTeardownsAsync(
+        var teardown = WebTestAssemblyBootstrap.DisposeAfterClassTeardownsAsync(
             tracker,
             () =>
             {
@@ -48,7 +56,7 @@ public sealed class ClassTeardownTrackerTests
         tracker.Enter("Never.Closes");
         var disposed = false;
 
-        var open = await TestDbFixtureAssemblyHook.DisposeAfterClassTeardownsAsync(
+        var open = await WebTestAssemblyBootstrap.DisposeAfterClassTeardownsAsync(
             tracker,
             () =>
             {
@@ -67,7 +75,7 @@ public sealed class ClassTeardownTrackerTests
         var tracker = new ClassTeardownTracker();
         var disposed = false;
 
-        var open = await TestDbFixtureAssemblyHook.DisposeAfterClassTeardownsAsync(
+        var open = await WebTestAssemblyBootstrap.DisposeAfterClassTeardownsAsync(
             tracker,
             () =>
             {

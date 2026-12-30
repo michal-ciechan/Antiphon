@@ -24,7 +24,7 @@ public class OutputDistillationApplyRaceTests
         using var seedHarness = new OutputDistillationHarness();
         var seed = await seedHarness.SeedSourceAsync();
         var probe = new PollOrderingProbe();
-        await using var provider = AgentTaskSettlementRaceTests.BuildHarness(s =>
+        await using var provider = SettlementRaceKit.BuildHarness(s =>
             s.AddDbContext<Antiphon.Server.Infrastructure.Data.AppDbContext>(o => o.AddInterceptors(probe)));
         var queue = provider.GetRequiredService<SessionMessageQueueService>();
         Task? poll = null;

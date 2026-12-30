@@ -590,6 +590,24 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskCreate\\.Tests/.*$",
+      "sets": [
+        "server.task-create"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-CREATE"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.StackContracts\\.Tests/.*$",
+      "sets": [
+        "server.stack-contracts"
+      ],
+      "full": false,
+      "id": "P-SERVER-STACK-CONTRACTS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.DispatchPipeline\\.Tests/.*$",
       "sets": [
         "server.dispatch-pipeline"
@@ -1970,7 +1988,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -1980,7 +1998,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -1990,7 +2008,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -2000,7 +2018,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -3674,33 +3692,33 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundRecoveryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundComposedTransportTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs"
         }
       ],
       "prerequisites": [
@@ -5502,6 +5520,62 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4d selects the task create, list, capability and pricing tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-create",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.StackContracts.Tests/Antiphon.Server.StackContracts.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 5c selects the tests that hold the operator commands and the docker stack fixture against the server on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.stack-contracts",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -6654,7 +6728,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "4a420981714bcc05e34e7e08dc3bbff7b4c86dcaccbca6c48f92a8161b4f1757",
+  "catalogHash": "6395eeb9a9e5a46457710aba4e61ac7a87a7fcfaf120155402d67c3ae98a39c1",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

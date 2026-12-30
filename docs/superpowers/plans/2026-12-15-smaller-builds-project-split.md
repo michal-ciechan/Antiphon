@@ -2303,6 +2303,206 @@ Without a price: AgentTaskPipelineStatusServiceUnitTests, DispatchCancellationTe
 | Antiphon.Tests.Infrastructure.RoutingSessionRunnerClientForwardingTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
 
 
+### Group 5c — Operator commands and the docker stack, held against the server
+
+16 classes with 169 methods and 192 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.StackContracts.Tests | 12 | 150 | 173 | 91 | new, suite server-stack-contracts: the commands of Antiphon.Nightly and the docker stack fixture, each held against the server's own types |
+| Antiphon.Server.ApiKeys.Tests | 1 | 9 | 9 | 3 | OperatorTokenFileTests, a credential of the server |
+| Antiphon.Server.RunnerCapacity.Tests | 1 | 1 | 1 | no price | DirectRepoCommandHostsTests, a scheduled command on the direct runner |
+| Antiphon.Tests.Scripts | 2 | 9 | 9 | no price | LiveLaneFingerprintTests and its CARD-2082 half |
+
+**Against the cut.** The cut sent 24 classes to Antiphon.Desktop.Tests, Antiphon.OperatorCli.Tests, Antiphon.Tests.Scripts and Antiphon.ServerStack.Tests. Those four reference no server, and that is why they build quickly. Nearly all of the 24 test a script or a stack file together with a type of the server, so they would have brought it in. One project that has both sides takes them instead. It also takes three classes that had to stay in groups 3b and 4a, because each alone would have brought a tool library into its project: DelegateWatchDeliveryTests, WorktreeDefaultCallerTests and DelegateScriptWorktreeBaseTests.
+
+**What stays in Antiphon.Tests, 12 of the 24.**
+
+- Deferred by the CARD-2082 roster: DockerStackContractTests (132 cases), ServerImagePushCredentialTests (34), SourceRevisionStampContractTests (18), LiveLaneIsolationTests (11), HerdrPaneScriptTests (10), RcBridgeProbePlatformTests (7), ReleaseGateActivationTests (7), RegisteredCallerScriptTests (5) and C1744G1DesktopWinComposeTests (3). If they move, the assembly census has to build their new project with every Merge. Six of them fit StackContracts (all but SourceRevisionStampContractTests, LiveLaneIsolationTests and ReleaseGateActivationTests), so one more census project would free 191 cases at once.
+- LiveLaneEvidenceTests and LiveLaneExecutableTests compile files of the live Claude tests and of the pty tests. They go with the canaries.
+- C2368CheckpointSlotLayoutTests, 3 cases, is in the live lane catalogue and is one of the companions that an rc cut always runs. Both name it with its assembly.
+
+**The helper commit.** The names of the variables of ReviewLiveGitHubTests are ReviewLiveGitHubGate in Antiphon.Tests.Support.Core now, because ReviewEngineScriptsTests compares the command with them. It checks in the source of the live test that the test still reads them. AgentTaskApiHost is in Antiphon.Server.SessionQueue.Tests now and StackContracts compiles it by link.
+
+**What changes in the build of Antiphon.Tests.** It no longer references the docker stack fixture.
+
+**No lane change.** The strict lane of StackContracts has 20 recorded seconds and three classes without a price: CheckpointValidatorCommandTests (11 cases), DelegateWatchDeliveryTests (4) and PostgresRollingStartupTests (1 case, with a limit of 120 seconds). At ten seconds a case that is less than ten minutes.
+
+Without a price: AppHostWatchdogStateDocumentContractTests, AwayDigestSendTests, CheckpointValidatorCommandTests, DelegateWatchDeliveryTests, DirectRepoCommandHostsTests, DockerDeliveryBarrierTests, DockerDeliveryDatabaseTests, DockerDeliveryObservationTests, LiveLaneFingerprintInvariantTests, LiveLaneFingerprintTests, PostgresRollingStartupTests, ReviewEngineScriptsTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Api.DelegateWatchDeliveryTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DirectRepoCommandHostsTests | Antiphon.Tests | Antiphon.Server.RunnerCapacity.Tests |
+| Antiphon.Tests.Application.WorktreeDefaultCallerTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.CheckpointValidatorCommandTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryBarrierTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryDatabaseTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryObservationTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.OperatorTokenFileTests | Antiphon.Tests | Antiphon.Server.ApiKeys.Tests |
+| Antiphon.Tests.Infrastructure.PostgresRollingStartupTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Invariants.LiveLaneFingerprintInvariantTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.AppHostWatchdogStateDocumentContractTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.AwayDigestSendTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.LiveLaneFingerprintTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.ReviewEngineScriptsTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+
+
+### Group 4b — Channels, distillation and the outbound transport
+
+28 classes with 288 methods and 482 cases leave Antiphon.Tests, into three existing projects. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.Channels.Tests | 11 | 179 | 217 | 200 | the bridge, batching, prompt correlation, follow-ups, reply durability and late confirmation, reply attachments |
+| Antiphon.Server.OutboundDelivery.Tests | 12 | 67 | 141 | 2,338 | delivery, recovery after a killed process, the unified path, crash and transport through a real broker, the compiled probe model, the ask of a review gate |
+| Antiphon.Server.Distillation.Tests | 5 | 42 | 124 | 330 | delivery of a distilled report, its races, cleanup, dispatch and producer |
+
+**The longest lane of each project.** All three projects run one test at a time (MaximumParallelTests 1), so the longest lane is the whole project.
+
+| Project | By recorded price | On the laptop |
+|---|---:|---:|
+| Antiphon.Server.OutboundDelivery.Tests | 2,417 s | about 15 minutes |
+| Antiphon.Server.Distillation.Tests | 330 s and 7 serial classes without a price | about 10 minutes |
+| Antiphon.Server.Channels.Tests | 230 s and 5 serial classes without a price | about 7 minutes |
+
+The laptop value of OutboundDelivery adds up logged runs: transport 183 s, crash 272, recovery 154, delivery 29, the unified path 27 and the probe model 31, all from 2026-12-25, about 40 s for the small classes, and 100 s for the whole project before this batch. The recorded prices are older. They are from an rc run of October, before the outbound tests were made faster in November: then the transport class took 1,277 s and the crash class 837. The other two values are partly an estimate, because OutputDistillationDeliveryTests (328 s recorded) and the classes without a price have no laptop run on record.
+
+**Against the cut.** The cut had a fourth project, Antiphon.Server.OutboundTransport.Tests, to keep each lane under 30 minutes by the recorded prices. By the laptop times it is not needed. Its three classes share the broker, the fake Slack server and the harness with the other outbound tests, so they go to OutboundDelivery. If the laptop times do not hold, ChannelOutboundUnifiedTransportTests is the class to take out again.
+
+**The helper commit.** Four helpers came out of two classes that stay.
+
+- SettlementRaceKit: the harness, the stopper and the seeds of AgentTaskSettlementRaceTests.
+- AgentTaskReplyScopeFactory and AgentTaskReplySeeds: the scope factory and the seeds of AgentTaskReplyIntegrationTests. That class keeps its members under the same names and passes them the database and the worktree folder of the running case, so only two of its other files change.
+- OutboundConversionScenarios: two scenarios that the outbound tests ran out of the same class.
+
+**What the projects need now.** Channels references the session runner, because three classes read native transcripts through its normalizers. OutboundDelivery references the gateway and the Slack adapter, builds the outbound probe and fakegrok as helper programs, and builds the pty host for one recovery case. SharedRedpandaBroker and UnifiedOutboundTransport stay in Antiphon.Tests and are compiled by link, because AlertRoutingTests and C2639DesktopDiskFloorTests use them.
+
+**What stays of the area.** ChannelOutboundStorageTests, because the CARD-1210 audit runs it in this assembly, and the repository rule ChannelOutboundContractTests.
+
+**No lane change.** Every limiter, key, marker and category is as before.
+
+Without a price: ChannelMachineTurnTextTests, ChannelOutboundDeliveryPumpPolicyTests, ChannelOutboundDeliveryTests, ChannelOutboundDispatchIntegrationTests, ChannelOutboundEvidenceAccountingTests, ChannelOutboundProbeModelTests, ChannelPromptCorrelationTests, ChannelPromptCorrelationUnitTests, ChannelReplyAttachmentReaderTests, ChannelReplyDispatcherUnitTests, OutputDistillationApplyRaceTests, OutputDistillationCleanupTests, OutputDistillationProducerTests, ProbeModelComparisonTests, ReviewGateAskIdentityDeliveryTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.ChannelBatchingTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelBridgeTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelFollowUpAttachmentTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelMachineTurnTextTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelOutboundComposedTransportTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundDeliveryPumpPolicyTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundDeliveryTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundDispatchIntegrationTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundEvidenceAccountingTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundProbeModelTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundRecoveryTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundUnifiedPathTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.ChannelPromptCorrelationTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelPromptCorrelationUnitTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelReplyAttachmentReaderTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelReplyDispatcherUnitTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelReplyDurabilityTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.ChannelReplyLateConfirmDispatchTests | Antiphon.Tests | Antiphon.Server.Channels.Tests |
+| Antiphon.Tests.Application.OutputDistillationApplyRaceTests | Antiphon.Tests | Antiphon.Server.Distillation.Tests |
+| Antiphon.Tests.Application.OutputDistillationCleanupTests | Antiphon.Tests | Antiphon.Server.Distillation.Tests |
+| Antiphon.Tests.Application.OutputDistillationDeliveryTests | Antiphon.Tests | Antiphon.Server.Distillation.Tests |
+| Antiphon.Tests.Application.OutputDistillationDispatchTests | Antiphon.Tests | Antiphon.Server.Distillation.Tests |
+| Antiphon.Tests.Application.OutputDistillationProducerTests | Antiphon.Tests | Antiphon.Server.Distillation.Tests |
+| Antiphon.Tests.Application.ProbeModelComparisonTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Review.ReviewGateAskIdentityDeliveryTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+
+
+### Group 4d — Create, list, price and retry delegated tasks
+
+42 classes with 411 methods and 552 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.TaskCreate.Tests | 39 | 405 | 546 | 521 | new, suite server-task-create: the task service from the request to the row, the caller, the card and the project of a task, the lists, capabilities, pricing, the default complexity, named and pinned agents, the retry of a living session |
+| Antiphon.Server.StackContracts.Tests | 2 | 4 | 4 | no price | the roles and kinds of the delegate command against the enums of the server |
+| Antiphon.Server.InstructionBundles.Tests | 1 | 2 | 2 | no price | DelegationCapabilityContractTests, which reads the shipped board API bundle |
+
+**The longest lane of TaskCreate** is the chain of cases that run one at a time: the key AgentQueue with 172 cases, then 105 cases of four classes that run alone. By price it has 32 seconds, but the large classes in it have none. On the laptop the logged runs of the key add up to between one and four minutes, depending on the load. For the four classes that run alone no run is on record. They start eleven hosts; at ten seconds a start and two seconds a case, which is an assumption, they take five to six minutes. So the lane should stay near 10 minutes and below 15. The other cases run four at a time and have 470 recorded seconds.
+
+**A real Program host** is started by five classes of TaskCreate and one of StackContracts:
+
+| Class | Cases | Host | Lane |
+|---|---:|---|---|
+| AgentTaskRetryLivingSessionTests | 76 | one for the class, with a runner directory of its own | alone |
+| AgentTaskScopedListEndpointTests | 13 | one shared by the readers, one more for each case that writes | alone |
+| AgentTaskListEndpointTests | 11 | one for the class | alone |
+| AgentTaskAssignmentEndpointTests | 6 | one for the class | beside others |
+| DiagnosisEndpointTests | 5 | the shared one of the session | alone |
+| AgentTaskRoleBindingTests (StackContracts) | 3 | the shared one of the session | alone |
+
+**Against the cut.** The cut had 43 classes for the new project.
+
+- AgentTaskRoleBindingTests and DelegateKindAllowlistTests compare the choices of the delegate command with the server and need Antiphon.Nightly. StackContracts has both sides since group 5c.
+- DelegationCapabilityContractTests has a case that the CARD-2082 roster defers. InstructionBundles is in the assembly census already and has the reference it needs, so nothing new is built there.
+- AgentTaskGetPollMetricsTests stays, 11 cases. The roster defers three of its methods, and no project of the census is about the task API.
+
+**No class came along from an earlier batch.** The text search over the other 286 classes finds one that names something of this area: AgentTaskPoolTests reads the route of the current assignment, and it belongs to the dispatcher. SettlementLockOrderTests and HerdrQueueReplyTests, new on master since the cut, belong to the settlement and to the session queue.
+
+**Two helper commits.** The route of the current assignment is AgentTaskRoutes in Antiphon.Tests.Support. DelegationCostTests and DelegationKindPricingTests have files of their own; the four other classes of DelegationUnitTests.cs stay.
+
+**What the project references.** Antiphon.FakeLlmApi, a small library without references of its own, because two Codex launch classes send its incident text. No session runner, no tool library, no helper program.
+
+**No lane change.** Every limiter, key, marker and category is as before. AgentTaskScopeOverlapCreateTests is the only class with a limiter, the one for git.
+
+Without a price: AgentTaskAgentKindTests, AgentTaskAssignmentEndpointTests, AgentTaskCardBinderUnitTests, AgentTaskEventDetailCutTests, AgentTaskListEndpointTests, AgentTaskRetryLivingSessionTests, AgentTaskRoleBindingTests, AgentTaskScopedListEndpointTests, AgentTaskScopedListTests, AgentTaskServiceIntegrationTests, AgentTaskSubtreeRollupTests, ColumnTextTests, DelegateKindAllowlistTests, DelegationCapabilityContractTests, DelegationCapabilityServiceUnitTests, DelegationCostBackfillTests, DelegationCostTests, DelegationKindPricingTests, DiagnosisEndpointTests, MatrixDefaultAppliesTests, NamedCodexAgentLaunchTests, TaskProviderWaitReaderUnitTests, TaskSessionOwnershipTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AgentTaskAgentKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskAssignmentEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskAutoTitleTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCallerResolutionTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCancelReasonTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCardBinderUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCardBindingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskDetailBlockedContextTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskEffectiveModelChipTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskEventDetailCutTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskListEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskListStatusFilterTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskProjectScopeTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskRetryLivingSessionTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskReuseEnqueueTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskRoleBindingTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.AgentTaskScopeOverlapCreateTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskScopedListEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskScopedListTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskServiceIntegrationTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskSubtreeRollupTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.ColumnTextTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegateKindAllowlistTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityContractTests | Antiphon.Tests | Antiphon.Server.InstructionBundles.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityServiceUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCostBackfillTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCostTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationKindPricingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationRetryEventKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DiagnosisEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultAppliesTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultComplexityCreateTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultComplexityRoutingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.NamedCodexAgentLaunchTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedAgentKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedCodexProfileDispatchLaunchTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedProfileLaunchSpecTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.RequiredSingleCandidateRefusalTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskLaunchTokenBoundaryTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskProviderWaitReaderUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskSessionOwnershipTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2333,9 +2533,9 @@ Five linked mirror classes have no file here and are not in the table.
 | 1 | 5a | Review evidence, verification rounds, interim verification. Prepared on refactor/split-group5a-review-evidence | 34 | 338 | 2,696 | 15 | 2 |
 | 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Prepared on refactor/split-group4a-dispatch-base | 25 | 516 | 4,236 | 9 | 6 |
 | 3 | 4c | Pipeline status and handoff, holds, admission, sweeps. Prepared on refactor/split-group4c-dispatch-pipeline | 25 | 298 | 1,364 | 15 | 9 |
-| 4 | 5c | Scripts and the two stacks, as far as the CARD-2082 roster lets them go | 24 | 411 | 81 | 20 | 14 |
-| 5 | 4b | Channels, distillation and the outbound transport | 28 | 482 | 2,868 | 15 | 19 |
-| 6 | 4d | Task create, list, capability, pricing | 44 | 578 | 537 | 24 | 20 |
+| 4 | 5c | Operator commands and the docker stack against the server, as far as the CARD-2082 roster lets them go. Prepared on refactor/split-group5c-scripts | 16 | 192 | 94 | 12 | 14 |
+| 5 | 4b | Channels, distillation and the outbound transport. Prepared on refactor/split-group4b-channels | 28 | 482 | 2,868 | 15 | 19 |
+| 6 | 4d | Task create, list, capability, pricing. Prepared on refactor/split-group4d-task-create | 42 | 552 | 521 | 23 | 20 |
 | 7 | 5b | Hosting, retention, disk and the small areas, into 18 existing projects; can go in calm pieces | 100 | 1,109 | 520 | 84 | 61 |
 | 8 | 4f | Replies and settlement | 32 | 747 | 1,622 | 18 | 40 |
 | 9 | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
@@ -2349,17 +2549,18 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 |---|---|---:|---:|---:|---:|---:|
 | 4a | Antiphon.Server.DispatchBase.Tests (new) | 22 | 485 | 2,917 | 1,262, after the lane change 859 | 8 (0) |
 | 4a | Three existing projects, one class each | 3 | 31 | 1,319 | 1,319 | 1 (1) |
-| 4b | Antiphon.Server.OutboundTransport.Tests (new) | 3 | 19 | 1,281 | 1,281 | 1 (1) |
-| 4b | Antiphon.Server.OutboundDelivery.Tests | 9 | 122 | 1,057 | 1,057 | 6 (2) |
+| 4b | Antiphon.Server.OutboundDelivery.Tests | 12 | 141 | 2,338 | 2,338, on the laptop about 800 | 7 (3) |
 | 4b | Antiphon.Server.Channels.Tests | 11 | 217 | 200 | 194 | 5 (0) |
 | 4b | Antiphon.Server.Distillation.Tests | 5 | 124 | 330 | 330 | 3 (2) |
 | 4c | Antiphon.Server.DispatchPipeline.Tests (new) | 20 | 226 | 1,284 | 441 | 12 (1) |
 | 4c | Antiphon.Server.Routing.Tests | 4 | 67 | 52 | 52 | 3 (0) |
 | 4c | Antiphon.Server.PostLandMutation.Tests | 1 | 5 | 28 | 28 | 0 (0) |
-| 4d | Antiphon.Server.TaskCreate.Tests (new) | 43 | 570 | 521 | 48 | 24 (0) |
+| 4d | Antiphon.Server.TaskCreate.Tests (new) | 39 | 546 | 521 | 50, on the laptop below 900 | 20 (0) |
+| 4d | Two existing projects | 3 | 6 | - | - | 3 (0) |
 | 4e | Antiphon.Server.DispatchRecovery.Tests (new) | 1 | 567 | 3,505 | 0 | 0 (0) |
 | 4e | Antiphon.Server.Dispatcher.Tests (new) | 22 | 280 | 100 | 17 | 17 (0) |
 | 4f | Antiphon.Server.TaskReply.Tests (new) | 32 | 747 | 1,622 | 1,402 | 18 (1) |
+| 5c | Antiphon.Server.StackContracts.Tests (new) | 12 | 173 | 91 | 20 | 9 (3) |
 | 5a | Antiphon.Server.ReviewEvidence.Tests (new) | 34 | 338 | 2,696 | 1,443 | 15 (2) |
 
 **The one lane change** is in batch 4a. Five classes start only git in scratch repositories they own. The preparation changed the lane of two of them; the other three have a case too close to its limit or measure a speed, and one of those three went to a project with a free strict lane. The section of group 4a has the times.
@@ -2378,46 +2579,45 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 
 So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules move too.
 
-### After group 4c — Map of what Antiphon.Tests still holds
+### After group 4d — Map of what Antiphon.Tests still holds
 
-369 classes with about 3,466 methods and 5,250 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+286 classes with about 2,618 methods and 4,029 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
 | 1 | **Without the server** | done | | | | | |
 | 2 | **Landing, what is left** | 11 | 73 | 131 | | | |
 | | Classes that wait for another group | 11 | 73 | 131 | | | |
-| 3 | **Sessions and runners** | 30 | 137 | 166 |  | 131 |  |
+| 3 | **Sessions and runners** | 29 | 134 | 162 |  | 131 |  |
 | | Session runtime | 2 | 9 | 9 |  | - | hot |
 | | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
 | | Runner and phone home | 1 | 1 | 1 |  | 4 | hot |
-| | Session queue | 4 | 50 | 53 |  | 120 | hot |
+| | Session queue | 3 | 47 | 49 |  | 120 | hot |
 | | Standing sessions and specialists | 1 | 4 | 28 |  | - | warm |
-| 4 | **Dispatch and replies** | 131 | 1665 | 2801 | | 8887 | |
-| | Dispatcher | 29 | 415 | 985 | | 4072 | hot |
+| 4 | **Dispatch and replies** | 60 | 961 | 1749 | | 5458 | |
+| | Dispatcher | 27 | 400 | 970 | | 4043 | hot |
 | | Task reply and settlement | 29 | 504 | 708 | 0 | 1214 | hot |
-| | Task create and list | 42 | 410 | 563 | 0 | 512 | hot |
-| | Channels and distillation | 28 | 308 | 514 | 24 | 2868 | warm |
+| | Task create and list | 1 | 11 | 11 | 0 | - | hot |
+| | Channels and distillation | 1 | 21 | 33 | | - | quiet |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
-| | Delegate CLI | 1 | 1 | 4 | 0 | 20 | quiet |
-| 5 | **The rest** | 199 | 1591 | 2164 |  | 968 |  |
+| 5 | **The rest** | 185 | 1435 | 1988 |  | 914 |  |
 | | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
-| | Review evidence | 18 | 65 | 144 |  | - | warm |
+| | Review evidence | 17 | 64 | 143 |  | - | warm |
 | | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
-| | Server2 and Docker scripts | 13 | 300 | 333 | 101 | 20 | quiet |
+| | Server2 and Docker scripts | 9 | 229 | 262 | | 20 | quiet |
 | | Retention and disk | 18 | 197 | 318 | 9 | 98 | warm |
-| | Repository guards | 42 | 229 | 304 | 148 | 11 | hot |
-| | Operator CLI | 2 | 40 | 59 | 10 | 19 | quiet |
-| | Nightly, rc and release | 7 | 45 | 47 | 12 | 8 | warm |
-| | Desktop scripts | 7 | 43 | 43 | 19 | 54 | quiet |
+| | Repository guards | 41 | 228 | 303 | | 11 | hot |
+| | Operator CLI | 1 | 8 | 10 | | 19 | quiet |
+| | Nightly, rc and release | 5 | 29 | 28 | | 8 | warm |
+| | Desktop scripts | 2 | 8 | 8 | | - | quiet |
 | | Repository mirrors | 3 | 30 | 30 | 30 | - | quiet |
 | | Cards and boards | 3 | 18 | 18 | 0 | 30 | quiet |
 | | Expectations | 1 | 8 | 9 | 0 | - | quiet |
 
-The order is the order of the groups. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. What is left of group 3 are the 30 classes that stay, in the section above, and MatrixChildReceiptTests, which left already.
+The order is the order of the groups. What is left of group 3 are the 29 classes that stay, in the section above, and MatrixChildReceiptTests, which left already.
 
 **What groups 4 and 5 find in Support now.** The worlds of the review evidence and the completion (C544World and its rig), RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld, DefaultRunnerKit, the agent control and supervision fixtures, InternalDecisionFixtures, DispatchBaseGuardFixture, DecisionQuestionTestService, and the session state, transcript and launch fixtures of 3b. LoadTimeoutParallelLimit and AbsenceCertificateShape stay compiled by link.
 
-**What group 4 still has to bring itself.** The harness nested in AgentTaskReplyIntegrationTests: five classes, SiblingToolReportBoundaryTests and TerminalTaskResidueTests use it, and the last waits for it since group 2. The seeds of the dispatch base are in Support since group 4a.
+**What group 4 still has to bring itself.** The rest of the harness nested in AgentTaskReplyIntegrationTests: SiblingToolReportBoundaryTests and TerminalTaskResidueTests use it, and the second waits for it since group 2. Its scope factory and its seeds are in Support since group 4b, the seeds of the dispatch base since group 4a.
 
 The cut of groups 4 and 5, their order and what stays for good are in the section above.

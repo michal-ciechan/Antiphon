@@ -20,5 +20,5 @@ internal static class AssemblyHooks
     }
 
     [After(Assembly)]
-    public static Task DisposeAsync() => TestDbFixture.DisposeAsync();
+    public static Task DisposeAsync() => WebTestAssemblyBootstrap.DisposeAsync();
 }

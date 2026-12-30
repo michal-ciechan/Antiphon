@@ -13,16 +13,37 @@
     <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="Testcontainers.Redpanda" Version="4.14.0" />
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
+    <!-- The transport classes send through a real broker and the gateway to the fake Slack server. -->
+    <ProjectReference Include="../../src/Antiphon.Messaging.Gateway/Antiphon.Messaging.Gateway.csproj" />
+    <ProjectReference Include="../../src/Antiphon.Messaging.Slack/Antiphon.Messaging.Slack.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
+    <!-- The recovery classes start and kill the probe, and one case runs fakegrok in a pty; both run from their own output folders (TestHelperOutput). -->
+    <ProjectReference Include="../Antiphon.ChannelOutbound.Probe/Antiphon.ChannelOutbound.Probe.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
+  <Import Project="../Shared/OwnedPtyHost.targets" />
   <ItemGroup>
     <None Update="slow-tests-allowlist*.txt" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ClassTeardownTrackerHooks.cs" Link="TestHelpers/ClassTeardownTrackerHooks.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SharedRedpandaBroker.cs" Link="TestHelpers/SharedRedpandaBroker.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/UnifiedOutboundTransport.cs" Link="TestHelpers/UnifiedOutboundTransport.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
+    <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />
+    <!-- A restart's recovery runs the probe's own unified recovery graph in process (UnifiedOutboundTransport). -->
+    <Compile Include="../Antiphon.ChannelOutbound.Probe/UnifiedRecoveryProbe.cs" Link="TestHelpers/Probe/UnifiedRecoveryProbe.cs" />
+    <Compile Include="../Antiphon.ChannelOutbound.Probe/ProbeShared.cs" Link="TestHelpers/Probe/ProbeShared.cs" />
+    <Compile Include="../Antiphon.Messaging.Tests/KestrelLoopback.cs" Link="TestHelpers/KestrelLoopback.cs" />
+    <Compile Include="../Antiphon.Messaging.Tests/FakeSlack/FakeSlackServer.cs" Link="TestHelpers/FakeSlackServer.cs" />
+    <Content Include="../Antiphon.Tests/Fixtures/Card0418/**" Link="Fixtures/Card0418/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />

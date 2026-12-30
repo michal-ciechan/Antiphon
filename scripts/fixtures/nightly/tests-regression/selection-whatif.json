@@ -83,6 +83,8 @@
       "server-post-land-mutation",
       "server-standing-sessions",
       "server-task-parking",
+      "server-task-create",
+      "server-stack-contracts",
       "server-dispatch-pipeline",
       "server-dispatch-base",
       "server-review-evidence",

@@ -23,7 +23,7 @@ namespace Antiphon.Tests.Application;
 [ClassDataSource<AgentTaskAssignmentEndpointTests.Factory>(Shared = SharedType.PerClass)]
 public sealed class AgentTaskAssignmentEndpointTests(AgentTaskAssignmentEndpointTests.Factory factory)
 {
-    internal const string Route = "/api/agent-tasks/current-assignment";
+    internal const string Route = AgentTaskRoutes.CurrentAssignment;
 
     [Test]
     public async Task Task_credential_returns_its_current_attempt_and_state()

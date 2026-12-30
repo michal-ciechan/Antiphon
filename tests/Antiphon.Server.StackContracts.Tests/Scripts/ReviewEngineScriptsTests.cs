@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Review;
 using Antiphon.Tests.Scripts.Nightly;
 using Microsoft.Extensions.Configuration;
@@ -834,14 +835,14 @@ public sealed class ReviewEngineScriptsTests
         var slot = machine.Slots.ShouldHaveSingleItem();
         slot.Label.ShouldBe("review-live-github");
         slot.WorkingDirectory.ShouldBe(Root);
-        slot.Command.ShouldBe(["dotnet", "run", "--project", "tests/Antiphon.Tests", "--", "--treenode-filter", "/*/*/" + nameof(ReviewLiveGitHubTests) + "/*"]);
+        slot.Command.ShouldBe(["dotnet", "run", "--project", "tests/Antiphon.Tests", "--", "--treenode-filter", "/*/*/" + ReviewLiveGitHubGate.TestClass + "/*"]);
         slot.Environment.ShouldBe(new Dictionary<string, string>
         {
-            [ReviewLiveGitHubTests.AppIdVariable] = "Iv23liFixture",
-            [ReviewLiveGitHubTests.InstallationVariable] = "424242",
-            [ReviewLiveGitHubTests.KeyVariable] = Pem,
-            [ReviewLiveGitHubTests.RepoVariable] = Repo,
-            [ReviewLiveGitHubTests.PrVariable] = "52",
+            [ReviewLiveGitHubGate.AppIdVariable] = "Iv23liFixture",
+            [ReviewLiveGitHubGate.InstallationVariable] = "424242",
+            [ReviewLiveGitHubGate.KeyVariable] = Pem,
+            [ReviewLiveGitHubGate.RepoVariable] = Repo,
+            [ReviewLiveGitHubGate.PrVariable] = "52",
         }, ignoreOrder: true);
         (run.Output + run.Error).ShouldNotContain("MIIEfixture0only");
 
@@ -855,12 +856,16 @@ public sealed class ReviewEngineScriptsTests
     [Test]
     public void Live_check_names_the_variables_the_test_class_gates_on()
     {
-        ReviewLiveGitHub.AppIdVariable.ShouldBe(ReviewLiveGitHubTests.AppIdVariable);
-        ReviewLiveGitHub.InstallationVariable.ShouldBe(ReviewLiveGitHubTests.InstallationVariable);
-        ReviewLiveGitHub.KeyVariable.ShouldBe(ReviewLiveGitHubTests.KeyVariable);
-        ReviewLiveGitHub.RepoVariable.ShouldBe(ReviewLiveGitHubTests.RepoVariable);
-        ReviewLiveGitHub.PrVariable.ShouldBe(ReviewLiveGitHubTests.PrVariable);
-        ReviewLiveGitHub.TestClass.ShouldBe(nameof(ReviewLiveGitHubTests));
+        ReviewLiveGitHub.AppIdVariable.ShouldBe(ReviewLiveGitHubGate.AppIdVariable);
+        ReviewLiveGitHub.InstallationVariable.ShouldBe(ReviewLiveGitHubGate.InstallationVariable);
+        ReviewLiveGitHub.KeyVariable.ShouldBe(ReviewLiveGitHubGate.KeyVariable);
+        ReviewLiveGitHub.RepoVariable.ShouldBe(ReviewLiveGitHubGate.RepoVariable);
+        ReviewLiveGitHub.PrVariable.ShouldBe(ReviewLiveGitHubGate.PrVariable);
+        ReviewLiveGitHub.TestClass.ShouldBe(ReviewLiveGitHubGate.TestClass);
+        // The class compiles in Antiphon.Tests, so its source shows that it still has this name and reads these variables.
+        var source = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Review", ReviewLiveGitHubGate.TestClass + ".cs"));
+        source.ShouldContain("public class " + ReviewLiveGitHubGate.TestClass + "(", Case.Sensitive);
+        source.ShouldContain("using static Antiphon.Tests.Review.ReviewLiveGitHubGate;", Case.Sensitive);
     }
 
     [Test]

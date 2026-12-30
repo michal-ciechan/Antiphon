@@ -1,2 +1,8 @@
 # CARD-0519 S1: complete empty-database migration chain and predecessor upgrade in isolated PostgreSQL.
 Antiphon.Tests.Application.ChannelOutboundDurabilitySchemaTests
+# CARD-0519 S12: the channel-outbound probe generates and verifies its compiled AppDbContext model (a 20-30 s child).
+Antiphon.Tests.Application.ChannelOutboundProbeModelTests
+# CARD-0519 S12: owned crash children, isolated broker and durable gateway receipts.
+Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests
+# CARD-0519 S12: real queue, isolated broker, converter launch and gateway handoff matrices.
+Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests

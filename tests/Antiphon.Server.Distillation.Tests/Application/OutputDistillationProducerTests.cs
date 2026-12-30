@@ -29,7 +29,7 @@ public class OutputDistillationProducerTests
     public async Task Full_missing_and_closed_worker_keep_raw_fallback(string scenario)
     {
         using var scratch = new TempWorkspace();
-        await using var provider = AgentTaskSettlementRaceTests.BuildHarness(s =>
+        await using var provider = SettlementRaceKit.BuildHarness(s =>
         {
             s.AddSingleton(Options.Create(new DelegationSettings { OutputDistillerEnabled = true, DistillMinChars = 1200,
                 OutputDistillerMode = OutputDistillerMode.Apply, OutputDistillerWorkingDirectory = scratch.Path,
@@ -54,10 +54,10 @@ public class OutputDistillationProducerTests
         if (scenario == "full")
             for (var n = 0; n < 3; n++) queue!.TryEnqueue(new(Guid.NewGuid(), null,
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddSeconds(45), OutputDistillerMode.Apply)).ShouldBeTrue();
-        var parent = await AgentTaskSettlementRaceTests.SeedSessionAsync(scratch.Path);
-        var (task, session) = await AgentTaskSettlementRaceTests.SeedSharedTaskAsync(scratch.Path, parent);
+        var parent = await SettlementRaceKit.SeedSessionAsync(scratch.Path);
+        var (task, session) = await SettlementRaceKit.SeedSharedTaskAsync(scratch.Path, parent);
         var report = new string('z', 1400);
-        await AgentTaskSettlementRaceTests.SeedMarkedTurnAsync(session, task.Id, report);
+        await SettlementRaceKit.SeedMarkedTurnAsync(session, task.Id, report);
         await provider.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
         await using var db = BridgeQueueHarness.CreateContext();
         var note = (await db.SessionQueuedMessages.Where(m => m.SourceTaskId == task.Id).ToListAsync()).ShouldHaveSingleItem();
@@ -80,7 +80,7 @@ public class OutputDistillationProducerTests
         var settings = new DelegationSettings { OutputDistillerEnabled = enabled, OutputDistillerMode = mode, DistillMinChars = 1200,
             ReplyInlineMaxChars = 20_000, MaxConcurrentTasks = 512 };
         var clock = new ParentClock();
-        await using var provider = AgentTaskSettlementRaceTests.BuildHarness(s =>
+        await using var provider = SettlementRaceKit.BuildHarness(s =>
         {
             s.AddSingleton<TimeProvider>(clock);
             s.AddSingleton(Options.Create(settings));
@@ -88,9 +88,9 @@ public class OutputDistillationProducerTests
             s.AddSingleton<CompletionNoteFlushQueue>();
             s.AddSingleton<SpecialistFailureQueue>();
         });
-        var parent = await AgentTaskSettlementRaceTests.SeedSessionAsync(scratch.Path);
-        var (task, session) = await AgentTaskSettlementRaceTests.SeedSharedTaskAsync(scratch.Path, parent);
-        await AgentTaskSettlementRaceTests.SeedMarkedTurnAsync(session, task.Id, new string('z', 1_400));
+        var parent = await SettlementRaceKit.SeedSessionAsync(scratch.Path);
+        var (task, session) = await SettlementRaceKit.SeedSharedTaskAsync(scratch.Path, parent);
+        await SettlementRaceKit.SeedMarkedTurnAsync(session, task.Id, new string('z', 1_400));
         var adapter = new FakeAgentProtocolAdapter();
         await adapter.EnableClaudeDialogObservationAsync(TestDbFixture.ConnectionString, parent);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

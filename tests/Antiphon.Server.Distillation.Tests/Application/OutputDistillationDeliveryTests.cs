@@ -28,7 +28,7 @@ public class OutputDistillationDeliveryTests
     [Test]
     public async Task Public_goal_limit_is_preserved_when_internal_prompt_storage_is_widened()
     {
-        await using var provider = AgentTaskSettlementRaceTests.BuildHarness();
+        await using var provider = SettlementRaceKit.BuildHarness();
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ValidationException>(() =>
@@ -41,14 +41,14 @@ public class OutputDistillationDeliveryTests
     public async Task Ineligible_reports_do_not_enter_canonical_or_model_work(string scenario)
     {
         await using var f = await DeliveryFixture.CreateAsync();
-        var parent = await AgentTaskSettlementRaceTests.SeedSessionAsync(f.Workspace.Main, f.ConnectionString);
-        var (task, session) = await AgentTaskSettlementRaceTests.SeedSharedTaskAsync(f.Workspace.Main, parent, f.ConnectionString);
+        var parent = await SettlementRaceKit.SeedSessionAsync(f.Workspace.Main, f.ConnectionString);
+        var (task, session) = await SettlementRaceKit.SeedSharedTaskAsync(f.Workspace.Main, parent, f.ConnectionString);
         await using var db = f.CreateContext();
         var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
         row.Role = scenario is "Blocked" or "None" ? AgentTaskRole.Review : Enum.Parse<AgentTaskRole>(scenario);
         if (scenario == "None") row.ReplyTo = AgentTaskReplyTo.None;
         await db.SaveChangesAsync();
-        await AgentTaskSettlementRaceTests.SeedMarkedTurnAsync(session, task.Id, ReportOfLength(5500), scenario == "Blocked" ? "blocked" : "done", f.ConnectionString);
+        await SettlementRaceKit.SeedMarkedTurnAsync(session, task.Id, ReportOfLength(5500), scenario == "Blocked" ? "blocked" : "done", f.ConnectionString);
         await f.Provider.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
         await db.Entry(row).ReloadAsync();
         row.ResultFilePath.ShouldBeNull();
@@ -223,7 +223,7 @@ public class OutputDistillationDeliveryTests
         seed.Task.ResultFilePath.ShouldNotBeNull("settlement must retain a canonical file before worktree removal");
         await f.Provider.DisposeAsync();
         await f.Workspace.RemoveWorktreeAsync();
-        await using var recreated = AgentTaskSettlementRaceTests.BuildHarness(connectionString: f.ConnectionString);
+        await using var recreated = SettlementRaceKit.BuildHarness(connectionString: f.ConnectionString);
         await using var scope = recreated.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == seed.Task.Id);
@@ -319,10 +319,10 @@ public class OutputDistillationDeliveryTests
     public async Task Host_cancellation_during_storage_can_retry_settlement_once()
     {
         await using var f = await DeliveryFixture.CreateAsync(enabled: false);
-        var parent = await AgentTaskSettlementRaceTests.SeedSessionAsync(f.Workspace.Main, f.ConnectionString);
-        var (task, session) = await AgentTaskSettlementRaceTests.SeedSharedTaskAsync(f.Workspace.Main, parent, f.ConnectionString);
+        var parent = await SettlementRaceKit.SeedSessionAsync(f.Workspace.Main, f.ConnectionString);
+        var (task, session) = await SettlementRaceKit.SeedSharedTaskAsync(f.Workspace.Main, parent, f.ConnectionString);
         var raw = ReportOfLength(5500);
-        await AgentTaskSettlementRaceTests.SeedMarkedTurnAsync(session, task.Id, raw, "done", f.ConnectionString);
+        await SettlementRaceKit.SeedMarkedTurnAsync(session, task.Id, raw, "done", f.ConnectionString);
         using var host = new CancellationTokenSource();
         var store = (AgentReportStore)f.Provider.GetRequiredService<IAgentReportStore>();
         store.BeforeIoAsync = (phase, ct) => {
@@ -626,7 +626,7 @@ public class OutputDistillationDeliveryTests
                 f.Settings.UnixPtyReplyInlineMaxChars = f.Settings.ReplyInlineMaxChars;
                 f.Settings.UnixPtyBriefInlineMaxBytes = f.Settings.BriefInlineMaxBytes;
                 f.Settings.UnixPtySingleWriteMaxBytes = f.Settings.PtySingleChunkBytes;
-                f.Provider = AgentTaskSettlementRaceTests.BuildHarness(s => {
+                f.Provider = SettlementRaceKit.BuildHarness(s => {
                     s.AddLogging(b => b.AddProvider(f._logs));
                     s.AddSingleton(Options.Create(f.Settings)); s.AddSingleton<ISessionRunnerClient, FakeSessionRunnerClient>();
                     s.AddScoped<IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
@@ -670,8 +670,8 @@ public class OutputDistillationDeliveryTests
             bool deliverables = false, Guid? parentId = null, Guid? rootId = null)
         {
             cwd ??= Workspace.Main;
-            var parent = parentId ?? await AgentTaskSettlementRaceTests.SeedSessionAsync(Workspace.Main, ConnectionString); _parents.Add(parent);
-            var (task, session) = await AgentTaskSettlementRaceTests.SeedSharedTaskAsync(cwd, parent, ConnectionString);
+            var parent = parentId ?? await SettlementRaceKit.SeedSessionAsync(Workspace.Main, ConnectionString); _parents.Add(parent);
+            var (task, session) = await SettlementRaceKit.SeedSharedTaskAsync(cwd, parent, ConnectionString);
             await using (var db = CreateContext())
             {
                 var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
@@ -695,7 +695,7 @@ public class OutputDistillationDeliveryTests
                 var file = Path.Combine(cwd, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}.md");
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!); await File.WriteAllTextAsync(file, "delegate authored different detail");
             }
-            await AgentTaskSettlementRaceTests.SeedMarkedTurnAsync(session, task.Id, report, failed ? "failed" : "done", ConnectionString);
+            await SettlementRaceKit.SeedMarkedTurnAsync(session, task.Id, report, failed ? "failed" : "done", ConnectionString);
             await Provider.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
             await using var read = CreateContext();
             var stored = await read.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
@@ -756,7 +756,7 @@ public class OutputDistillationDeliveryTests
         public async Task RecreateForRawFallbackAsync()
         {
             await Provider.DisposeAsync();
-            Provider = AgentTaskSettlementRaceTests.BuildHarness(s => {
+            Provider = SettlementRaceKit.BuildHarness(s => {
                 s.AddSingleton(Options.Create(Settings));
                 s.AddSingleton<CompletionNoteFlushQueue>(); s.AddSingleton<SpecialistFailureQueue>();
             }, ConnectionString);

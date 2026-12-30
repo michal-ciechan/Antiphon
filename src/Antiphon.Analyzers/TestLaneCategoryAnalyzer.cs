@@ -91,7 +91,9 @@ public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
         "Antiphon.Server.Sessions.Tests",
         "Antiphon.Server.ReviewEvidence.Tests",
         "Antiphon.Server.DispatchBase.Tests",
-        "Antiphon.Server.DispatchPipeline.Tests");
+        "Antiphon.Server.DispatchPipeline.Tests",
+        "Antiphon.Server.StackContracts.Tests",
+        "Antiphon.Server.TaskCreate.Tests");
 
     private static readonly DiagnosticDescriptor Rule = new(
         Id,

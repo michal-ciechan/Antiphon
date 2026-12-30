@@ -57,6 +57,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.ReviewEvidence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.DispatchBase.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.DispatchPipeline.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.StackContracts.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskCreate.Tests" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs" Link="TestHelpers/ProductionRunnerGuard.cs" />

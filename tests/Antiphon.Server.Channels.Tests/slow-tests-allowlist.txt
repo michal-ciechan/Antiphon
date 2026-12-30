@@ -3,3 +3,9 @@ Antiphon.Tests.Application.ChannelInboundRecoveryTests
 
 # CARD-1591: isolated PostgreSQL channel producer, incident, lock-contention and 340-row backlog witnesses.
 Antiphon.Tests.Application.ChannelInputWithheldIncidentTests
+# CARD-0484: ChannelBridge observed cost; rebaseline after the pending fix. No timeout tuning here.
+Antiphon.Tests.Application.ChannelBridgeTests
+# CARD-0584: real queue timeout/retry, Postgres and runtime/publication replay.
+Antiphon.Tests.Application.ChannelPromptCorrelationTests
+# CARD-1061: sequential native NTFS junction commands and bounded process/pipe timeout witnesses.
+Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests

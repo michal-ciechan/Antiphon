@@ -3,17 +3,21 @@ using TUnit.Core;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// Counts test classes whose After(Class) work has not finished. TUnit 1.44
-/// (<c>TestLifecycleCoordinator.DecrementAndCheckAfterHooks</c>) decrements the class and assembly
-/// counters together before it runs After(Class), so the assembly's last test can start
+/// Counts test classes whose After(Class) work has not finished. TUnit
+/// (<c>TestLifecycleCoordinator.DecrementAndCheckAfterHooks</c>, read in 1.44 and in 1.95.10) decrements the class and
+/// assembly counters together before it runs After(Class), so the assembly's last test can start
 /// After(Assembly) while another class's After(Class) is still running. Run ae84478d g80: the
 /// AgentTaskLandNotificationParkFollowUpTests teardown found <see cref="TestDbFixture"/> already
 /// disposed. The assembly teardown waits, bounded, until every entered class has exited.
 /// AfterEvery(Class) runs after the class's own After(Class) hooks, failed or not.
+/// <para>
+/// ClassTeardownTrackerHooks.cs feeds <see cref="Default"/>. A test project compiles that file itself: TUnit looks for hooks
+/// once, in the assemblies that are loaded when the run starts, and this library may not be loaded by then.
+/// </para>
 /// </summary>
-internal sealed class ClassTeardownTracker
+public sealed class ClassTeardownTracker
 {
-    internal static ClassTeardownTracker Default { get; } = new();
+    public static ClassTeardownTracker Default { get; } = new();
 
     private readonly object _gate = new();
     private readonly Dictionary<string, int> _open = new(StringComparer.Ordinal);
@@ -68,18 +72,6 @@ internal sealed class ClassTeardownTracker
         return done;
     }
 
-    internal static string NameOf(ClassHookContext context) =>
+    public static string NameOf(ClassHookContext context) =>
         context.ClassType.FullName ?? context.ClassType.Name;
-}
-
-/// <summary>Feeds <see cref="ClassTeardownTracker.Default"/> from TUnit's global class hooks.</summary>
-internal static class ClassTeardownTrackerHooks
-{
-    [BeforeEvery(Class)]
-    public static void Enter(ClassHookContext context) =>
-        ClassTeardownTracker.Default.Enter(ClassTeardownTracker.NameOf(context));
-
-    [AfterEvery(Class)]
-    public static void Exit(ClassHookContext context) =>
-        ClassTeardownTracker.Default.Exit(ClassTeardownTracker.NameOf(context));
 }
