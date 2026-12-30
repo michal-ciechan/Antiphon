@@ -62,24 +62,40 @@ public sealed class LinuxBuildSlotPhaseTests
     public async Task A_slot_holder_ends_with_its_pipe_while_a_phase_runs()
     {
         using var scratch = new Scratch();
-        var early = LinuxSlotHolder.Start();
+        var holders = new Queue<LinuxSlotHolder>();
+        holders.Enqueue(LinuxSlotHolder.Start());
         var phase = Task.Factory.StartNew(() => Run("echo > \"$0\"; sleep 5", scratch.File("runs"), scratch.File("output.log"), TimeSpan.FromSeconds(60)), TaskCreationOptions.LongRunning);
-        while (!File.Exists(scratch.File("runs"))) await Task.Delay(50);
-        var late = LinuxSlotHolder.Start();
-        late.Pid.ShouldNotBe(early.Pid);
-
-        foreach (var holder in new[] { early, late })
+        int exit;
+        try
         {
-            // Field 6 of stat: a session of its own, so the terminal's Ctrl+C and hangup do not reach it.
-            File.ReadAllText($"/proc/{holder.Pid}/stat").Split(' ')[5].ShouldBe(holder.Pid.ToString());
-            var clock = Stopwatch.StartNew();
-            holder.Dispose();
-            // After two seconds Dispose would kill it. Sooner, the closed pipe ended it, as a killed command closes it.
-            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1.5));
-            Directory.Exists("/proc/" + holder.Pid).ShouldBeFalse();
+            while (!File.Exists(scratch.File("runs")) && !phase.IsCompleted) await Task.Delay(50);
+            File.Exists(scratch.File("runs")).ShouldBeTrue();
+            var late = LinuxSlotHolder.Start();
+            holders.Enqueue(late);
+            late.Pid.ShouldNotBe(holders.Peek().Pid);
+
+            while (holders.TryPeek(out var holder))
+            {
+                // Process.Start can return before setsid has changed field 6. The phase bounds the wait.
+                var pid = holder.Pid.ToString();
+                string session;
+                while ((session = File.ReadAllText($"/proc/{pid}/stat").Split(' ')[5]) != pid && !phase.IsCompleted)
+                    await Task.Delay(10);
+                session.ShouldBe(pid);
+                var clock = Stopwatch.StartNew();
+                holders.Dequeue().Dispose();
+                // After two seconds Dispose would kill it. Sooner, the closed pipe ended it, as a killed command closes it.
+                clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1.5));
+                Directory.Exists("/proc/" + holder.Pid).ShouldBeFalse();
+            }
+            phase.IsCompleted.ShouldBeFalse("a phase that inherited a pipe end would have kept a holder");
         }
-        phase.IsCompleted.ShouldBeFalse("a phase that inherited a pipe end would have kept a holder");
-        (await phase).ShouldBe(0);
+        finally
+        {
+            while (holders.TryDequeue(out var remaining)) remaining.Dispose();
+            exit = await phase;
+        }
+        exit.ShouldBe(0);
     }
 
     private static int Run(string script, string argument, string log, TimeSpan limit)
