@@ -102,6 +102,7 @@
     "tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
     "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+    "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj",
     "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
     "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
@@ -1651,7 +1652,7 @@
         "PinnedAgentKindTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PolledCompletionNoteShrinkTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
@@ -1791,9 +1792,9 @@
     },
     {
       "path": "docs/agent-card-lifecycle.md",
-      "classes": 219,
+      "classes": 220,
       "reason": "cap",
-      "owed": 194,
+      "owed": 195,
       "first": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskOverdueDeadlineTests",
@@ -1930,6 +1931,7 @@
         "PostClaimCallerNoteTests",
         "PostLandMutationWorkflowTests",
         "PostLandMutationWorktreeTests",
+        "ProcessSpawnLimitTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "QueueDeliveryRealTimeTests",
         "QueuedInputWatchdogTests",
@@ -7048,14 +7050,14 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 231,
+      "classes": 233,
       "reason": "cap",
-      "owed": 206,
+      "owed": 208,
       "first": [
-        "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
         "HeldStandingAgentChainTests",
         "ModelAvailabilityManualTests",
+        "PipelineSpeedIntegrationTests",
         "AgentTaskAgentKindTests",
         "AgentTaskAutoTitleTests",
         "ChannelOutboundIsolatedTests",
@@ -7134,7 +7136,6 @@
         "CardSpawnModelArgumentTests",
         "CardTaskSettlementTests",
         "CardVerificationPolicyTests",
-        "ChannelOutboundDeadlineTests",
         "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundIsolatedTests",
         "ChannelOutboundMaterializationTests",
@@ -7216,12 +7217,15 @@
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineHandoffPilotTests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "PreDispatchFailureDeliveryTests",
+        "ProcessSpawnLimitTests",
         "ProviderSignInRequiredCreateTests",
         "PtyHostClientWriteTests",
         "ReadyGateFailureNoticeDeliveryTests",
@@ -8240,7 +8244,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
         "PostLandMutationDeliveryTests",
@@ -8467,7 +8471,7 @@
       "first": [
         "CompletionNoteDurableSweepTests",
         "DispatcherSiblingInspectionSchedulingTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PoolProviderProjectionStampTests",
         "ReviewEvidenceRecoveryTests",
         "SessionMessageQueueWedgedHeadTests",
@@ -8486,7 +8490,7 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "LandRestartReplayTests",
         "LinkedUnattemptedQueueWakeTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PoolProviderProjectionStampTests",
         "PublishedCardCompletionTests",
         "ReviewEvidenceRecoveryTests",
@@ -11702,7 +11706,7 @@
         "PinnedAgentKindTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PolledCompletionNoteShrinkTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
@@ -12733,9 +12737,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 382,
+      "classes": 383,
       "reason": "cap",
-      "owed": 357,
+      "owed": 358,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -12988,6 +12992,7 @@
         "PhoneHomeTranscriptIncidentTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -13138,9 +13143,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 605,
+      "classes": 606,
       "reason": "cap",
-      "owed": 580,
+      "owed": 581,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13568,6 +13573,7 @@
         "PinnedProfileLaunchSpecTests",
         "PipelineGlanceE2ETests",
         "PipelineHandoffPilotTests",
+        "PipelineSpeedCorrectionTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
         "PoolClaudeEffortTests",
@@ -13971,18 +13977,18 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 164,
+      "classes": 165,
       "reason": "cap",
-      "owed": 139,
+      "owed": 140,
       "first": [
-        "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
         "CardClosedAttentionTests",
-        "CardDiagnosisSweepTests"
+        "CardDiagnosisSweepTests",
+        "CardFileBoardLookupTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -14093,6 +14099,8 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessCollationTests",
@@ -14118,7 +14126,6 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TrackerSyncEndpointTests",
-        "TrackerSyncNotifierTests",
         "TrackerTokenResolverUnitTests",
         "WatchdogServiceTests",
         "WorktreeDefaultCallerTests",
@@ -14128,22 +14135,21 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 123,
+      "classes": 124,
       "reason": "cap",
-      "owed": 98,
+      "owed": 99,
       "first": [
-        "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskDecisionQuestionIntegrationTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineEndpointTests",
         "AgentTaskProjectScopeTests",
         "AgentTaskWorktreeBaseResolverTests",
-        "AgentTaskWorktreeBaseSyncDebtTests"
+        "AgentTaskWorktreeBaseSyncDebtTests",
+        "AgentTaskWorktreeLockOutcomeTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
-        "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskDecisionQuestionIntegrationTests",
         "AgentTaskLandStageOutcomeTests",
@@ -14213,6 +14219,8 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessTests",
@@ -14244,18 +14252,18 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
-        "CardTaskSettlementTests",
         "CardTaskSettlementUnitTests",
         "HomeTaskServiceIntegrationTests",
         "OrchestratorServiceIntegrationTests",
         "ScheduleCardActionTests",
         "SeatDesktopJoinTests",
         "WatchdogServiceTests",
-        "AgentSessionCancelledTurnTests"
+        "AgentSessionCancelledTurnTests",
+        "AgentSessionServiceIntegrationTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -14300,7 +14308,6 @@
         "CardSpawnModelArgumentTests",
         "CardTaskFileRendererTests",
         "CardTaskFileServiceTests",
-        "CardTaskSettlementTests",
         "CardTaskSettlementUnitTests",
         "CardThreadServiceTests",
         "CardTrackerPushApiTests",
@@ -14359,6 +14366,8 @@
         "PipelineGlanceE2ETests",
         "PipelineHandoffObservationTests",
         "PipelineHandoffPilotTests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationWorktreeTests",
         "ProjectCascadeForeignKeyTests",
@@ -15017,24 +15026,23 @@
     },
     {
       "path": "server/Domain/Entities/StageOutcome.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
-        "C2531HeldSyncDebtTests",
         "LandEvidenceWarningDeliveryTests",
         "LandReplacementApprovalTests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationWorkflowTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceRecoveryTests",
-        "SettlementSyncDebtLandingTests",
-        "SettlementSyncRecoveryTests"
+        "SettlementSyncDebtLandingTests"
       ],
       "owedClasses": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandStageOutcomeTests",
         "BlockedTaskParkDeliveryTests",
-        "C2531HeldSyncDebtTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "InterimVerificationPolicyTests",
         "LandApprovalUnitTests",
@@ -15046,6 +15054,8 @@
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
         "Phase9LandCompletionFactsStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "PipelineSpeedCorrectionTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationWorkflowTests",
         "PublishedCardCompletionUnitTests",
         "RepairSourceRecoveryLandingTests",
@@ -15636,7 +15646,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
         "PostLandMutationDeliveryTests",
@@ -15671,9 +15681,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 998,
+      "classes": 999,
       "reason": "cap",
-      "owed": 973,
+      "owed": 974,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -16387,6 +16397,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -16782,9 +16793,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 996,
+      "classes": 997,
       "reason": "cap",
-      "owed": 971,
+      "owed": 972,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -17496,6 +17507,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -17783,9 +17795,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 996,
+      "classes": 997,
       "reason": "cap",
-      "owed": 971,
+      "owed": 972,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -18497,6 +18509,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -19239,9 +19252,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 998,
+      "classes": 999,
       "reason": "cap",
-      "owed": 973,
+      "owed": 974,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -19954,6 +19967,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -20277,9 +20291,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 997,
+      "classes": 998,
       "reason": "cap",
-      "owed": 972,
+      "owed": 973,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -20992,6 +21006,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -21267,9 +21282,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 996,
+      "classes": 997,
       "reason": "cap",
-      "owed": 971,
+      "owed": 972,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -21981,6 +21996,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -22678,9 +22694,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 996,
+      "classes": 997,
       "reason": "cap",
-      "owed": 971,
+      "owed": 972,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -23392,6 +23408,7 @@
         "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineGlanceE2ETests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolledCompletionNoteShrinkTests",
@@ -23935,18 +23952,18 @@
     },
     {
       "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
+        "ProjectCascadeForeignKeyTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "SessionQueuePruneTests",
         "StandingSessionRecoveryHttpTests",
         "VerificationCleanupPostgresTests",
         "AgentPinnedInstructionEndpointTests",
         "C2531HeldSyncDebtTests",
-        "LiveStartupIntegrationTests",
-        "PermissionWaitTests"
+        "LiveStartupIntegrationTests"
       ],
       "owedClasses": [
         "AgentPinnedInstructionEndpointTests",
@@ -23954,6 +23971,7 @@
         "LiveStartupIntegrationTests",
         "PermissionWaitTests",
         "PhoneHomeConnectionTests",
+        "ProjectCascadeForeignKeyTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "SessionQueueAbandonTests",
         "SessionQueuePruneTests",
@@ -26541,6 +26559,24 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/PublishedCardCompletionTests.cs",
+      "classes": 29,
+      "reason": "cap",
+      "owed": 4,
+      "first": [
+        "PipelineHandoffObservationTests",
+        "PublishedBranchDeletionServiceUnitTests",
+        "RemoteWorkspaceReadinessUnitTests",
+        "RemoteWorkspaceServiceUnitTests"
+      ],
+      "owedClasses": [
+        "PipelineHandoffObservationTests",
+        "PublishedBranchDeletionServiceUnitTests",
+        "RemoteWorkspaceReadinessUnitTests",
+        "RemoteWorkspaceServiceUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/FakeHerdrServer.cs",
       "classes": 32,
       "reason": "cap",
@@ -27095,9 +27131,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 113,
+      "classes": 114,
       "reason": "cap",
-      "owed": 88,
+      "owed": 89,
       "first": [
         "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
@@ -27147,6 +27183,7 @@
         "OrchestratorInstructionsEndpointTests",
         "OutboundConversionPublicCreateTests",
         "PipelineDefinitionEndpointTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshEndpointTests",
         "PostgresStartupSafetyTests",
@@ -27629,9 +27666,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 879,
+      "classes": 880,
       "reason": "cap",
-      "owed": 854,
+      "owed": 855,
       "first": [
         "C2440WorkspacePoolVisibilityTests",
         "DelegationWorktreeTests",
@@ -28150,6 +28187,7 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineHandoffPilotTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
@@ -28556,9 +28594,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 275,
+      "classes": 276,
       "reason": "cap",
-      "owed": 250,
+      "owed": 251,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -28744,6 +28782,7 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineDefinitionPostgresTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PoolClaudeEffortTests",
         "PoolDelegateReleaseUnitTests",
@@ -29124,7 +29163,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
         "PostLandMutationDeliveryTests",
@@ -29167,24 +29206,6 @@
       "owedClasses": [
         "NightlyVerificationContractTests",
         "QualificationInvariantPreflightTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/PublishedCardCompletionTests.cs",
-      "classes": 29,
-      "reason": "cap",
-      "owed": 4,
-      "first": [
-        "PipelineHandoffObservationTests",
-        "PublishedBranchDeletionServiceUnitTests",
-        "RemoteWorkspaceReadinessUnitTests",
-        "RemoteWorkspaceServiceUnitTests"
-      ],
-      "owedClasses": [
-        "PipelineHandoffObservationTests",
-        "PublishedBranchDeletionServiceUnitTests",
-        "RemoteWorkspaceReadinessUnitTests",
-        "RemoteWorkspaceServiceUnitTests"
       ]
     },
     {
@@ -29755,20 +29776,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 212,
+      "classes": 214,
       "reason": "cap",
-      "owed": 187,
+      "owed": 189,
       "first": [
+        "AgentTaskLandPreparationIdentityTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "AgentTaskLandStageOutcomeTests"
+        "AgentTaskLandRemovalMatrixTests"
       ],
       "owedClasses": [
+        "AgentTaskLandPreparationIdentityTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
@@ -29886,6 +29908,7 @@
         "OsWitnessCheckTests",
         "OutputDistillationDispatchTests",
         "PendingSettlementDeliveryTests",
+        "PipelineSpeedIntegrationTests",
         "PostLandMutationDeliveryTests",
         "ProcessSpawnLimitTests",
         "ProjectReadinessBatchTests",
@@ -30057,6 +30080,18 @@
         "C2126EvidenceRetentionTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "RemoteScriptContractTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ProductionRunnerIsolationTests"
+      ],
+      "owedClasses": [
+        "ProductionRunnerIsolationTests"
       ]
     },
     {
@@ -35502,7 +35537,7 @@
       "path": "server/Application/Dtos/ReviewEvidenceCorrectionDtos.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
-        "PipelineSpeedIntegrationTests"
+        "PipelineSpeedCorrectionTests"
       ]
     },
     {
@@ -42695,6 +42730,7 @@
         "AgentTaskServiceIntegrationTests",
         "AgentTaskWorktreeBaseCreateTests",
         "CapacityRecoveryRefusalTests",
+        "ChannelOutboundDeadlineTests",
         "ChannelOutboundDeliveryTests",
         "CodexDelegateDispatchTests",
         "DefaultRunnerPinTests",
@@ -42704,7 +42740,6 @@
         "MutationAdmissionTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskCreateTests",
-        "PipelineSpeedIntegrationTests",
         "RepairSourceDispatchTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingPinCandidateDispatchTests"
@@ -46587,7 +46622,7 @@
     {
       "path": "server/Application/Services/ReviewEvidenceCorrectionService.cs",
       "classes": [
-        "PipelineSpeedIntegrationTests"
+        "PipelineSpeedCorrectionTests"
       ]
     },
     {
@@ -48898,7 +48933,7 @@
     {
       "path": "server/Application/Settings/CheckpointReceiptSettings.cs",
       "classes": [
-        "PipelineSpeedIntegrationTests"
+        "PipelineSpeedCorrectionTests"
       ]
     },
     {
@@ -50955,11 +50990,11 @@
         "ExternalTrackerSyncUnitTests",
         "OrchestratorServiceIntegrationTests",
         "PipelineResolutionUnitTests",
-        "PipelineSpeedIntegrationTests",
         "SeatDesktopJoinTests",
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerCardStatePushServiceUnitTests",
+        "TrackerSyncNotifierTests",
         "WorkflowDefinitionLoaderTests",
         "WorkflowTrackerActivationTests"
       ]
@@ -50972,6 +51007,7 @@
         "AgentSessionCancelledTurnTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskAutoTitleTests",
+        "AgentTaskCardBindingTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskPipelineStatusTests",
         "AttentionServiceTests",
@@ -50989,7 +51025,6 @@
         "Phase9BoardStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "PipelineGlanceE2ETests",
-        "PipelineSpeedIntegrationTests",
         "PublishedCardCompletionTests",
         "SeatDesktopJoinTests"
       ]
@@ -51096,13 +51131,13 @@
         "CardReviewServiceIntegrationTests",
         "CardReviewServiceUnitTests",
         "CardServiceTrackerPushUnitTests",
+        "CardTaskSettlementTests",
         "CardThreadCorrelationUnitTests",
         "CardWorkTransitionServiceTests",
         "CardWorktreeCleanupServiceUnitTests",
         "ContractSnapshotTests",
         "ExternalTrackerSyncIdentifierTests",
-        "PipelineResolutionUnitTests",
-        "PipelineSpeedIntegrationTests"
+        "PipelineResolutionUnitTests"
       ]
     },
     {
@@ -51415,7 +51450,7 @@
         "DelegationCapabilityServiceUnitTests",
         "OrchestratorInstructionsRefreshTests",
         "Phase9DelegationCapabilityStoreTests",
-        "PipelineSpeedIntegrationTests",
+        "PipelineSpeedCorrectionTests",
         "ReviewEvidenceRecoveryEndpointTests"
       ]
     },
@@ -52189,6 +52224,7 @@
         "C0824RefOnlyLandingTests",
         "C1081BlockedCeilingTests",
         "C2441UnboundReviewAttentionTests",
+        "C2531HeldSyncDebtTests",
         "C2667ReviewPublicationTests",
         "CardCompletionAcceptanceUnitTests",
         "CheckpointSourceApprovalTests",
@@ -52196,7 +52232,6 @@
         "InterimVerificationLandGuardTests",
         "Phase9LandApprovalStoreTests",
         "Phase9ReviewEvidenceCorrectionStoreTests",
-        "PipelineSpeedIntegrationTests",
         "PublishedCardCompletionTests",
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewEvidenceResettlementTests",
@@ -58101,10 +58136,10 @@
         "OrchestratorInstructionsEndpointTests",
         "PhoneHomeRollingRunnerTests",
         "PipelineHandoffPilotTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "ProductionRunnerGuardTests",
         "ProductionRunnerIsolationTests",
-        "ProjectCascadeForeignKeyTests",
         "RunnerSlotEndpointTests",
         "TaskCeilingControlTests"
       ]
@@ -67833,6 +67868,272 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskDeadSessionReconciliationTests.cs",
+      "classes": [
+        "RepositoryAnalyzerTableGuardTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskDecisionQuestionUnitTests.cs",
+      "classes": [
+        "AgentTaskDecisionQuestionIntegrationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527EmptyRecoveryTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527InspectionTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527LiteralRecoveryTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527MovedBranchTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527NoOpTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527RecoveryTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527SkippedTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527StagedManifestTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC527Tests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC544UnifiedCompletionTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC547AuditTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC547HoldTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC547RecoveryTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyC714Tests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyCyberPolicyLoopTests.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C0373GiveUp.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C1499ReleaseNotFound.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C1706ConflictList.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C1710EventDetail.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2448Containment.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2448LandChildSettlement.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2583UnpublishedLandChild.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2712LandRequestHeartbeat.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2719UnreadRefinement.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2720SupersessionOrder.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C2802.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.C788ClockSkew.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.ChannelOutboundRuntime.cs",
+      "classes": [
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/AgentTaskReplyIntegrationTests.cs",
+      "classes": [
+        "ClosingReportNudgeLifecycleTests",
+        "RepositoryAnalyzerTableGuardTests",
+        "SiblingToolReportBoundaryTests",
+        "TerminalTaskResidueTests",
+        "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/DecisionTempWorkspace.cs",
+      "classes": [
+        "AgentTaskDecisionQuestionApiTests",
+        "AgentTaskDecisionQuestionIntegrationTests",
+        "AgentTaskDecisionQuestionTests",
+        "AgentTaskDecisionQuestionUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/PublishedCardCompletionTests.cs",
+      "classes": [
+        "AgentTaskCheckServiceUnitTests",
+        "AskSchemaTests",
+        "C2616SettledSlotHolderTests",
+        "CardTaskSettlementUnitTests",
+        "CheckpointExecutorLogTests",
+        "CheckpointSlotContractTests",
+        "CommitRecoveryObligationsUnitTests",
+        "DelegationCapabilityServiceUnitTests",
+        "DeployLocalTests",
+        "ExpectationLedgerTests",
+        "InboundUnconsumedMonitorTests",
+        "OperatorShutdownCoordinatorUnitTests",
+        "OwnedGitProcessContractTests",
+        "ReviewCliProfileProcessTests",
+        "ReviewLayerBundleTests",
+        "ReviewLayerReMergeTests",
+        "ReviewPromptPrefixCacheTests",
+        "ReviewReviewerSessionTests",
+        "ReviewSourceConversionTests",
+        "ReviewStoredCredentialTests",
+        "RunSchedulerTests",
+        "SessionRunnerEventPumpTests",
+        "UnixPtyArgvTests",
+        "VerifyDindRunnerScriptTests",
+        "WatchedTestRunTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/Application/TaskCompletionRestartTests.cs",
+      "classes": [
+        "BlockedReplyReportRetentionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/TestHelpers/Ports/InMemoryDecisionQuestionFixture.cs",
+      "classes": [
+        "AgentTaskDecisionQuestionUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/TestHelpers/RecordingInterruptRunner.cs",
+      "classes": [
+        "AgentTaskMidTurnRefineTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskReply.Tests/TestHelpers/TestWorkerModes.cs",
+      "classes": [
+        "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
+        "TaskCompletionRestartTests",
+        "TestDbFixtureLazyInitializationTests",
+        "TestDbFixtureLifecycleTests",
+        "WorkerModeTests",
+        "WorktreeResidueRecoveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -72327,6 +72628,7 @@
         "C2682PendingSlotReleaseTests",
         "DispatcherLeaseSpanTests",
         "HostIoWaitAttentionTests",
+        "PipelineSpeedCorrectionTests",
         "PipelineSpeedIntegrationTests",
         "PostLandMutationDeliveryTests",
         "ReviewLayerReviewerCountTests",
@@ -72937,200 +73239,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskDeadSessionReconciliationTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskDecisionQuestionUnitTests.cs",
-      "classes": [
-        "AgentTaskDecisionQuestionIntegrationTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskDispatchFailureTests.cs",
       "classes": [
         "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527EmptyRecoveryTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527InspectionTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527LiteralRecoveryTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527MovedBranchTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527NoOpTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527RecoveryTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527SkippedTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527StagedManifestTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC527Tests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC544UnifiedCompletionTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC547AuditTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC547HoldTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC547RecoveryTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyC714Tests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyCyberPolicyLoopTests.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C0373GiveUp.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C1499ReleaseNotFound.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C1706ConflictList.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C1710EventDetail.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2448Containment.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2448LandChildSettlement.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2583UnpublishedLandChild.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2712LandRequestHeartbeat.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2719UnreadRefinement.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2720SupersessionOrder.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2802.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C788ClockSkew.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.ChannelOutboundRuntime.cs",
-      "classes": [
-        "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs",
-      "classes": [
-        "ClosingReportNudgeLifecycleTests",
-        "RepositoryAnalyzerTableGuardTests",
-        "SiblingToolReportBoundaryTests",
-        "TerminalTaskResidueTests",
         "TestFixtureCleanupAnalyzerTests"
       ]
     },
@@ -73161,34 +73272,17 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/ContinuationSettlementTests.cs",
-      "classes": [
-        "ImpactedClassesSelectorTests",
-        "IncrementalSelectionSoundnessInvariantTests",
-        "RcInputOwnersMapTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/CorrectionScenarios.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
-        "PipelineSpeedIntegrationTests"
+        "PipelineSpeedCorrectionTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Application/CorrectionWorld.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
-        "PipelineSpeedIntegrationTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/DecisionTempWorkspace.cs",
-      "classes": [
-        "AgentTaskDecisionQuestionApiTests",
-        "AgentTaskDecisionQuestionIntegrationTests",
-        "AgentTaskDecisionQuestionTests",
-        "AgentTaskDecisionQuestionUnitTests"
+        "PipelineSpeedCorrectionTests"
       ]
     },
     {
@@ -73532,6 +73626,36 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/PipelineSpeedCorrectionTests.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/PipelineSpeedIntegrationTests.Admission.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/PipelineSpeedIntegrationTests.Http.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/PipelineSpeedIntegrationTests.Wiring.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/PipelineSpeedIntegrationTests.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/PostLandMutationWorld.cs",
       "classes": [
         "DispatcherLeaseSpanTests",
@@ -73542,36 +73666,6 @@
         "PostLandMutationWorktreeTests",
         "SourceLandingCapabilityDeferTests",
         "VerificationCleanupPostgresTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/PublishedCardCompletionTests.cs",
-      "classes": [
-        "AgentTaskCheckServiceUnitTests",
-        "AskSchemaTests",
-        "C2616SettledSlotHolderTests",
-        "CardTaskSettlementUnitTests",
-        "CheckpointExecutorLogTests",
-        "CheckpointSlotContractTests",
-        "CommitRecoveryObligationsUnitTests",
-        "DelegationCapabilityServiceUnitTests",
-        "DeployLocalTests",
-        "ExpectationLedgerTests",
-        "InboundUnconsumedMonitorTests",
-        "OperatorShutdownCoordinatorUnitTests",
-        "OwnedGitProcessContractTests",
-        "ReviewCliProfileProcessTests",
-        "ReviewLayerBundleTests",
-        "ReviewLayerReMergeTests",
-        "ReviewPromptPrefixCacheTests",
-        "ReviewReviewerSessionTests",
-        "ReviewSourceConversionTests",
-        "ReviewStoredCredentialTests",
-        "RunSchedulerTests",
-        "SessionRunnerEventPumpTests",
-        "UnixPtyArgvTests",
-        "VerifyDindRunnerScriptTests",
-        "WatchedTestRunTests"
       ]
     },
     {
@@ -73595,12 +73689,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/TaskCompletionRestartTests.cs",
-      "classes": [
-        "BlockedReplyReportRetentionTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/TaskParkProofWire.cs",
       "classes": [
         "TaskParkRunnerIdentityTests"
@@ -73618,6 +73706,14 @@
       "classes": [
         "RepositoryAnalyzerTableGuardTests",
         "TestFixtureCleanupAnalyzerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/WatchdogServiceTests.cs",
+      "classes": [
+        "ImpactedClassesSelectorTests",
+        "IncrementalSelectionSoundnessInvariantTests",
+        "RcInputOwnersMapTests"
       ]
     },
     {
@@ -74368,6 +74464,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/CaseDatabase.cs",
+      "classes": [
+        "AgentTaskPoolTests",
+        "TaskProgressStallSweepTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckCompactionCrashWorker.cs",
       "classes": [
         "CheckCompactionCrashTests",
@@ -74627,6 +74730,7 @@
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCleanupSafetyTests",
         "AgentTaskLandConcurrencyTests",
+        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandHeldNotificationTests",
@@ -74634,7 +74738,6 @@
         "AgentTaskLandLocalContainmentTests",
         "AgentTaskLandNestedRepositoryCleanupTests",
         "AgentTaskLandPersistenceFailureTests",
-        "AgentTaskLandPreparationIdentityTests",
         "CapacityAdmissionLifecycleTests",
         "NightlyCoreGoldenTests",
         "ProjectReadinessTests"
@@ -74656,6 +74759,14 @@
       "classes": [
         "AgentTaskMidTurnRefineTests",
         "GrokComposerScreenTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/HangGuard.cs",
+      "classes": [
+        "AgentTaskLandContractEndpointTests",
+        "AgentTaskPoolTests",
+        "PipelineSpeedIntegrationTests"
       ]
     },
     {
@@ -74964,12 +75075,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDecisionQuestionFixture.cs",
-      "classes": [
-        "AgentTaskDecisionQuestionUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryReviewStore.cs",
       "classes": [
         "CodeOwnersRefreshTests",
@@ -75021,8 +75126,8 @@
         "PhoneHomeServerHeartbeatDeadlineTests",
         "PostgresRollingStartupTests",
         "ProductionRunnerGuardTests",
-        "ProductionRunnerIsolationTests",
         "RoutingPinCandidateDispatchTests",
+        "SmokeTests",
         "TestDbFixtureLazyInitializationTests",
         "WindowsUnitPlatformAdmissionTests"
       ]
@@ -75032,12 +75137,6 @@
       "classes": [
         "SessionQueueReceiptPlumbingTests",
         "WindowsDeliveryFixtureWitnessTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/RecordingInterruptRunner.cs",
-      "classes": [
-        "AgentTaskMidTurnRefineTests"
       ]
     },
     {
