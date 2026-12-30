@@ -55,10 +55,10 @@ public sealed partial class SessionMessageQueueStore
         (only is null ? db.SessionQueuedMessages : db.SessionQueuedMessages.Where(m => only.Contains(m.Id)))
             .Where(m => m.AgentSessionId == sessionId
                 && m.Status == QueuedMessageStatus.Pending
-                && m.DeliveryAttempts == 0
-                && m.LastDeliveryStartedAt == null
-                && m.LastDeliveryBaselineSequence == null
-                && m.DeliveryVerdict == null
+                && (recordedReason == ISessionMessageQueueStore.InboxFileUnwritable
+                    || recordedReason.StartsWith(ISessionMessageQueueStore.RecursiveInboxFile)
+                    || m.DeliveryAttempts == 0 && m.LastDeliveryStartedAt == null
+                        && m.LastDeliveryBaselineSequence == null && m.DeliveryVerdict == null)
                 && (m.WithholdCount == 0 || m.LastWithholdReason != recordedReason))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(m => m.WithholdCount, m => m.WithholdCount + 1)

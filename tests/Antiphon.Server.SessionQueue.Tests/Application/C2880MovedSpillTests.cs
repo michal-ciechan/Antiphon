@@ -227,10 +227,10 @@ public sealed class C2880MovedSpillTests
         public int Calls { get; private set; }
         public override async Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct)
         {
+            if (boundary == "inbox-write-ended") Left.TrySetResult();
             if (boundary != point) return;
             Calls++;
             await Release.Task;
-            Left.TrySetResult();
         }
     }
 
@@ -256,7 +256,7 @@ public sealed class C2880MovedSpillTests
             File.Exists(w.FileOf(row)).ShouldBe(point == "inbox-after-write");
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(w.H.ConnectionString));
             var page = await new AttentionStore(db).ListParkedMessagesAsync(3, 0, 10, CancellationToken.None);
-            page.Rows.ShouldContain(r => r.Id == row.Id);
+            page.Rows.ShouldContain(r => r.Id == row.Id && r.InboxFailure == ISessionMessageQueueStore.InboxFileUnwritable);
             await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
             block.Calls.ShouldBe(1, "a slow disk does not collect a thread on each pass");
         }

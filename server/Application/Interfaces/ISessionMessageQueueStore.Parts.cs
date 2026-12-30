@@ -46,6 +46,7 @@ public partial interface ISessionMessageQueueStore
     Task<bool> ModalEpisodeOpenAsync(Guid sessionId, DateTime generation, CancellationToken ct);
 
     /// <summary>The withhold of a message whose text cannot be put where its pointer says (CARD-2880).</summary>
+    const string RecursiveInboxFile = "Session inbox file points to itself";
     const string InboxFileUnwritable = "Session inbox file cannot be written";
 
     /// <param name="only">The rows it concerns, or null for every waiting row of the session.</param>
