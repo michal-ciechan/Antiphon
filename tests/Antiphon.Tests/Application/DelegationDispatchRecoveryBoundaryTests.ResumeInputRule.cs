@@ -31,6 +31,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             [DeliveryVerdict.NoSubmitOutput] = false,
             [DeliveryVerdict.NoTranscriptRecord] = false,
             [DeliveryVerdict.Truncated] = false,
+            [DeliveryVerdict.Mismatched] = false,
             [DeliveryVerdict.ForbiddenBody] = false,
             [DeliveryVerdict.LocalCommandNotAccepted] = false,
             [DeliveryVerdict.BackendUnreachable] = false,

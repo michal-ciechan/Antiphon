@@ -415,7 +415,7 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
                 await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
                 await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteDeleteAsync();
             }
-            try { Directory.Delete(Cwd, recursive: true); } catch { /* best effort */ }
+            if (Directory.Exists(Cwd)) ReadOnlyDirectory.Delete(Cwd);
             try { File.Delete(TranscriptPath); } catch { /* best effort */ }
             try { File.Delete(TranscriptPath + ".timing"); } catch { /* best effort */ }
         }

@@ -1149,6 +1149,7 @@ public class AgentSessionServiceIntegrationTests
     [Test]
     [Arguments("unconfirmed")]
     [Arguments("legacy")]
+    [Arguments("unbound")]
     [Arguments("replaced")]
     [Arguments("conditional")]
     public async Task C2857_Failed_stop_survives_reconciliation_until_its_generation_exits(string scenario)
@@ -1170,15 +1171,36 @@ public class AgentSessionServiceIntegrationTests
             KillGenerationResult = new(id, false, KillGenerationOutcomes.ExitUnconfirmed, generation),
         };
         await using var provider = BuildProvider(schema.ConnectionString);
+        var log = new ListLogger<AgentSessionService>();
         var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
-            cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner));
+            cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner), logger: log);
         if (scenario == "legacy") runner.Features = null;
+        if (scenario == "unbound") runner.KillGenerationResult = new(id, false, KillGenerationOutcomes.Mismatch);
         if (scenario == "conditional")
             (await service.KillGenerationAsync(id, generation, SessionTerminationSource.SystemRequest, default)).ShouldBeFalse();
         else
             await service.KillAsync(id, SessionTerminationSource.OperatorRequest, default);
 
         runner.KillGenerationCalls.Count.ShouldBe(scenario == "legacy" ? 0 : 1);
+        if (scenario is "legacy" or "unbound")
+        {
+            var warning = log.Entries.Single(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+                && e.Message.Contains(id.ToString()));
+            warning.Message.ShouldContain("Failed");
+            if (scenario == "legacy")
+            {
+                warning.Message.ShouldContain("too old to tell this session's process from another");
+                warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+                warning.Message.ShouldNotContain("sessionGenerationV1");
+            }
+            else
+            {
+                warning.Message.ShouldContain("no matching start time");
+                warning.Message.ShouldContain("close only that process");
+                warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+                warning.Message.ShouldNotContain("cannot restore");
+            }
+        }
         await using var scan = schema.CreateDbContext();
         var intent = (await scan.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id &&
             i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent).ToListAsync()).ShouldHaveSingleItem();
@@ -1348,6 +1370,15 @@ public class AgentSessionServiceIntegrationTests
         var refusal = await Should.ThrowAsync<ConflictException>(() => service.DeleteAsync(h.AgentId, CancellationToken.None));
 
         refusal.Code.ShouldBe("agent_delete_session_live");
+        refusal.Message.ShouldContain(h.SessionId.ToString());
+        refusal.Message.ShouldContain("close only that process");
+        refusal.Message.ShouldContain("scripts/antiphon restart-session-runner");
+        refusal.Message.ShouldContain("Otherwise check the runner is connected, and retry.");
+        refusal.Message.ShouldNotContain("sessionGenerationV1");
+        refusal.Message.ShouldNotContain("cannot restore");
+        refusal.Message.ShouldNotContain("--hard");
+        refusal.Message.ShouldNotContain("--kill-sessions");
+        refusal.Message.ShouldNotContain("Stop the session, then delete the agent");
         await using var verify = CreateContext();
         (await verify.Agents.AnyAsync(a => a.Id == h.AgentId)).ShouldBeTrue();
         (await verify.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Stopping);
@@ -1711,7 +1742,48 @@ public class AgentSessionServiceIntegrationTests
         var warning = alerts.Items.ShouldHaveSingleItem();
         warning.SessionId.ShouldBe(session.Id);
         warning.Severity.ShouldBe(AlertSeverity.Warning);
-        warning.Detail.ShouldContain("sessionGenerationV1");
+        var legacy = warning.Detail.ShouldNotBeNull();
+        legacy.ShouldContain("too old to tell this session's process from another");
+        legacy.ShouldContain("scripts/antiphon restart-session-runner");
+        legacy.ShouldNotContain("sessionGenerationV1");
+    }
+
+    [Test]
+    public async Task Stop_without_a_matching_process_explains_how_to_recover()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        session.Status = SessionStatus.Running;
+        session.EndedAt = null;
+        await db.SaveChangesAsync();
+        var runner = new FakeSessionRunnerClient
+        {
+            StopOverride = (id, _) => Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Mismatch))
+        };
+        var alerts = new StopAlerts();
+        await using var provider = BuildProvider(schema.ConnectionString, alerts);
+        var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
+            cwd, CreateSessionSettings(cwd), runner: runner);
+
+        await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
+
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBe([(session.Id, SessionGeneration.Normalize(session.StartedAt))]);
+        var warning = alerts.Items.ShouldHaveSingleItem();
+        warning.SessionId.ShouldBe(session.Id);
+        var detail = warning.Detail.ShouldNotBeNull();
+        detail.ShouldContain("no matching start time");
+        detail.ShouldContain("close only that process");
+        detail.ShouldContain("scripts/antiphon restart-session-runner");
+        detail.ShouldContain("main checkout");
+        detail.ShouldNotContain("cannot restore");
+        detail.ShouldNotContain("generation");
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+        row.Status.ShouldBe(SessionStatus.Stopping);
+        row.FailureReason.ShouldBe(
+            "The process has no matching start time for this session. To avoid closing someone else's work, close only that process, then run scripts/antiphon restart-session-runner from the main checkout on the desktop, then retry.");
     }
 
     [Test]
@@ -1739,7 +1811,11 @@ public class AgentSessionServiceIntegrationTests
         runner.CapabilityFailure = null;
         runner.AdvertiseSessionGeneration = false;
         await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
-        alerts.Items.ShouldHaveSingleItem().Detail.ShouldContain("sessionGenerationV1");
+        var preserved = alerts.Items.ShouldHaveSingleItem().Detail.ShouldNotBeNull();
+        preserved.ShouldContain("too old to tell this session's process from another");
+        preserved.ShouldNotContain("sessionGenerationV1");
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).FailureReason
+            .ShouldBe("The desktop runner is too old to tell this session's process from another. From the main checkout on the desktop, run scripts/antiphon restart-session-runner, then retry.");
         runner.KillCalls.ShouldBe(0);
         runner.KillGenerationCalls.ShouldBeEmpty();
     }
@@ -1853,7 +1929,8 @@ public class AgentSessionServiceIntegrationTests
         AgentSessionSettings settings,
         IWorktreeManager? worktreeManager = null,
         ISessionRunnerClient? runner = null,
-        ISessionRunnerDirectory? directory = null)
+        ISessionRunnerDirectory? directory = null,
+        Microsoft.Extensions.Logging.ILogger<AgentSessionService>? logger = null)
     {
         var sessionSettings = Options.Create(settings);
         var scopes = provider.GetRequiredService<IServiceScopeFactory>();
@@ -1874,7 +1951,7 @@ public class AgentSessionServiceIntegrationTests
             sessionSettings,
             BootPromptSettings,
             TimeProvider.System,
-            NullLogger<AgentSessionService>.Instance, directory: directory);
+            logger ?? NullLogger<AgentSessionService>.Instance, directory: directory);
 
         return (service, runtime);
     }

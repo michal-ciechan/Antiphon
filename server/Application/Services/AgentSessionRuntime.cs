@@ -53,6 +53,8 @@ public sealed partial class AgentSessionRuntime
     // CARD-1766: pty uses the session record; anything else uses the buffer route.
     // The choice is cached. The sequence value is read from the runner on every poll.
     private readonly ConcurrentDictionary<Guid, bool> _sequenceRouteIsPty = new();
+    // Remembered on every refusal, including the ones whose alert already fired.
+    private readonly ConcurrentDictionary<Guid, string> _stopRefusals = new();
     private readonly ISessionRunnerClient _runnerClient;
     private readonly IEventBus _eventBus;
     private readonly AgentSessionSettings _settings;
@@ -296,6 +298,8 @@ public sealed partial class AgentSessionRuntime
                 session.TerminationSource);
             if (session.Status is SessionStatus.Starting or SessionStatus.Running or SessionStatus.Stopping)
             {
+                if (session.Status == SessionStatus.Stopping && SessionStopGuidance.IsRefusal(session.FailureReason))
+                    session.FailureReason = null;
                 session.Status = cleanStop ? SessionStatus.Stopped : SessionStatus.Failed;
                 // Actual code and optional signal were merged under the generation fence above.
                 if (session.Status == SessionStatus.Failed)
@@ -2609,6 +2613,12 @@ public sealed partial class AgentSessionRuntime
         var result = await RequestGenerationKillAsync(id, generation,
             TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), session, detachLegacy, ct);
         if (result?.SessionId != id) return false;
+        if (result.Outcome == KillGenerationOutcomes.Mismatch)
+        {
+            _stopRefusals[id] = SessionStopGuidance.Mismatch;
+            if (_generationCompat.TryReportKillSuperseded(id))
+                await ReportStopRefusalAsync(id, "superseded", SessionStopGuidance.Mismatch, ct);
+        }
         if (result.Outcome == KillGenerationOutcomes.LegacyAttachmentDetached)
             return detachLegacy && !result.Killed && result.AcceptedStartedAt is null;
         return SessionGeneration.Equal(result.AcceptedStartedAt, generation)
@@ -2622,17 +2632,23 @@ public sealed partial class AgentSessionRuntime
                 RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) == true)
             return true;
 
+        _stopRefusals[id] = SessionStopGuidance.LegacyRunner;
         if (_generationCompat.TryReportKillLegacy(id))
-        {
-            _logger.LogWarning("Stop refused for session {SessionId}: runner lacks sessionGenerationV1", id);
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
-                await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "runtime",
-                    "Stop refused without sessionGenerationV1",
-                    $"Session {id} was left alone because the runner did not advertise {RunnerCapabilityFeatures.SessionGenerationV1}.",
-                    DedupKey: $"reconciler:kill-legacy:{id:D}", SessionId: id), ct);
-        }
+            await ReportStopRefusalAsync(id, "legacy", SessionStopGuidance.LegacyRunner, ct);
         return false;
+    }
+
+    internal string? TakeStopRefusal(Guid sessionId) =>
+        _stopRefusals.TryRemove(sessionId, out var guidance) ? guidance : null;
+
+    private async Task ReportStopRefusalAsync(Guid id, string reason, string guidance, CancellationToken ct)
+    {
+        _logger.LogWarning("Stop refused for session {SessionId}. {Guidance}", id, guidance);
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
+            await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "runtime",
+                "Antiphon could not safely stop the session", $"Session {id}. {guidance}",
+                DedupKey: $"reconciler:kill-{reason}:{id:D}", SessionId: id), ct);
     }
 
     internal Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(

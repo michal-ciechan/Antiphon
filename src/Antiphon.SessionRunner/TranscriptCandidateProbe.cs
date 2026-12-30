@@ -305,6 +305,8 @@ internal sealed class TranscriptCandidateProbe
 
     private void RememberPrompt(string text)
     {
+        // Both the direct queue harvest and ordinary Claude user records can carry the frame.
+        text = ClaudePaste.Unwrap(text);
         if (TranscriptKinds.IsLocalCommandRecord(TranscriptKinds.UserPrompt, text))
             return;
         if (TranscriptKinds.IsInterruptPrompt(TranscriptKinds.UserPrompt, text))

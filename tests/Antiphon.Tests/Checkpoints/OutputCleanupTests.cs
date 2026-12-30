@@ -184,7 +184,7 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
             if (Directory.Exists(link))
                 Directory.Delete(link);
             if (Directory.Exists(linkRoot))
-                Directory.Delete(linkRoot, recursive: true);
+                ReadOnlyDirectory.Delete(linkRoot);
         }
     }
 
@@ -458,7 +458,7 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         finally
         {
             if (Directory.Exists(outside))
-                Directory.Delete(outside, recursive: true);
+                ReadOnlyDirectory.Delete(outside);
         }
     }
 

@@ -13,6 +13,143 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointTempScopeTests : CheckpointTestBase
 {
     [Test]
+    public void shared_cleanup_retries_a_sharing_violation_after_partial_deletion()
+    {
+        var root = TempDir();
+        var staged = Directory.CreateDirectory(Path.Combine(root, "staged")).FullName;
+        var first = Path.Combine(staged, "first");
+        File.WriteAllText(first, "partial");
+        var attempts = 0;
+        ReadOnlyDirectory.Delete(staged, (path, recursive) =>
+        {
+            if (++attempts == 1) File.Delete(first);
+            if (attempts <= 2) throw new IOException("held.dll", unchecked((int)0x80070020));
+            Directory.Delete(path, recursive);
+        });
+        attempts.ShouldBe(3);
+        Directory.Exists(staged).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task teardown_retries_only_sharing_errors_and_unregisters_on_success()
+    {
+        var attempts = 0;
+        var scope = new CheckpointTestScope(beforeDelete: _ =>
+        {
+            if (++attempts <= 2) throw new IOException("held.dll", unchecked((int)0x80070020));
+        });
+        var root = scope.TempDir();
+        try
+        {
+            await scope.DisposeAsync();
+            attempts.ShouldBe(3);
+            Directory.Exists(root).ShouldBeFalse();
+            File.Exists(IndexPath(root)).ShouldBeFalse();
+        }
+        finally
+        {
+            attempts = 3;
+            await scope.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task teardown_reports_persistent_sharing_and_keeps_the_root_indexed()
+    {
+        var held = true;
+        var attempts = 0;
+        var scope = new CheckpointTestScope(beforeDelete: _ =>
+        {
+            attempts++;
+            if (held) throw new IOException("held.dll", unchecked((int)0x80070020));
+        });
+        var root = scope.TempDir();
+        try
+        {
+            var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+            attempts.ShouldBeGreaterThan(1);
+            failure.Message.ShouldContain("held.dll");
+            failure.Message.ShouldContain("holder");
+            Directory.Exists(root).ShouldBeTrue();
+            File.Exists(IndexPath(root)).ShouldBeTrue();
+        }
+        finally
+        {
+            held = false;
+            await scope.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public void ordinary_delete_failures_are_not_retried()
+    {
+        var attempts = 0;
+        var error = new IOException("disk full", unchecked((int)0x80070070));
+        Should.Throw<IOException>(() => ReadOnlyDirectory.Delete(TempDir(), (_, _) =>
+        {
+            attempts++;
+            throw error;
+        })).ShouldBeSameAs(error);
+        attempts.ShouldBe(1);
+    }
+
+    [Test]
+    public void attributes_cleared_callers_retry_access_denied()
+    {
+        // NightlyFixture and CheckpointTestScope pass attributesCleared and skip the attribute walk.
+        var root = TempDir();
+        var attempts = 0;
+        ReadOnlyDirectory.Delete(root, (path, recursive) =>
+        {
+            if (++attempts <= 2) throw new UnauthorizedAccessException("Access is denied");
+            Directory.Delete(path, recursive);
+        }, attributesCleared: true);
+        attempts.ShouldBe(3);
+        Directory.Exists(root).ShouldBeFalse();
+    }
+
+    [Test]
+    public void access_denied_hresult_is_retried_like_a_sharing_violation()
+    {
+        var root = TempDir();
+        var attempts = 0;
+        ReadOnlyDirectory.Delete(root, (path, recursive) =>
+        {
+            if (++attempts == 1) throw new IOException("Access is denied", unchecked((int)0x80070005));
+            Directory.Delete(path, recursive);
+        }, attributesCleared: true);
+        attempts.ShouldBe(2);
+        Directory.Exists(root).ShouldBeFalse();
+    }
+
+    [Test]
+    public void persistent_access_denied_names_the_holder()
+    {
+        var root = TempDir();
+        var error = Should.Throw<IOException>(() => ReadOnlyDirectory.Delete(root, (_, _) =>
+            throw new UnauthorizedAccessException("Access is denied"), attributesCleared: true));
+        error.Message.ShouldContain("Access is denied");
+        error.Message.ShouldContain("0x80070005");
+        error.Message.ShouldContain("holder");
+        error.InnerException.ShouldBeOfType<UnauthorizedAccessException>();
+        Directory.Exists(root).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task teardown_retries_access_denied_after_attributes_were_cleared()
+    {
+        var attempts = 0;
+        var scope = new CheckpointTestScope(beforeDelete: _ =>
+        {
+            if (++attempts <= 2) throw new UnauthorizedAccessException("Access is denied");
+        });
+        var root = scope.TempDir();
+        await scope.DisposeAsync();
+        attempts.ShouldBe(3);
+        Directory.Exists(root).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task teardown_clears_read_only_git_objects_before_windows_delete()
     {
         string? gitObject = null;

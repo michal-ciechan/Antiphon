@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
@@ -177,14 +178,12 @@ public sealed class NightlyFixture : IDisposable
         File.Move(temporary, path, overwrite: true);
     }
 
-    /// <summary>Clears read-only files (git objects) without following links, then deletes the root; best effort.</summary>
+    /// <summary>Clears read-only files (git objects) without following links, then deletes the root.</summary>
     public void Dispose()
     {
         if (!Directory.Exists(Root)) return;
         ClearOwnedReadOnly(Root);
-        try { Directory.Delete(Root, true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        ReadOnlyDirectory.Delete(Root, Directory.Delete, attributesCleared: true);
     }
 
     /// <summary>

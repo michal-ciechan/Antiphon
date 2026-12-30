@@ -227,6 +227,7 @@ public class C2837ParkedTextTests
     /// <summary>These are never typed again, so nobody asks the terminal.</summary>
     [Test]
     [Arguments(DeliveryVerdict.Truncated, "Only a part of it arrived. Delete it, and send what is missing as a new message.")]
+    [Arguments(DeliveryVerdict.Mismatched, "It arrived with extra or different text. Check the session before deleting it here.")]
     [Arguments(DeliveryVerdict.ForbiddenBody, "The queue does not type this into the agent. Delete it.")]
     public async Task C2837_A_body_that_is_never_typed_again(DeliveryVerdict verdict, string text)
     {

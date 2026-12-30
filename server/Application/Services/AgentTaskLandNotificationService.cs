@@ -322,6 +322,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 flushes.TryEnqueue(deliveredTo);
             if (row.DeliveryVerdict == DeliveryVerdict.Truncated)
                 note.LastErrorCode = "queue_truncated_unconfirmed";
+            else if (row.DeliveryVerdict == DeliveryVerdict.Mismatched)
+                note.LastErrorCode = "queue_mismatched_unconfirmed";
             else if (row.Status == QueuedMessageStatus.Pending && row.DeliveryAttempts >= Math.Max(1,
                 (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.MaxDeliveryAttempts))
                 note.LastErrorCode = "queue_parked_unconfirmed";

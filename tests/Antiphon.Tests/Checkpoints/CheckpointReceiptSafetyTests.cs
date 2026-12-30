@@ -469,7 +469,9 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         static ProcessStartInfo Harness(string name, string directory)
         {
             var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
-            var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory };
+            // All control files are absolute. A Windows console host may retain the inherited
+            // working directory briefly even after the three harness processes have exited.
+            var start = new ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetTempPath() };
             var nonce = Path.GetFileName(directory);
             File.WriteAllText(Path.Combine(directory, "nonce"), nonce);
             foreach (var arg in new[] { host, "-Case", name, "-ResultsDirectory", directory,
@@ -550,6 +552,9 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             elapsedMs.ShouldBeLessThan(6_000);
             result.Exit.ShouldBe(-1, result.Output);
             result.Output.ShouldStartWith("HUNG:");
+            if (OperatingSystem.IsWindows())
+                foreach (var id in tree)
+                    probe.Observe(id).Verdict.ShouldBeOneOf(ProcessVerdict.Dead, ProcessVerdict.ReusedPid);
             await AssertDeadAsync(tree, cancellationToken);
             Console.WriteLine($"{scenario} ready={readyMs}ms return={elapsedMs}ms deathCheck={clock.ElapsedMilliseconds - elapsedMs}ms");
         }

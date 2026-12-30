@@ -250,8 +250,7 @@ internal abstract class CodexContractTarget : IAsyncDisposable
             throw new InvalidOperationException("Unsafe Codex contract cleanup: " + root);
         // The cwd is a git repository (CARD-2500): its tree can hold read-only files, which a raw recursive
         // Directory.Delete cannot remove on Windows.
-        try { ReadOnlyDirectory.Delete(root); }
-        catch (IOException ex) { Console.WriteLine($"Codex contract fake: {root} not removed ({ex.Message})"); }
+        if (Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
     }
 }
 
@@ -355,7 +354,8 @@ internal static class CodexContractTargets
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             throw new System.TimeoutException($"{app} --version did not exit within 60 s");
         }
         return (process.ExitCode, await stdout, await stderr);

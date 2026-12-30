@@ -207,7 +207,7 @@ public sealed partial class SessionMessageQueueService
                 + (f.BootHint is not null ? "; " + f.BootHint : "") + ".", Alert: true);
         }
 
-        if (f.Kind is AgentIncidentKind.TruncatedTerminalDelivery or AgentIncidentKind.ForbiddenTerminalBody)
+        if (f.Kind is AgentIncidentKind.TruncatedTerminalDelivery or AgentIncidentKind.MismatchedTerminalDelivery or AgentIncidentKind.ForbiddenTerminalBody)
         {
             List<string> keys = queued ? f.MessageIds!.Select(id => id.ToString("D")).ToList() : [$"now:{f.SessionId:D}"];
             var already = await store.ListIncidentFailureReasonsAsync(f.AgentId, f.SessionId, f.Kind, ct);
@@ -222,9 +222,10 @@ public sealed partial class SessionMessageQueueService
             var channel = f.AgentId is Guid owner && await store.AgentHasChatChannelAsync(owner, ct);
             return new(channel ? AlertSeverity.Critical : AlertSeverity.Warning,
                 $"A {f.SentLength:N0}-character message reached this terminal as {f.RecordedLength:N0} "
-                + "characters in the UserPrompt record (normalized). The submit happened — the "
-                + "body is a splice. The message is PARKED; it will not be re-typed (that would "
-                + "send a second copy). The session was not restarted."
+                + "characters in the prompt record (normalized). "
+                + (f.Verdict == DeliveryVerdict.Truncated ? "The body was truncated or spliced. " : "It contains extra or different text. ")
+                + (queued ? "The message is PARKED. " : "")
+                + "It will not be re-typed. The session was not restarted."
                 + (channel ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty),
                 reason, Alert: true);
         }

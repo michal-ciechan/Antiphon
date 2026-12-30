@@ -12,16 +12,26 @@ internal static class CheckpointProbes
     private const BindingFlags Private = BindingFlags.Static | BindingFlags.NonPublic;
 
     public static bool Matches(string[] args) =>
-        args.Length == 7 && args[0] == "checkpoint-bounded-reader"
+        args.Length == 2 && args[0] == "checkpoint-hold-dll"
+        || args.Length == 7 && args[0] == "checkpoint-bounded-reader"
         || args.Length == 3 && args[0] == "checkpoint-detach"
         || args.Length == 4 && args[0] == "checkpoint-timing-journal";
 
     public static int Run(string[] args) => args[0] switch
     {
+        "checkpoint-hold-dll" => HoldDll(args[1]),
         "checkpoint-bounded-reader" => BoundedReader(Load(args[1]), args[2], args[3], args[4] == "held", int.Parse(args[5]), args[6]),
         "checkpoint-detach" => Reported(() => ObserveDetached(args[1], args[2])),
         _ => Reported(() => TimingJournalChild(Load(args[1]), args[2], args[3])),
     };
+
+    private static int HoldDll(string path)
+    {
+        using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Console.WriteLine(Environment.ProcessId);
+        // Release on the parent's signal or EOF if the test host dies.
+        return Console.ReadLine() == "release" ? 0 : 1;
+    }
 
     // Only this isolated probe adopts the executor when the test kills the starter group.
     // The test bounds the whole tree, drains inherited stderr and checks the marker.

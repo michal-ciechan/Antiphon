@@ -242,9 +242,7 @@ internal sealed class TwoOwnerLandingWorld : IAsyncDisposable
         if (!full.StartsWith(temp, StringComparison.OrdinalIgnoreCase)
             || !Path.GetFileName(full).StartsWith("antiphon-c494-", StringComparison.Ordinal))
             throw new InvalidOperationException("Fixture disposal escaped owned root");
-        foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
-            File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(full, true);
+        ReadOnlyDirectory.Delete(full);
     }
 
     internal sealed class Owner(LandingGitFixture fixture)

@@ -174,7 +174,7 @@ public sealed partial class SessionMessageQueueService
             await FindArrivedAsync(store, session, rows, read, states, ct);
             var look = LookOnce(sessionId);
             foreach (var row in rows.Where(row => states[row.Id] == SendNowState.Unknown
-                         && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody)))
+                         && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.Mismatched or DeliveryVerdict.ForbiddenBody)))
             {
                 states[row.Id] = (await AskSendNowAsync(store, session, row, ct, look)).State;
                 silent |= states[row.Id] == SendNowState.Unknown;
@@ -223,7 +223,8 @@ public sealed partial class SessionMessageQueueService
                 var from = row.LastDeliveryStartedAt!.Value - tolerance;
                 if (process > from)
                     from = process;
-                SendNowState? seen = !prompts.Any(p => p.Sequence > to && p.Timestamp >= from && IsWhole(row.Body, p.Text)) ? null
+                SendNowState? seen = !prompts.Any(p => p.Sequence > to && p.Timestamp >= from
+                    && IsWhole(row.Body, session.AgentKind == AgentKind.ClaudeCode ? ClaudePaste.Unwrap(p.Text, row.Body) : p.Text)) ? null
                     : (await store.ListOtherBodiesAsync(session.Id, row.Id, FirstWord(row.Body), ct)).Any(other => IsWhole(row.Body, other))
                         ? SendNowState.MaybeArrived : SendNowState.Arrived;
                 read[row.Id] = (Math.Max(to, prompts.Count > 0 ? prompts[^1].Sequence : to), seen);

@@ -29,4 +29,7 @@ public enum DeliveryVerdict
     /// The message is canceled; retrying it would point the agent at a file nobody can write.
     /// </summary>
     SpillBodyMissing = 10,
+
+    /// <summary>The submitted prompt identifies this body but contains added or different text.</summary>
+    Mismatched = 11,
 }

@@ -238,7 +238,7 @@ public static class TranscriptNormalizer
             return [];
         }
 
-        var prompt = GetString(attachment, "prompt");
+        var prompt = ClaudePaste.Unwrap(GetString(attachment, "prompt"));
         return string.IsNullOrWhiteSpace(prompt)
             ? []
             : [new TranscriptPart(
@@ -305,7 +305,7 @@ public static class TranscriptNormalizer
                 GetString(root, "parentUuid"),
                 GetTimestamp(root),
                 null,
-                GetString(root, "content"),
+                ClaudePaste.Unwrap(GetString(root, "content")),
                 null, null, null, null, null),
         ];
     }

@@ -769,12 +769,11 @@ public sealed partial class SessionMessageQueueService
                         nameof(body),
                         outcome.RecordText ?? "This body is forbidden for this agent kind.");
                 }
-                if (outcome.Verdict == DeliveryVerdict.Truncated)
+                if (outcome.Different)
                 {
-                    await HandleTruncationAsync(sessionId, null, nowBody, outcome.RecordText, ct);
+                    await HandleDifferentPromptAsync(sessionId, null, outcome, ct);
                     throw new ConflictException(
-                        "Message delivery reached the transcript truncated "
-                        + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
+                        $"Message delivery failed because {Describe(outcome.Verdict)}. See the agent's incidents.");
                 }
                 if (outcome.UnavailabilityCode is not null) throw PhoneHomeInputUnavailable();
                 if (outcome.Verdict == DeliveryVerdict.BackendUnreachable)
@@ -812,12 +811,11 @@ public sealed partial class SessionMessageQueueService
                                 LastDelivery = ToReceipt(grace),
                             };
                         }
-                        if (grace.Verdict == DeliveryVerdict.Truncated)
+                        if (grace.Different)
                         {
-                            await HandleTruncationAsync(sessionId, null, nowBody, grace.RecordText, ct);
+                            await HandleDifferentPromptAsync(sessionId, null, grace, ct);
                             throw new ConflictException(
-                                "Message delivery reached the transcript truncated "
-                                + $"({Describe(grace.Verdict)}). See the agent's incidents.");
+                                $"Message delivery failed because {Describe(grace.Verdict)}. See the agent's incidents.");
                         }
                     }
 
@@ -1352,12 +1350,11 @@ public sealed partial class SessionMessageQueueService
                     outcome.RecordText ?? "This body is forbidden for this agent kind.");
             }
 
-            if (outcome.Verdict == DeliveryVerdict.Truncated)
+            if (outcome.Different)
             {
-                await HandleTruncationAsync(sessionId, [row.Id], nowBody, outcome.RecordText, ct);
+                await HandleDifferentPromptAsync(sessionId, [row.Id], outcome, ct);
                 throw new ConflictException(
-                    "Message delivery reached the transcript truncated "
-                    + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
+                    $"Message delivery failed because {Describe(outcome.Verdict)}. See the agent's incidents.");
             }
 
             if (outcome.UnavailabilityCode is not null)
@@ -2174,12 +2171,11 @@ public sealed partial class SessionMessageQueueService
                     "body",
                     outcome.RecordText ?? "This body is forbidden for this agent kind.");
             }
-            if (outcome.Verdict == DeliveryVerdict.Truncated)
+            if (outcome.Different)
             {
-                await HandleTruncationAsync(sessionId, [message.Id], sendNowBody, outcome.RecordText, ct);
+                await HandleDifferentPromptAsync(sessionId, [message.Id], outcome, ct);
                 throw new ConflictException(
-                    "Message delivery reached the transcript truncated "
-                    + $"({Describe(outcome.Verdict)}). The message has been parked in the queue.");
+                    $"Message delivery failed because {Describe(outcome.Verdict)}. The message has been parked in the queue.");
             }
             // Claude can consume an in-turn submission after the synchronous receipt window.
             if (correction && session.AgentKind == AgentKind.ClaudeCode && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord)
@@ -3632,9 +3628,9 @@ public sealed partial class SessionMessageQueueService
             await HandleForbiddenBodyAsync(sessionId, ids, body, outcome.RecordText, ct);
             return FlushResult.Failed;
         }
-        if (outcome.Verdict == DeliveryVerdict.Truncated)
+        if (outcome.Different)
         {
-            await HandleTruncationAsync(sessionId, ids, body, outcome.RecordText, ct);
+            await HandleDifferentPromptAsync(sessionId, ids, outcome, ct);
             return FlushResult.Failed;
         }
 
@@ -3723,13 +3719,14 @@ public sealed partial class SessionMessageQueueService
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var rows = await store.ListOutstandingSentRefinementsAsync(sessionId, ct);
+            var kind = await store.FindSessionKindAsync(sessionId, ct);
             var changed = false;
             foreach (var row in rows)
             {
                 if (row.LastDeliveryBaselineSequence is not long floor)
                     continue;
                 if (!MidTurnInterruptPolicy.IsRefinementKey(row.ConversationKey) && !IsCorrection(row)) continue;
-                var match = await TryFindConfirmingRecordAsync(store, sessionId, row.Body, floor, ct);
+                var match = await TryFindConfirmingRecordAsync(store, sessionId, row.Body, floor, ct, provider: kind);
                 if (!match.Complete)
                     continue;
                 row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
@@ -3846,13 +3843,13 @@ public sealed partial class SessionMessageQueueService
             }
             else if (m.LastDeliveryBaselineSequence is { } floor)
             {
-                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, userPromptOnly);
+                match = await TryFindConfirmingRecordAsync(store, sessionId, m.Body, floor, ct, userPromptOnly, kind);
             }
             else if (m.LastDeliveryStartedAt is { } started)
             {
                 // CARD-0164 null-baseline arm: wall-clock floor from the attempt's own start.
                 match = await TryFindUnobservableConfirmingRecordAsync(
-                    store, sessionId, m.Body, started - tolerance, ct, userPromptOnly);
+                    store, sessionId, m.Body, started - tolerance, ct, userPromptOnly, kind);
             }
             else
             {
@@ -3865,7 +3862,7 @@ public sealed partial class SessionMessageQueueService
             if (!match.Complete)
             {
                 // Park the tracked entity in THIS context so the rest of the flush (the
-                // deliverable filter) sees the cap. HandleTruncationAsync uses its own scope
+                // deliverable filter) sees the cap. HandleDifferentPromptAsync uses its own scope
                 // for the incident and the durable park; the two writes are the same values.
                 if (m.Status == QueuedMessageStatus.Sent)
                 {
@@ -3873,7 +3870,9 @@ public sealed partial class SessionMessageQueueService
                     m.SentAt = null;
                 }
                 m.DeliveryAttempts = Math.Max(m.DeliveryAttempts, MaxAttempts);
-                await HandleTruncationAsync(sessionId, [m.Id], m.Body, match.Text, ct);
+                var difference = DeliveryOutcome.Difference(m.Body, match.Text);
+                if (m.DeliveryVerdict != difference.Verdict)
+                    await HandleDifferentPromptAsync(sessionId, [m.Id], difference, ct);
                 truncated++;
                 continue;
             }
@@ -4534,9 +4533,9 @@ public sealed partial class SessionMessageQueueService
             return FlushResult.Delivered;
         }
 
-        if (outcome.Verdict == DeliveryVerdict.Truncated)
+        if (outcome.Different)
         {
-            await HandleTruncationAsync(sessionId, ids, body, outcome.RecordText, ct);
+            await HandleDifferentPromptAsync(sessionId, ids, outcome, ct);
             return FlushResult.Failed;
         }
 
@@ -4723,8 +4722,19 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
         string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false,
-        int? ScreenEnters = null, bool HeldByDraft = false, bool NoBox = false)
+        int? ScreenEnters = null, bool HeldByDraft = false, bool NoBox = false,
+        int SentLength = 0, int RecordedLength = 0)
     {
+        public bool Different => Verdict is DeliveryVerdict.Truncated or DeliveryVerdict.Mismatched;
+
+        public static DeliveryOutcome Difference(string body, string? recorded)
+        {
+            var sent = PromptSubmissionMatch.Normalize(body).Length;
+            var received = PromptSubmissionMatch.Normalize(recorded ?? "").Length;
+            return new(received < sent ? DeliveryVerdict.Truncated : DeliveryVerdict.Mismatched,
+                SentLength: sent, RecordedLength: received);
+        }
+
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
             new(verdict, recordText);
@@ -4819,7 +4829,8 @@ public sealed partial class SessionMessageQueueService
         DeliveryVerdict.NoComposerEvidence => BootPromptDeliveryHistory.MissingComposerEvidence,
         DeliveryVerdict.NoSubmitOutput => "the submitting Enter produced no output",
         DeliveryVerdict.NoTranscriptRecord => "the submitted prompt never became a transcript record",
-        DeliveryVerdict.Truncated => "the submitted prompt reached the transcript truncated",
+        DeliveryVerdict.Truncated => "the submitted prompt was truncated",
+        DeliveryVerdict.Mismatched => "the submitted prompt contains extra or different text",
         DeliveryVerdict.ForbiddenBody => "the body is forbidden for this agent kind",
         DeliveryVerdict.LocalCommandNotAccepted => "the local TUI command was not accepted by the composer",
         DeliveryVerdict.BackendUnreachable => "the terminal host is unreachable",
@@ -5367,7 +5378,7 @@ public sealed partial class SessionMessageQueueService
     /// <paramref name="baseline"/> whose text carries our FULL body, re-pressing Enter every
     /// <c>ReEnterIntervalSeconds</c> until <c>SubmitAttempts</c> is spent.
     ///
-    /// Identity without completeness is <c>Truncated</c> and stops the loop immediately: the
+    /// Identity without completeness parks the delivery and stops the loop immediately: the
     /// record is written once, waiting will not grow it, and another Enter would submit
     /// whatever is now in the composer — not repair the splice.
     ///
@@ -5439,21 +5450,21 @@ public sealed partial class SessionMessageQueueService
             var match = compact ? TranscriptConfirm.None : pointerAttempt is not null
                 ? await ReadPointerReceiptAsync(sessionId, body, pointerAttempt, ct)
                 : observable
-                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, userPromptOnly)
+                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, userPromptOnly, kind)
                 : await TryFindUnobservableConfirmingRecordAsync(
-                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, userPromptOnly);
+                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, userPromptOnly, kind);
             if (match.Identity)
             {
                 if (!match.Complete)
                 {
+                    var difference = DeliveryOutcome.Difference(body, match.Text);
                     _logger.LogWarning(
                         "Delivery to session {SessionId} reached a {TranscriptKind} record past sequence "
-                        + "{Baseline} after {Enters} Enter(s) but the body is truncated "
+                        + "{Baseline} after {Enters} Enter(s) but {Reason} "
                         + "(sent {Sent} normalized chars, recorded {Recorded})",
                         sessionId, match.Kind, observable ? baseline.MaxSequence : 0, entersSent,
-                        PromptSubmissionMatch.Normalize(body).Length,
-                        PromptSubmissionMatch.Normalize(match.Text ?? "").Length);
-                    return DeliveryOutcome.Of(DeliveryVerdict.Truncated, match.Text);
+                        Describe(difference.Verdict), difference.SentLength, difference.RecordedLength);
+                    return difference;
                 }
 
                 _logger.LogDebug(
@@ -5538,7 +5549,7 @@ public sealed partial class SessionMessageQueueService
                     if (pointer.Receipt.Complete)
                         return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, pointer.Receipt.Kind);
                     if (pointer.Receipt.Identity)
-                        return DeliveryOutcome.Of(DeliveryVerdict.Truncated, pointer.Receipt.Text);
+                        return DeliveryOutcome.Difference(body, pointer.Receipt.Text);
                     return DeliveryOutcome.Of(pointer.CompleteComposer && !sawPositiveSubmit
                         ? DeliveryVerdict.NoSubmitOutput : DeliveryVerdict.NoComposerEvidence);
                 }
@@ -5724,21 +5735,21 @@ public sealed partial class SessionMessageQueueService
     /// timestamps are never evidence.
     /// </summary>
     private async Task<TranscriptConfirm> TryFindUnobservableConfirmingRecordAsync(
-        Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false, AgentKind? provider = null)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await TryFindUnobservableConfirmingRecordAsync(store, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt);
+        return await TryFindUnobservableConfirmingRecordAsync(store, sessionId, body, confirmFrom, ct, requireCompleteUserPrompt, provider);
     }
 
     private static async Task<TranscriptConfirm> TryFindUnobservableConfirmingRecordAsync(
-        ISessionMessageQueueStore store, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, DateTime confirmFrom, CancellationToken ct, bool requireCompleteUserPrompt = false, AgentKind? provider = null)
     {
         var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
         var candidates = await store.ListUnobservableConfirmCandidatesAsync(
             sessionId, confirmFrom, fullInline || channelPrompt, ct);
-        return SelectTranscriptConfirm(body, candidates, fullInline);
+        return SelectTranscriptConfirm(body, candidates, fullInline, provider);
     }
 
     /// <summary>
@@ -5762,13 +5773,13 @@ public sealed partial class SessionMessageQueueService
             if (IsCompactCommand(kind, body) && await HasCompactReceiptAsync(sessionId, baseline, ct))
                 return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, TranscriptKinds.CompactBoundary);
             var match = IsCompactCommand(kind, body) ? TranscriptConfirm.None : baseline.Observable
-                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct)
+                ? await TryFindConfirmingRecordAsync(sessionId, body, baseline.MaxSequence, ct, provider: kind)
                 : await TryFindUnobservableConfirmingRecordAsync(
-                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct);
+                    sessionId, body, unobservableConfirmFrom ?? DateTime.MinValue, ct, provider: kind);
             if (match.Identity)
             {
                 if (!match.Complete)
-                    return DeliveryOutcome.Of(DeliveryVerdict.Truncated, match.Text);
+                    return DeliveryOutcome.Difference(body, match.Text);
                 return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, match.Kind);
             }
 
@@ -5840,7 +5851,7 @@ public sealed partial class SessionMessageQueueService
                 // up seconds later then the window — not the delivery — is what was wrong.
                 _logger.LogWarning(
                     "Post-failure grace of {Grace}s expired for session {SessionId} with {Confirmed} of "
-                    + "{Total} message(s) confirmed ({Truncated} truncated); proceeding to the failure path",
+                    + "{Total} message(s) confirmed ({Different} with different text); proceeding to the failure path",
                     grace.TotalSeconds, sessionId, confirmed.Count, messageIds.Count, truncated.Count);
                 return (confirmed, truncated, confirmedChannel);
             }
@@ -5902,15 +5913,15 @@ public sealed partial class SessionMessageQueueService
     // A fresh scope per poll: this runs outside any caller's DbContext and must see rows the
     // transcript ingestion path is committing from its own scope, concurrently.
     private async Task<TranscriptConfirm> TryFindConfirmingRecordAsync(
-        Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false, AgentKind? provider = null)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await TryFindConfirmingRecordAsync(store, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt);
+        return await TryFindConfirmingRecordAsync(store, sessionId, body, baselineSequence, ct, requireCompleteUserPrompt, provider);
     }
 
     private static async Task<TranscriptConfirm> TryFindConfirmingRecordAsync(
-        ISessionMessageQueueStore store, Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false)
+        ISessionMessageQueueStore store, Guid sessionId, string body, long baselineSequence, CancellationToken ct, bool requireCompleteUserPrompt = false, AgentKind? provider = null)
     {
         var fullInline = requireCompleteUserPrompt || await RequiresCompleteSpecialistPromptAsync(store, sessionId, body, ct);
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
@@ -5919,11 +5930,11 @@ public sealed partial class SessionMessageQueueService
         // stay excluded — opposite policy, do not copy.
         var candidates = await store.ListConfirmCandidatesAsync(
             sessionId, baselineSequence, fullInline || channelPrompt, ct);
-        return SelectTranscriptConfirm(body, candidates, fullInline);
+        return SelectTranscriptConfirm(body, candidates, fullInline, provider);
     }
 
     private static TranscriptConfirm SelectTranscriptConfirm(
-        string body, List<TranscriptCandidateRow> candidates, bool fullInline)
+        string body, List<TranscriptCandidateRow> candidates, bool fullInline, AgentKind? provider)
     {
         // Ordinary candidates include Claude's queued_command. A refinement still needs
         // the entire marked body, and a tool answer can never be its receipt.
@@ -5938,7 +5949,10 @@ public sealed partial class SessionMessageQueueService
             if (selected.Complete && candidate.Kind != TranscriptKinds.UserPrompt)
                 continue;
 
-            var match = TranscriptConfirm.Classify(body, candidate.Text, candidate.Kind, fullInline);
+            // Older runners stored the frame. Only Claude prompt records are eligible, never a tool answer.
+            var text = provider == AgentKind.ClaudeCode && candidate.Kind is (TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt)
+                ? ClaudePaste.Unwrap(candidate.Text, body) : candidate.Text;
+            var match = TranscriptConfirm.Classify(body, text, candidate.Kind, fullInline);
             if (match.Complete)
             {
                 if (!selected.Complete)
@@ -6072,15 +6086,14 @@ public sealed partial class SessionMessageQueueService
     /// <summary>
     /// CARD-0024: identity matched but the stored UserPrompt does not contain the full body.
     /// The submit happened — re-typing would double-send, killing would abort a live turn —
-    /// so park immediately, raise <see cref="AgentIncidentKind.TruncatedTerminalDelivery"/>,
+    /// so park immediately, report the difference,
     /// and leave the session alone. Deduped on the message id so a later late-confirm of the
     /// same splice does not raise a second row.
     /// </summary>
-    private async Task HandleTruncationAsync(
+    private async Task HandleDifferentPromptAsync(
         Guid sessionId,
         IReadOnlyList<Guid>? messageIds,
-        string body,
-        string? recordText,
+        DeliveryOutcome difference,
         CancellationToken ct)
     {
         try
@@ -6101,16 +6114,16 @@ public sealed partial class SessionMessageQueueService
                     }
 
                     message.DeliveryAttempts = Math.Max(message.DeliveryAttempts, MaxAttempts);
-                    message.DeliveryVerdict = DeliveryVerdict.Truncated;
+                    message.DeliveryVerdict = difference.Verdict;
                     message.DeliveryVerdictAt = UtcNow();
                 }
             }
 
-            var sentLen = PromptSubmissionMatch.Normalize(body).Length;
-            var recordedLen = PromptSubmissionMatch.Normalize(recordText ?? string.Empty).Length;
+            var incident = difference.Verdict == DeliveryVerdict.Truncated
+                ? AgentIncidentKind.TruncatedTerminalDelivery : AgentIncidentKind.MismatchedTerminalDelivery;
             await SaveAndReportAsync(store, new ReportableDelivery(sessionId, agent?.Id,
-                DeliveryVerdict.Truncated, messageIds, AgentIncidentKind.TruncatedTerminalDelivery,
-                SentLength: sentLen, RecordedLength: recordedLen), ct);
+                difference.Verdict, messageIds, incident,
+                SentLength: difference.SentLength, RecordedLength: difference.RecordedLength), ct);
 
             if (agent is not null)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
@@ -6118,14 +6131,14 @@ public sealed partial class SessionMessageQueueService
             await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
 
             _logger.LogWarning(
-                "Delivery to session {SessionId} was truncated (sent {Sent} normalized chars, "
+                "Delivery to session {SessionId} failed because {Reason} (sent {Sent} normalized chars, "
                 + "recorded {Recorded}); agent={AgentName}, parked={Parked}, killed=false",
-                sessionId, sentLen, recordedLen, agent?.Name ?? "<none>",
+                sessionId, Describe(difference.Verdict), difference.SentLength, difference.RecordedLength, agent?.Name ?? "<none>",
                 messageIds is { Count: > 0 });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Failed to handle truncated delivery for session {SessionId}", sessionId);
+            _logger.LogError(ex, "Failed to handle a different submitted prompt for session {SessionId}", sessionId);
         }
     }
 
@@ -6305,7 +6318,7 @@ public sealed partial class SessionMessageQueueService
                 else
                 {
                     _logger.LogWarning(
-                        "Delivery to session {SessionId} classified {Truncated} message(s) as truncated "
+                        "Delivery to session {SessionId} parked {Different} message(s) with different text "
                         + "during the post-failure grace window ({Confirmed} confirmed). The session is "
                         + "NOT restarted — the submit happened",
                         sessionId, lateTruncated.Count, lateConfirmed.Count);

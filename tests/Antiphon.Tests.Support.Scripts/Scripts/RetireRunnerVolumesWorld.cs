@@ -63,7 +63,7 @@ internal sealed class RetireRunnerVolumesWorld : IRetireRunnerVolumesWorld, IDis
 
     public void Dispose()
     {
-        try { ReadOnlyDirectory.Delete(Root); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     /// <summary>A scenario's path or text: $DIR is the root, $PAD1M a megabyte of p; paths get this platform's separator.</summary>

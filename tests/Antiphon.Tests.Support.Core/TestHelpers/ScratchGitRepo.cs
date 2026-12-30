@@ -334,7 +334,8 @@ public sealed class ScratchGitRepo : IDisposable
         }
         catch (OperationCanceledException)
         {
-            try { p.Kill(entireProcessTree: true); } catch (Exception) { /* already gone */ }
+            if (!p.HasExited) p.Kill(entireProcessTree: true);
+            await Task.WhenAll(p.WaitForExitAsync(), stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5));
             return new GitResult(false, "", "git timed out after 60s");
         }
         return new GitResult(p.ExitCode == 0, await stdout, await stderr);
@@ -385,18 +386,14 @@ public sealed class ScratchGitRepo : IDisposable
         using var span = TestTrace.Span("git-repo delete");
         // A seeded copy's repo and origin go one by one, then their clone root (an origin added later by
         // AddBareOriginAsync is outside that root and goes too).
+        List<Exception>? failures = null;
         foreach (var dir in new[] { WorktreeRoot, Path, _bareOrigin, _cloneRoot })
         {
             if (dir is null || !Directory.Exists(dir)) continue;
-            try
-            {
-                // git object files are read-only on Windows; strip attributes or Delete throws.
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                    File.SetAttributes(file, FileAttributes.Normal);
-                Directory.Delete(dir, recursive: true);
-            }
-            catch (IOException) { /* best effort */ }
-            catch (UnauthorizedAccessException) { /* best effort */ }
+            try { ReadOnlyDirectory.Delete(dir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { (failures ??= []).Add(ex); }
         }
+        if (failures is not null) throw new AggregateException(failures);
     }
 }

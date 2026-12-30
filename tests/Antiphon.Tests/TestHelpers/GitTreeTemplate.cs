@@ -123,7 +123,7 @@ internal sealed class GitTreeTemplate
             SweepStale();
             var root = Path.Combine(Path.GetTempPath(), "antiphon-gittpl-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(root);
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteTree(root);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteAtExit(root);
             var tokens = tokenNames.ToDictionary(n => n, _ => Guid.NewGuid().ToString("N")[..tokenLength], StringComparer.Ordinal);
             var values = await build(root, tokens).ConfigureAwait(false);
             var template = SaveTo(root, root, tokens, values);
@@ -182,7 +182,7 @@ internal sealed class GitTreeTemplate
         return Extracted.GetOrAdd(full + "|" + digest, _ => new Lazy<GitTreeTemplate>(() =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "antiphon-gittpl-" + Guid.NewGuid().ToString("N"));
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteTree(directory);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteAtExit(directory);
             ZipFile.ExtractToDirectory(full, directory);
             var template = FromDirectory(directory);
             template.RestoreTimes(directory);
@@ -834,14 +834,13 @@ internal sealed class GitTreeTemplate
 
     internal static void DeleteTree(string root)
     {
-        try
-        {
-            if (!System.IO.Directory.Exists(root)) return;
-            foreach (var file in System.IO.Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            System.IO.Directory.Delete(root, true);
-        }
-        catch (Exception) { /* best effort at process exit */ }
+        if (System.IO.Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
+    }
+
+    private static void DeleteAtExit(string root)
+    {
+        try { DeleteTree(root); }
+        catch (Exception ex) { Console.Error.WriteLine($"Git template cleanup failed for {root}: {ex}"); }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true, WriteIndented = false };

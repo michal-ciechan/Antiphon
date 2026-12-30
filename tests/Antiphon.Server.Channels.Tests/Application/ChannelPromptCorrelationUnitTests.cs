@@ -30,6 +30,30 @@ public class ChannelPromptCorrelationUnitTests
         ChannelPromptCorrelation.Matches(row, prompt, TimeSpan.FromSeconds(30), out _);
 
     [Test]
+    public void C2889_Stored_Claude_queue_frames_preserve_short_and_machine_receipt_ownership()
+    {
+        var row = Row("done");
+        var prompt = Prompt(row, "<pasted_content id=\"6768\">\ndone\n</pasted_content id=\"6768\">");
+        Match(row, prompt).ShouldBeFalse("a literal UserPrompt");
+        prompt.Kind = TranscriptKinds.QueuedUserPrompt;
+        Match(row, prompt).ShouldBeTrue();
+        row.Origin = QueuedMessageOrigin.Delegation;
+        row.Status = QueuedMessageStatus.Sent;
+        row.Body = "Machine notice with a distinct header";
+        prompt.Text = $"<pasted_content id=\"6768\">\n{row.Body}\n</pasted_content id=\"6768\">";
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeTrue();
+        var frame = prompt.Text;
+        prompt.Text = "quoted " + frame;
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeFalse();
+        // Claude 2.1.354 records the prompt of an idle session this way.
+        prompt.Kind = TranscriptKinds.UserPrompt;
+        prompt.Text = "\n\n" + frame + "\n";
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeTrue();
+        prompt.Text = "\n\nquoted " + frame + "\n";
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeFalse();
+    }
+
+    [Test]
     public void Marker_generation_parsing_and_spoofed_input()
     {
         var row = Row();

@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Diagnostics;
 using System.Text;
 using Antiphon.LiveLane;
@@ -104,13 +105,7 @@ internal sealed class LaneScratch : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(Root, true);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 }
 

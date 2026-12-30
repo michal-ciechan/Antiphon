@@ -149,13 +149,9 @@ public sealed class CheckpointWindowsAnchoredPathDeleteWitnessTests
 
     private static void RemoveScratch(string sandbox)
     {
-        try
-        {
-            if (!Directory.Exists(sandbox)) return;
-            UnlinkDescendantLinks(sandbox);
-            if (Directory.Exists(sandbox)) Directory.Delete(sandbox, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (!Directory.Exists(sandbox)) return;
+        UnlinkDescendantLinks(sandbox);
+        if (Directory.Exists(sandbox)) ReadOnlyDirectory.Delete(sandbox);
     }
 
     private static void UnlinkDescendantLinks(string directory)

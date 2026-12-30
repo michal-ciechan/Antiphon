@@ -609,6 +609,7 @@ namespace Antiphon.Checkpoints
             }
             using var process = new Process { StartInfo = start };
             IntPtr job = IntPtr.Zero;
+            var assigned = false;
             beforeStart?.Invoke(start);
             if (!process.Start()) throw new InvalidOperationException("process did not start");
             try
@@ -617,7 +618,7 @@ namespace Antiphon.Checkpoints
                 if (OperatingSystem.IsWindows())
                 {
                     job = CreateJobObject(IntPtr.Zero, null);
-                    var assigned = job != IntPtr.Zero && AssignProcessToJobObject(job, process.Handle);
+                    assigned = job != IntPtr.Zero && AssignProcessToJobObject(job, process.Handle);
                     var refusal = CustodyRefusal(assigned, Exited(process));
                     if (refusal is not null)
                         throw new InvalidOperationException(refusal);
@@ -633,11 +634,44 @@ namespace Antiphon.Checkpoints
             finally
             {
                 if (OperatingSystem.IsLinux()) Kill(-process.Id, 9);
-                if (job != IntPtr.Zero) { TerminateJobObject(job, 128); CloseHandle(job); }
-                try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
-                // Abandon pipes on expiry; never synchronously join a drain here.
-                try { if (!process.HasExited) process.WaitForExit(1000); } catch (InvalidOperationException) { }
+                try
+                {
+                    if (assigned) await TerminateAndJoinJobAsync(job).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (job != IntPtr.Zero) CloseHandle(job);
+                    try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
+                    // Abandon pipes on expiry; never synchronously join a drain here.
+                    try { if (!process.HasExited) process.WaitForExit(1000); } catch (InvalidOperationException) { }
+                }
             }
+        }
+
+        // Termination is asynchronous. An exited root can still have a child holding stderr
+        // and the fixture directory. Keep the job handle until the kernel accounts for all
+        // members, even if the caller's exit-and-drain token has already expired.
+        private static async Task TerminateAndJoinJobAsync(IntPtr job)
+        {
+            if (!TerminateJobObject(job, 128))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "TerminateJobObject failed");
+            var clock = Stopwatch.StartNew();
+            while (true)
+            {
+                if (!QueryInformationJobObject(job, 1, out var accounting, (uint)Marshal.SizeOf<JobAccounting>(), out _))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Job accounting failed");
+                if (accounting.ActiveProcesses == 0) return;
+                if (clock.ElapsedMilliseconds >= 1000)
+                    throw new IOException($"Process job still has {accounting.ActiveProcesses} active member(s) after termination");
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobAccounting
+        {
+            public long TotalUser, TotalKernel, PeriodUser, PeriodKernel;
+            public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
         }
 
         // Whether a child with redirected output needs a console of its own (CreateNoWindow). On Windows a child
@@ -686,7 +720,9 @@ namespace Antiphon.Checkpoints
         [DllImport("libc", EntryPoint = "kill")] private static extern int Kill(int pid, int signal);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
         [DllImport("kernel32.dll")] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-        [DllImport("kernel32.dll")] private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(
+            IntPtr job, int kind, out JobAccounting info, uint size, out uint returned);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll")] private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
     }

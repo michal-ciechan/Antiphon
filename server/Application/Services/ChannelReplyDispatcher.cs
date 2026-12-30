@@ -1065,7 +1065,7 @@ public sealed class ChannelReplyDispatcher
         var settings = (_supervision?.Value ?? new Settings.SupervisionSettings()).ApiErrorRecovery;
         var sessionId = prompt.AgentSessionId;
         TranscriptEntry? dead;
-        if (ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
+        if (ApiErrorRecoveryService.IsResumePrompt(ClaudePaste.QueuedText(prompt.Kind, prompt.Text), settings))
         {
             if (await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct) is not long stub)
                 return null;
@@ -1677,9 +1677,10 @@ public sealed class ChannelReplyDispatcher
     {
         if (userPrompt.Text is null)
             return [];
-        var normalizedTurn = Normalize(userPrompt.Text);
+        var text = ClaudePaste.QueuedText(userPrompt.Kind, userPrompt.Text);
+        var normalizedTurn = Normalize(text);
         var candidates = await store.ListUnsettledMachineRowsTrackedAsync(sessionId, ct);
-        var ids = ChannelContracts.CollectInjectionShortIds(userPrompt.Text);
+        var ids = ChannelContracts.CollectInjectionShortIds(text);
         var matches = candidates.Where(m =>
             MatchesByTaskId(m, ids) || MatchesHeaderLine(m, normalizedTurn)).ToList();
         return unifiedRecovery ? MatchMachineSources(matches, userPrompt) : matches;
@@ -1707,10 +1708,11 @@ public sealed class ChannelReplyDispatcher
             && ChannelPromptCorrelation.SameDeliveredBatch(outer, m)).OrderBy(m => m.Sequence).ToList();
         // A complete first member establishes the outer machine receipt. Subsequent members
         // need the same persisted attempt and the entire composed batch, not a quoted header.
-        if (batch.Count > 1 && Normalize(prompt.Text!).StartsWith(
+        var text = ClaudePaste.QueuedText(prompt.Kind, prompt.Text!);
+        if (batch.Count > 1 && Normalize(text).StartsWith(
             Normalize(ChannelPromptFormat.BatchContextMarker), StringComparison.Ordinal)
             && PromptSubmissionMatch.IsCompleteIn(ChannelPromptFormat.FormatBatch(
-                batch.Take(batch.Count - 1).Select(m => m.Body).ToArray(), batch[^1].Body), prompt.Text!))
+                batch.Take(batch.Count - 1).Select(m => m.Body).ToArray(), batch[^1].Body), text))
             return batch;
         return opening;
     }

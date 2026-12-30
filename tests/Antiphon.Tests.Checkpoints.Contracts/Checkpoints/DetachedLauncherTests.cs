@@ -97,10 +97,9 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
     {
         var dir = TempDir();
         var streams = Path.Combine(dir, "streams");
-        new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest("/bin/sh",
+        var pid = new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest("/bin/sh",
             ["-c", "s=$(readlink /proc/$$/fd/0 /proc/$$/fd/1 /proc/$$/fd/2); echo \"$s\" > \"$1.part\"; mv \"$1.part\" \"$1\"; sleep 1", "sh", streams], dir));
-        for (var wait = Stopwatch.StartNew(); !File.Exists(streams) && wait.Elapsed < TimeSpan.FromSeconds(20);)
-            await Task.Delay(50);
+        await JoinAsync(pid);
         (await File.ReadAllLinesAsync(streams)).ShouldBe(["/dev/null", "/dev/null", "/dev/null"]);
     }
 
@@ -114,15 +113,22 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
         var errors = Path.Combine(dir, "executor-start.log");
         try
         {
-            new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest(file,
+            var pid = new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest(file,
                 ["-c", "sleep 0.5; echo no runtime >&2; exit 131"], dir) { ErrorFile = errors });
+            await JoinAsync(pid);
         }
         // It can be gone before the launcher sees its session; then the refusal names the file.
         catch (IOException ex) { ex.Message.ShouldContain(errors); }
-        for (var wait = Stopwatch.StartNew(); wait.Elapsed < TimeSpan.FromSeconds(20) && !(File.Exists(errors) && new FileInfo(errors).Length > 0);)
-            await Task.Delay(50);
         File.Exists(errors).ShouldBeTrue();
         (await File.ReadAllTextAsync(errors)).ShouldContain(message);
+    }
+
+    private static async Task JoinAsync(int pid)
+    {
+        Process process;
+        try { process = Process.GetProcessById(pid); }
+        catch (ArgumentException) { return; } // The detached executor has already exited.
+        using (process) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     private static async Task StopAsync(Process process)

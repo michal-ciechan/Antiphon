@@ -944,6 +944,8 @@ public sealed class SessionReconciliationService
         _herdr.RecordExitEvidence(session, runnerSession.ExitReason);
         if (!SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent))
             _logger.LogWarning("Conflicting exit snapshot for session {SessionId}; retaining first evidence", session.Id);
+        if (session.Status == SessionStatus.Stopping && SessionStopGuidance.IsRefusal(session.FailureReason))
+            session.FailureReason = null;
         session.Status = SessionExitPolicy.IsCleanStop(session.ExitCode, session.ExitSignal,
             runnerSession.ExitReason, session.TerminationSource) ? SessionStatus.Stopped : SessionStatus.Failed;
         if (session.Status == SessionStatus.Failed && string.IsNullOrEmpty(session.FailureReason))
@@ -1090,13 +1092,13 @@ public sealed class SessionReconciliationService
         if (runnerSession.AcceptedStartedAt is null
             || !SessionGeneration.Equal(runnerSession.AcceptedStartedAt, observedGeneration))
         {
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            await ReportKillSupersededOnceAsync(row.Id, SessionStopGuidance.Mismatch, ct);
             return 0;
         }
 
         if (!await RecheckStopRetrySelectionAsync(row, observedGeneration, now, ct))
         {
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            await ReportKillSupersededOnceAsync(row.Id, SessionStopGuidance.UnconfirmedStop, ct);
             return 0;
         }
 
@@ -1133,7 +1135,10 @@ public sealed class SessionReconciliationService
             return 1;
         }
 
-        await ReportKillSupersededOnceAsync(row.Id, ct);
+        await ReportKillSupersededOnceAsync(row.Id,
+            result.Outcome == KillGenerationOutcomes.Mismatch
+                ? SessionStopGuidance.Mismatch
+                : SessionStopGuidance.UnconfirmedStop, ct);
         return 0;
     }
 
@@ -1195,7 +1200,7 @@ public sealed class SessionReconciliationService
         }
     }
 
-    private async Task ReportKillSupersededOnceAsync(Guid sessionId, CancellationToken ct)
+    private async Task ReportKillSupersededOnceAsync(Guid sessionId, string guidance, CancellationToken ct)
     {
         if (!_generationCompat.TryReportKillSuperseded(sessionId))
             return;
@@ -1207,9 +1212,8 @@ public sealed class SessionReconciliationService
             new AlertRaise(
                 AlertSeverity.Warning,
                 Source: "reconciler",
-                Title: "Stop retry skipped for a superseded generation",
-                Detail: $"Session {sessionId} was selected for a stop retry, but the listed or echoed generation "
-                    + "does not match the generation the failed stop observed. No kill was sent.",
+                Title: "Antiphon could not safely retry the stop",
+                Detail: $"Session {sessionId}. {guidance}",
                 DedupKey: $"reconciler:kill-superseded:{sessionId:D}",
                 SessionId: sessionId),
             ct);
@@ -1227,9 +1231,8 @@ public sealed class SessionReconciliationService
             new AlertRaise(
                 AlertSeverity.Warning,
                 Source: "reconciler",
-                Title: "Stop retry refused without sessionGenerationV1",
-                Detail: $"Session {sessionId} was selected for a stop retry, but the runner did not advertise "
-                    + $"{RunnerCapabilityFeatures.SessionGenerationV1}. No kill was sent.",
+                Title: "Antiphon could not safely retry the stop",
+                Detail: $"Session {sessionId}. {SessionStopGuidance.LegacyRunner}",
                 DedupKey: $"reconciler:kill-legacy:{sessionId:D}",
                 SessionId: sessionId),
             ct);

@@ -460,14 +460,7 @@ internal sealed class C1677RetentionScratch : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            if (Directory.Exists(Root))
-                ReadOnlyDirectory.Delete(Root);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 }
 

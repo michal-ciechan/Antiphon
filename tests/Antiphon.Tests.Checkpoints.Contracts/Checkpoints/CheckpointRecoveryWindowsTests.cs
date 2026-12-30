@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -13,9 +14,108 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
 {
     [Test]
+    public Task teardown_waits_for_a_brief_dll_holder() => HeldPathAsync(releaseOnRetry: true);
+
+    [Test]
+    public Task teardown_names_a_persistent_dll_holder() => HeldPathAsync(releaseOnRetry: false);
+
+    [Test]
+    public Task teardown_names_a_working_directory_holder() => HeldPathAsync(releaseOnRetry: false, holdDirectory: true);
+
+    [Test]
+    public async Task teardown_names_a_running_program_as_access_denied()
+    {
+        RequireWindows();
+        // The child runs an image inside the folder. Its working directory is outside, so the mapped image
+        // is the only lock. Windows refuses to delete a running image with access denied. A working
+        // directory inside the folder is a sharing violation: teardown_names_a_working_directory_holder.
+        var root = Directory.CreateTempSubdirectory("c327-image-").FullName;
+        var image = Path.Combine(root, "cmd.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), image);
+        using var child = Process.Start(new ProcessStartInfo(image, "/d /q /c \"echo ready& set /p hold=\"")
+        {
+            WorkingDirectory = Path.GetTempPath(),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        })!;
+        RegisterCheckpointChild(child);
+        try
+        {
+            // The first line proves the image runs before the delete starts.
+            (await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("ready");
+            var error = Should.Throw<IOException>(() => ReadOnlyDirectory.Delete(root));
+            error.Message.ShouldContain("0x80070005");
+            error.Message.ShouldNotContain("0x80070020");
+            error.Message.ShouldContain($"pid={child.Id}");
+            error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
+            child.HasExited.ShouldBeFalse();
+            File.Exists(image).ShouldBeTrue();
+        }
+        finally
+        {
+            await Stop(child);
+            if (Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
+        }
+    }
+
+    private async Task HeldPathAsync(bool releaseOnRetry, bool holdDirectory = false)
+    {
+        RequireWindows();
+        // The holder models an outside reader. It must outlive the inner scope's child joins.
+        using var child = new Process();
+        var attempts = 0;
+        await using var scope = new CheckpointTestScope(beforeDelete: _ =>
+        {
+            // Make the first real Windows delete encounter the open handle, independent of host speed.
+            if (++attempts == 2 && releaseOnRetry) child.StandardInput.WriteLine("release");
+        });
+        var root = scope.TempDir();
+        var staging = holdDirectory ? TempDir() : Directory.CreateDirectory(Path.Combine(root, "staged")).FullName;
+        var dll = Path.Combine(staging, "held.dll");
+        var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
+        File.Copy(host, dll);
+        child.StartInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = holdDirectory ? root : Path.GetTempPath(), UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            ArgumentList = { host, "checkpoint-hold-dll", dll },
+        };
+        child.Start().ShouldBeTrue();
+        try
+        {
+            (await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(child.Id.ToString());
+            if (releaseOnRetry)
+            {
+                await scope.DisposeAsync();
+                attempts.ShouldBeGreaterThan(1);
+                Directory.Exists(root).ShouldBeFalse();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                child.ExitCode.ShouldBe(0);
+            }
+            else
+            {
+                var error = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+                error.Message.ShouldContain(holdDirectory ? root : "held.dll");
+                error.Message.ShouldContain("0x80070020");
+                error.Message.ShouldContain($"pid={child.Id}");
+                error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
+                File.Exists(dll).ShouldBeTrue();
+                child.HasExited.ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            releaseOnRetry = false;
+            await Stop(child);
+        }
+    }
+
+    [Test]
     public async Task native_identity_keeps_live_then_removes_dead()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run("sentinel", "live");
         using var child = Hold();
         try
@@ -38,7 +138,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task detached_staged_copy_survives_starter_exit()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var sandbox = TempDir();
         var source = CheckpointFixtures.ToolOutputForStaging("bin-c804-windows");
         var staged = Path.Combine(sandbox, "staged");
@@ -51,8 +151,9 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
             throw;
         }
         var pid = new DetachedLauncher(new FakePlatform { IsWindows = true }).Start(new LaunchRequest(
-            "dotnet", [Path.Combine(staged, "Antiphon.Checkpoints.dll"), "hold"], sandbox));
+            "dotnet", [Path.Combine(staged, "Antiphon.Checkpoints.dll"), "hold"], Path.GetTempPath()));
         using var child = Process.GetProcessById(pid);
+        _ = child.SafeHandle;
         RegisterCheckpointChild(child);
         try
         {
@@ -67,7 +168,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task done_live_executor_retains_image()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run();
         using var child = Hold();
         try
@@ -87,7 +188,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task starter_death_before_launch_reclaims_partial_copy()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run("partial", "copy began");
         using var starter = Hold();
         try
@@ -103,7 +204,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task executor_death_after_ack_before_progress_recovers()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run();
         using var child = Hold();
         try
@@ -126,7 +227,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task dead_test_host_live_nested_executor_retains_root()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var sandbox = TempDir();
         var root = Root(sandbox, alive: false);
         var run = Path.Combine(root, "nested", "run");
@@ -149,7 +250,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task other_worktree_live_owner_survives_sweep()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var sandbox = TempDir();
         var root = Root(sandbox, alive: true);
         using var child = Hold();
@@ -169,7 +270,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task concurrent_sweepers_cannot_delete_new_registration()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var sandbox = TempDir();
         var dead = Root(sandbox, alive: false);
         var live = Root(sandbox, alive: true);
@@ -188,7 +289,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public void native_links_keep_targets_unchanged()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var sandbox = TempDir();
         var target = Path.Combine(sandbox, "target");
         Directory.CreateDirectory(target);
@@ -206,7 +307,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task launch_unknown_survives_until_late_ack()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run("sentinel", "unknown");
         using var child = Hold();
         try
@@ -226,7 +327,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public void locked_tool_delete_is_reported_then_retried()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var run = Run("locked.bin", "lock");
         CheckpointFixtures.MarkRun(run, alive: false);
         var path = Path.Combine(run, "tool", "locked.bin");
@@ -241,7 +342,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public async Task drifted_boot_reading_is_still_the_local_boot()
     {
-        if (!Windows()) return;
+        RequireWindows();
         var probe = new ProcessIdentityProbe();
         var current = probe.Current();
         // The recorded boot is the kernel's boot time (CIM LastBootUpTime), not now minus uptime.
@@ -249,12 +350,8 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
         foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command",
             "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('yyyyMMddHHmm')" })
             cim.ArgumentList.Add(arg);
-        using var reader = Process.Start(cim)!;
-        RegisterCheckpointChild(reader);
-        var outputTask = reader.StandardOutput.ReadToEndAsync();
-        var errorTask = reader.StandardError.ReadToEndAsync();
-        await reader.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
-        var (exit, output, error) = (reader.ExitCode, await outputTask, await errorTask);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var (exit, output, error) = await CheckpointFixtureProcess.RunAsync(cim, deadline.Token);
         exit.ShouldBe(0, error);
         current.Boot.ShouldBe(output.Trim());
         var boot = DateTime.ParseExact(current.Boot, "yyyyMMddHHmm", System.Globalization.CultureInfo.InvariantCulture,
@@ -270,29 +367,22 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
         probe.Observe(otherBoot).Reason.ShouldBe("identity-foreign");
     }
 
-    private static bool Windows()
-    {
-        if (OperatingSystem.IsWindows()) return true;
-        Skip.Test("native Windows custody proof requires Windows");
-        return false;
-    }
+    private static void RequireWindows() => NativeWindowsGate.Require("native Windows custody proof requires Windows");
 
     private Process Hold()
     {
-        var child = Process.Start(new ProcessStartInfo("cmd", "/c ping -n 30 127.0.0.1 >nul")
-        { UseShellExecute = false, CreateNoWindow = true })!;
+        // A single process, so Stop joins the complete holder without a cmd.exe intermediary.
+        var child = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"),
+            ["-n", "30", "127.0.0.1"])
+        { WorkingDirectory = Path.GetTempPath(), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
         RegisterCheckpointChild(child);
         return child;
     }
 
     private static async Task Stop(Process child)
     {
-        try
-        {
-            if (!child.HasExited) child.Kill(entireProcessTree: true);
-            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (InvalidOperationException) { }
+        if (!child.HasExited) child.Kill(entireProcessTree: true);
+        await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private string Run(string? name = null, string content = "") => CreateRun(TempDir(), name, content);

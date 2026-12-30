@@ -109,7 +109,8 @@ internal static class StartRefGit
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch { /* best-effort */ }
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await Task.WhenAll(process.WaitForExitAsync(), stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(5));
             throw new System.TimeoutException($"git {string.Join(" ", arguments)} timed out after {GitTimeout.TotalSeconds:0}s");
         }
         return (process.ExitCode, await stdoutTask, await stderrTask);
@@ -117,50 +118,7 @@ internal static class StartRefGit
 
     public static void DeleteDirectory(string path)
     {
-        if (!Directory.Exists(path))
-            return;
-        try
-        {
-            DeleteDirectoryCore(path);
-        }
-        catch
-        {
-            // Best-effort cleanup.
-        }
-    }
-
-    private static void DeleteDirectoryCore(string path)
-    {
-        // Classify the root too: it may itself be a link to an unowned directory.
-        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
-        {
-            Directory.Delete(path, recursive: false);
-            return;
-        }
-
-        foreach (var entry in Directory.EnumerateFileSystemEntries(path))
-        {
-            var attributes = File.GetAttributes(entry);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                // Unlink without enumerating or normalizing the target.
-                if (attributes.HasFlag(FileAttributes.Directory))
-                    Directory.Delete(entry, recursive: false);
-                else
-                    File.Delete(entry);
-            }
-            else if (attributes.HasFlag(FileAttributes.Directory))
-            {
-                DeleteDirectoryCore(entry);
-            }
-            else
-            {
-                File.SetAttributes(entry, FileAttributes.Normal);
-                File.Delete(entry);
-            }
-        }
-
-        Directory.Delete(path, recursive: false);
+        if (Directory.Exists(path)) ReadOnlyDirectory.Delete(path);
     }
 
     /// <summary>

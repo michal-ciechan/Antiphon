@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Text.Json;
 
@@ -64,74 +62,11 @@ internal static class WindowsFileLockOwners
                 catch (Exception ex) { throw new DiagnosticCleanupException("Owned diagnostic child cleanup failed; retained " + scratch, ex); }
                 finally { child.Dispose(); }
             }
-            Directory.Delete(scratch, true);
+            ReadOnlyDirectory.Delete(scratch);
         }
     }
 
     internal sealed class DiagnosticCleanupException(string message, Exception inner) : IOException(message, inner);
 
-    public static string RunWorker(string pathsJson)
-    {
-        var paths = JsonSerializer.Deserialize<string[]>(pathsJson)!;
-        var key = new StringBuilder(33);
-        var status = RmStartSession(out var session, 0, key);
-        if (status != 0) return "holder unknown: RmStartSession=" + status;
-        try
-        {
-            status = RmRegisterResources(session, (uint)paths.Length, paths, 0, IntPtr.Zero, 0, IntPtr.Zero);
-            if (status != 0) return "holder unknown: RmRegisterResources=" + status;
-            uint count = 0;
-            status = RmGetList(session, out var needed, ref count, null, out _);
-            for (var attempt = 0; status == 234 && attempt < 3; attempt++)
-            {
-                if (needed > 512) return "holder unknown: owner list exceeds diagnostic bound";
-                var rows = new ProcessInfo[needed];
-                count = needed;
-                status = RmGetList(session, out needed, ref count, rows, out _);
-                if (status != 0) continue;
-                if (count == 0) return "holder unknown: empty owner list";
-                return string.Join("; ", rows.Take((int)count).Select(Describe));
-            }
-            return "holder unknown: " + (status == 0 ? "empty owner list" : $"RmGetList={status}; partial query");
-        }
-        finally { RmEndSession(session); }
-    }
-
-    private static string Describe(ProcessInfo row)
-    {
-        var fileTime = ((long)(uint)row.Process.Start.dwHighDateTime << 32) | (uint)row.Process.Start.dwLowDateTime;
-        var start = DateTime.FromFileTimeUtc(fileTime);
-        var image = "unknown";
-        try
-        {
-            using var process = Process.GetProcessById(row.Process.Pid);
-            if (process.StartTime.ToUniversalTime() == start)
-                image = process.MainModule?.FileName ?? "unknown";
-            else image = "unknown: generation changed";
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
-        { image = "unknown: unreadable"; }
-        return $"holder pid={row.Process.Pid} start={start.Ticks} application={row.Application} service={row.Service} image={image}";
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct UniqueProcess { internal int Pid; internal FILETIME Start; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ProcessInfo
-    {
-        internal UniqueProcess Process;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] internal string Application;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] internal string Service;
-        internal int Type;
-        internal uint Status, SessionId;
-        [MarshalAs(UnmanagedType.Bool)] internal bool Restartable;
-    }
-    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmStartSession(out uint session, uint flags, StringBuilder key);
-    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmRegisterResources(uint session, uint files, string[] names, uint applications, IntPtr processes, uint services, IntPtr serviceNames);
-    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-    private static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] ProcessInfo[]? info, out uint reasons);
-    [DllImport("rstrtmgr.dll")]
-    private static extern int RmEndSession(uint session);
+    public static string RunWorker(string pathsJson) => WindowsLockDiagnostics.QueryFiles(JsonSerializer.Deserialize<string[]>(pathsJson)!);
 }

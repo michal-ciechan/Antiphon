@@ -57,13 +57,8 @@ internal sealed class ShellHold : IDisposable
     {
         _gate.Dispose();
         var directory = System.IO.Path.GetDirectoryName(Path);
-        try
-        {
-            if (directory is not null && Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (directory is not null && Directory.Exists(directory))
+            ReadOnlyDirectory.Delete(directory);
     }
 
     private static string Quote(string path) => "'" + path.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
