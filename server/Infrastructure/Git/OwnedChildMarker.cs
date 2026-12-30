@@ -16,7 +16,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// </summary>
 internal sealed class OwnedChildMarker : IDisposable
 {
-    internal const string Variable = "ANTIPHON_REPOSITORY_CHILD";
+    internal const string Variable = OwnedGitProcess.MarkerVariable;
 
     private static readonly TimeSpan LookAgainFor = TimeSpan.FromSeconds(1);
 
@@ -30,13 +30,20 @@ internal sealed class OwnedChildMarker : IDisposable
 
     public string Value { get; }
 
-    /// <summary>Test seam: reads one <c>/proc/&lt;pid&gt;/environ</c> path.</summary>
-    internal Func<string, byte[]> ReadEnviron { get; set; } = path => new LinuxProcOperations().ReadEnvironmentAsync(
-        int.Parse(Path.GetFileName(Path.GetDirectoryName(path))!, CultureInfo.InvariantCulture),
-        CancellationToken.None).AsTask().GetAwaiter().GetResult();
+    private Func<string, byte[]>? _readEnviron;
+    /// <summary>Test seam for one environ read. Production passes its cleanup token through to procfs.</summary>
+    internal Func<string, byte[]> ReadEnviron
+    {
+        get => _readEnviron ?? (path => new LinuxProcOperations().ReadEnvironmentAsync(
+            int.Parse(Path.GetFileName(Path.GetDirectoryName(path))!, CultureInfo.InvariantCulture),
+            CancellationToken.None).AsTask().GetAwaiter().GetResult());
+        set => _readEnviron = value;
+    }
 
     /// <summary>Test seam: a stand-in job's active process count, read in place of the Windows job.</summary>
     internal Func<uint?>? JobProbe { get; set; }
+
+    internal bool UsesLinuxCensus => OperatingSystem.IsLinux() && JobProbe is null;
 
     /// <summary>The job held the child before it could run or spawn. Only then does an empty job
     /// prove that no owned process lives. <see cref="Attach"/> runs after
@@ -91,6 +98,68 @@ internal sealed class OwnedChildMarker : IDisposable
         log($"repository_child_job_terminate root={rootPid} active={Format(active)} terminated={terminated} assigned={assigned}");
     }
 
+    /// <summary>Stop the live tree through the original handle before any marker census.
+    /// Killing just the root first would reparent ssh and unmarked hook children.
+    /// Only the subsequent orphan sweep can spare shared helpers.</summary>
+    internal async Task<OwnedGitMembers> TerminateLinuxMembersAsync(Process process, Action<string> log)
+    {
+        var treeFailed = false;
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            treeFailed = true;
+            log(OwnedProcessTree.KillFailed(process.Id, ex.GetType().Name));
+            try { if (!process.HasExited) process.Kill(); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                log(OwnedProcessTree.KillFailed(process.Id, error.GetType().Name));
+            }
+        }
+
+        // Give other pending cancellations the handle before any expensive procfs I/O.
+        await Task.Yield();
+        var result = await SweepLinuxOrphansAsync(process.Id, log).ConfigureAwait(false);
+        if (!process.HasExited)
+        {
+            using var grace = new CancellationTokenSource(LandingGit.KillDrainGrace);
+            try { await process.WaitForExitAsync(grace.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (grace.IsCancellationRequested) { }
+        }
+        // Even a complete marker scan cannot account for an unmarked tree member
+        // when the handle kill failed. Keep the record for inherited-lock recovery.
+        return treeFailed || !process.HasExited ? new(OwnedGitMembershipState.Unknown, result.Survivors) : result;
+    }
+
+    internal async Task<OwnedGitMembers> SweepLinuxOrphansAsync(int rootPid, Action<string> log)
+    {
+        using var members = new LinuxOwnedGitMembers(new LinuxProcOperations(_readEnviron), markerOnly: true);
+        members.SetMarker(Value);
+        var root = new OwnedGitRoot(rootPid, null, RootStartTime);
+        var deadline = new OwnedGitDeadline(TimeProvider.System, LandingGit.KillDrainGrace);
+        using var cleanup = new CancellationTokenSource(LandingGit.KillDrainGrace);
+        var result = new OwnedGitMembers(OwnedGitMembershipState.Unknown);
+        var signals = 0;
+        try
+        {
+            while (deadline.Remaining > TimeSpan.Zero)
+            {
+                var sweep = await members.SweepAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
+                signals += sweep.Attempts;
+                // A pass which saw a member cannot prove its own signal succeeded.
+                // An already empty pass needs no second walk of the same host.
+                result = sweep.Observed;
+                if (result.State == OwnedGitMembershipState.Empty) break;
+                await Task.Delay(25, cleanup.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
+        log($"repository_child_linux_terminate root={rootPid} signals={signals} state={result.State} survivors={result.Survivors}");
+        return result;
+    }
+
     /// <summary>True when a live process carries this marker, false when none does, null when
     /// that cannot be established. Windows reads the job; Linux reads every readable environ.</summary>
     internal bool? AnyAlive()
@@ -98,7 +167,7 @@ internal sealed class OwnedChildMarker : IDisposable
         if (JobProbe is not null) return JobVerdict(AssignedBeforeSpawn, JobProbe());
         if (OperatingSystem.IsWindows())
             return _job == IntPtr.Zero ? null : JobVerdict(AssignedBeforeSpawn, ActiveJobProcesses());
-        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, new LinuxProcOperations(ReadEnviron));
+        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, new LinuxProcOperations(_readEnviron));
         return null;
     }
 

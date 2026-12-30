@@ -2087,6 +2087,7 @@
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.Hooks.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/C0824BranchRefsDeliveryTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619ExitPersistenceTests.cs",
@@ -6728,7 +6729,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "6395eeb9a9e5a46457710aba4e61ac7a87a7fcfaf120155402d67c3ae98a39c1",
+  "catalogHash": "19703f1d7158b1314cc11dab4ba585fbb046444917d9fea1b8f1f86fac14c55b",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
