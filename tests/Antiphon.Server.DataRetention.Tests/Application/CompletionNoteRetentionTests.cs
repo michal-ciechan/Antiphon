@@ -22,6 +22,76 @@ public sealed class CompletionNoteRetentionTests
     private static readonly DateTime Now = new(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
+    [Arguments("review")]
+    [Arguments("chain")]
+    [Arguments("circle")]
+    [Arguments("reopened")]
+    public async Task Only_trees_reachable_from_retained_tasks_survive(string shape)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+
+        var subject = TaskRow(181);
+        var owner = TaskRow(shape == "review" ? 0 : 181);
+        owner.Role = AgentTaskRole.Review;
+        owner.ReviewSubjectTaskId = subject.Id;
+        var kept = new List<Guid> { subject.Id, owner.Id };
+        var removable = new List<Guid>();
+        if (shape is "chain" or "circle")
+        {
+            var recent = TaskRow(0);
+            recent.WorktreeBaseTaskId = owner.Id;
+            kept.Add(recent.Id);
+            var oldOwner = TaskRow(181);
+            var oldSubject = TaskRow(181);
+            oldOwner.RepairSourceTaskId = oldSubject.Id;
+            removable.AddRange([oldOwner.Id, oldSubject.Id]);
+            if (shape == "circle")
+            {
+                subject.FollowUpOfTaskId = owner.Id;
+                oldSubject.FollowUpOfTaskId = oldOwner.Id;
+            }
+        }
+        await db.SaveChangesAsync();
+
+        var reopen = new BeforeDeletes(async () =>
+        {
+            await using var other = new AppDbContext(options);
+            (await other.AgentTasks.Where(t => t.Id == owner.Id)
+                .ExecuteUpdateAsync(t => t.SetProperty(x => x.Status, AgentTaskStatus.Queued))).ShouldBe(1);
+        });
+        await using var prune = new AppDbContext(shape == "reopened"
+            ? new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(reopen).Options
+            : options);
+        var service = Service(prune);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(shape == "reopened" ? 2 : removable.Count);
+        var removed = await service.PruneTasksAsync(default);
+
+        (await db.AgentTasks.AsNoTracking().Select(t => t.Id).ToArrayAsync()).ShouldBe(kept, ignoreOrder: true);
+        removed.ShouldBe(removable.Count);
+        if (shape == "reopened")
+        {
+            reopen.Ran.ShouldBeTrue();
+            (await db.AgentTasks.AsNoTracking().Where(t => t.Id == owner.Id).Select(t => t.Status)
+                .SingleAsync()).ShouldBe(AgentTaskStatus.Queued);
+        }
+
+        AgentTask TaskRow(int days)
+        {
+            var id = Guid.NewGuid();
+            var at = Now.AddDays(-days);
+            var task = new AgentTask
+            {
+                Id = id, RootTaskId = id, Title = "retention", Goal = "report", WorkingDirectory = ".",
+                Status = AgentTaskStatus.Succeeded, CreatedAt = at, CompletedAt = at,
+            };
+            db.AgentTasks.Add(task);
+            return task;
+        }
+    }
+
+    [Test]
     public async Task Only_finished_caller_notes_go_with_old_trees_and_their_events_and_queue_rows()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
