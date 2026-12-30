@@ -13,6 +13,7 @@ public class SpecialistAttemptEvidenceTests
     [Test]
     [Arguments("complete", SpecialistAttemptOutcome.ValidReading)]
     [Arguments("claude-paste", SpecialistAttemptOutcome.ValidReading)]
+    [Arguments("claude-idle-paste", SpecialistAttemptOutcome.ValidReading)]
     [Arguments("codex-literal", SpecialistAttemptOutcome.DeliveryUnconfirmed)]
     [Arguments("late-confirmed-within-budget", SpecialistAttemptOutcome.ValidReading)]
     [Arguments("damaged-middle", SpecialistAttemptOutcome.DeliveryUnconfirmed)]
@@ -45,9 +46,11 @@ public class SpecialistAttemptEvidenceTests
         switch (variation)
         {
             case "claude-paste":
+            case "claude-idle-paste":
             case "codex-literal":
-                task.AgentKind = variation == "claude-paste" ? AgentKind.ClaudeCode : AgentKind.Codex;
+                task.AgentKind = variation == "codex-literal" ? AgentKind.Codex : AgentKind.ClaudeCode;
                 entries[0].Text = $"<pasted_content id=\"6768\">\n{message.Body}\n</pasted_content id=\"6768\">";
+                if (variation == "claude-idle-paste") entries[0].Text = "\n\n" + entries[0].Text!.Replace("6768", "4bab") + "\n";
                 break;
             case "damaged-middle": entries[0].Text = message.Body.Replace("FULL MIDDLE", "lost"); break;
             case "queued-prompt": entries[0].Kind = TranscriptKinds.QueuedUserPrompt; break;
