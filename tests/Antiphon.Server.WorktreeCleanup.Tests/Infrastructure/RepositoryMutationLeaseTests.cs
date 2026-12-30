@@ -244,7 +244,7 @@ public sealed class RepositoryMutationLeaseTests
         using var repo = new ScratchGitRepo("c1076-replace-failure");
         var deny = false;
         var attempts = 0;
-        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, null, File.Delete, (source, destination) =>
+        using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, null, File.Delete, (source, destination) =>
         {
             if (deny)
             {
@@ -268,7 +268,7 @@ public sealed class RepositoryMutationLeaseTests
         record.ProcessId.ShouldBeNull("the prior durable start-intent record stays the fence");
         Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children-staging")).ShouldBeEmpty();
         (await RepositoryChildJournal.HasUnfinishedAsync(common, new LandingGit(), CancellationToken.None)).ShouldBeTrue();
-        File.Delete(path);
+        RepositoryChildLock.Read(path).ShouldBe(ChildLockState.Held, "a failed save leaves the owner holding the lock");
     }
 
     private static async Task<Process?> ExitedJournalChildAsync(RepositoryChildJournal journal, string completion)
