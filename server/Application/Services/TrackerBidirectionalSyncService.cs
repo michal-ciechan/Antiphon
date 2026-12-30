@@ -703,13 +703,10 @@ public sealed class TrackerBidirectionalSyncService
         var linkedIssueIds = board.Cards.Where(c => c.ExternalIssueRef is not null)
             .Select(c => c.ExternalIssueRef!.ExternalId).ToHashSet(StringComparer.Ordinal);
         var ambiguousCards = new HashSet<Guid>();
-        var relinked = StageMarkedLinks(pulledIssues, cardsById, linkedIssueIds, ambiguousCards, config.Kind, utcNow);
-        if (relinked.Count > 0)
+        if (StageMarkedLinks(pulledIssues, cardsById, linkedIssueIds, ambiguousCards, config.Kind, utcNow))
             await _unitOfWork.SaveAsync(ct);
-        changes.AddRange(relinked);
-        var creates = relinked.Count;
         if (incompleteList)
-            return creates;
+            return 0;
 
         var candidates = board.Cards.Where(c => c.ArchivedAt is null
                 && !c.BoardColumn.IsTerminal
@@ -718,22 +715,21 @@ public sealed class TrackerBidirectionalSyncService
                 && c.CreatedAt >= watermark.Value)
             .ToArray();
         if (candidates.Length == 0)
-            return creates;
+            return 0;
 
         var attempted = await _store.ReadIssueCreationAttemptsAsync(candidates.Select(c => c.Id).ToArray(), ct);
         if (attempted.Count > 0)
         {
-            var (recovered, failure) = await RecoverIssueCreationsAsync(
+            var failure = await RecoverIssueCreationsAsync(
                 tracker, config, cardsById, linkedIssueIds, attempted, ambiguousCards, utcNow, ct);
-            changes.AddRange(recovered);
-            creates += recovered.Count;
             if (failure is not null)
             {
                 skips.Add($"{failure} GitHub issue creation skipped for this run.");
-                return creates;
+                return 0;
             }
         }
 
+        var creates = 0;
         foreach (var card in candidates)
         {
             if (card.ExternalIssueRef is not null)
@@ -783,7 +779,7 @@ public sealed class TrackerBidirectionalSyncService
         return creates;
     }
 
-    private async Task<(List<TrackerSyncChange> Links, string? Failure)> RecoverIssueCreationsAsync(
+    private async Task<string?> RecoverIssueCreationsAsync(
         IBidirectionalIssueTracker tracker,
         IssueTrackerConfig config,
         IReadOnlyDictionary<Guid, Card> cardsById,
@@ -802,18 +798,17 @@ public sealed class TrackerBidirectionalSyncService
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "GitHub issue creation recovery list failed");
-            return ([], ex is IssueListIncompleteException ? ex.Message : "GitHub issue creation recovery list failed.");
+            return ex is IssueListIncompleteException ? ex.Message : "GitHub issue creation recovery list failed.";
         }
 
         var listFailure = tracker.ListLimitNotice;
         var pending = attempted.ToDictionary(id => id, id => cardsById[id]);
-        var links = StageMarkedLinks(issues, pending, linkedIssueIds, ambiguousCards, config.Kind, utcNow);
-        if (links.Count > 0)
+        if (StageMarkedLinks(issues, pending, linkedIssueIds, ambiguousCards, config.Kind, utcNow))
             await _unitOfWork.SaveAsync(ct);
-        return (links, listFailure);
+        return listFailure;
     }
 
-    private List<TrackerSyncChange> StageMarkedLinks(
+    private bool StageMarkedLinks(
         IReadOnlyList<TrackedIssue> issues,
         IReadOnlyDictionary<Guid, Card> cards,
         HashSet<string> linkedIssueIds,
@@ -835,7 +830,7 @@ public sealed class TrackerBidirectionalSyncService
                 matches[cardId] = null;
         }
 
-        var links = new List<TrackerSyncChange>();
+        var linked = false;
         foreach (var (cardId, issue) in matches)
         {
             if (issue is null)
@@ -845,11 +840,11 @@ public sealed class TrackerBidirectionalSyncService
             }
 
             linkedIssueIds.Add(issue.ExternalId);
-            var issueRef = StageExportLink(cards[cardId], issue, kind, utcNow);
-            links.Add(Change(TrackerSyncChangeKind.Created, issueRef));
+            StageExportLink(cards[cardId], issue, kind, utcNow);
+            linked = true;
         }
 
-        return links;
+        return linked;
     }
 
     private ExternalIssueRef StageExportLink(Card card, TrackedIssue issue, TrackerKind kind, DateTime utcNow)
