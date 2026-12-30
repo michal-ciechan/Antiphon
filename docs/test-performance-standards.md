@@ -261,36 +261,24 @@ Its recording launcher starts no process. CP-15 checks the decreased raw skip
 counts with the existing checkout scan and shares CP-5's build. This marker
 repair changes no native assertion. The Linux receipt still owes Windows.
 
-CARD-2888 uses two private loopback broker fixtures and an in-process disk counter
-fixture. They start zero children on either platform. The CLI wire case starts
-one staged `dotnet` child on Linux or Windows (allow roughly 0.6 s for Windows
-startup). It reads one loopback response. The fixtures create the queue and
-counter inputs directly. Fake time drives the queue and expiry and the CLI
-fixture waits on process exit. There is no database, repository, fixture build,
-sleep or global lock in the new cases. The ordinary red runs measured 1.48 s for
-the two broker cases and 0.43 s for the CLI case. The replay on 4db2552b61
-measured 1.06 s and 0.30 s respectively. Only the CLI case needs the project’s
-process limiter. Its wire assertions cover the GET, escaped fields and blanks.
-The extra host-only minute distinguishes a missing join from a carried value.
-The exact class rows share verified native builds with their affected callers.
-History reads take one snapshot. The CLI groups each stream once before ordering.
-
-CARD-2888 round-one repairs add two isolated loopback cases with independent
-queue state, a direct contention case and a ring wrap. They start no child
-processes. A dedicated thread attempts one grant with the reader lock held.
-Only the red path waits out its two-second bound. The wrap reuses one middle
-event for the minimum writes needed to displace one record at production capacity.
-The table case adds one staged CLI child (about 0.6 s Windows startup allowance).
-CSV escaping now uses a device field. Both cases check the actual output and
-the wire request. Only these CLI cases need the existing process limiter among
-the new history cases. No database, fixture build, sleep, poll or Git scan was
-added. Admission publishes one slot per event. Expiry advances through expired
-slots once. The recycle fixtures reuse the existing session Compose renders and
-Docker seed. The real fixture starts the broker with the other Compose services
-and looks up its ID in place of a separate container launch. The device checks
-reuse the host script case. These native Linux fixtures keep their limiters.
-The repair red run took 282 s including four builds. Share native builds for the
-full caller rows and compare their expanded TRX membership with the manifest.
+CARD-2888. The broker and history cases start no children. They seed the
+queue directly and advance a fake clock. Each loopback host owns its queue,
+clock and history. The existing broker process check adds one GET. The log
+case needs one released lease, one long lease and one silent waiter. Ring
+wrap takes capacity plus one writes. No case builds a fixture or uses a DB.
+Each export starts one staged dotnet process. The invalid holder adds one
+warm CLI invocation (a shell and dotnet, roughly 1.2 s on Windows) and no
+command child on success. The existing paired wrappers still run pwsh, the
+CLI and one helper per holder. Exit and queue state signal completion.
+The red case used a 0.2 s unreachable grace and took 1.92 s on Linux. It
+asserts refusal count and child absence independently of elapsed time.
+The private fixtures share no lock. Only child cases need their project’s
+process limiter. Label mapping does no IO. The CLI groups each stream once.
+The Docker cases share a seed and render the broker in their Compose model.
+Compare TRX membership to each row and reuse one build per project per run.
+Historical Linux samples include 1.48 s for the original broker pair, 0.43 s
+for CSV and 282 s for the first repair red run. The second took 421 s with
+four builds, including 69 s of admission. No deadline changes.
 
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
