@@ -188,6 +188,8 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         var exportEnabled = IsSyncOutCreateEnabled(config);
+        if (exportEnabled && seen.CandidateListFailed)
+            listFailure ??= "Issue list failed.";
         if (listFailure is not null)
             skips.Add(exportEnabled ? $"{listFailure} GitHub issue creation skipped for this run." : listFailure);
 
@@ -764,8 +766,11 @@ public sealed class TrackerBidirectionalSyncService
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Create issue failed for card {CardId}", card.Id);
                 skips.Add($"{card.Identifier}: GitHub issue creation could not be confirmed.");
+                if (ex is OperationCanceledException)
+                    throw;
+
+                _logger.LogWarning(ex, "Create issue failed for card {CardId}", card.Id);
                 continue;
             }
 

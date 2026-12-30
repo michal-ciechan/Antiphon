@@ -45,7 +45,10 @@ public sealed class SeenIssues
 {
     public List<GoneIssue> Gone { get; } = [];
 
-    /// <summary>Why the candidate list could not establish which issues exist for this run.</summary>
+    /// <summary>Whether the candidate request failed, including a first-page failure.</summary>
+    public bool CandidateListFailed { get; set; }
+
+    /// <summary>Explanation from the tracker when a list stopped partway through.</summary>
     public string? IncompleteCandidateList { get; set; }
 
     /// <summary>The ids of the linked issues that were read one by one and are closed.</summary>

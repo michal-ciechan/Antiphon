@@ -642,7 +642,11 @@ public partial class TrackerBidirectionalSyncTests
                 Fault = call => call == "create" && ++attempts == 2 ? new TaskCanceledException("create timeout") : null,
             };
             await using (var db = Open())
-                (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single().Error.ShouldNotBeNull();
+            {
+                var failed = (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+                failed.Error.ShouldNotBeNull();
+                failed.Skips.ShouldHaveSingleItem().ShouldContain("creation could not be confirmed");
+            }
 
             fake.CreateIssueCalls.ShouldHaveSingleItem();
             await using var verify = Open();

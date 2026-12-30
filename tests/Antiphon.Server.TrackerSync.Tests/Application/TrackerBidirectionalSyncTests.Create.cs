@@ -37,14 +37,16 @@ public partial class TrackerBidirectionalSyncTests
     }
 
     [Test]
-    [Arguments(1, 0)]
-    [Arguments(1, 1)]
-    [Arguments(2, 0)]
-    public async Task An_incomplete_list_defers_a_fresh_export_until_the_next_run(int failedLists, int completeListsFirst)
+    [Arguments(1, 0, 2)]
+    [Arguments(1, 1, 2)]
+    [Arguments(2, 0, 2)]
+    [Arguments(1, 0, 1)]
+    public async Task An_incomplete_list_defers_a_fresh_export_until_the_next_run(
+        int failedLists, int completeListsFirst, int failedPage)
     {
         await using var world = await GoneWorld.CreateAsync();
         var cardId = await world.EnableExportAsync();
-        world.FailListPage = 2;
+        world.FailListPage = failedPage;
         world.FailListPageTimes = failedLists;
         world.CompleteListsBeforeFailure = completeListsFirst;
 
