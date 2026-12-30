@@ -1463,24 +1463,30 @@ minute. Minutes with a host sample and no slot event get their own row. Blank
 fields indicate unavailable readings. The receipt time for an abandoned waiter
 is when the broker detected silence. Its wait runs through its last poll.
 Release and reap rows include elapsed hold time. The requested row starts when
-the acquire enters the broker's queue. Further polls and retries of held leases add no rows.
+the acquire enters the broker's queue. The first refusal adds one `busy` or
+`memory_floor` row with the same request ID. Later polls and retries of held
+leases add no rows. A rejected invalid acquire has a single `invalid` row.
+History and both exports show only `build`, `test`, `checkpoint row`, `index`
+or `other`. The wrapper assigns a category when the caller omits the label.
 Use the request ID to follow the lifecycle across minutes. The CSV output stays
 on stdout and retention and overflow notices go to stderr.
 
 Host readings use one sample per minute. CPU busy and disk busy are deltas
 since the preceding sample. Memory is available MiB and load is the one-minute
 load average. Disk busy is the fraction of elapsed time with I/O on the Linux
-block device backing the configured `/work` mount. The broker reads mount
-identity and disk counters through procfs. The first delta and unreadable
+block device backing the work volume. Deployment passes its major and minor
+numbers from the host. Between removal and creation of a plain local volume,
+deployment uses the device of Docker's volumes directory. The broker reads
+`/proc/diskstats` without attaching to the volume. The first delta and unreadable
 counters remain blank. I/O from every workload on that device contributes.
 
 Collection starts when the shared broker runs the new image and Compose
 configuration. The broker holds up to seven days in memory, capped at 98,304
 slot events and 10,081 host samples. Old records age out on the minute tick.
-An event overflow evicts the oldest event and flags affected queries. At 3,500
-leases/day the estimate is about 2–4 MiB/day of records with ordinary labels,
-including 1,440 host readings. Labels in the history are capped at 160 characters,
-which keeps the retained records below roughly 45 MiB even at capacity. There
+An event overflow evicts the oldest event and flags affected queries. The API's
+`droppedEvents` and the CLI's stderr count those losses since broker startup.
+The broker publishes each event in a fixed-size ring. Readers and minute expiry
+share a lock that admission never takes. There
 are zero disk writes for this history. Recreating the broker discards its history.
 The CLI prints the broker start and earliest retained time. There is no backfill.
 

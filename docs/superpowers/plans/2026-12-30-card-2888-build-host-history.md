@@ -30,14 +30,16 @@ The continuation runs the full caller classes in CP-6 through CP-8. Check their 
 For the round-one repairs, first run CP-1 and CP-2 plus the affected methods in CP-4
 (`Command_arguments_never_become_the_default_slot_label` and `The_endpoint_and_the_request_name_the_host_and_the_holder`),
 CP-9 (`C1008_Recycle_exact_default_volumes`) and CP-15 (`C1008_Real_docker_comparison`).
-The full rows below include these witnesses after repair.
+The full rows below include these witnesses after repair. CP-17 and CP-18 cover
+the server test command and the E2E client page that also call the slot wrapper.
+The shared broker uses the host-reported device without mounting the runner's work volume.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | red and final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/BuildSlotHistoryTests/*` | V-1, R-1, V-3, R-3 | Green after fix | 3 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-2 | red and final | `tests/Antiphon.OperatorCli.Tests` | operator-history | `/*/*/BuildSlotHistoryCommandTests/*` | V-2, R-2 | Green after fix | 1 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-1 | red and final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/BuildSlotHistoryTests/*` | V-1, R-1, V-3, R-3 | Green after fix | 7 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-2 | red and final | `tests/Antiphon.OperatorCli.Tests` | operator-history | `/*/*/BuildSlotHistoryCommandTests/*` | V-2, R-2 | Green after fix | 2 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-3 | final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/(BuildSlotBrokerTests*)\|(BuildSlotEndpointTests*)\|(BuildSlotEndToEndTests*)\|(BuildSlotMaxHoldTests*)\|(BuildSlotMetricsTests*)\|(BuildSlotSettingsTests*)\|(C1514HostLoadAuthorityTests*)\|(HostStatsProbeParseTests*)\|(ProcessSpawnLimitTests*)/*` | Admission and adjacent authority | Green | 8 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-4 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(BuildSlotScriptTests*)\|(LinuxTestsRunTests*)\|(CliEntryTests*)\|(CliLauncherTests*)/*` | Real broker callers and CLI wrapper | Green | 2 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-5 | final | `tests/Antiphon.Tests` | main-history | `/*/*/(DockerStackContractTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(ProcessSpawnLimitTests*)/*` | Compose and policy guards | Green | 12 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
@@ -52,3 +54,5 @@ The full rows below include these witnesses after repair.
 | CP-14 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/(CheckpointSlotContractTests*)\|(CheckpointSlotExecutorTests*)/*` | Checkpoint broker transport and executor | Green | 2 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-15 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(RollingVolumeRecycleDockerTests*)\|(RetiredTempContainerDockerTests*)/*` | Main and temp recycle with the deployed broker profile | Green | 6 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-16 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | nightly-live-lane impact row | Green | 2 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-17 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/ServerTestsCommandTests/*` | Server test command slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-18 | final | `tests/Antiphon.E2E` | client-page | `/*/*/ClientPageTests/*` | Client page slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
