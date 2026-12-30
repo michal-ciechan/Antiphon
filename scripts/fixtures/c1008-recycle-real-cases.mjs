@@ -346,8 +346,8 @@ build_server2_images() {
   write_result ${options.partialUp?'false FixtureVerificationInterrupted 2':"true '' 0"}
 }
 `;
-  // CARD-1189 put an earlier trap inside c849_fixture. The main exit trap is the injection point.
-  const anchor="\ntrap 'ec=$?; if [ \"$WROTE\" != 1 ]";
+  // Only the top-level trap saves ec here. Preserve its body, including seed cleanup on newer scripts.
+  const anchor="\ntrap 'ec=$?;";
   const hits=transformed.split(anchor).length-1;
   if(hits!==1)throw Error('RecycleTrapAnchorMissing:'+hits);
   const script=f.root+'/'+name+'.sh'; fs.writeFileSync(script,transformed.replace(anchor,injected+'\n'+anchor));
