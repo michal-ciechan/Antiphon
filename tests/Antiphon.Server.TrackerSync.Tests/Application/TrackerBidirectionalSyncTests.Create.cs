@@ -114,6 +114,34 @@ public partial class TrackerBidirectionalSyncTests
         world.Issues.Keys.ShouldBe([1]);
     }
 
+    /// <summary>The claim outlives a refusal, an outage and a stop before the POST. It must not hold the card for ever.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_attempt_that_left_no_issue_is_tried_again_after_the_wait(bool longHistory)
+    {
+        await using var world = await GoneWorld.CreateAsync();
+        var cardId = await world.EnableExportAsync();
+        world.LongHistory = longHistory;
+        world.Write = () => GoneWorld.Status(System.Net.HttpStatusCode.UnprocessableEntity);
+        (await world.SyncAsync()).Skips.ShouldHaveSingleItem().ShouldContain("422");
+        world.Write = null;
+
+        var early = await world.SyncAsync();
+        early.Skips.ShouldHaveSingleItem().ShouldContain("creation is unconfirmed");
+        early.Creates.ShouldBe(0);
+        world.Issues.ShouldBeEmpty();
+
+        await world.SyncAsync();
+        await world.SyncAsync();
+        var late = await world.SyncAsync();
+
+        late.Error.ShouldBeNull();
+        late.Skips.ShouldBeEmpty();
+        (await world.LinkAsync(cardId)).ShouldBe("acme/app#1");
+        world.Issues.Keys.ShouldBe([1]);
+    }
+
     [Test]
     public async Task A_failed_attempt_save_sends_no_create_request()
     {
@@ -146,6 +174,8 @@ public partial class TrackerBidirectionalSyncTests
         private bool ExportEnabled { get; set; }
         private string _createdBody = "";
         public bool LoseCreateResponse { get; set; }
+        /// <summary>The list of all issues never ends, so the reader stops at its page limit.</summary>
+        public bool LongHistory { get; set; }
         public Func<Task>? OnCreate { get; set; }
 
         public async Task<Guid> EnableExportAsync()
