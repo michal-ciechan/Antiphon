@@ -518,6 +518,7 @@ public sealed class CompletionNoteRetentionTests
     {
         private long _start;
         private int _statements;
+        private (int Rows, int Checks) _before;
         private readonly List<NpgsqlCommand> _sample = [];
         private Task<int>? _write;
         public bool Measuring { get; set; }
@@ -539,16 +540,17 @@ public sealed class CompletionNoteRetentionTests
                 _sample.Add(((NpgsqlCommand)data.Command).Clone());
         }
 
-        public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
             TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
         {
             _start = Stopwatch.GetTimestamp();
             _statements = 0;
-            return ValueTask.FromResult(result);
+            // A pooled backend can still have unflushed counts from earlier transactions.
+            _before = await CountsAsync(result, cancellationToken);
+            return result;
         }
 
-        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        private static async Task<(int Rows, int Checks)> CountsAsync(DbTransaction transaction, CancellationToken ct)
         {
             // Count actual deletes including cascades. Each enabled row-level FK DELETE
             // trigger fires once per deleted row of its table, including the event rows.
@@ -560,15 +562,22 @@ public sealed class CompletionNoteRetentionTests
                 FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint
                 WHERE c.contype = 'f' AND t.tgenabled IN ('O','A') AND (t.tgtype & 9) = 9
                 """;
-            await using (var counts = await command.ExecuteReaderAsync(cancellationToken))
-            {
-                await counts.ReadAsync(cancellationToken);
-                Rows.Add(counts.GetInt32(0));
-                Checks.Add(counts.GetInt32(1));
-                Statements.Add(_statements);
-            }
+            await using var counts = await command.ExecuteReaderAsync(ct);
+            await counts.ReadAsync(ct);
+            return (counts.GetInt32(0), counts.GetInt32(1));
+        }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            var after = await CountsAsync(transaction, cancellationToken);
+            Rows.Add(after.Rows - _before.Rows);
+            Checks.Add(after.Checks - _before.Checks);
+            Statements.Add(_statements);
             if (writer is null || Rows.Count != 1) return result;
 
+            await using var command = transaction.Connection!.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
                 SELECT count(*)::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
                 AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
