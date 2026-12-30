@@ -2531,6 +2531,31 @@ No class moves. Read on ad0e42c871 on 2026-12-30: for each entry, the compiled f
 
 Card1151Pending, Card1156Pending and DatabaseCollection have no user at all. They stay for now, because the first two throw a skip and are counted by the skip ceilings.
 
+### Group 5b, first part — The last users of the gateway and the chat adapters
+
+5 classes with 20 methods and 28 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Cases | What it takes |
+|---|---:|---:|---|
+| Antiphon.Server.OutboundDelivery.Tests | 3 | 23 | AlertRoutingTests, AlertRoutingUnitTests and C2639DesktopDiskFloorTests: an alert goes through a real broker and the gateway to the fake Slack server |
+| Antiphon.Server.ReviewWeb.Tests | 2 | 5 | who is asked about a review gate, and how the Teams adapter shows it |
+
+**Why these five.** Antiphon.Tests no longer references Messaging.Gateway, Messaging.Slack, Messaging.Teams, NightlyWatchdog and Testcontainers.Redpanda, and it no longer builds the outbound probe. The cut had sent the three alert classes to Antiphon.Server.HostLoad.Tests. That project would have needed all of it.
+
+**The helper commit.** The scripted HTTP handler of C545World is RecordingHttpHandler in Antiphon.Tests.Support.Core, and the runner of WorkspaceDiskAlertIntakeTests is DiskAlertPollRunner in Antiphon.Tests.Support. C545World goes to Antiphon.Tests.Scripts, SharedRedpandaBroker and UnifiedOutboundTransport to OutboundDelivery. Each has one user project now.
+
+**The lane.** OutboundDelivery runs one test at a time. It took 11 minutes on the laptop on 2026-12-29, and the three classes add about half a minute. No limiter, key, marker or category changes.
+
+None of the five has a price.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AlertRoutingTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.AlertRoutingUnitTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Application.C2639DesktopDiskFloorTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
+| Antiphon.Tests.Review.ReviewGateAskIdentityTests | Antiphon.Tests | Antiphon.Server.ReviewWeb.Tests |
+| Antiphon.Tests.Review.ReviewGateAskRecipientTests | Antiphon.Tests | Antiphon.Server.ReviewWeb.Tests |
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
