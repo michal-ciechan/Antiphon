@@ -120,7 +120,7 @@ public sealed class LandGraphCommandTests
         var killed = new RecordingLauncher(_ => new NightlyLaunchResult { ExitCode = 1, TimedOut = true });
         LandGraphAuditRun.Run(new LandGraphAuditRunOptions { RepoRoot = timedOut.Root, Check = true, CaptureOutput = true, TimeoutMilliseconds = 900000 },
             timedOut.Host(launcher: killed), new FileSystem()).ShouldBe(new LandGraphAuditResult(1, true));
-        timedOut.Error.ToString().Trim().ShouldBe("audit refused: land graph audit tool exceeded 900 s");
+        timedOut.Error.ToString().Trim().ShouldBe("could not evaluate (time), graph not judged: land graph audit tool exceeded 900 s");
     }
 
     [Test]
