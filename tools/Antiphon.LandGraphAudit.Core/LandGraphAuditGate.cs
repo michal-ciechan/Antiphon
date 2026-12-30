@@ -60,16 +60,12 @@ public static class LandGraphAuditGate
     public static int Run(Options options, TextWriter stdout, TextWriter stderr) =>
         new Gate(options, stdout, stderr).Execute();
 
-    internal static string TimedOutOutput(string partial, int timeoutMs)
-    {
-        if (!HasTimeoutLine(partial))
-            partial = partial.TrimEnd() + "\n" + PhaseClock.TimeoutPrefix
-                + "evaluating Antiphon.sln exceeded " + WholeSeconds(timeoutMs) + " s";
-        return partial;
-    }
+    // The child can finish writing an approval between the wait expiring and the kill.
+    internal static string TimedOutOutput(string partial, int timeoutMs) =>
+        TimeoutLine(partial) ?? PhaseClock.TimeoutPrefix + "evaluating Antiphon.sln exceeded " + WholeSeconds(timeoutMs) + " s";
 
-    private static bool HasTimeoutLine(string text) =>
-        text.Split('\n').Any(line => line.StartsWith(PhaseClock.TimeoutPrefix, StringComparison.Ordinal));
+    private static string? TimeoutLine(string text) =>
+        text.Split('\n').FirstOrDefault(line => line.StartsWith(PhaseClock.TimeoutPrefix, StringComparison.Ordinal))?.TrimEnd('\r');
 
     private static string WholeSeconds(int milliseconds) =>
         ((int)Math.Round(milliseconds / 1000.0, MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture);
@@ -303,7 +299,7 @@ public static class LandGraphAuditGate
 
                 var evaluation = InvokeChild("dotnet", toolArguments, (int)timeoutMs, evaluationTimeout: true);
                 if (evaluation.Text.Length > 0) stdout.WriteLine(evaluation.Text.TrimEnd());
-                if (evaluation.Code == PhaseClock.Refusal && HasTimeoutLine(evaluation.Text)) return false;
+                if (evaluation.Code == PhaseClock.Refusal && TimeoutLine(evaluation.Text) is not null) return false;
                 if (evaluation.Code != 0)
                     throw new AuditRefusal("land graph evaluation refused (exit " + evaluation.Code.ToString(CultureInfo.InvariantCulture) + ")");
                 return true;
@@ -395,7 +391,6 @@ public static class LandGraphAuditGate
                 }
             }
         }
-
     }
 
     private readonly record struct ChildRun(int Code, string Text);

@@ -7,10 +7,16 @@ internal static class StartupHook
         if (!Environment.GetCommandLineArgs().Contains("--canary-record")) return;
         if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_HOLD_PASS2") == "1")
             Console.SetOut(new Pass2Writer(Console.Out));
-        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is { } gate)
+        if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is not { } gate) return;
+        if (OperatingSystem.IsWindows())
         {
             using var release = EventWaitHandle.OpenExisting(gate);
             release.WaitOne();
+        }
+        else
+        {
+            using var release = File.OpenRead(gate);
+            release.ReadByte();
         }
     }
 

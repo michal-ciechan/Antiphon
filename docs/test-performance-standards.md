@@ -233,10 +233,12 @@ The parent kills and joins the child, then uses the published record directly.
 No polling or second record is needed. The two-project refusal costs about
 2.4 s in Windows starts. These estimates exclude SDK discovery inside dotnet.
 
-The existing CLI timeout cases each use a real update (ten Git calls including
-the inventories, three dotnet invocations) and a check up to the held evaluator
-(seven Git calls, gate, SDK query and evaluator). The Linux shims answer the SDK
-query and hold the evaluator by a pipe or a sleep child. The Windows gate uses
+The existing CLI timeout cases each use an in-process gate for the real update
+(ten Git calls including the inventories, two dotnet invocations) and a check
+up to the held evaluator (seven Git calls, gate, SDK query and evaluator).
+The Linux shim answers the SDK query and holds the evaluator on a FIFO.
+The startup hook waits on that FIFO for direct Linux launches. Both paths
+avoid a sleep child. The Windows gate uses
 an event, with about 34 s for starts across both launches. Each refresh failure
 argument still seeds and changes its own history to prove pin restoration and
 unchanged HEAD. That costs 23 Git calls including five from the refresh and
@@ -248,7 +250,9 @@ in-process clock methods in the same partial class. Each has private state.
 The two independent evaluations and the worker link check retain their existing
 reads. No repair loops rescan the tree per entry. Only final CP-13 adds a project
 build for the custody helper impact. CP-3 includes the repair methods and the
-original clock and cleanup cases. CP-4 includes the refresh arguments. CP-11
+original clock and cleanup cases. The late-output regression passes two
+in-process phase transcripts to the gate with no fixture I/O or child starts.
+CP-4 includes the refresh arguments. CP-11
 shares the policy build. Review 29b42891 measured 7m24s for CP-6 against its
 provisional four minutes. The repair keeps all deadlines.
 
