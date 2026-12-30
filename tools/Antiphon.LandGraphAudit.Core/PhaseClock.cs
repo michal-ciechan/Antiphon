@@ -8,7 +8,7 @@ namespace Antiphon.LandGraphAudit;
 /// </summary>
 internal interface IPhaseClock
 {
-    /// <summary>Runs <paramref name="work"/>. Returns false when the budget elapses first.</summary>
+    /// <summary>Runs <paramref name="work"/>. Returns false if the timeout signal wins the wait.</summary>
     bool TryComplete(TimeSpan budget, Action work);
 
     /// <summary>This clock's own reading. A phase's elapsed time is the difference across its wait.</summary>
@@ -27,9 +27,15 @@ internal static class PhaseClock
     {
         var result = Refusal;
         var start = clock.Elapsed;
-        var completed = clock.TryComplete(budget, () => result = work());
-        var elapsed = Seconds(clock.Elapsed - start);
-        if (completed)
+        var duration = TimeSpan.Zero;
+        var completed = clock.TryComplete(budget, () =>
+        {
+            result = work();
+            // Timer delivery and the waiting thread can both be delayed. Timestamp the return here.
+            duration = clock.Elapsed - start;
+        });
+        var elapsed = Seconds(completed ? duration : clock.Elapsed - start);
+        if (completed && duration <= budget)
         {
             // CARD-2498: every finished phase records its duration against its budget, so a host's
             // measured pass time (the Windows floor is provisional until one is recorded) reaches the log.
