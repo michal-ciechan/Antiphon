@@ -65,10 +65,11 @@ public sealed partial class LandGraphEvaluationTests
             ["Two/Two.csproj"] = ProjectWithProbe("two"),
         });
 
-        var run = await repo.RunToolAsync();
+        var run = await repo.RunToolAsync("--project-timings");
 
         run.ExitCode.ShouldBe(1, run.Text);
         var probes = run.Lines.Select(line => line.Replace('\\', '/')).ToArray();
+        probes.Count(line => line.StartsWith("project-timing: pass=1 ", StringComparison.Ordinal)).ShouldBe(2, run.Text);
         probes.ShouldContain(line => line.StartsWith("refused: One/One.csproj file-probe ", StringComparison.Ordinal)
                                   && line.Contains("/docs/one.md", StringComparison.Ordinal), run.Text);
         probes.ShouldContain(line => line.StartsWith("refused: Two/Two.csproj file-probe ", StringComparison.Ordinal)
