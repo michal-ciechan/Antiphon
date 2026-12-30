@@ -159,6 +159,117 @@ public sealed class C2880MovedSpillTests
         File.Exists(w.FileOf(row)).ShouldBeFalse();
     }
 
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task C2886_Refunded_pointer_keeps_its_text_and_the_batch_gets_the_originals(bool remote, bool tail)
+    {
+        await using var w = await World.CreateAsync(remote ? "/runner/only/c2886" : null);
+        var pointer = await w.AddPointerAsync(tail ? 2 : 1, QueuedMessageOrigin.Delegation);
+        var other = await w.AddAsync(tail ? 1 : 2, QueuedMessageOrigin.Delegation, new string('y', 950), null);
+        var original = w.FileOf(pointer);
+        if (!remote)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+            await File.WriteAllTextAsync(original, Text);
+        }
+        var batch = tail ? ChannelPromptFormat.FormatBatch([other.Body], Text) : ChannelPromptFormat.FormatBatch([Text], other.Body);
+        // The attempt and bytes must already be durable at the first input boundary.
+        SessionQueuedMessage? owner = null;
+        w.H.Adapter.BeforeConditionalAdmission = async (_, _) => owner = await w.RowAsync(other);
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        var wire = w.H.Adapter.SubmittedBodies.ShouldHaveSingleItem();
+        wire.ShouldNotContain(pointer.RemoteSpillRelativePath!);
+        owner.ShouldNotBeNull();
+        owner.Status.ShouldBe(QueuedMessageStatus.Sent);
+        owner.Body.ShouldBe(wire);
+        owner.RemoteSpillBody.ShouldBe(batch);
+        wire.ShouldContain(owner.RemoteSpillRelativePath!);
+        if (!remote)
+        {
+            (await File.ReadAllTextAsync(original)).ShouldBe(Text);
+            (await File.ReadAllTextAsync(w.FileOf(other))).ShouldBe(batch);
+        }
+        else File.Exists(w.FileOf(other)).ShouldBeFalse();
+        (await w.RowAsync(pointer)).Body.ShouldBe(wire);
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+        w.H.Adapter.SubmittedBodies.Count.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2886_Self_reference_is_visible_and_never_submitted(bool sendNow)
+    {
+        await using var w = await World.CreateAsync();
+        var row = await w.AddPointerAsync(1, QueuedMessageOrigin.Delegation);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(w.H.ConnectionString));
+        var damaged = ChannelPromptFormat.FormatBatch([row.Body], "next report");
+        await db.SessionQueuedMessages.Where(m => m.Id == row.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.RemoteSpillBody, damaged));
+        if (sendNow)
+            await Should.ThrowAsync<ConflictException>(() => w.H.Queue.SendNowAsync(w.H.SessionId, row.Id, CancellationToken.None));
+        else await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        w.H.Adapter.SubmittedBodies.ShouldBeEmpty();
+        var waiting = await w.RowAsync(row);
+        (waiting.DeliveryAttempts, waiting.RemoteSpillBody).ShouldBe((0, damaged));
+        waiting.LastWithholdReason.ShouldNotBeNull().ShouldContain("itself");
+        waiting.LastWithholdReason.ShouldContain(row.Id.ToString("D"));
+        waiting.LastWithholdReason.ShouldContain(w.H.SessionId.ToString("D"));
+    }
+
+    private sealed class BlockWrite(string point) : LandDeliveryBoundary
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Left { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls { get; private set; }
+        public override async Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct)
+        {
+            if (boundary != point) return;
+            Calls++;
+            await Release.Task;
+            Left.TrySetResult();
+        }
+    }
+
+    [Test]
+    [Arguments(false, "inbox-before-write")]
+    [Arguments(false, "inbox-after-write")]
+    [Arguments(true, "inbox-before-write")]
+    [Arguments(true, "inbox-after-write")]
+    public async Task C2886_A_stalled_disk_releases_the_queue_and_keeps_the_source(bool pointer, string point)
+    {
+        var block = new BlockWrite(point);
+        await using var w = await World.CreateAsync(boundary: block);
+        var row = pointer ? await w.AddPointerAsync(1, QueuedMessageOrigin.Ui)
+            : await w.AddAsync(1, QueuedMessageOrigin.Ui, Text, null);
+        try
+        {
+            await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(8));
+            w.H.Adapter.SubmittedBodies.ShouldBeEmpty();
+            var waiting = await w.RowAsync(row);
+            (waiting.Status, waiting.Body, waiting.RemoteSpillBody, waiting.DeliveryAttempts)
+                .ShouldBe((QueuedMessageStatus.Pending, row.Body, row.RemoteSpillBody, 0));
+            waiting.LastWithholdReason.ShouldBe(ISessionMessageQueueStore.InboxFileUnwritable);
+            File.Exists(w.FileOf(row)).ShouldBe(point == "inbox-after-write");
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(w.H.ConnectionString));
+            var page = await new AttentionStore(db).ListParkedMessagesAsync(3, 0, 10, CancellationToken.None);
+            page.Rows.ShouldContain(r => r.Id == row.Id);
+            await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+            block.Calls.ShouldBe(1, "a slow disk does not collect a thread on each pass");
+        }
+        finally
+        {
+            block.Release.TrySetResult();
+            if (block.Calls > 0) await block.Left.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+        w.H.Adapter.SubmittedBodies.ShouldHaveSingleItem();
+        (await File.ReadAllTextAsync(w.FileOf(row))).ShouldBe(Text);
+    }
+
     private sealed class World(IsolatedTestSchema schema, BridgeQueueHarness h, string folder) : IAsyncDisposable
     {
         public BridgeQueueHarness H => h;
@@ -166,12 +277,16 @@ public sealed class C2880MovedSpillTests
         public string FileOf(SessionQueuedMessage row) => TypedBodySpill.InboxAbsolutePath(folder, row.Id.ToString("D"));
         private AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
-        public static async Task<World> CreateAsync(string? runnerCwd = null)
+        public static async Task<World> CreateAsync(string? runnerCwd = null, LandDeliveryBoundary? boundary = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
             {
-                AlwaysOn = false, ConnectionString = schema.ConnectionString, ConfigureServices = s => s.AddSingleton<RemoteSpillCourier>(),
+                AlwaysOn = false, ConnectionString = schema.ConnectionString, ConfigureServices = s =>
+                {
+                    s.AddSingleton<RemoteSpillCourier>();
+                    if (boundary is not null) s.AddSingleton(boundary);
+                },
             });
             var w = new World(schema, h, Directory.CreateDirectory(Path.Combine(h.TempRoot, "new-folder")).FullName);
             await using var db = w.Db();

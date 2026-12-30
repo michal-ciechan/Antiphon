@@ -230,6 +230,116 @@ public sealed class AgentTaskLandReceiptPointerTests
         (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).State.ShouldBe(LandNotificationState.Confirmed);
     }
 
+    [Test]
+    [Arguments("local")]
+    [Arguments("remote")]
+    [Arguments("legacy wrapped")]
+    [Arguments("legacy missing")]
+    [Arguments("legacy altered")]
+    [Arguments("legacy wrong digest")]
+    [Arguments("after input")]
+    public async Task C2884_One_spilled_prompt_proves_each_failure_note(string arm)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            AlwaysOn = false, ConnectionString = schema.ConnectionString, ConfigureServices = s => s.AddSingleton<RemoteSpillCourier>(),
+        });
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        session.Cwd = h.TempRoot;
+        if (arm == "remote")
+            (session.RunnerId, session.RunnerStoreId, session.RunnerCwd) = ("c2884-runner", Guid.NewGuid(), "/runner/only/c2884");
+        var first = await SeedDeliveryFailureAsync(db, h.SessionId);
+        var last = await SeedDeliveryFailureAsync(db, h.SessionId);
+        (await db.AgentTasks.SingleAsync(t => t.Id == last.TaskId)).RootTaskId = first.TaskId;
+        foreach (var note in new[] { first, last })
+        {
+            note.Body += new string(note == first ? 'a' : 'b', 540);
+            note.ContentDigest = DelegationNoteDigest.Compute(note.Body);
+        }
+        await db.SaveChangesAsync();
+        await ReconcileAsync(schema.ConnectionString, h, first.Id);
+        await ReconcileAsync(schema.ConnectionString, h, last.Id);
+        await h.MarkIdleAsync();
+        await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
+
+        db.ChangeTracker.Clear();
+        var rows = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId).OrderBy(m => m.Sequence).ToListAsync();
+        rows.Count.ShouldBe(2);
+        var wire = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
+        wire.ShouldContain(TypedBodySpill.PointerHeadline);
+        rows.ShouldAllBe(r => r.Body == wire && r.DeliveryAttempts == 1 && r.RemoteSpillBody == null);
+        var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.UserPrompt);
+        var path = TypedBodySpill.InboxAbsolutePath(h.TempRoot, rows[0].Id.ToString("D"));
+        if (arm != "remote") (await File.ReadAllTextAsync(path)).ShouldBe(ChannelPromptFormat.FormatBatch([first.Body], last.Body));
+        if (arm == "after input")
+        {
+            // A hard stop after the prompt arrived but before the queue saved its verdict.
+            rows[0].RemoteSpillBody = await File.ReadAllTextAsync(path);
+            foreach (var row in rows) row.DeliveryVerdict = null;
+        }
+        if (arm.StartsWith("legacy"))
+        {
+            var notes = await db.AgentTaskLandNotifications.OrderBy(n => n.CreatedAt).ToListAsync();
+            foreach (var note in notes)
+            {
+                note.CreatedAt = DateTime.UtcNow.AddDays(-30);
+                note.LastErrorCode = note.Id == first.Id ? Mismatch : "queue_payload_changed_unconfirmed";
+            }
+            if (arm == "legacy wrapped") prompt.Text = $"<pasted_content id=\"12ab\">\n{wire}\n</pasted_content id=\"12ab\">";
+            if (arm == "legacy missing") db.TranscriptEntries.Remove(prompt);
+            if (arm == "legacy altered") await File.WriteAllTextAsync(path, ChannelPromptFormat.FormatBatch([last.Body], first.Body));
+            if (arm == "legacy wrong digest") rows[1].ContentDigest = "wrong";
+        }
+        await db.SaveChangesAsync();
+
+        var valid = arm is not ("legacy missing" or "legacy altered" or "legacy wrong digest");
+        foreach (var id in new[] { last.Id, first.Id })
+        {
+            await ReconcileAsync(schema.ConnectionString, h, id);
+            var after = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id);
+            (after.State, after.LastErrorCode, after.ConfirmingPromptSequence).ShouldBe(valid
+                ? (LandNotificationState.Confirmed, null, prompt.Sequence)
+                : (LandNotificationState.LegacyUnverified, Expired, null));
+        }
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        h.Adapter.SubmittedBodies.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2887_Short_note_has_a_sequence_floor_after_Fresh()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = connection, PreserveDatabaseOnDispose = true,
+        });
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        var note = await SeedAsync(db, h.SessionId, detail: "short land outcome");
+        await ReconcileAsync(connection, h, note.Id);
+        await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.StandingAgentId, h.AgentId));
+        SystemPromptLaunchWorld.Factory(h).ConfigureNext.Enqueue(adapter => adapter.OnSubmitted = async body =>
+        {
+            var id = adapter.StartedSessionId!.Value;
+            await BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow, connectionString: connection);
+            await BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.TurnEnd, stopReason: "end_turn", connectionString: connection);
+        });
+        var successor = Guid.Parse((await SystemPromptLaunchWorld.StartAsync(h, fresh: true)).PersistentSessionId!);
+        successor.ShouldNotBe(h.SessionId);
+        await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
+        await ReconcileAsync(connection, h, note.Id);
+        await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        (row.AgentSessionId, row.Body, row.DeliveryAttempts).ShouldBe((successor, note.Body, 1));
+        row.LastDeliveryBaselineSequence.ShouldBe(0L);
+        var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == successor && t.Kind == TranscriptKinds.UserPrompt);
+        var after = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
+        (after.State, after.ParentSessionId, after.ConfirmingPromptSequence).ShouldBe((LandNotificationState.Confirmed, h.SessionId, prompt.Sequence));
+    }
+
     private static async Task ReconcileAsync(string connection, BridgeQueueHarness h, Guid id)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
