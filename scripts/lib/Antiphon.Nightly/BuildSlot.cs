@@ -47,6 +47,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using BuildSlotLabels = Antiphon.SessionRunner.Contracts.BuildSlotLabels;
 
 namespace Antiphon.Nightly
 {
@@ -676,7 +677,7 @@ namespace Antiphon.Nightly
         /// Waits in FIFO order for a slot, printing BUILD SLOT lines. The holder is options.HolderPid (else this process) with
         /// its start time; the request names the label and ANTIPHON_SESSION_ID / ANTIPHON_TASK_ID. A 200 grant (or unlimited)
         /// answers at once; a 409 busy or memory-floor answer waits (the broker's retry hint, 250 ms to 60 s) until the wait
-        /// ends (Timeout); anything else (no answer, an old runner's 404) runs unleased once it has lasted the grace, which
+        /// ends (Timeout); HTTP 400 is a final usage error; anything else (no answer, an old runner's 404) runs unleased once it has lasted the grace, which
         /// starts at the first failed answer, even past the wait's deadline. A renew-mode grant (renewEverySeconds) is renewed
         /// by a background thread until Exit.
         /// </summary>
@@ -691,6 +692,7 @@ namespace Antiphon.Nightly
             var holder = options.HolderPid ?? host.Processes.CurrentPid;
             var body = RequestBody(holder, host.Processes.StartTimeUtc(holder), label, Blank(host.Variables("ANTIPHON_SESSION_ID")), Blank(host.Variables("ANTIPHON_TASK_ID")));
 
+            var category = BuildSlotLabels.Category(label);
             var started = host.Clock.GetTimestamp();
             double Elapsed() => host.Clock.GetElapsedTime(started).TotalSeconds;
             // The grace is for a broker that is restarting. With no address configured off Windows the endpoint is only a
@@ -703,6 +705,8 @@ namespace Antiphon.Nightly
             while (true)
             {
                 var answer = Send(host, "POST", endpoint, body, out var refused);
+                if (answer.Status == 400)
+                    throw new NightlyUsageException("broker rejected the " + category + " slot request (HTTP 400)");
                 if (refusals >= 0) refusals = refused ? refusals + 1 : -1;
                 var json = Parse(answer.Body);
                 var type = Text(json, "type");
@@ -719,7 +723,7 @@ namespace Antiphon.Nightly
                     }
                     var leaseId = Text(json, "leaseId");
                     if (options.ConfirmPhaseCleanup && (!Guid.TryParse(leaseId, out var id) || id == Guid.Empty))
-                        throw new BuildSlotCleanupException("build slot grant has no valid lease ID for " + label);
+                        throw new BuildSlotCleanupException("build slot grant has no valid lease ID for " + category);
                     host.Out.WriteLine("BUILD SLOT granted lease=" + leaseId + " waited=" + Number(Whole(elapsed)) + "s maxcpucount=" + Number(cpu));
                     var every = Int(json, "renewEverySeconds");
                     return new BuildSlotLease
@@ -748,9 +752,9 @@ namespace Antiphon.Nightly
                     {
                         var minutes = Number((int)Math.Floor(elapsed / 60));
                         host.Out.WriteLine(type == "build_slot_busy"
-                            ? "BUILD SLOT waiting label=" + label + " position=" + Number(position) + " occupied=" + Number(Int(json, "occupied")) + "/" + Number(Int(json, "budget"))
+                            ? "BUILD SLOT waiting label=" + category + " position=" + Number(position) + " occupied=" + Number(Int(json, "occupied")) + "/" + Number(Int(json, "budget"))
                                 + " elapsed=" + minutes + "m"
-                            : "BUILD SLOT waiting label=" + label + " reason=memory_floor available=" + Long(json, "availableMb").ToString(CultureInfo.InvariantCulture)
+                            : "BUILD SLOT waiting label=" + category + " reason=memory_floor available=" + Long(json, "availableMb").ToString(CultureInfo.InvariantCulture)
                                 + "MB floor=" + Long(json, "floorMb").ToString(CultureInfo.InvariantCulture) + "MB position=" + Number(position) + " elapsed=" + minutes + "m");
                         lastState = type;
                         lastPrinted = elapsed;
@@ -763,7 +767,7 @@ namespace Antiphon.Nightly
                     // The broker may already have recorded a grant. Stop even on cancellation:
                     // this holder's next POST could retrieve that lease ahead of queued waiters.
                     if (options.ConfirmPhaseCleanup)
-                        throw new BuildSlotCleanupException("build slot grant could not be confirmed for " + label + " (" + last + ")");
+                        throw new BuildSlotCleanupException("build slot grant could not be confirmed for " + category + " (" + last + ")");
                     if (unreachableSince < 0) unreachableSince = elapsed;
                     if (retryOverride > 0) sleepMs = retryOverride;
                     else if (refusals == 1) sleepMs = 1000;
@@ -1016,9 +1020,9 @@ namespace Antiphon.Nightly
                     var released = BuildSlotBroker.TryExit(lease, host, cleanup);
                     var scratchFinished = scratch.Wait(BuildSlotBroker.RemainingCleanup(cleanup));
                     if (!released)
-                        throw new BuildSlotCleanupException("build slot release could not be confirmed for " + label);
+                        throw new BuildSlotCleanupException("build slot release could not be confirmed for " + BuildSlotLabels.Category(label));
                     if (!scratchFinished)
-                        throw new BuildSlotCleanupException("build slot scratch cleanup timed out for " + label);
+                        throw new BuildSlotCleanupException("build slot scratch cleanup timed out for " + BuildSlotLabels.Category(label));
                 }
                 else
                 {

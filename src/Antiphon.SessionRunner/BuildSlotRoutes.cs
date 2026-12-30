@@ -24,7 +24,7 @@ public static class BuildSlotRoutes
         services.TryAddSingleton<IHostMemoryProbe, SystemHostMemoryProbe>();
         services.TryAddSingleton<BuildSlotBroker>();
         services.AddHostedService<BuildSlotSweepService>();
-        if (configuration.GetValue<bool>(BuildSlotSettings.SectionName + ":HistoryEnabled"))
+        if (configuration.GetValue<bool>("SessionRunner:BuildSlotsOnly"))
         {
             services.AddSingleton<BuildSlotHistory>();
             services.AddHostedService<BuildSlotHostHistorySampler>();

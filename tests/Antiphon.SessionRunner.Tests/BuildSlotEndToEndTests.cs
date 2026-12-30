@@ -121,7 +121,6 @@ public sealed class BuildSlotEndToEndTests
         await using var host = await BuildSlotTestHost.StartAsync(new()
         {
             ["SessionRunner:BuildSlotsOnly"] = "true",
-            ["SessionRunner:BuildSlots:HistoryEnabled"] = "true",
         });
         using var dir = new TempDir();
         var marks = Path.Combine(dir.Path, "marks.txt");

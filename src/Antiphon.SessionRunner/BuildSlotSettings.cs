@@ -13,14 +13,6 @@ public sealed class BuildSlotSettings
 
     public bool Enabled { get; set; } = true;
 
-    public bool HistoryEnabled { get; set; }
-
-    /// <summary>Optional Linux mount point for disk busy time. Other host readings are independent.</summary>
-    public string? HistoryDiskMount { get; set; }
-
-    /// <summary>Host major:minor for a shared broker that cannot mount the runner volume.</summary>
-    public string? HistoryDiskDevice { get; set; }
-
     /// <summary>Concurrent build/test driver leases on this host.</summary>
     public int MaxConcurrent { get; set; } = 2;
 
