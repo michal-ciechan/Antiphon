@@ -139,8 +139,11 @@ public class AgentTaskReplyOverlayTests
     [Test]
     public async Task Released_seat_window_open_question_enqueues_different_text()
     {
+        // Same shared-database tick as the identical-text enqueue: it also inserts the seeded answer.
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         foreach (var status in new[] { AgentTaskStatus.Working, AgentTaskStatus.Dispatched })
-            await AssertOpenQuestionEnqueuesAsync(status, "retained released-seat answer", "Proceed as planned (Recommended)");
+            await AssertOpenQuestionEnqueuesAsync(
+                status, "retained released-seat answer", "Proceed as planned (Recommended)", schema.ConnectionString);
     }
 
     [Test]
