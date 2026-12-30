@@ -95,6 +95,7 @@ public sealed partial class LandGraphEvaluationTests
             finished.Task.IsCompleted.ShouldBeFalse();
             time.Advance(TimeSpan.FromSeconds(11));
             (await result.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(2);
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
             output.ToString().Trim().ShouldBe("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 1 exceeded 10 s (elapsed 11.0 s)");
         }
         finally

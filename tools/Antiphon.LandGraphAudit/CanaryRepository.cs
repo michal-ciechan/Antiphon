@@ -79,7 +79,7 @@ internal sealed class CanaryRepository : IDisposable
                     PrepareParent(entry.Destination);
                 Parallel.ForEach(ordinary, new ParallelOptions
                 {
-                    MaxDegreeOfParallelism = OperatingSystem.IsWindows() ? Math.Min(4, Environment.ProcessorCount) : 1
+                    MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
                 }, entry =>
                 {
                     if (Cancelled) throw new IOException("canary copy cancelled");

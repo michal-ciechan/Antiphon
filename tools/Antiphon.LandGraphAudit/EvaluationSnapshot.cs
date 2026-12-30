@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Build.Evaluation;
 
 namespace Antiphon.LandGraphAudit;
@@ -5,12 +6,12 @@ namespace Antiphon.LandGraphAudit;
 /// <summary>D-6(b): compare evaluated properties, every item type and duplicate imports.</summary>
 internal sealed class EvaluationSnapshot(string repo, string sourceRepo)
 {
-    private readonly SortedDictionary<string, string[]> _projects = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string[]> _projects = new(StringComparer.Ordinal);
     private readonly (string Full, string WithoutRoot)[] _roots = new[] { repo, sourceRepo }.Distinct()
         .OrderByDescending(path => path.Length).Select(path => (path, path[Path.GetPathRoot(path)!.Length..])).ToArray();
 
     // The unnormalised FullPath behind each item row, so a comparison can ask what the file is.
-    private readonly Dictionary<string, string> _itemPaths = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _itemPaths = new(StringComparer.Ordinal);
 
     private string Normalize(string value)
     {
@@ -40,7 +41,8 @@ internal sealed class EvaluationSnapshot(string repo, string sourceRepo)
             .Concat(itemRows)
             .Concat(project.ImportsIncludingDuplicates.Select(i => "import\0" + Normalize(i.ImportedProject.FullPath)))
             .Order(StringComparer.Ordinal).ToArray();
-        _projects.Add(key, rows);
+        if (!_projects.TryAdd(key, rows))
+            throw new InvalidOperationException("duplicate normalized project evaluation: " + project.FullPath);
     }
 
     /// <param name="ignoredFile">
@@ -53,9 +55,11 @@ internal sealed class EvaluationSnapshot(string repo, string sourceRepo)
     /// </param>
     public string? Difference(EvaluationSnapshot other, Func<string, bool> ignoredFile)
     {
-        if (!_projects.Keys.SequenceEqual(other._projects.Keys)) return "evaluated project/global-property closure changed";
-        foreach (var (project, all) in _projects)
+        var keys = _projects.Keys.Order(StringComparer.Ordinal);
+        if (!keys.SequenceEqual(other._projects.Keys.Order(StringComparer.Ordinal))) return "evaluated project/global-property closure changed";
+        foreach (var project in keys)
         {
+            var all = _projects[project];
             var theirs = other._projects[project];
             if (all.SequenceEqual(theirs)) continue;
             var present = theirs.ToHashSet(StringComparer.Ordinal);

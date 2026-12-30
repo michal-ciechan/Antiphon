@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
@@ -18,7 +19,7 @@ internal sealed class BuildInputPolicy
     private readonly HashSet<string> _tracked;
     private readonly HashSet<string> _realTrackedNames;
     private readonly Func<string, string> _realPath;
-    private readonly HashSet<(string Owner, string Text, string Path, string Sdk)> _seenImports = [];
+    private readonly ConcurrentDictionary<(string Owner, string Text, string Path, string Sdk), byte> _seenImports = new();
 
     public BuildInputPolicy(string repo, string sdkDirectory, string[] trackedFiles, Func<string, string> realPath)
     {
@@ -50,7 +51,7 @@ internal sealed class BuildInputPolicy
             var path = import.ImportedProject.FullPath;
             var owner = import.ImportingElement.ContainingProject.FullPath;
             // Identical resolved imports have the same trust decision in this pass.
-            if (!_seenImports.Add((owner, text, path, import.ImportingElement.Sdk))) continue;
+            if (!_seenImports.TryAdd((owner, text, path, import.ImportingElement.Sdk), 0)) continue;
             // The installed SDK itself uses ImportAfter/* for its extension targets. That
             // exception requires BOTH ends inside the resolved SDK, never a repository target.
             var wildcard = text.IndexOfAny(['*', '?']) >= 0
