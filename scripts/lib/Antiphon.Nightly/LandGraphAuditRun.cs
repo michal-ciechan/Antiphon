@@ -148,6 +148,8 @@ namespace Antiphon.Nightly
     /// <summary>The land-graph-audit and land-graph-precheck commands.</summary>
     public static class LandGraphAuditRun
     {
+        internal const string TimeoutPrefix = "could not evaluate (time), graph not judged: ";
+
         /// <summary>The records the source check lets differ from HEAD (the generated ones), and the pins a land refresh stages.</summary>
         public const string ManifestRelative = "server/Application/Services/LandVerificationBuildGraph.manifest.txt";
 
@@ -216,7 +218,7 @@ namespace Antiphon.Nightly
             if (ran == null) return new LandGraphAuditResult(Refused, false);
             if (ran.TimedOut)
             {
-                host.Error.WriteLine("audit refused: land graph audit tool exceeded " + (options.TimeoutMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) + " s");
+                host.Error.WriteLine(TimeoutPrefix + "land graph audit tool exceeded " + (options.TimeoutMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) + " s");
                 return new LandGraphAuditResult(Refused, true);
             }
             if (ran.ExitCode != 0)

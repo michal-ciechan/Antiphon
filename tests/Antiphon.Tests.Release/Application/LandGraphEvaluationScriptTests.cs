@@ -373,8 +373,8 @@ public sealed partial class LandGraphEvaluationTests
 
         var slow = await RunCheckWithFakeDotnetAsync(repo.Root, sdk, sleepSeconds: 30, budgetSeconds: 1);
         slow.ExitCode.ShouldBe(1, slow.Text);
-        slow.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive);
-        slow.Text.ShouldContain("land graph evaluation refused (exit 2)", Case.Sensitive);
+        slow.Lines.Count(line => line == "could not evaluate (time), graph not judged: evaluating Antiphon.sln exceeded 1 s").ShouldBe(1, slow.Text);
+        slow.Text.ShouldNotContain("audit refused:", Case.Sensitive);
         slow.Text.ShouldNotContain("approved", Case.Sensitive);
     }
 
@@ -388,10 +388,14 @@ public sealed partial class LandGraphEvaluationTests
             ["App/Program.cs"] = original,
             ["App/App.csproj"] = SdkProject(""),
         });
+        var source = repo.Full("App/Program.cs");
+        File.SetAttributes(source, File.GetAttributes(source) | FileAttributes.ReadOnly);
         var run = await repo.RunToolAsync();
         run.ExitCode.ShouldBe(0, run.Text);
         run.Text.ShouldContain("approved", Case.Sensitive);
         (await File.ReadAllTextAsync(repo.Full("App/Program.cs"))).ShouldBe(original);
+        File.GetAttributes(source).HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
+        run.Text.ShouldNotContain("canary delete failed");
         repo.AssertUntouched();
         AbsentCanary(run.Text);
     }
@@ -475,8 +479,8 @@ public sealed partial class LandGraphEvaluationTests
             var sdk = (await File.ReadAllLinesAsync(Path.Combine(moved, EvaluationFile)))[1];
             var check = await RunCheckHeldUntilSignalAsync(moved, sdk, budgetSeconds: 1);
             check.ExitCode.ShouldBe(1, check.Text);
-            check.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln exceeded 1 s", Case.Sensitive, check.Text);
-            check.Text.ShouldContain("audit refused", Case.Sensitive);
+            check.Lines.Count(line => line == "could not evaluate (time), graph not judged: evaluating Antiphon.sln exceeded 1 s").ShouldBe(1, check.Text);
+            check.Text.ShouldNotContain("audit refused:", Case.Sensitive);
             check.Text.ShouldNotContain("approved", Case.Sensitive);
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before);
         }

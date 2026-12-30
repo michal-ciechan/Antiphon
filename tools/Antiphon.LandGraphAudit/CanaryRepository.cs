@@ -6,6 +6,7 @@ namespace Antiphon.LandGraphAudit;
 internal sealed class CanaryRepository : IDisposable
 {
     private const string Canary = "antiphon-c1483-canary";
+    private const string AddedDocumentation = "docs/c1483-canary/canary.md";
     internal const string DirectoryPrefix = "antiphon-landgraph-canary-";
 
     // Preserve ancestor configuration discovery (.editorconfig/.globalconfig, SDK searches).
@@ -56,20 +57,33 @@ internal sealed class CanaryRepository : IDisposable
             copy._copied = OperatingSystem.IsWindows() ? new HashSet<string>(files, StringComparer.OrdinalIgnoreCase) : files;
             var rewriteOrdinarySource = CopyRaceRewrite(repo);
 
+            var rootPrefix = copy.Root + Path.DirectorySeparatorChar;
+            var prepared = new HashSet<string>(StringComparer.Ordinal);
+            void PrepareParent(string destination)
+            {
+                var parent = Path.GetDirectoryName(destination)!;
+                if (!prepared.Add(parent)) return;
+                var real = SolutionAudit.RealPath(parent);
+                if (real != copy.Root && !real.StartsWith(rootPrefix, StringComparison.Ordinal))
+                    throw new IOException("canary destination escapes through a link: " + destination);
+                Directory.CreateDirectory(parent);
+            }
+
             var ordinary = new List<(string Source, string Destination, bool Skippable)>();
             void CopyOrdinary()
             {
-                // Join each batch before creating a link. No worker can introduce a link
-                // into another worker's destination ancestry, and every write still walks it.
+                // This batch only creates new leaves. Prepare each parent once before workers
+                // write, and join the workers before adding another link. Existing directories
+                // cannot be replaced by our link creations. Outside writes are unsupported.
+                foreach (var entry in ordinary)
+                    PrepareParent(entry.Destination);
                 Parallel.ForEach(ordinary, new ParallelOptions
                 {
                     MaxDegreeOfParallelism = OperatingSystem.IsWindows() ? Math.Min(4, Environment.ProcessorCount) : 1
                 }, entry =>
                 {
                     if (Cancelled) throw new IOException("canary copy cancelled");
-                    copy.CheckDestination(entry.Destination);
-                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Destination)!);
-                    if (entry.Skippable) { File.WriteAllText(entry.Destination, Canary); return; }
+                    if (entry.Skippable) { WriteCanary(entry.Destination); return; }
                     rewriteOrdinarySource?.Invoke(entry.Source);
                     if ((File.GetAttributes(entry.Source) & FileAttributes.ReparsePoint) != 0
                         && new FileInfo(entry.Source).LinkTarget is not null)
@@ -85,7 +99,7 @@ internal sealed class CanaryRepository : IDisposable
                 if (relative.Equals("README.md", StringComparison.OrdinalIgnoreCase)) continue;
                 var source = Path.Combine(repo, relative);
                 var destination = Path.GetFullPath(Path.Combine(copy.Root, relative));
-                if (!destination.StartsWith(copy.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                if (!destination.StartsWith(rootPrefix, StringComparison.Ordinal))
                     throw new IOException("canary path outside repository: " + relative);
                 var skippable = relative.Replace('\\', '/').StartsWith("docs/", StringComparison.OrdinalIgnoreCase)
                                 && relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
@@ -93,18 +107,19 @@ internal sealed class CanaryRepository : IDisposable
                     ? new FileInfo(source).LinkTarget : null;
                 if (target is null) { ordinary.Add((source, destination, skippable)); continue; }
                 CopyOrdinary();
-                copy.CheckDestination(destination);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                PrepareParent(destination);
                 if (Path.IsPathRooted(target) && (target == repo || target.StartsWith(repo + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
                     target = copy.Root + target[repo.Length..];
                 if (Directory.Exists(source)) Directory.CreateSymbolicLink(destination, target);
                 else File.CreateSymbolicLink(destination, target);
             }
             CopyOrdinary();
-            var added = Path.Combine(copy.Root, "docs", "c1483-canary", "canary.md");
-            copy.CheckDestination(added);
-            Directory.CreateDirectory(Path.GetDirectoryName(added)!);
-            File.WriteAllText(added, Canary);
+            if (!copy._copied.Contains(AddedDocumentation))
+            {
+                var added = Path.Combine(copy.Root, AddedDocumentation);
+                PrepareParent(added);
+                WriteCanary(added);
+            }
             return copy;
         }
         catch { copy.Dispose(); throw; }
@@ -196,11 +211,10 @@ internal sealed class CanaryRepository : IDisposable
         Console.Out.Flush();
     }
 
-    private void CheckDestination(string path)
+    private static void WriteCanary(string path)
     {
-        var real = SolutionAudit.RealPath(path);
-        if (!real.StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new IOException("canary destination escapes through a link: " + path);
+        using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew));
+        writer.Write(Canary);
     }
 
     public void Dispose()
@@ -214,7 +228,7 @@ internal sealed class CanaryRepository : IDisposable
         if (!IsCanaryDirectoryName(Path.GetFileName(root))) return;
         try
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            if (Directory.Exists(root)) LandGraphCanaryRemoval.DeleteOwnedDirectory(root);
         }
         catch (Exception ex)
         {

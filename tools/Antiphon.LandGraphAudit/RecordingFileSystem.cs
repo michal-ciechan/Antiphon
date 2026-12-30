@@ -11,9 +11,17 @@ internal sealed class RecordingFileSystem(string repo) : MSBuildFileSystemBase
 {
     private readonly string _realRepo = SolutionAudit.RealPath(repo);
     private readonly ConcurrentDictionary<string, string> _realPaths = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string?> _linkTargets = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _refusals = new(StringComparer.Ordinal);
     public string? Owner { get; set; }
     public IEnumerable<string> Refusals => _refusals.Keys;
+
+    // Share component reads between the recorder and policy checks within this filesystem view.
+    // Both dictionaries die with the pass, so absence in the source never stands in for the copy.
+    public string ResolvePath(string path) =>
+        _realPaths.GetOrAdd(path, p => SolutionAudit.RealPath(p, LinkTarget));
+
+    private string? LinkTarget(string path) => _linkTargets.GetOrAdd(path, SolutionAudit.ReadLinkTarget);
 
     private void Record(string path, string operation, bool directory = false, bool globTraversal = false)
     {
@@ -21,7 +29,7 @@ internal sealed class RecordingFileSystem(string repo) : MSBuildFileSystemBase
         if (owner is null || string.IsNullOrEmpty(path)) return;
         if (Path.DirectorySeparatorChar == '/') path = path.Replace('\\', '/');
         var full = Path.GetFullPath(path);
-        var real = _realPaths.GetOrAdd(path, SolutionAudit.RealPath);
+        var real = ResolvePath(path);
         if (!Sensitive(repo, full, directory) && !Sensitive(_realRepo, real, directory)) return;
         // D-4 already examines every actual MSBuild glob, ignoring excludes and today's
         // matches. Its JSON-only allowance must not become a refusal merely because the

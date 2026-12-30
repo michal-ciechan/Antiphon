@@ -17,6 +17,8 @@ internal interface IPhaseClock
 
 internal static class PhaseClock
 {
+    internal const string TimeoutPrefix = "could not evaluate (time), graph not judged: ";
+
     /// <summary>Starting result. Replaced only when the phase work returns.</summary>
     public const int Refusal = 2;
 
@@ -36,6 +38,9 @@ internal static class PhaseClock
             return result;
         }
 
+        output.WriteLine(FormattableString.Invariant(
+            $"{TimeoutPrefix}evaluating {solution} {phase} exceeded {budget.TotalSeconds:0} s (elapsed {elapsed} s)"));
+        output.Flush();
         try
         {
             onTimeout?.Invoke();
@@ -45,8 +50,6 @@ internal static class PhaseClock
             Console.Error.WriteLine($"canary delete failed: {ex.GetType().Name}: {ex.Message}");
         }
 
-        output.WriteLine($"evaluation-failed: evaluating {solution} {phase} exceeded {budget.TotalSeconds:0} s (elapsed {elapsed} s)");
-        output.Flush();
         return Refusal;
     }
 

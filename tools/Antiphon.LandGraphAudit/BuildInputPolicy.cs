@@ -17,21 +17,23 @@ internal sealed class BuildInputPolicy
     private readonly string _packages;
     private readonly HashSet<string> _tracked;
     private readonly HashSet<string> _realTrackedNames;
+    private readonly Func<string, string> _realPath;
+    private readonly HashSet<(string Owner, string Text, string Path, string Sdk)> _seenImports = [];
 
-    public BuildInputPolicy(string repo, string sdkDirectory, string[]? trackedFiles = null)
+    public BuildInputPolicy(string repo, string sdkDirectory, string[] trackedFiles, Func<string, string> realPath)
     {
         _repo = repo;
-        _realRepo = SolutionAudit.RealPath(repo);
-        _sdk = SolutionAudit.RealPath(sdkDirectory);
+        _realPath = realPath;
+        _realRepo = _realPath(repo);
+        _sdk = _realPath(sdkDirectory);
         var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
-        _packages = SolutionAudit.RealPath(string.IsNullOrWhiteSpace(packages)
+        _packages = _realPath(string.IsNullOrWhiteSpace(packages)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages")
             : Path.GetFullPath(packages, repo));
-        var paths = trackedFiles ?? TrackedFiles(repo);
-        _tracked = paths.Select(p => Path.GetFullPath(Path.Combine(repo, p))).ToHashSet(PathComparer);
+        _tracked = trackedFiles.Select(p => Path.GetFullPath(Path.Combine(repo, p))).ToHashSet(PathComparer);
         // Keep the tracked names, not their resolved link targets: a tracked alias must not make
         // an untracked target trusted. Account for the repository root itself being a link.
-        _realTrackedNames = paths.Select(p => Path.GetFullPath(Path.Combine(_realRepo, p))).ToHashSet(PathComparer);
+        _realTrackedNames = trackedFiles.Select(p => Path.GetFullPath(Path.Combine(_realRepo, p))).ToHashSet(PathComparer);
     }
 
     public IEnumerable<string> TrackedProjects => _tracked.Where(p =>
@@ -42,16 +44,17 @@ internal sealed class BuildInputPolicy
         if (!TrustedDefinition(project.FullPath, allowDocs: true))
             refusals.Add($"refused: {Display(project.FullPath)} project outside trusted definition set");
 
-        foreach (var import in project.Imports.Concat(project.ImportsIncludingDuplicates))
+        foreach (var import in project.ImportsIncludingDuplicates)
         {
             var text = import.ImportingElement.Project;
             var path = import.ImportedProject.FullPath;
             var owner = import.ImportingElement.ContainingProject.FullPath;
+            // Identical resolved imports have the same trust decision in this pass.
+            if (!_seenImports.Add((owner, text, path, import.ImportingElement.Sdk))) continue;
             // The installed SDK itself uses ImportAfter/* for its extension targets. That
             // exception requires BOTH ends inside the resolved SDK, never a repository target.
-            var sdkExtension = Within(_sdk, SolutionAudit.RealPath(owner))
-                               && Within(_sdk, SolutionAudit.RealPath(path));
-            var wildcard = text.IndexOfAny(['*', '?']) >= 0 && !sdkExtension;
+            var wildcard = text.IndexOfAny(['*', '?']) >= 0
+                           && !(Within(_sdk, _realPath(owner)) && Within(_sdk, _realPath(path)));
             if (wildcard || (!TrustedDefinition(path) && !SdkWorkloadManifest(import)))
             {
                 refusals.Add($"refused: {Display(owner)} import {text} => {Display(path)} ({(wildcard ? "wildcard" : "outside trusted definition set")})");
@@ -81,7 +84,7 @@ internal sealed class BuildInputPolicy
                     var glob = MSBuildGlob.Parse(project.DirectoryPath, part);
                     if (!glob.IsLegal) throw new InvalidOperationException($"{Display(root.FullPath)}: invalid removal glob");
                     var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(glob.FixedDirectoryPart));
-                    if (ReachesDocs(_repo, directory, glob) || ReachesDocs(_realRepo, SolutionAudit.RealPath(directory), glob))
+                    if (ReachesDocs(_repo, directory, glob) || ReachesDocs(_realRepo, _realPath(directory), glob))
                         refusals.Add($"refused: {Display(root.FullPath)} {item.ItemType} item-remove {part}");
                 }
             }
@@ -102,7 +105,7 @@ internal sealed class BuildInputPolicy
                     throw new InvalidOperationException($"{project.FullPath}: invalid glob {result.ItemElement.Include}");
                 var fixedDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(glob.FixedDirectoryPart));
                 if (!ReachesDocs(_repo, fixedDirectory, glob)
-                    && !ReachesDocs(_realRepo, SolutionAudit.RealPath(fixedDirectory), glob)) continue;
+                    && !ReachesDocs(_realRepo, _realPath(fixedDirectory), glob)) continue;
                 refusals.Add($"refused: {Display(result.ItemElement.ContainingProject.FullPath)} glob {result.ItemElement.Include} ({glob.FixedDirectoryPart}{glob.WildcardDirectoryPart}{glob.FilenamePart})");
             }
         }
@@ -120,9 +123,9 @@ internal sealed class BuildInputPolicy
         // Workload manifests ship next to sdk/, not beneath sdk/<version>/. Admit only
         // the SDK's known workload-locator import and its manifest file in that installation.
         var owner = Path.Combine(_sdk, "Sdks", "Microsoft.NET.Sdk", "targets", "Microsoft.NET.Sdk.ImportWorkloads.targets");
-        var manifests = SolutionAudit.RealPath(Path.Combine(_sdk, "..", "..", "sdk-manifests"));
-        var target = SolutionAudit.RealPath(import.ImportedProject.FullPath);
-        return PathComparer.Equals(SolutionAudit.RealPath(import.ImportingElement.ContainingProject.FullPath), owner)
+        var manifests = _realPath(Path.Combine(_sdk, "..", "..", "sdk-manifests"));
+        var target = _realPath(import.ImportedProject.FullPath);
+        return PathComparer.Equals(_realPath(import.ImportingElement.ContainingProject.FullPath), owner)
                && import.ImportingElement.Sdk == "Microsoft.NET.SDK.WorkloadManifestTargetsLocator"
                && import.ImportingElement.Project == "WorkloadManifest.targets"
                && Path.GetFileName(target) == "WorkloadManifest.targets"
@@ -132,7 +135,7 @@ internal sealed class BuildInputPolicy
     private bool TrustedDefinition(string path, bool allowDocs = false)
     {
         path = Path.GetFullPath(path);
-        var real = SolutionAudit.RealPath(path);
+        var real = _realPath(path);
         // Even a tracked .props under docs is disallowed as an import (D-7).
         if (!allowDocs && (Within(Path.Combine(_repo, "docs"), path) || Within(Path.Combine(_realRepo, "docs"), real)))
             return false;

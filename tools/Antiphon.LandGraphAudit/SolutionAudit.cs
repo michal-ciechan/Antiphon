@@ -17,7 +17,7 @@ internal static class SolutionAudit
     private const string SolutionConfiguration = "Debug";
     private const string SolutionPlatform = "Any CPU";
 
-    public static int Run(string repo, string solution, string sdkDirectory, TextWriter output)
+    public static int Run(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings)
     {
         // Each pass has its own budget. The old single wait covered both passes and the copy.
         var passBudget = EvaluationBudget.PassTimeout;
@@ -43,8 +43,7 @@ internal static class SolutionAudit
         }
 
         var tracked = BuildInputPolicy.TrackedFiles(repo);
-        var timings = Environment.GetEnvironmentVariable("ANTIPHON_LAND_GRAPH_PROJECT_TIMINGS") == "1"
-            ? output : null;
+        var timings = projectTimings ? output : null;
         output.WriteLine($"timing: {solution} scan elapsed {scanClock.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s (no phase budget)");
         output.Flush();
         try
@@ -129,15 +128,20 @@ internal static class SolutionAudit
         // ArtifactsPath points at a directory that is never created: evaluation then finds no
         // restore output (D-12) and nothing under the repository's obj/ is read or written.
         var errors = new ErrorLogger();
+        // The child process owns MSBuild's XML cache for this audit. Same-path SDK definitions
+        // can reuse parsed XML. Relocated definitions have new absolute paths, and every
+        // evaluation uses the new pass's filesystem context and global properties.
         using var collection = new ProjectCollection(
-            new Dictionary<string, string>(), [errors], ToolsetDefinitionLocations.Default);
+            globalProperties: null, loggers: [errors], remoteLoggers: null,
+            ToolsetDefinitionLocations.Default, maxNodeCount: 1, onlyLogCriticalEvents: false,
+            loadProjectsReadOnly: true, useAsynchronousLogging: false, reuseProjectRootElementCache: true,
+            enableTargetOutputLogging: false);
         var fileSystem = new RecordingFileSystem(repo);
         var context = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, fileSystem);
         var refusals = new SortedSet<string>(StringComparer.Ordinal);
         var evaluated = 0;
-        var realRepo = RealPath(repo);
-        var realDirectories = new Dictionary<string, string>(StringComparer.Ordinal);
-        var inputs = new BuildInputPolicy(repo, sdkDirectory, tracked);
+        var realRepo = fileSystem.ResolvePath(repo);
+        var inputs = new BuildInputPolicy(repo, sdkDirectory, tracked, fileSystem.ResolvePath);
         var evaluatedProjects = new HashSet<string>(BuildInputPolicy.PathComparer);
         var evaluations = new HashSet<string>(StringComparer.Ordinal);
         var memberConfiguration = new Dictionary<string, (string? Configuration, string? Platform)>(BuildInputPolicy.PathComparer);
@@ -213,11 +217,12 @@ internal static class SolutionAudit
                 errors.ThrowIfAny(projectPath);
                 inputs.Check(project, refusals);
                 var checkedInputs = Stopwatch.GetTimestamp();
-                snapshot.Add(project, globals);
-                foreach (var item in project.AllEvaluatedItems)
+                var items = project.AllEvaluatedItems.Select(item => (Item: item, Path: item.GetMetadataValue("FullPath"))).ToArray();
+                snapshot.Add(project, globals, items);
+                foreach (var (item, itemPath) in items)
                 {
-                    var fullPath = SkippablePath(repo, realRepo, item.GetMetadataValue("FullPath"),
-                        Path.Combine(project.DirectoryPath, item.EvaluatedInclude), Real);
+                    var fullPath = SkippablePath(repo, realRepo, itemPath,
+                        Path.Combine(project.DirectoryPath, item.EvaluatedInclude), fileSystem.ResolvePath);
                     if (fullPath is null) continue;
                     var definedIn = item.Xml?.ContainingProject?.FullPath ?? project.FullPath;
                     refusals.Add($"refused: {Display(repo, definedIn)} {item.ItemType} {fullPath}");
@@ -277,16 +282,6 @@ internal static class SolutionAudit
             {
                 if (project is not null) collection.UnloadProject(project);
             }
-        }
-
-        // The real path of a file through the cached real path of its directory: items share few directories.
-        string Real(string path)
-        {
-            var parent = Path.GetDirectoryName(path);
-            if (parent is null) return RealPath(path);
-            if (!realDirectories.TryGetValue(parent, out var realParent))
-                realDirectories[parent] = realParent = RealPath(parent);
-            return Walk(realParent, [Path.GetFileName(path)]);
         }
 
         if (evaluated == 0)
@@ -427,14 +422,30 @@ internal static class SolutionAudit
     /// Missing components are kept as written; one that cannot be read throws. Windows folds <c>..</c> lexically before the file system
     /// sees it, so there this only over-approximates (another candidate, never fewer refusals).
     /// </summary>
-    internal static string RealPath(string path)
+    internal static string RealPath(string path) => RealPath(path, ReadLinkTarget);
+
+    internal static string RealPath(string path, Func<string, string?> linkTarget)
     {
         var combined = Path.Combine(Environment.CurrentDirectory, path);
         var root = Path.GetPathRoot(combined)!;
-        return Walk(Path.GetFullPath(root), Components(combined[root.Length..]));
+        return Walk(Path.GetFullPath(root), Components(combined[root.Length..]), linkTarget);
     }
 
-    private static string Walk(string current, IEnumerable<string> components)
+    internal static string? ReadLinkTarget(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0
+                ? new FileInfo(path).LinkTarget
+                : null;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static string Walk(string current, IEnumerable<string> components, Func<string, string?> linkTarget)
     {
         var pending = new List<string>(components);
         var links = 0;
@@ -449,22 +460,7 @@ internal static class SolutionAudit
             }
 
             var next = Path.Combine(current, component);
-            FileAttributes attributes;
-            try
-            {
-                attributes = File.GetAttributes(next);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                current = next;
-                continue;
-            }
-
-            // Ordinary components need no link-target handle. Keep the attribute read on
-            // every walk so access failures still refuse and no directory state is cached.
-            var target = (attributes & FileAttributes.ReparsePoint) != 0
-                ? new FileInfo(next).LinkTarget
-                : null;
+            var target = linkTarget(next);
             if (target is null)
             {
                 current = next;

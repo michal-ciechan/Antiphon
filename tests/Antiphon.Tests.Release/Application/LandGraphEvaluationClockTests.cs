@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Antiphon.LandGraphAudit;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -32,7 +33,7 @@ public sealed partial class LandGraphEvaluationTests
     {
         var observed = RunTimedPhases(pass1: TimeSpan.FromSeconds(11), copy: TimeSpan.FromSeconds(1), pass2: TimeSpan.FromSeconds(1));
         observed.Code.ShouldBe(2);
-        observed.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 10 s", Case.Sensitive);
+        observed.Text.ShouldContain("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 1 exceeded 10 s", Case.Sensitive);
         observed.Text.ShouldNotContain("approved", Case.Sensitive);
         observed.Text.ShouldNotContain("pass 2", Case.Sensitive);
         observed.Timeouts.ShouldBe(1);
@@ -72,21 +73,35 @@ public sealed partial class LandGraphEvaluationTests
 
     // CARD-2498: on the production clock the stated elapsed time is the wait itself, not a constant or the budget text.
     [Test]
-    public void WallClockTimeoutStatesTheMeasuredWait()
+    public async Task WallClockTimeoutStatesTheMeasuredWait()
     {
+        var time = new FakeTimeProvider();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new StringWriter();
-        var code = PhaseClock.Bound(new WallClock(), TimeSpan.FromMilliseconds(400), "Antiphon.sln", "pass 1",
+        var clock = new WallClock(() => release.TrySetResult(), time);
+        var result = Task.Run(() => PhaseClock.Bound(clock, TimeSpan.FromSeconds(10), "Antiphon.sln", "pass 1",
             () =>
             {
-                Thread.Sleep(3000);
+                entered.SetResult();
+                release.Task.GetAwaiter().GetResult();
+                finished.SetResult();
                 return 0;
-            }, output);
-        code.ShouldBe(PhaseClock.Refusal);
-        var match = Regex.Match(output.ToString(), @"pass 1 exceeded 0 s \(elapsed (\d+\.\d) s\)");
-        match.Success.ShouldBeTrue(output.ToString());
-        var elapsed = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        elapsed.ShouldBeGreaterThanOrEqualTo(0.4, output.ToString());
-        elapsed.ShouldBeLessThan(3.0, output.ToString());
+            }, output));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            finished.Task.IsCompleted.ShouldBeFalse();
+            time.Advance(TimeSpan.FromSeconds(11));
+            (await result.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(2);
+            output.ToString().Trim().ShouldBe("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 1 exceeded 10 s (elapsed 11.0 s)");
+        }
+        finally
+        {
+            release.TrySetResult();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
     }
 
     [Test]
@@ -94,7 +109,7 @@ public sealed partial class LandGraphEvaluationTests
     {
         var observed = RunTimedPhases(pass1: TimeSpan.FromSeconds(1), copy: TimeSpan.FromSeconds(1), pass2: TimeSpan.FromSeconds(11));
         observed.Code.ShouldBe(2);
-        observed.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln pass 2 exceeded 10 s", Case.Sensitive);
+        observed.Text.ShouldContain("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 2 exceeded 10 s", Case.Sensitive);
         observed.Text.ShouldNotContain("approved", Case.Sensitive);
         observed.Timeouts.ShouldBe(1);
         observed.Pass2Ran.ShouldBeTrue();
@@ -106,7 +121,7 @@ public sealed partial class LandGraphEvaluationTests
         var copyBudget = EvaluationBudget.CopyTimeout;
         var observed = RunTimedPhases(TimeSpan.FromSeconds(1), copyBudget + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), copyBudget);
         observed.Code.ShouldBe(2);
-        observed.Text.ShouldContain($"evaluation-failed: evaluating Antiphon.sln copy exceeded {copyBudget.TotalSeconds:0} s", Case.Sensitive);
+        observed.Text.ShouldContain($"could not evaluate (time), graph not judged: evaluating Antiphon.sln copy exceeded {copyBudget.TotalSeconds:0} s", Case.Sensitive);
         observed.Text.ShouldNotContain("approved", Case.Sensitive);
         observed.Timeouts.ShouldBe(1);
         observed.Pass2Ran.ShouldBeFalse();
@@ -256,27 +271,6 @@ public sealed partial class LandGraphEvaluationTests
         var approved = PhaseClock.Bound(new WallClock(), TimeSpan.FromSeconds(2), "Antiphon.sln", "pass 1", () => 0, output);
         approved.ShouldBe(0);
         ApprovedLines(output).ShouldBe(0);
-
-        var release = new ManualResetEventSlim(false);
-        var expired = 0;
-        var stalled = new WallClock(() =>
-        {
-            expired++;
-            release.Set();
-        });
-        stalled.TryComplete(TimeSpan.FromMilliseconds(50), () => release.Wait(TimeSpan.FromSeconds(5))).ShouldBeFalse();
-        expired.ShouldBe(1);
-
-        var refused = new StringWriter();
-        var code = PhaseClock.Bound(new WallClock(), TimeSpan.FromMilliseconds(50), "Antiphon.sln", "pass 1",
-            () =>
-            {
-                Thread.Sleep(2000);
-                return 0;
-            }, refused);
-        code.ShouldBe(PhaseClock.Refusal);
-        refused.ToString().ShouldContain("evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 0 s", Case.Sensitive);
-        refused.ToString().ShouldNotContain("approved", Case.Sensitive);
     }
 
     private static int ApprovedLines(StringWriter output) =>

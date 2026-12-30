@@ -320,15 +320,17 @@ public sealed class LandGraphLandRefreshTests
     }
 
     [Test]
+    [Arguments("evaluation-failed: an evaluator error", true)]
+    [Arguments("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 1 exceeded 120 s (elapsed 120.0 s)", false)]
     [Timeout(60_000)]
-    public void failed_update_prints_the_inner_audit_reason()
+    public void failed_update_prints_the_inner_audit_reason(string reason, bool refusesGraph)
     {
         using var fixture = new Fixture();
         var pins = PinLine("App/App.csproj", "Build", new string('A', 64));
         fixture.Seed(pins, ("App/App.csproj", Project("net9.0")));
         fixture.Write("App/App.csproj", Project("net10.0"));
         fixture.Commit("batch");
-        var reason = "evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 120 s (elapsed 119.1 s)";
+        var batch = fixture.Head();
         var inner = new StringBuilder();
         inner.Append("early-marker-not-a-reason\n");
         for (var i = 0; i < 20; i++) inner.Append("not-built: App/App.csproj\n");
@@ -338,11 +340,14 @@ public sealed class LandGraphLandRefreshTests
             PinLine("App/App.csproj", "Build", new string('B', 64)), updateCode: 1, updateText: inner.ToString());
 
         result.Code.ShouldBe(1, result.Text);
-        result.Text.ShouldContain("action=refuse reason=update-failed");
+        if (refusesGraph) result.Text.ShouldContain("action=refuse reason=update-failed");
+        else result.Text.Trim().ShouldBe(reason);
         result.Text.ShouldContain(reason);
         result.Text.ShouldNotContain("early-marker-not-a-reason");
         result.Text.ShouldNotContain("Bearer");
         result.Text.ShouldNotContain("super-secret-token");
+        fixture.Head().ShouldBe(batch);
+        File.ReadAllText(Path.Combine(fixture.Repo, PinsFile)).ShouldBe(pins);
         AssertNoQuestion(result.Text);
     }
 
