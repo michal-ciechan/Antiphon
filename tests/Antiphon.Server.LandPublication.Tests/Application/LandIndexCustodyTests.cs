@@ -76,14 +76,11 @@ public sealed class LandIndexCustodyTests
             }
             var leases = new RepositoryMutationLease(fixture.Git);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            if (interruptJoin)
+            if (!interruptJoin)
             {
-                await using var next = await leases.TryAcquireAsync(repo, budget.Token);
-                next.ShouldNotBeNull();
-                Alive(child).ShouldBeFalse("a new writer acquired the repository with the old index driver running");
+                Alive(child).ShouldBeFalse($"restart left the index driver running (gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length})");
+                Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
             }
-            Alive(child).ShouldBeFalse($"restart left the index driver running (gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length})");
-            Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
@@ -99,6 +96,11 @@ public sealed class LandIndexCustodyTests
             }
             await using var acquired = await leases.TryAcquireAsync(repo, budget.Token);
             acquired.ShouldNotBeNull();
+            if (interruptJoin)
+            {
+                Alive(child).ShouldBeFalse("a new writer acquired the repository with the old index driver running");
+                Alive(leaf).ShouldBeFalse("a new writer acquired the repository with the old driver's child running");
+            }
         }
         finally
         {
