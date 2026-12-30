@@ -364,7 +364,8 @@ public sealed class AntiphonCliLauncherTests
             "<Project DefaultTargets=\"Build\"><Target Name=\"Restore\" /><Target Name=\"Build\"><Exec Command=\"echo $TMPDIR $$ &gt;'" + record + ".new' &amp;&amp; mv '" + record + ".new' '" + record + "'"
             + (signal.Length > 0 ? " &amp;&amp; exec sleep 50" : "") + "\" /><Error Text=\"recorded\" /></Target></Project>");
 
-        using var process = StartExec(fixture.PathOf("cli", Path.GetFileName(StagedCli)), ["regenerate-derived-impact-index", "--repo", fixture.Root], null);
+        using var process = StartExec(fixture.PathOf("cli", Path.GetFileName(StagedCli)),
+            ["regenerate-derived-impact-index", "--repo", fixture.Root], null, resetInterrupt: signal == "-INT");
         var finished = Finish(process);
         if (signal.Length > 0)
         {
@@ -386,9 +387,16 @@ public sealed class AntiphonCliLauncherTests
 
     private static Task<LauncherRun> Exec(string dll, string[] arguments, string? check) => Finish(StartExec(dll, arguments, check));
 
-    private static Process StartExec(string dll, string[] arguments, string? check)
+    private static Process StartExec(string dll, string[] arguments, string? check, bool resetInterrupt = false)
     {
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        // A detached Linux host can ignore SIGINT. Give the interrupted CLI the normal foreground disposition.
+        if (resetInterrupt)
+        {
+            start.FileName = "env";
+            start.ArgumentList.Add("--default-signal=INT");
+            start.ArgumentList.Add("dotnet");
+        }
         foreach (var argument in new[] { "exec", dll }.Concat(arguments)) start.ArgumentList.Add(argument);
         if (check == null) start.Environment.Remove("ANTIPHON_CLI_CHECK");
         else start.Environment["ANTIPHON_CLI_CHECK"] = check;
