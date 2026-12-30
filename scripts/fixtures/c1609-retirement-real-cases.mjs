@@ -315,7 +315,7 @@ function shell(f, body, suffix='run', milliseconds=60000) {
     fs.writeFileSync(retirement+'.provenance.json',JSON.stringify({source:scope.source,original:hash(original),mutated:hash(mutated),method:'Replacement_and_concurrent_reference_block_delete'}));
   }
   let src=fs.readFileSync(repo+'/scripts/c590-remote.sh','utf8');
-  const marker="\ntrap 'ec=$?; if [ \"$WROTE\" != 1 ]";
+  const marker="\ntrap 'ec=$?;";
   assert.equal(src.split(marker).length,2,'unique real entrypoint injection');
   const lifecycle=['preview','apply','crash','resume'].includes(suffix);
   const begin=lifecycle
