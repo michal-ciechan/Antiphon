@@ -36,8 +36,6 @@ public static class BuildSlotRoutes
     {
         app.MapPost("/build-slots", (BuildSlotRequest? request, BuildSlotBroker broker) =>
         {
-            if (request is null)
-                return Problem(StatusCodes.Status400BadRequest, BuildSlotProblemTypes.Invalid, "request body required");
             broker.TryAcquire(request, out var outcome);
             return outcome switch
             {
