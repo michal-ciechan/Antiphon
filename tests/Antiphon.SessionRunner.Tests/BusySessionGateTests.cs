@@ -184,6 +184,45 @@ public class BusySessionGateTests
         world.Recovery.Kills.ShouldBeEmpty();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2791_A_saved_receipt_survives_a_broken_host_pipe(bool hostGone)
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
+        world.Recovery.Gone = hostGone;
+        byte[]? saved = null;
+        world.Session!.CustodySealProbeForTests = (_, _) =>
+        {
+            saved = world.SaveExitedReceipt();
+            throw new IOException("Host pipe closed before the reply");
+        };
+
+        var status = await world.Runtime.ReadCustodyAsync(world.Binding, seal: true, CancellationToken.None);
+
+        status.State.ShouldBe(VerificationCustodyState.Exited, status.Reason);
+        status.Receipt.ShouldBe(saved.ShouldNotBeNull());
+        world.Store.ReadReceipt(world.Binding, world.Host, accepted: true).ShouldBe(saved);
+        world.Recovery.Kills.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2791_Recovery_counts_a_receipt_published_just_before_the_host_exits()
+    {
+        await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open(adopt: false);
+        world.Runtime.CustodyForTests.Seal(world.Binding);
+        byte[]? saved = null;
+        // The host finishes after the runner looked for a receipt but before it observes the exit.
+        world.Recovery.BeforeHostCheck = () => saved = world.SaveExitedReceipt();
+
+        var status = await world.Runtime.RecoverDeadCustodyAsync(world.Binding, CancellationToken.None);
+
+        status.State.ShouldBe(VerificationCustodyState.Exited, status.Reason);
+        status.Receipt.ShouldBe(saved.ShouldNotBeNull());
+        world.Store.ReadReceipt(world.Binding, world.Host, accepted: true).ShouldBe(saved);
+        world.Recovery.Kills.ShouldBeEmpty();
+    }
+
     /// <summary>It ends what is left of the execution with a helper process, which can take long.</summary>
     [Test]
     public async Task C2791_A_release_of_a_dead_host_holds_up_no_other_session()

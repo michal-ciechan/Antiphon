@@ -230,12 +230,17 @@ public sealed class RunnerCustodyReleaseTests
     internal sealed class RecordingRecovery : ILinuxCustodyRecovery
     {
         public List<Guid> Kills { get; } = [];
+        public Action? BeforeHostCheck { get; set; }
         public Action? BeforeKill { get; set; }
         public PtyTerminationObservation Result { get; set; } = new(true, 0);
         public bool Gone { get; set; } = true;
         public Guid NamespaceId { get; set; }
         public IReadOnlyList<int> Pids { get; set; } = [];
-        public bool HostGone(int pid, DateTime startUtc) => Gone;
+        public bool HostGone(int pid, DateTime startUtc)
+        {
+            BeforeHostCheck?.Invoke();
+            return Gone;
+        }
         public Guid ReadNamespace() => NamespaceId;
         public PtyTerminationObservation Kill(Guid containerId, PtyStopCallback? stopSignal)
         {
