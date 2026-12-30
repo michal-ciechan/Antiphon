@@ -547,7 +547,8 @@ All tests are cross-platform: paths through `Path.Combine`, git through `Landing
   R1 budget revision approved by the caller on 2026-09-25: allow four worktree listings and nineteen
   remote calls. The extra one listing and three remote calls account for cleanup's own listings,
   inspections and observations, which D-14 deliberately preserves; those safeguards remain unchanged.
-- **V-19** `AgentTaskLandIndexLockTests.C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing`
+- **V-19** `AgentTaskLandIndexLockControlledTests.C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing` and
+  `AgentTaskLandIndexLockTests.C688_AdmissionProbesRebaseWorktreeWithoutListing`
   (real git): a stale `index.lock` in the land worktree holds admission with `git_index_lock_stale`; one
   in the main checkout (on `master`) holds; the trace has no `worktree list` before the hold; removing the
   file resumes on the next sweep.
@@ -602,7 +603,7 @@ floor, not a census.
 | CP-3 | S1-S7 | CP-1 | landing-fake-protocol | `/*/*/(LandingProtocolGuardTests*)\|(LandingProtocolHarnessTests*)\|(LandingProtocolGuardUnitTests*)/*` | V-9, V-10, V-11, R-1 | Combined with CP-3-landprotocol, all listed, 0 failed | 41 | 9 |
 | CP-3-landprotocol | S1-S7 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0688-landprotocol-cp-3/` | landing-fake-protocol-landprotocol | `/*/*/(AgentTaskLandSourceFreshnessTests*)\|(AgentTaskLandSourceFreshnessRealGitTests*)\|(AgentTaskLandSourcePersistenceTests*)\|(AgentTaskLandFailureDiagnosticTests*)/*` | V-9, V-10, V-11, R-1 | Run all selected cases. Apply the combined expectation in CP-3. One alias case was deleted on 2026-12-30; C488_StaleApprovalRefusesDetachedFix covers it. | 119 | 9 |
 | CP-4 | S1-S7 | CP-1 | landing-real-protocol-a | `/*/*/(AgentTaskLandPublicationTests*)\|(AgentTaskLandRefusedRetryTests*)\|(AgentTaskLandRecoveryTests*)/*` | V-4, V-5, V-6, V-7, V-8, V-12, V-13, V-15, V-16, V-18, V-19, R-1 | Combined with CP-4-landprotocol, all listed, 0 failed | 52 | 14 |
-| CP-4-landprotocol | S1-S7 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0688-landprotocol-cp-3/` | landing-real-protocol-a-landprotocol | `/*/*/(AgentTaskLandPreparationIdentityTests*)\|(AgentTaskLandIndexLockTests*)/*` | V-4, V-5, V-6, V-7, V-8, V-12, V-13, V-15, V-16, V-18, V-19, R-1 | Run all selected cases. Apply the combined expectation in CP-4. | 35 | 14 |
+| CP-4-landprotocol | S1-S7 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0688-landprotocol-cp-3/` | landing-real-protocol-a-landprotocol | `/*/*/(AgentTaskLandPreparationIdentityTests*)\|(AgentTaskLandIndexLockTests*)\|(AgentTaskLandIndexLockControlledTests*)/*` | V-4, V-5, V-6, V-7, V-8, V-12, V-13, V-15, V-16, V-18, V-19, R-1 | Run all selected cases. Apply the combined expectation in CP-4. | 35 | 14 |
 | CP-5 | S1-S7 | CP-1 | landing-real-protocol-b | `/*/*/(InterimVerificationLandGitTests*)\|(LandSourceIdentityTests*)\|(LandingSourceFreshnessTests*)\|(WorktreeRemovalAuthorityTests*)\|(AgentTaskLandStageOutcomeTests*)/*` | V-17, R-1 | all listed, 0 failed | 42 | 10 |
 | CP-6 | S1-S7 | CP-1 | landing-cleanup-slow | `/*/*/(AgentTaskLandCleanupSafetyTests*)\|(WorktreeLandingCleanupRetryTests*)\|(AgentTaskLandRemovalMatrixTests*)\|(AgentTaskLandCheckpointMatrixTests*)/*` | R-1 (cleanup contract, D-6) | Combined with CP-6-landprotocol, all listed, 0 failed | 36 | 10 |
 | CP-6-landprotocol | S1-S7 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0688-landprotocol-cp-3/` | landing-cleanup-slow-landprotocol | `/*/*/(AgentTaskLandBoundaryTests*)\|(AgentTaskLandIdentityMatrixTests*)/*` | R-1 (cleanup contract, D-6) | Run all selected cases. Apply the combined expectation in CP-6. | 51 | 10 |

@@ -311,7 +311,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         ct.ThrowIfCancellationRequested();
         var gitDir = IsSource(checkout) ? SourceGitDirectory : LandAt(checkout) is { } tree ? tree.Admin : GitDirectory;
         var path = Path.Combine(gitDir, "index.lock");
-        var observed = GitIndexLock.Observe(path, DateTime.UtcNow, GitIndexLock.CensusGitProcesses());
+        // No git process of the host has anything to do with this model, so none is a candidate holder.
+        var observed = GitIndexLock.Observe(path, DateTime.UtcNow, []);
         return Task.FromResult(new LandingIndexLockObservation(
             observed.Path, observed.Present, observed.LastWriteUtc, observed.Length,
             observed.CandidateHolders, null));

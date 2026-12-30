@@ -12,8 +12,6 @@ namespace Antiphon.Tests.Application;
 public sealed class AgentTaskLandIndexLockTests
 {
     [Test]
-    [Arguments("source", false)]
-    [Arguments("source", true)]
     [Arguments("land", false)]
     [Arguments("land", true)]
     [Arguments("main", false)]
@@ -30,18 +28,11 @@ public sealed class AgentTaskLandIndexLockTests
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         new AgentTaskLandingState().HasPublication(receipt).ShouldBeTrue();
         File.Delete(report);
-        if (checkout != "source")
-        {
-            await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
-            Directory.CreateDirectory(h.Fixture.Source);
-            await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"), "new work\n");
-        }
-        var path = await CreateLockAsync(checkout switch
-        {
-            "source" => h.Fixture.Source,
-            "land" => receipt.LandWorktreePath!,
-            _ => h.Fixture.Repository,
-        }, stale ? TimeSpan.FromHours(1) : null);
+        await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
+        Directory.CreateDirectory(h.Fixture.Source);
+        await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"), "new work\n");
+        var path = await CreateLockAsync(checkout == "land" ? receipt.LandWorktreePath! : h.Fixture.Repository,
+            stale ? TimeSpan.FromHours(1) : null);
         var bytes = await File.ReadAllBytesAsync(path);
         await h.RepostAsync();
         Guid requestId;
@@ -65,13 +56,10 @@ public sealed class AgentTaskLandIndexLockTests
         h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("remove") || a.Contains("rebase") || a[0] == "push");
         File.Delete(path); // Only our fixture lock; run the same held request again.
         (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
-        if (checkout != "source")
-        {
-            var retry = (await h.OperationAsync()).ShouldNotBeNull();
-            retry.Mode.ShouldBe(LandOperationMode.CleanupRetry);
-            retry.LastReason.ShouldBe("unregistered_directory");
-            (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"))).ShouldBe("new work\n");
-        }
+        var retry = (await h.OperationAsync()).ShouldNotBeNull();
+        retry.Mode.ShouldBe(LandOperationMode.CleanupRetry);
+        retry.LastReason.ShouldBe("unregistered_directory");
+        (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"))).ShouldBe("new work\n");
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
@@ -122,24 +110,6 @@ public sealed class AgentTaskLandIndexLockTests
     }
 
     [Test]
-    public async Task Removing_the_lock_resumes_the_land()
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddSourceAsync();
-        var path = await CreateLockAsync(h.Fixture.Repository, TimeSpan.FromHours(1));
-        (await h.RunAsync()).ShouldBe(LandRunResult.Held);
-        File.Delete(path);
-        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
-        await using var db = h.CreateContext();
-        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == h.Fixture.TaskId
-            && e.Type == AgentTaskEventType.HeldReleased)).ShouldBe(1);
-        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == h.Fixture.TaskId
-            && e.Type == AgentTaskEventType.Landed)).ShouldBeTrue();
-        await h.Fixture.AssertRemoteSourceAsync();
-    }
-
-    [Test]
     public async Task Land_worktree_lock_refuses_before_rebase()
     {
         // CARD-0688 D-10: the rebase runs in the land worktree, so its pre-rebase lock refusal is there (it was the
@@ -173,45 +143,6 @@ public sealed class AgentTaskLandIndexLockTests
         op.Phase.ShouldBe(LandPhase.RecoveryPinned);
         op.LastReason.ShouldBe(GitIndexLock.StaleCode);
         h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("rebase"));
-        File.Delete(lockPath);
-    }
-
-    [Test]
-    public async Task Target_lock_is_canonical_residue_after_publication()
-    {
-        // CARD-0688 D-4/D-10: the main checkout is fast-forwarded after publication, so a lock there is recorded
-        // as canonical residue (the land is not refused and is not resumed; the operator pulls there).
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddSourceAsync();
-        var lockPath = await ResolveLockAsync(h.Fixture.Repository);
-        var created = false;
-        h.Fixture.Git.BeforeCommand = (repo, args) =>
-        {
-            if (!created
-                && GitIndexLock.PathsEqual(repo, h.Fixture.Repository)
-                && args.Contains("--git-path")
-                && args.Contains("index.lock")
-                && h.Fixture.Git.Trace.Any(a => a.Length > 0 && a[0] == "push"))
-            {
-                File.WriteAllBytes(lockPath, []);
-                File.SetLastWriteTimeUtc(lockPath, DateTime.UtcNow - TimeSpan.FromHours(1));
-                created = true;
-            }
-            return Task.FromResult<Antiphon.Server.Application.Dtos.LandingGitResult?>(null);
-        };
-        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
-        created.ShouldBeTrue();
-        var op = (await h.OperationAsync()).ShouldNotBeNull();
-        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
-        op.CanonicalAdvanceReason.ShouldBe("canonical_index_lock");
-        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("--ff-only"));
-        (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", "refs/heads/master")).Trim().ShouldBe(op.VerifiedSourceSha);
-        (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "refs/heads/master")).Trim().ShouldBe(op.TargetBeforeSha);
-        File.Exists(lockPath).ShouldBeTrue("a residue never deletes the lock");
-        await using var db = h.CreateContext();
-        (await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == h.Fixture.TaskId && e.IsLandTerminal))
-            .Type.ShouldBe(AgentTaskEventType.LandedWithResidue);
         File.Delete(lockPath);
     }
 
@@ -438,13 +369,10 @@ public sealed class AgentTaskLandIndexLockTests
     }
 
     [Test]
-    [Arguments("land-worktree")]
-    [Arguments("rebase-worktree")]
-    [Arguments("main-checkout")]
-    public async Task C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing(string where)
+    public async Task C688_AdmissionProbesRebaseWorktreeWithoutListing()
     {
-        // CARD-0688 V-19 (D-10): admission probes the land worktree and the main checkout found from
-        // <common>/HEAD, never through a worktree listing; removing the lock resumes on the next sweep.
+        // CARD-0688 V-19 (D-10): admission probes the worktrees of the land and the main checkout, never through a worktree
+        // listing; removing the lock resumes on the next sweep. The other two are in AgentTaskLandIndexLockControlledTests.
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
@@ -452,10 +380,9 @@ public sealed class AgentTaskLandIndexLockTests
             Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.GitSettings
             { WorktreeBasePath = Path.Combine(h.Fixture.Root, "trees") }), TimeProvider.System);
         var common = await h.Fixture.Git.CommonDirectoryAsync(h.Fixture.Repository, CancellationToken.None);
-        var land = workspace.PathFor(common);
-        if (where == "rebase-worktree") land = Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(land);
+        var land = Antiphon.Server.Application.Interfaces.ILandWorkspace.RebasePathFor(workspace.PathFor(common));
         (await workspace.EnsureAsync(h.Fixture.Repository, land, h.Fixture.SeedSha, null, CancellationToken.None)).Reason.ShouldBeNull();
-        var path = await CreateLockAsync(where == "main-checkout" ? h.Fixture.Repository : land, TimeSpan.FromHours(1));
+        var path = await CreateLockAsync(land, TimeSpan.FromHours(1));
         h.Fixture.Git.Trace.Clear();
 
         (await h.RunAsync()).ShouldBe(LandRunResult.Held);
