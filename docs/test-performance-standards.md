@@ -209,6 +209,17 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+CARD-2860 changes package pins. The existing telemetry and YAML witnesses check the
+scrape route and metric, exporter switches, recorded telemetry and parsing outcomes.
+`ObservabilityCompositionTests`, `SafeYamlTests` and `RepoCommandsFileTests` start
+zero children per case on Linux or Windows. They use in-process hosting or inline
+fixtures. The change adds zero fixture setup, polling, repeated scans or locks, and
+uses the same assertions and limiters. The impact rules also select existing
+process, database and repository fixtures. Each selected project shares one build
+for its filter. The project filters and their estimated costs are in the
+[CARD-2860 checkpoint selection](superpowers/plans/2026-12-30-card-2860-dependency-verification.md).
+One analyzer-enabled solution build checks the rest of the dependency graph.
+
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
