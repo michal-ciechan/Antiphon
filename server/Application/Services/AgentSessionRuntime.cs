@@ -2130,10 +2130,36 @@ public sealed partial class AgentSessionRuntime
 
     // An optional sweep cannot be used as a complete liveness query. A local failure leaves
     // remote candidates available. A pending remote inventory cannot disprove a claim either.
-    internal sealed record SessionSweep(IReadOnlyList<Guid> Candidates, IReadOnlySet<string> UnansweredRunnerIds)
+    // The confirmed ids are a positive filter. Absence from them is unconfirmed, including when the list is partial.
+    internal sealed class SessionSweep
     {
+        private readonly HashSet<Guid> _confirmed;
+        private readonly IReadOnlyList<Guid> _confirmedIds;
+        private readonly HashSet<string> _unanswered;
+
+        public SessionSweep(IReadOnlyList<Guid> confirmed, IReadOnlySet<string> unanswered)
+        {
+            _confirmedIds = confirmed;
+            _confirmed = confirmed as HashSet<Guid> ?? confirmed.ToHashSet();
+            _unanswered = unanswered as HashSet<string> ?? unanswered.ToHashSet(StringComparer.Ordinal);
+        }
+
         public bool MayBeLiveLocally(Guid sessionId) =>
-            UnansweredRunnerIds.Contains(PhoneHomeProtocol.LocalRunnerId) || Candidates.Contains(sessionId);
+            _unanswered.Contains(PhoneHomeProtocol.LocalRunnerId) || _confirmed.Contains(sessionId);
+
+        /// <summary>This pass saw the session. False means unconfirmed, including a partial list.</summary>
+        public bool IsConfirmedLive(Guid sessionId) => _confirmed.Contains(sessionId);
+
+        /// <summary>
+        /// Queued work keeps moving when this pass saw the session, or when a non-local runner did not answer.
+        /// A local list failure does not keep local work moving.
+        /// </summary>
+        public bool KeepsQueuedWork(Guid sessionId, string? runnerId) =>
+            _confirmed.Contains(sessionId)
+            || runnerId is { } owner && owner != PhoneHomeProtocol.LocalRunnerId && _unanswered.Contains(owner);
+
+        /// <summary>Ids this pass confirmed live, for a positive query. A missing id was not seen.</summary>
+        public IReadOnlyList<Guid> ConfirmedLiveIds() => _confirmedIds;
     }
 
     internal async Task<SessionSweep> ListSweepCandidatesAsync(bool includeUnknownRemote, CancellationToken ct)
