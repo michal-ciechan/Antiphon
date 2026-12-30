@@ -10,5 +10,6 @@ Unbound candidate. A separately commissioned SourceLanding task supplies the lan
 | PC-4 | Restrict projected AgentTasks owners to terminal tasks. | `reopened` loses the subject of a committed reopened Review. |
 | PC-5 | Omit the active StageOutcomes projection. | The legacy Review method previews two eligible subjects instead of one. |
 | PC-6 | Remove the supersession filter from the StageOutcomes projection. | The legacy Review method previews zero eligible subjects and retains superseded history. |
+| PC-7 | Omit the stored Review report reference projection. | The stored-report method previews two expired subjects instead of one. |
 
-For PC-5 and PC-6 use the exact method filter `/*/*/CompletionNoteRetentionTests/A_retained_legacy_review_keeps_its_persisted_landing_subject` in the same project. Keep restore and green receipts per control. A build, discovery or fixture error does not witness a failing retention decision.
+For PC-5 and PC-6 use the exact method filter `/*/*/CompletionNoteRetentionTests/A_retained_legacy_review_keeps_its_persisted_landing_subject` in the same project. For PC-7 use `/*/*/CompletionNoteRetentionTests/A_recoverable_stored_review_report_keeps_only_its_authorized_subject`. Keep restore and green receipts per control. A build, discovery or fixture error does not witness a failing retention decision.

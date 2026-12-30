@@ -341,18 +341,59 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 THEN note."CompletionSnapshotJson"::jsonb ->> 'subjectTaskId' END AS id) subject
             WHERE pg_input_is_valid(subject.id, 'uuid')
             """).ToListAsync(ct);
-        if (references.Count == 0)
+        var reports = await ReadStoredReviewReferencesAsync(ct);
+        if (references.Count == 0 && reports.Count == 0)
             return [];
 
-        var ids = references.SelectMany(edge => new[] { edge.OwnerId, edge.TargetId }).Distinct().ToArray();
+        var ids = references.Concat(reports.Select(report => report.Reference))
+            .SelectMany(edge => new[] { edge.OwnerId, edge.TargetId }).Distinct().ToArray();
         var roots = await db.AgentTasks.AsNoTracking().Where(task => ids.Contains(task.Id))
-            .Select(task => new { task.Id, task.RootTaskId }).ToDictionaryAsync(task => task.Id, task => task.RootTaskId, ct);
+            .Select(task => new { task.Id, task.RootTaskId, task.CardId, task.Workspace })
+            .ToDictionaryAsync(task => task.Id, ct);
+        foreach (var report in reports)
+        {
+            if (roots.TryGetValue(report.Reference.TargetId, out var subject)
+                && subject.CardId == report.CardId && subject.Workspace == WorkspaceMode.Worktree)
+                references.Add(report.Reference);
+        }
+
         var result = new List<TaskTreeReference>();
         foreach (var edge in references)
         {
             if (roots.TryGetValue(edge.OwnerId, out var owner) && roots.TryGetValue(edge.TargetId, out var target)
-                && owner != target)
-                result.Add(new(owner, target));
+                && owner.RootTaskId != target.RootTaskId)
+                result.Add(new(owner.RootTaskId, target.RootTaskId));
+        }
+        return result;
+    }
+
+    private async Task<List<(TaskReference Reference, Guid CardId)>> ReadStoredReviewReferencesAsync(CancellationToken ct)
+    {
+        // An unbound same-card Final can still recover the subject named in its
+        // stored report. Declared and follow-up subjects are already projected.
+        var reports = await db.AgentTasks.AsNoTracking()
+            .Where(review => review.Role == AgentTaskRole.Review && review.Stage == OrchestrationStage.Review
+                && review.Status == AgentTaskStatus.Succeeded && review.Workspace == WorkspaceMode.Worktree
+                && review.VerificationProfileVersion == 1 && review.VerificationRound == VerificationRound.Final
+                && review.CardId != null && review.ReviewSubjectTaskId == null && review.FollowUpOfTaskId == null
+                && review.Result != null && review.Result.Contains(ReviewEvidence.Heading)
+                && db.StageOutcomes.Any(outcome => outcome.StageTaskId == review.Id
+                    && outcome.Stage == OrchestrationStage.Review && outcome.Source == StageOutcomeSource.Delegate
+                    && outcome.ReviewedSourceSha == null && outcome.ReviewedSourceRef == null
+                    && outcome.ReviewedRepositoryPath == null
+                    && !db.StageOutcomes.Any(successor => successor.SupersedesId == outcome.Id)))
+            .Select(review => new { review.Id, CardId = review.CardId!.Value, review.Result })
+            .ToListAsync(ct);
+
+        var result = new List<(TaskReference, Guid)>();
+        foreach (var report in reports)
+        {
+            var evidence = ReviewEvidence.TryParseStoredBody(report.Result);
+            if (evidence.Usable && evidence.ReviewedSourceClean == true && evidence.Scope == VerificationScope.Full
+                && evidence.SubjectTaskId is Guid subject
+                && DelegationReportFormatter.TryReadFindingLine(report.Id, report.Result, out var finding, out _)
+                && finding == StageOutcomeKind.Clean)
+                result.Add((new(report.Id, subject), report.CardId));
         }
         return result;
     }
@@ -366,47 +407,45 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
         var supervision = UnresolvedSupervision(db);
 
-        // A root is ineligible if ANY row in its tree is still live (Queued/Dispatched/Working/Blocked).
-        var liveRootIds = db.AgentTasks
-            .Where(t => t.Status != AgentTaskStatus.Succeeded
-                && t.Status != AgentTaskStatus.Failed
-                && t.Status != AgentTaskStatus.Canceled)
-            .Select(t => t.RootTaskId);
-
+        // Check each member once and admit the root only when none of them is held.
+        // Keep the root-index restriction before grouping. Nested scans back through
+        // AgentTasks for each obligation lose the page bound on a fresh backlog.
         var trees = await db.AgentTasks
-            .Where(t => batch.Contains(t.RootTaskId)
-                && !liveRootIds.Contains(t.RootTaskId)
-                && !supervision.Any(n => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == n.TaskId))
-                && !db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId
-                    && outboundTaskIds.Contains(member.Id))
-                && !db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.SourceLandingOperationId != null)
-                && !db.AgentTaskLandings.Any(op => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == op.TaskId))
-                && !db.AgentTaskLandRequests.Any(r => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == r.TaskId))
-                && !db.AgentTaskDispatchWarningIntents.Any(i => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == i.TaskId))
-                // Handoff receipts own the settlement event, notification and queue identity independently.
-                && !db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId
-                    && (db.PipelineHandoffActions.Any(a => a.PredecessorTaskId == member.Id)
-                        || db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == member.Id)
-                        || db.CardWorktreeCleanupTargets.Any(c => c.TaskId == member.Id)
-                        || db.VerificationExecutions.Any(e => e.TaskId == member.Id)))
-                && !db.TaskWorktreeRetirements.Any(r => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && (member.Id == r.TaskId || member.Id == r.CallerTaskId))
-                    && r.Active && r.State != WorktreeRetirementState.Complete && r.State != WorktreeRetirementState.Revoked)
-                && !db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                    && db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId
+            .Where(task => batch.Contains(task.RootTaskId))
+            .GroupBy(task => task.RootTaskId)
+            .Select(group => new
+            {
+                Root = group.Key,
+                Rows = group.Count(),
+                Held = group.Count(member =>
+                    (member.CompletedAt ?? member.CreatedAt) >= cutoff
+                    || (member.Status != AgentTaskStatus.Succeeded
+                        && member.Status != AgentTaskStatus.Failed && member.Status != AgentTaskStatus.Canceled)
+                    || outboundTaskIds.Contains(member.Id)
+                    || member.SourceLandingOperationId != null
+                    || supervision.Any(n => n.TaskId == member.Id)
+                    || db.AgentTaskLandings.Any(op => op.TaskId == member.Id)
+                    || db.AgentTaskLandRequests.Any(r => r.TaskId == member.Id)
+                    || db.AgentTaskDispatchWarningIntents.Any(i => i.TaskId == member.Id)
+                    || db.PipelineHandoffActions.Any(a => a.PredecessorTaskId == member.Id)
+                    || db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == member.Id)
+                    || db.CardWorktreeCleanupTargets.Any(c => c.TaskId == member.Id)
+                    || db.VerificationExecutions.Any(e => e.TaskId == member.Id)
+                    || db.TaskWorktreeRetirements.Any(r => (r.TaskId == member.Id || r.CallerTaskId == member.Id)
+                        && r.Active && r.State != WorktreeRetirementState.Complete && r.State != WorktreeRetirementState.Revoked)
+                    || db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
                         && (member.Id == r.OwningCheckTaskId
                             || member.Id == r.UsefulCheckTaskId
                             || member.AgentSessionId == r.SessionId
-                            || (r.ResumeSessionId != null && member.AgentSessionId == r.ResumeSessionId))))
-                && !db.LegacyCheckNotePublications.Any(p =>
-                    (p.State == LegacyCheckNoteState.Captured
-                        || (p.State == LegacyCheckNoteState.Produced
-                            && !db.AgentTaskLandNotifications.Any(n =>
-                                n.Id == p.NotificationId && n.ConfirmedAt != null)))
-                    && db.AgentTasks.Any(member =>
-                        member.RootTaskId == t.RootTaskId && (member.Id == p.InterpretationTaskId || member.Id == p.CheckedTaskId))))
-            .GroupBy(t => t.RootTaskId)
-            .Where(g => g.Max(t => t.CompletedAt ?? t.CreatedAt) < cutoff)
-            .Select(g => new { Root = g.Key, Rows = g.Count() })
+                            || (r.ResumeSessionId != null && member.AgentSessionId == r.ResumeSessionId)))
+                    || db.LegacyCheckNotePublications.Any(p =>
+                        (member.Id == p.InterpretationTaskId || member.Id == p.CheckedTaskId)
+                        && (p.State == LegacyCheckNoteState.Captured
+                            || (p.State == LegacyCheckNoteState.Produced
+                                && !db.AgentTaskLandNotifications.Any(n =>
+                                    n.Id == p.NotificationId && n.ConfirmedAt != null))))),
+            })
+            .Where(tree => tree.Held == 0)
             .ToListAsync(ct);
 
         // Look up just this page by task id. A single outstanding note anywhere holds the whole tree.
