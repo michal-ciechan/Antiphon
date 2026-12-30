@@ -228,11 +228,12 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     [Test]
     public void Windows_rc_keeps_the_native_writer_and_portable_checks_without_launching_Linux_walks()
     {
-        const string type = nameof(WorktreeNoFollowDeleteTests);
-        var cls = typeof(WorktreeNoFollowDeleteTests).FullName!;
-        const string writer = nameof(WorktreeNoFollowDeleteTests.C1717_B3_WindowsOpenWriterRefusesTheDelete);
-        const string portable = nameof(WorktreeNoFollowDeleteTests.C1717_B3_OpenWriterReadShareAdmitsTheWriter);
-        const string postHash = nameof(WorktreeNoFollowDeleteTests.C1737_PostHashWriteSurvivesFinalStat);
+        // The class is in Antiphon.Server.Git.Tests, so its rc exclusions are rows of suite server-git.
+        const string type = "WorktreeNoFollowDeleteTests";
+        const string cls = "Antiphon.Tests.Infrastructure." + type;
+        const string writer = "C1717_B3_WindowsOpenWriterRefusesTheDelete";
+        const string portable = "C1717_B3_OpenWriterReadShareAdmitsTheWriter";
+        const string postHash = "C1737_PostHashWriteSurvivesFinalStat";
         var linuxWalks = NightlyChunkVerdict.SkipRoster(RosterPath)
             .Where(entry => NightlyPlanCases.Str(entry, "platform") == "windows")
             .Select(entry => NightlyPlanCases.Str(entry, "test"))
@@ -243,14 +244,14 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         var policy = NightlyPlanCases.Policy();
         var nodes = linuxWalks.Append(postHash).Append(writer).Append(portable)
             .Select(method => NightlyPlanCases.Node(cls, type, method, method, "Integration")).ToArray();
-        var windows = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "windows");
-        var linux = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "linux");
+        var windows = NightlyPlanCases.Exclusions(policy, "rc", "server-git", "windows");
+        var linux = NightlyPlanCases.Exclusions(policy, "rc", "server-git", "linux");
         nodes.Where(node => NightlyPlanCases.Str(node, "Method") != writer)
             .ShouldAllBe(node => !NightlyPolicy.NodeExcluded(node, linux));
 
         // A single excluded sibling (postHash) splits the class into exact method launches.
         var leaves = LaunchPlanner.ProfileExecutionChunks(nodes, NightlyPlanCases.AllChunk(), windows);
-        var prefix = $"/*/{typeof(WorktreeNoFollowDeleteTests).Namespace}/{type}/";
+        var prefix = "/*/Antiphon.Tests.Infrastructure/" + type + "/";
         leaves.Select(leaf => NightlyPlanCases.Str(leaf, "exactFilter")).Order(StringComparer.Ordinal)
             .ShouldBe(new[] { prefix + portable, prefix + writer });
     }
@@ -261,9 +262,11 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     public void Exit_8_distinguishes_a_recorded_Windows_skip_from_empty_discovery(bool discovered)
     {
         using var fixture = NightlyFixture.Create("eps-exit8");
-        const string method = nameof(WorktreeNoFollowDeleteTests.C1717_B2_ReusedInodeIsANewDirectoryIdentity);
-        var type = typeof(WorktreeNoFollowDeleteTests);
-        var node = new NightlyTestNode("one", type.Name, method, type.Namespace!, ClassName: type.FullName!);
+        const string method = "C1717_B2_ReusedInodeIsANewDirectoryIdentity";
+        const string type = "WorktreeNoFollowDeleteTests";
+        const string space = "Antiphon.Tests.Infrastructure";
+        const string cls = space + "." + type;
+        var node = new NightlyTestNode("one", type, method, space, ClassName: cls);
         var discovery = fixture.PathOf("discovery.json");
         var execution = fixture.PathOf("execution.json");
         var trx = fixture.PathOf("result.trx");
@@ -272,7 +275,7 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         var count = discovered ? 1 : 0;
         new XElement("TestRun",
             discovered ? new XElement("TestDefinitions", new XElement("UnitTest", new XAttribute("id", "one"),
-                new XElement("TestMethod", new XAttribute("className", type.FullName!), new XAttribute("name", method)))) : null,
+                new XElement("TestMethod", new XAttribute("className", cls), new XAttribute("name", method)))) : null,
             new XElement("Results", discovered ? new XElement("UnitTestResult", new XAttribute("testId", "one"),
                 new XAttribute("outcome", "NotExecuted"), new XElement("Output", new XElement("DebugTrace",
                     "Skipped: Inode reuse is the Linux identity; Windows file ids are a separate native witness."))) : null),
@@ -281,7 +284,7 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
                     new XAttribute("failed", 0), new XAttribute("notExecuted", count)))).Save(trx);
 
         var verdict = (PlainObject)NightlyChunkVerdict.NativeSuiteVerdict(trx, discovery, execution, fixture.Root,
-            DateTime.UtcNow.AddMinutes(-1), 8, "a", "a", "rc", "rc", "p", "p", [type.FullName!],
+            DateTime.UtcNow.AddMinutes(-1), 8, "a", "a", "rc", "rc", "p", "p", [cls],
             Array.Empty<object>(), true, null, "windows", NightlyChunkVerdict.SkipRoster(RosterPath));
         var reasons = Joined(verdict["reasons"]);
         Flag(verdict, "processExitTolerated").ShouldBe(discovered, reasons);

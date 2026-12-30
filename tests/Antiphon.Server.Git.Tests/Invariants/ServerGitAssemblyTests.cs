@@ -68,20 +68,17 @@ public sealed class ServerGitAssemblyTests
         const string witness = "Test_project_does_not_reference_the_server";
         CountDeclarations(mirror, witness).ShouldBe(1, witness);
         CountDeclarations(antiphon, witness).ShouldBe(0, witness);
-        var movedClasses = mirror.Where(file => Path.GetFileName(file) is "GitIndexLockTests.cs" or "ServerGitAssemblyTests.cs");
+        var movedClasses = mirror.Where(file => Path.GetFileName(file) is "GitIndexLockTests.cs" or "GitIndexLockPathTests.cs" or "ServerGitAssemblyTests.cs");
         // CARD-2730: which tests, not how many. Each moved method and the witness is still a test of these classes,
         // declared once (above); a test added to them needs no edit here.
         MovedMethodNames.Append(witness).Except(DeclaredTestNames.From(movedClasses), StringComparer.Ordinal).ShouldBeEmpty();
-        foreach (var name in StayedMethodNames)
-        {
-            CountDeclarations(antiphon, name).ShouldBe(1, name);
-            CountDeclarations(mirror, name).ShouldBe(0, name);
-        }
 
         CountClass(antiphon, "ServerGitAssemblyTests").ShouldBe(0);
         CountClass(antiphon, "GitIndexLockTests").ShouldBe(0);
+        CountClass(antiphon, "GitIndexLockPathTests").ShouldBe(0);
         CountClass(mirror, "ServerGitAssemblyTests").ShouldBe(1);
         CountClass(mirror, "GitIndexLockTests").ShouldBe(1);
+        CountClass(mirror, "GitIndexLockPathTests").ShouldBe(1);
     }
 
     // Methods that existed on these classes before V-3. The witness itself is the only addition.
@@ -94,10 +91,6 @@ public sealed class ServerGitAssemblyTests
         "C1436_census_keeps_live_holders",
         "Evaluate_path_error_is_held",
         "TryReclaimAfterKill_is_gone",
-    ];
-
-    private static readonly string[] StayedMethodNames =
-    [
         "Path_resolves_main_and_linked_worktree",
         "Missing_checkout_returns_path_error",
     ];

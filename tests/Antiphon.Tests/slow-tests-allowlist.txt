@@ -24,8 +24,6 @@ Antiphon.Tests.Application.CheckCompactionCrashTests
 Antiphon.Tests.TestHelpers.CheckCompactionWorkerLifetimeTests
 # CARD-0487: historical allowance, workspace hook runner.
 Antiphon.Tests.Infrastructure.WorkspaceHookRunnerTests
-# CARD-0487: historical allowance, gitignore preview real Git.
-Antiphon.Tests.Application.GitIgnorePreviewTests
 # CARD-0476 fresh-process lazy DB probes, Docker cold start
 Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
 # CARD-2082 shared-store selection check retains the parent fixture's Slow category.

@@ -718,14 +718,14 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandPublication.Tests", LandPublicationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
-        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests", "ServerGitProcessTests", "ProcessSpawnLimitTests");
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Scripts", "TestSelectionTests");
         filters.ShouldContain(("tests/Antiphon.Tests.Scripts", LinuxOnlyCensusFilter));
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.SessionRunner.Tests",
             "RunnerCapabilitiesTests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Git.Tests",
-            "GitIndexLockTests", "ServerGitAssemblyTests");
+            "GitIndexLockTests", "ServerGitAssemblyTests", "ServerGitProcessTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.GitInProcess.Tests", "InProcessGitCommandsTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Agents.Pty.Tests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
@@ -1790,7 +1790,7 @@ public sealed partial class ImpactedClassesSelectorTests
             AssertMirrorAssemblyProject(root, merge, git, "tests/Antiphon.Server.Git.Tests", "ServerGitAssemblyTests",
                 "Declaring_assembly_is_Antiphon_Server_Git", "Project_does_not_reference_the_server",
                 "Test_project_does_not_reference_the_server");
-            AssertProjectOf(git, "ServerGitProcessTests", "tests/Antiphon.Tests");
+            AssertProjectOf(git, "ServerGitProcessTests", "tests/Antiphon.Server.Git.Tests");
 
             // A class name declared in three projects runs in each of them, not only the ordinal-first file.
             var spawn = await ProjectRowsAsync(root, merge, "tests/Antiphon.Tests/Checkpoints/PhaseJournalKillDiagnosticTests.cs");

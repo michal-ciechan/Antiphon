@@ -132,12 +132,13 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     private static SyntaxNode[] SourceRoots() => CheckoutSources.Value.Select(tree => tree.GetRoot()).ToArray();
 
     private static readonly Lazy<SyntaxTree[]> CheckoutSources = new(() => CheckoutSnapshot.ParseAll(
-        // The rostered classes and C1008HostFixture are in nine projects since the server2 stack split and smaller builds groups 1 to 3.
+        // The rostered classes and C1008HostFixture are in ten projects since the server2 stack split and smaller builds groups 1 to 5.
         new[]
         {
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.Server.WorktreeCleanup.Tests", "tests/Antiphon.Server.TaskCommits.Tests",
             "tests/Antiphon.Server.PhoneHome.Tests", "tests/Antiphon.Tests.Support.Scripts", "tests/Antiphon.Tests.Checkpoints.Contracts",
+            "tests/Antiphon.Server.Git.Tests",
         }
             .SelectMany(directory => CheckoutSnapshot.Files(directory,
                 part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal)))

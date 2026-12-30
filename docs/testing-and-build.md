@@ -1723,7 +1723,7 @@ Run the explicit Windows class against the same native build, with fresh results
 
 ```powershell
 $c443WindowsResults = Join-Path '.antiphon' ('c443-windows-' + [Guid]::NewGuid().ToString('N'))
-dotnet run --project tests/Antiphon.Tests --no-build -- --treenode-filter '/*/*/WorktreeLockDiagnosticsWindowsTests/*' --report-trx --report-trx-filename run.trx --results-directory $c443WindowsResults
+dotnet run --project tests/Antiphon.Server.Git.Tests --no-build -- --treenode-filter '/*/*/WorktreeLockDiagnosticsWindowsTests/*' --report-trx --report-trx-filename run.trx --results-directory $c443WindowsResults
 ```
 
 The [CARD-0443 plan](superpowers/plans/2026-09-14-card-0443-receipt-backed-cleanup-plan.md)

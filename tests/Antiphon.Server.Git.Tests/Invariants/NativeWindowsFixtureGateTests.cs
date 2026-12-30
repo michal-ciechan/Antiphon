@@ -22,7 +22,7 @@ public sealed class NativeWindowsFixtureGateTests
 
     private static readonly (string File, string Class, string Method, string Reason)[] Sites =
     [
-        ("tests/Antiphon.Tests/Infrastructure/WorktreeLockDiagnosticsWindowsTests.cs", "WorktreeLockDiagnosticsWindowsTests", "NativeSharingAsync", WorktreeLockReason),
+        ("tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeLockDiagnosticsWindowsTests.cs", "WorktreeLockDiagnosticsWindowsTests", "NativeSharingAsync", WorktreeLockReason),
         ("tests/Antiphon.E2E/Fixtures/LandDeliveryFixture.cs", "LandDeliveryFixture", "InitializeAsync", LandDeliveryReason),
         ("tests/Antiphon.E2E/OutputDistillationApplyCanaryTests.cs", "OutputDistillationApplyCanaryTests", "Real_apply_and_long_fallback_reach_parent_and_files_survive_cleanup", CanaryReason),
     ];

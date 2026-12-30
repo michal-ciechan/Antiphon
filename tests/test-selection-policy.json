@@ -2089,6 +2089,7 @@
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.Hooks.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeNoFollowDeleteTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/C0824BranchRefsDeliveryTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619ExitPersistenceTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619StopAttributionTests.cs",
@@ -6251,112 +6252,10 @@
       "remainderProjects": [
         "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj"
       ],
-      "sourceInputs": [
-        "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-        "tests/Antiphon.Tests/Application/GitIndexLockPathTests.cs"
-      ],
-      "reason": "CARD-1546: edits under the Git project or its mirror select the covering tests that stayed in Antiphon.Tests. The mirrored project is the remainder.",
+      "sourceInputs": [],
+      "reason": "CARD-1546: edits under the Git project or its mirror select the mirrored project, which holds all the covering tests.",
       "owner": "CARD-1546",
-      "members": [
-        {
-          "method": "C1432_land_git_reads_gc_auto_zero",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_append_preserves_existing_entries",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_invalid_count_throws",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_every_server_git_start_site_disables_auto_maintenance",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_scanner_accepts_a_non_launching_probe_and_two_guarded_launches",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_scanner_names_each_unguarded_launch",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_scanner_rejects_a_third_unguarded_launch",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_scanner_rejects_guards_that_do_not_protect_the_launch",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1432_scanner_rejects_a_launching_probe",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1776_scanner_accepts_the_land_probe_identity_helper",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1776_scanner_rejects_an_identity_helper_that_launches_or_escapes",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "C1776_scanner_rejects_an_identity_helper_it_cannot_inspect",
-          "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-          "script": ""
-        },
-        {
-          "method": "Path_resolves_main_and_linked_worktree",
-          "class": "Antiphon.Tests.Application.GitIndexLockPathTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/GitIndexLockPathTests.cs",
-          "script": ""
-        },
-        {
-          "method": "Missing_checkout_returns_path_error",
-          "class": "Antiphon.Tests.Application.GitIndexLockPathTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/GitIndexLockPathTests.cs",
-          "script": ""
-        }
-      ],
+      "members": [],
       "prerequisites": [],
       "id": "server.git",
       "platforms": [
@@ -6553,94 +6452,94 @@
         "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
       ],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
         "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs"
       ],
-      "reason": "CARD-1830: edits under the GitInProcess project or its mirror select the covering tests that stayed in Antiphon.Tests. The mirrored project is the remainder.",
+      "reason": "CARD-1830: edits under the GitInProcess project or its mirror select the covering tests in Antiphon.Server.Git.Tests and Antiphon.Server.LandProtocol.Tests. The mirrored project is the remainder.",
       "owner": "CARD-1830",
       "members": [
         {
           "method": "C1432_land_git_reads_gc_auto_zero",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_append_preserves_existing_entries",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_invalid_count_throws",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_every_server_git_start_site_disables_auto_maintenance",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_scanner_accepts_a_non_launching_probe_and_two_guarded_launches",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_scanner_names_each_unguarded_launch",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_scanner_rejects_a_third_unguarded_launch",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_scanner_rejects_guards_that_do_not_protect_the_launch",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1432_scanner_rejects_a_launching_probe",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1776_scanner_accepts_the_land_probe_identity_helper",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1776_scanner_rejects_an_identity_helper_that_launches_or_escapes",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {
           "method": "C1776_scanner_rejects_an_identity_helper_it_cannot_inspect",
           "class": "Antiphon.Tests.Infrastructure.ServerGitProcessTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
+          "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+          "source": "tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs",
           "script": ""
         },
         {

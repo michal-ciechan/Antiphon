@@ -259,7 +259,7 @@
     },
     {
       "group": "scan-29",
-      "paths": ["tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs"],
+      "paths": ["tests/Antiphon.Server.Git.Tests/Infrastructure/ServerGitProcessTests.cs"],
       "suites": ["tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"]
     },
     {

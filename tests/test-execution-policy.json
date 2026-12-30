@@ -1126,7 +1126,7 @@
           "owner": "CARD-2125"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
             "C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup"
@@ -1136,7 +1136,7 @@
           "owner": "CARD-2137"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
             "C847_WindowsHeldEntryIsDeletedOnlyByARevalidatingWalk"
@@ -2568,7 +2568,7 @@
           "until": "2027-03-03"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
             "C1717_B2_ReusedInodeIsANewDirectoryIdentity",
@@ -2587,7 +2587,7 @@
           "until": "2027-03-12"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
             "C1737_PostHashWriteSurvivesFinalStat"

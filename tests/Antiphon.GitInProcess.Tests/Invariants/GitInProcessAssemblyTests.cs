@@ -53,7 +53,7 @@ public sealed class GitInProcessAssemblyTests
         CountClass(antiphon, "GitInProcessAssemblyTests").ShouldBe(0);
         foreach (var (consumer, home) in new[]
         {
-            ("ServerGitProcessTests", "Antiphon.Tests"), ("LandingGitBatchingTests", "Antiphon.Server.LandProtocol.Tests"),
+            ("ServerGitProcessTests", "Antiphon.Server.Git.Tests"), ("LandingGitBatchingTests", "Antiphon.Server.LandProtocol.Tests"),
         })
         {
             CountClass(SourceFiles(Path.Combine(root, "tests", home)), consumer).ShouldBe(1, consumer);
@@ -85,12 +85,11 @@ public sealed class GitInProcessAssemblyTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        // The consumer tests server git; the other consumer, LandingGitBatchingTests, is in Antiphon.Server.LandProtocol.Tests.
-        // Both suites share libgit2 isolation and the landing fixture, which honors InProcessGitReads.Enabled for its own
+        // The consumers, ServerGitProcessTests and LandingGitBatchingTests, are in Antiphon.Server.Git.Tests and
+        // Antiphon.Server.LandProtocol.Tests. All suites share libgit2 isolation and the landing fixture, which honors InProcessGitReads.Enabled for its own
         // branch names.
         importers.ShouldBe(
         [
-            "Infrastructure/ServerGitProcessTests.cs",
             "TestHelpers/LandingGitFixture.cs",
             "TestHelpers/LibGit2ConfigIsolation.cs",
         ]);
