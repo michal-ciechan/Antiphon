@@ -9,6 +9,31 @@ namespace Antiphon.Tests.Application;
 public sealed partial class LandGraphEvaluationTests
 {
     [Test]
+    public async Task C2897_RecordedCleanupRemovesReadOnlyFiles()
+    {
+        var root = Directory.CreateTempSubdirectory("c2897-canary-").FullName;
+        try
+        {
+            var world = CreateWorld(root, "readonly");
+            var ordinary = Path.Combine(world.Canary, "nested", "read-only.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(ordinary)!);
+            File.WriteAllText(ordinary, "copied bytes");
+            File.SetAttributes(ordinary, File.GetAttributes(ordinary) | FileAttributes.ReadOnly);
+            File.GetAttributes(ordinary).HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
+
+            var removed = await RemoveRecordedCanaryAsync(null, world.Canary, world.Repo);
+            removed.ExitCode.ShouldBe(0, removed.Text);
+            removed.Text.ShouldBeEmpty();
+            Directory.Exists(world.Canary).ShouldBeFalse();
+            Directory.Exists(world.Repo).ShouldBeTrue();
+        }
+        finally
+        {
+            StartRefGit.DeleteDirectory(root);
+        }
+    }
+
+    [Test]
     [Timeout(120_000)]
     public async Task RecordedCanaryDeleteRejectsUnsafeRecords()
     {
