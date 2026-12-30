@@ -91,6 +91,19 @@ public sealed class ServerStackScriptLaneTests
         findings.ShouldBeEmpty(string.Join(Environment.NewLine, findings));
     }
 
+    // CARD-2894: TUnit lets the explicit limiter win unless it is cleared first. When that was missed, the 361 isolated
+    // remote script models ran one at a time and the class took 40 minutes. Nothing else turns red for that.
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    public void LinuxRemoteScript_replaces_the_strict_limiter_on_Linux_only()
+    {
+        var limiter = TestContext.Current!.Parallelism.Limiter.ShouldNotBeNull();
+        if (OperatingSystem.IsLinux())
+            limiter.ShouldNotBeOfType<ProcessSpawnLimit>("the isolated models run on their own wider limiter");
+        else
+            limiter.ShouldBeOfType<ProcessSpawnLimit>("elsewhere the shell models stay one at a time");
+    }
+
     private static IEnumerable<string> SourceFiles()
     {
         var root = DockerStackDocuments.RepoRoot;
