@@ -510,7 +510,7 @@ Do not replace test assertions, inject a fake test failure, remove tests or acce
 | PC-42 | Return local candidate on source read failure | SG.C488_UnreadableSourceRefuses | specific remote-read/parse refusal; candidate unavailable | git |
 | PC-43 | Return prior pin after failed fetch | SG.C488_FailedFetchCannotReusePin | failure refuses despite existing old pin/FETCH_HEAD | git |
 | PC-44 | Prefer stale local L when L is ancestor of R | SF.C488_BehindSelectsRemote | CARD-0802 focused production resolver control: Behind request resolves B and persists Original=Reviewed=PreparationInput=B, SourceLocal=A, then lands through one controlled verifier call. SF.C488_DetachedFollowUpPublishesReviewedFix separately proves B's published production bytes. Positive control remains pending SourceLanding Mutation. | git |
-| PC-45 | Allow E=old L while fast-forwarding to R | SF.C488_StaleApprovalStopsBeforeFf | reviewed_source_mismatch with A/A/B/B and no source merge/rebase/verifier/push/cleanup | git |
+| PC-45 | Allow E=old L while fast-forwarding to R | SF.C488_StaleApprovalRefusesDetachedFix | reviewed_source_mismatch with A/A/B/B and no source merge/rebase/verifier/push/cleanup | git |
 | PC-46 | Skip E comparison in equal branch | SF.C488_EqualCandidateNeedsApproval | mismatched E refuses before operation creation | db |
 | PC-47 | Always select R even when R is ancestor of approved L | SG.C488_LocalAheadRetained | candidate E=L, relationship LocalAhead, remote remains seed | git |
 | PC-48 | Treat diverged graph as approved local-ahead | SG.C488_DivergedSourceRefuses | source_remote_diverged for E=L and E=R | git |

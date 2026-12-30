@@ -13,7 +13,7 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-/// <summary>The cases of <see cref="AgentTaskLandSourceFreshnessTests"/> that start real git. Two of them also run the
+/// <summary>The cases of <see cref="AgentTaskLandSourceFreshnessTests"/> that start real git. One of them also runs the
 /// real verifier.</summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
@@ -120,30 +120,16 @@ public sealed class AgentTaskLandSourceFreshnessRealGitTests
         slots.Releases.ShouldBe(2);
     }
 
+    // The verifier is the harness's: it fails on what the land worktree holds. That a real verifier fails a failing test, in
+    // a land too, is in C448_V34_RealTUnitSelectionRequiresExecutedPassingTests and C448_V21_RefusalNeverDeletesRemoteSource(V34).
     [Test]
-    [Category(Antiphon.TestSupport.TestClassificationMetadata.RealToolchain)]
     public async Task C494_DetachedFixVerifierFailurePreventsPublication()
     {
-        using var witness = RealBuildSlotWitness.Install();
         await using var h = new LandingSafetyHarness();
-        var recording = ConfigureRealVerifier(h);
         await h.InitializeAsync();
-        var library = Path.Combine(h.Fixture.Source, "src", "FreshnessProbe");
-        var tests = Path.Combine(h.Fixture.Source, "tests", "Antiphon.Tests");
-        Directory.CreateDirectory(library);
-        Directory.CreateDirectory(tests);
-        await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "FreshnessProbe.slnx"),
-            "<Solution><Project Path=\"src/FreshnessProbe/FreshnessProbe.csproj\" /><Project Path=\"tests/Antiphon.Tests/Antiphon.Tests.csproj\" /></Solution>\n");
-        await File.WriteAllTextAsync(Path.Combine(library, "FreshnessProbe.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>\n");
-        await File.WriteAllTextAsync(Path.Combine(library, "FreshnessDecision.cs"),
-            "public static class FreshnessDecision { public static bool ApprovedFixIsPresent() => false; }\n");
-        await File.WriteAllTextAsync(Path.Combine(tests, "Antiphon.Tests.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><IsTestProject>true</IsTestProject><EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner></PropertyGroup><ItemGroup><PackageReference Include=\"TUnit\" Version=\"1.95.10\" /><ProjectReference Include=\"../../src/FreshnessProbe/FreshnessProbe.csproj\" /><None Include=\"../../nonce.txt\" Link=\"nonce.txt\" CopyToOutputDirectory=\"PreserveNewest\" /><None Include=\"../../target.txt\" Link=\"target.txt\" CopyToOutputDirectory=\"PreserveNewest\" /></ItemGroup></Project>\n");
-        await File.WriteAllTextAsync(Path.Combine(tests, "FreshnessProbeTests.cs"),
-            "using TUnit.Core; public sealed class FreshnessProbeTests { [Test] public void ApprovedFixIsPresent() { if (!FreshnessDecision.ApprovedFixIsPresent()) throw new Exception(\"approved behavior absent\"); if (File.ReadAllText(\"nonce.txt\") != \"unique-b-fix\\n\") throw new Exception(\"B nonce absent\"); if (File.ReadAllText(\"target.txt\") != \"independent target content\\n\") throw new Exception(\"T content absent\"); } }\n");
+        await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "decision.txt"), "fix absent\n");
         await h.Fixture.RequiredAsync(h.Fixture.Source, "add", ".");
-        await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "-m", "buildable A with false behavior");
+        await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "-m", "A with false behavior");
         await h.Fixture.RequiredAsync(h.Fixture.Source, "push", "origin", h.Fixture.SourceRef);
         var a = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
         var detached = Path.Combine(h.Fixture.Root, "trees", "failing-follow-up");
@@ -158,6 +144,15 @@ public sealed class AgentTaskLandSourceFreshnessRealGitTests
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "-m", "target T");
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", "origin", h.Fixture.TargetRef);
         var t = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim();
+        (string Decision, string Nonce, string Target)? verified = null;
+        h.Verifier.Barrier = async () =>
+        {
+            var tree = h.Verifier.Invocations[^1].Worktree;
+            verified = (await ReadAsync("decision.txt"), await ReadAsync("nonce.txt"), await ReadAsync("target.txt"));
+            h.Verifier.Passed = verified.Value.Decision == "fix present\n";
+
+            Task<string> ReadAsync(string name) => File.ReadAllTextAsync(Path.Combine(tree, name));
+        };
         const string filter = "/*/*/FreshnessProbeTests/ApprovedFixIsPresent";
         await h.RequestAsync(filter: filter, expectedSourceSha: b);
         await h.RunQueuedAsync();
@@ -167,26 +162,13 @@ public sealed class AgentTaskLandSourceFreshnessRealGitTests
         op.LastReason.ShouldBe("verification_failed");
         op.VerifiedSourceSha.ShouldBeNull();
         new AgentTaskLandingState().HasPublication(op).ShouldBeFalse();
-        recording.Invocations.Count.ShouldBe(1);
-        recording.Invocations[0].Filter.ShouldBe(filter);
-        recording.Invocations[0].Worktree.ShouldBe(op.LandWorktreePath);
-        recording.LastResult.ShouldNotBeNull().Passed.ShouldBeFalse();
-        var reports = Directory.GetFiles(recording.Invocations[0].ArtifactsPath,
-            "landing-verification.trx", SearchOption.AllDirectories);
-        reports.Length.ShouldBe(1);
-        var xml = System.Xml.Linq.XDocument.Load(reports[0]);
-        var counters = xml.Descendants().Single(e => e.Name.LocalName == "Counters");
-        counters.Attribute("executed")?.Value.ShouldBe("1");
-        counters.Attribute("failed")?.Value.ShouldBe("1");
+        h.Verifier.Invocations.ShouldHaveSingleItem().ShouldBe((op.LandWorktreePath!, filter));
+        verified.ShouldBe(("fix absent\n", "unique-b-fix\n", "independent target content\n"), "the verifier sees B on top of T");
         (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(t);
         (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim().ShouldBe(a);
         (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.SourceRef)).Trim().ShouldBe(b);
         h.Fixture.Git.Trace.Any(command => command[0] == "push"
             && command[^1].EndsWith(":" + h.Fixture.TargetRef, StringComparison.Ordinal)).ShouldBeFalse();
-        witness.AssertScriptNotInvoked();
-        var slots = recording.BuildSlots.ShouldBeOfType<ImmediateBuildSlotGate>();
-        slots.Acquires.ShouldBe(1);
-        slots.Releases.ShouldBe(1);
     }
 
     [Test]
@@ -203,6 +185,7 @@ public sealed class AgentTaskLandSourceFreshnessRealGitTests
         var b = (await h.Fixture.RequiredAsync(detached, "rev-parse", "HEAD")).Trim();
         await h.Fixture.RequiredAsync(detached, "push", "origin", $"HEAD:{h.Fixture.SourceRef}");
 
+        h.Fixture.Git.Trace.Clear();
         var queued = await h.RequestAsync(expectedSourceSha: a);
         var run = await h.RunQueuedAsync();
         run.ShouldBe(LandRunResult.Complete);
@@ -218,10 +201,10 @@ public sealed class AgentTaskLandSourceFreshnessRealGitTests
         (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim().ShouldBe(a);
         var remote = await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", "--verify", h.Fixture.SourceRef + "^{commit}");
         remote.Trim().ShouldBe(b);
+        h.Verifier.Calls.ShouldBe(0);
+        h.Fixture.Git.Trace.ShouldNotContain(command => command[0] == "push" || command.Contains("merge") || command.Contains("rebase"),
+            "a stale approval refuses before the fast-forward");
     }
-
-    [Test]
-    public async Task C488_StaleApprovalStopsBeforeFf() => await C488_StaleApprovalRefusesDetachedFix();
 
     [Test]
     public async Task C488_DetachedFollowUpRequiresFetch()
