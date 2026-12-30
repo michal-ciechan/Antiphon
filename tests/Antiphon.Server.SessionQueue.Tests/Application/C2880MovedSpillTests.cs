@@ -247,6 +247,7 @@ public sealed class C2880MovedSpillTests
         await using var w = await World.CreateAsync(boundary: block);
         var row = pointer ? await w.AddPointerAsync(1, QueuedMessageOrigin.Ui)
             : await w.AddAsync(1, QueuedMessageOrigin.Ui, Text, null);
+        w.H.Queue.InboxWriteWait = TimeSpan.FromSeconds(1);
         try
         {
             await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(8));
@@ -267,6 +268,7 @@ public sealed class C2880MovedSpillTests
             block.Release.TrySetResult();
             if (block.Calls > 0) await block.Left.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
+        w.H.Queue.InboxWriteWait = TimeSpan.FromSeconds(30);
         await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
         w.H.Adapter.SubmittedBodies.ShouldHaveSingleItem();
         (await File.ReadAllTextAsync(w.FileOf(row))).ShouldBe(Text);
@@ -282,6 +284,7 @@ public sealed class C2880MovedSpillTests
         var wakes = new CompletionNoteFlushQueue();
         await using var w = await World.CreateAsync(boundary: block, wakes: wakes);
         var row = pointer ? await w.AddPointerAsync(1, QueuedMessageOrigin.Ui) : await w.AddAsync(1, QueuedMessageOrigin.Ui, Text, null);
+        w.H.Queue.InboxWriteWait = TimeSpan.FromSeconds(1);
         await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
         w.H.Adapter.SubmittedBodies.ShouldBeEmpty();
         wakes.Recovery.Take(DateTime.MaxValue).Sessions.ShouldBeEmpty("nothing to do while the disk does not answer");
@@ -293,6 +296,7 @@ public sealed class C2880MovedSpillTests
         (await File.ReadAllTextAsync(w.FileOf(row))).ShouldBe(Text);
         await wakes.Recovery.WaitAsync(DateTime.UtcNow.AddSeconds(30), TimeProvider.System, CancellationToken.None);
         wakes.Recovery.Take(DateTime.MaxValue).Sessions.ShouldBe([w.H.SessionId]);
+        w.H.Queue.InboxWriteWait = TimeSpan.FromSeconds(30);
         await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
         w.H.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(TypedBodySpill.InboxRelativePath(row.Id.ToString("D")));
         block.Calls.ShouldBe(1);

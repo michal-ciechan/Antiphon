@@ -31,6 +31,7 @@ public sealed class ReceiptScanDestinationTests
     [Arguments("positive-outcome")]
     [Arguments("back-pointer-null")]
     [Arguments("baseline-zero")]
+    [Arguments("baseline-null-start-known")]
     // item 1
     [Arguments("parent-null")]
     [Arguments("parent-empty")]
@@ -56,6 +57,8 @@ public sealed class ReceiptScanDestinationTests
     [Arguments("attempts-zero")]
     // item 8
     [Arguments("baseline-null")]
+    [Arguments("baseline-null-start-known-other-digest")]
+    [Arguments("baseline-null-start-known-back-pointer-null")]
     [Arguments("baseline-negative")]
     // item 9
     [Arguments("remote-spill-body")]
@@ -96,6 +99,12 @@ public sealed class ReceiptScanDestinationTests
             case "status-canceled": row.Status = QueuedMessageStatus.Canceled; break;
             case "attempts-zero": row.DeliveryAttempts = 0; break;
             case "baseline-null": row.LastDeliveryBaselineSequence = null; break;
+            case "baseline-null-start-known": // CARD-2887
+                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt) = (null, DestinationStartedAt); expected = true; break;
+            case "baseline-null-start-known-other-digest":
+                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, row.ContentDigest) = (null, DestinationStartedAt, "another"); break;
+            case "baseline-null-start-known-back-pointer-null":
+                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, row.SourceLandNotificationId) = (null, DestinationStartedAt, null); break;
             case "baseline-negative": row.LastDeliveryBaselineSequence = -1; break;
             case "remote-spill-body": row.RemoteSpillBody = "spilled"; break;
             case "body-one-char": row.Body = Body + "."; break;

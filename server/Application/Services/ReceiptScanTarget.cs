@@ -29,15 +29,14 @@ internal static class ReceiptScanTarget
         if (note.CompletionSnapshotJson is not null || note.CompletionDeliveryJson is not null) return false;
         if (row.Status != QueuedMessageStatus.Sent) return false;
         if (row.DeliveryAttempts <= 0) return false;
-        // The first message of an empty conversation has no baseline, only the time it was typed. The pointer names the
-        // row, so that floor is enough for it.
+        // The first message of an empty conversation has no baseline, only the time it was typed. That floor is enough for
+        // a row with this note's own id and digest (CARD-2887: the whole text as well as the pointer).
+        var own = row.SourceLandNotificationId == note.Id
+            && string.Equals(row.ContentDigest, note.ContentDigest, StringComparison.Ordinal);
+        if (row.LastDeliveryBaselineSequence is < 0
+            || row.LastDeliveryBaselineSequence is null && (row.LastDeliveryStartedAt is null || !own)) return false;
         if (OwnedSpillPointer.Is(row))
-            return (row.LastDeliveryBaselineSequence is >= 0
-                    || row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is not null)
-                && row.SourceLandNotificationId == note.Id
-                && string.Equals(row.ContentDigest, note.ContentDigest, StringComparison.Ordinal)
-                && string.Equals(expectedText, row.Body, StringComparison.Ordinal);
-        if (row.LastDeliveryBaselineSequence is not long baseline || baseline < 0) return false;
+            return own && string.Equals(expectedText, row.Body, StringComparison.Ordinal);
         if (row.RemoteSpillBody is not null) return false;
         if (!string.Equals(row.Body, note.Body, StringComparison.Ordinal)) return false;
         if (row.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)) return false;
