@@ -61,7 +61,7 @@ internal static class SolutionAudit
                 },
                 copy: () =>
                 {
-                    canary = CanaryRepository.Create(repo, tracked);
+                    canary = CanaryRepository.Create(repo, tracked, timings);
                     return Program.Approved;
                 },
                 pass2: () =>
