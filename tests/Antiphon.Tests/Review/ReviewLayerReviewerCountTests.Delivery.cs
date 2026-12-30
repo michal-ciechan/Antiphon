@@ -57,12 +57,18 @@ public partial class ReviewLayerReviewerCountTests
         RemoteControlPtyLane.SkipIfUnavailable();
         using var scenarioSpan = TestTrace.Span("layered reviewer delivery", "variant", scenario);
         var host = await GetDeliveryHostAsync();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        var ct = deadline.Token;
+        using var steps = new StepClock();
+        await steps.RunAsync(() => DeliverToReviewersAsync(host, scenario, number, steps));
+    }
+
+    private static async Task DeliverToReviewersAsync(DeliveryHost host, string scenario, int number, StepClock steps)
+    {
+        var ct = steps.Token;
         host.Code.Open(number, "Reviewer replicas", "author", host.BaseSha, host.HeadSha,
             [new("Lease.cs", CodeHostFileStatus.Modified, 1, 0)],
             "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -1 +1,2 @@\n A();\n+B();\n");
         using var client = host.CreateClient();
+        steps.Next("the review run to be created");
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = DeliveryRepo, prNumber = number }, ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(ct));
         var runId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
@@ -71,6 +77,7 @@ public partial class ReviewLayerReviewerCountTests
 
         if (scenario == "task-committed-before-handle")
         {
+            steps.Next("the walk to be cut after the first reviewer task");
             using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
             host.Cut.Arm(runId, cut);
             await Should.ThrowAsync<OperationCanceledException>(async () => await executor.RunPendingAsync(cut.Token));
@@ -83,6 +90,7 @@ public partial class ReviewLayerReviewerCountTests
             executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(host.Services);
         }
 
+        steps.Next("the walk to create both reviewer tasks");
         (await executor.RunPendingAsync(ct)).ShouldBe(1);
         var tasks = await TasksAsync(host, runId, ct);
         tasks.Count.ShouldBe(2, "each logical reviewer gets a distinct durable task");
@@ -98,6 +106,7 @@ public partial class ReviewLayerReviewerCountTests
 
         for (var i = 0; i < tasks.Count && host.Launch.Count < tasks.Count; i++)
         {
+            steps.Next($"dispatch {i + 1} of the reviewer tasks");
             using var dispatchSpan = TestTrace.Span("dispatch reviewer task");
             await using var dispatch = host.Services.CreateAsyncScope();
             var result = await dispatch.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(ct);
@@ -111,10 +120,11 @@ public partial class ReviewLayerReviewerCountTests
             await using var db = host.CreateDb();
             var assigned = (await db.AgentTasks.AsNoTracking()
                 .Where(task => task.ReviewerRunId == runId && task.AgentSessionId == launch.SessionId).ToListAsync(ct)).ShouldHaveSingleItem();
-            await ReceiveReviewerAsync(host, assigned, launch, scenario == "busy", ct);
+            await ReceiveReviewerAsync(host, assigned, launch, scenario == "busy", steps, $"reviewer {sessions.Count} of {tasks.Count}");
         }
         sessions.Count.ShouldBe(2);
 
+        steps.Next("the walk to take both reports");
         (await executor.RunPendingAsync(ct)).ShouldBe(1);
         var completed = await TasksAsync(host, runId, ct);
         completed.Select(task => task.Id).ShouldBe(tasks.Select(task => task.Id));
@@ -130,8 +140,10 @@ public partial class ReviewLayerReviewerCountTests
         host.Code.ReviewPostAttempts.ShouldBeEmpty();
     }
 
-    private static async Task ReceiveReviewerAsync(DeliveryHost host, AgentTask task, RecipientLaunch launch, bool busy, CancellationToken ct)
+    private static async Task ReceiveReviewerAsync(DeliveryHost host, AgentTask task, RecipientLaunch launch, bool busy, StepClock steps, string reviewer)
     {
+        var ct = steps.Token;
+        steps.Next($"{reviewer}: its session to start and take the brief");
         using var recipientSpan = TestTrace.Span("receive reviewer task");
         var transcript = Path.Combine(host.RuntimeRoot, launch.SessionId.ToString("N") + ".jsonl");
         using var pumpStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -182,6 +194,7 @@ public partial class ReviewLayerReviewerCountTests
             SessionGeneration.Equal((await host.Runner.GetAsync(launch.SessionId, ct)).AcceptedStartedAt, launch.Generation).ShouldBeTrue();
             if (busy)
             {
+                steps.Next($"{reviewer}: the turn that kept it busy to end");
                 var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == task.Id, ct);
                 (pending.Status, pending.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 0));
                 (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcript, ct)).ShouldBe([WorkingPrompt]);
@@ -196,6 +209,7 @@ public partial class ReviewLayerReviewerCountTests
             }
 
             var reportToken = DelegationReportFormatter.ReportToken(task.Id, "done");
+            steps.Next($"{reviewer}: the report in its transcript");
             using (TestTrace.Span("observe reviewer transcript"))
                 await WaitUntilAsync(() => db.TranscriptEntries.AnyAsync(row => row.AgentSessionId == launch.SessionId
                     && row.Sequence > baseline && row.Kind == TranscriptKinds.AssistantText && row.Text != null && row.Text.Contains(reportToken), ct), ct);
@@ -216,6 +230,7 @@ public partial class ReviewLayerReviewerCountTests
             brief.DeliveryAttempts.ShouldBe(1);
             brief.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
 
+            steps.Next($"{reviewer}: its task to settle");
             using (TestTrace.Span("settle reviewer from transcript"))
                 await host.Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(launch.SessionId, ct);
         }
@@ -232,6 +247,36 @@ public partial class ReviewLayerReviewerCountTests
         await runner.SendInputAsync(sessionId, body, ct);
         await WaitUntilAsync(async () => (await runner.GetSnapshotAsync(sessionId, ct)).RawOutput.Contains(body, StringComparison.Ordinal), ct);
         await runner.SendInputAsync(sessionId, "\r", ct);
+    }
+
+    /// <summary>
+    /// The limit is for one step and starts again with the next one. A slow host makes the case longer and does not fail it;
+    /// a delivery that never comes ends it, and the failure names that delivery.
+    /// </summary>
+    private sealed class StepClock : IDisposable
+    {
+        private static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
+        private readonly CancellationTokenSource _limit = new();
+        private string _step = "";
+
+        public CancellationToken Token => _limit.Token;
+
+        public void Next(string step)
+        {
+            _step = step;
+            _limit.CancelAfter(Limit);
+        }
+
+        public async Task RunAsync(Func<Task> steps)
+        {
+            try { await steps(); }
+            catch (OperationCanceledException error) when (_limit.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Waited {Limit.TotalSeconds:0} s for {_step}", error);
+            }
+        }
+
+        public void Dispose() => _limit.Dispose();
     }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, CancellationToken ct)
@@ -349,6 +394,9 @@ public partial class ReviewLayerReviewerCountTests
             services.PostConfigure<AgentRegistrySettings>(settings =>
             {
                 settings.DefaultDefinition = Definition;
+                // Six launches. The product waits nine seconds from the start of each for a backend that the fake does not have.
+                settings.ClaudeReadyQuietPeriodMs = 150;
+                settings.ClaudeReadyMinTotalWaitMs = 0;
                 settings.Definitions[Definition] = new AgentDefinition { Kind = "ClaudeCode", Exe = RemoteControlPtyLane.FakeClaudeExe };
             });
         }
