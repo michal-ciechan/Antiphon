@@ -33,8 +33,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ClassTeardownTrackerHooks.cs" Link="TestHelpers/ClassTeardownTrackerHooks.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/SharedRedpandaBroker.cs" Link="TestHelpers/SharedRedpandaBroker.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/UnifiedOutboundTransport.cs" Link="TestHelpers/UnifiedOutboundTransport.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />

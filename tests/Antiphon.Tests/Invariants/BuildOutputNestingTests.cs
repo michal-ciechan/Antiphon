@@ -40,7 +40,6 @@ public sealed class BuildOutputNestingTests
 
     // The programs this project builds. A program that only another project starts is checked there.
     [Test]
-    [Arguments("Antiphon.ChannelOutbound.Probe", "Antiphon.ChannelOutbound.Probe")]
     [Arguments("Antiphon.TestTiming.Probe", "Antiphon.TestTiming.Probe")]
     [Arguments("Antiphon.FakeClaude", "fakeclaude")]
     [Arguments("Antiphon.FakeGrok", "fakegrok")]
