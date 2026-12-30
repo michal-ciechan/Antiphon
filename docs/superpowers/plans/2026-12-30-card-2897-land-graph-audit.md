@@ -38,6 +38,7 @@ The new clock and cleanup cases use private in-process fixtures with zero Git, d
 | CP-10 | final | tests/Antiphon.Analyzers.Tests | fixture-analyzer | `/*/*/TestFixtureCleanupAnalyzerTests/*` | R-2 | Named class passes | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-11 | final | CP-7 | lane-guard | `/*/*/TestLaneCategoryGuardTests/*` | R-2 | All lane cases pass | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-12 | repair-red | tests/Antiphon.Tests.Release | late-callback | `/*/*/LandGraphEvaluationTests/C2897_LateTimerCannotApproveOverduePass` | V-1 | One overdue approval before repair | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-13 | final | tests/Antiphon.Server.WorktreeCleanup.Tests | custody-impact | `/*/*/(RepositoryChildAdmissionTests*)\|(RepositoryChildRecoveryTests*)\|(WorktreeResidueRecoveryTests*)/*` | R-1 | All three custody helper consumers pass | 3 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 
 ## Mutation handoff
 
