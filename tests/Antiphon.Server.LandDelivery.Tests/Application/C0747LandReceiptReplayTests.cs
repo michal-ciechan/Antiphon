@@ -303,7 +303,7 @@ public sealed class C0747LandReceiptReplayTests
         {
             await using var db = h.Fixture();
             var ids = new[] { untyped.Id, unlinked.Id, young.Id, pendingRequest.Id, typed.Id };
-            var notes = await db.AgentTaskLandNotifications.AsNoTracking().Where(n => ids.Contains(n.Id)).ToListAsync(ct);
+            var notes = await db.AgentTaskLandNotifications.AsNoTracking().Where(n => ids.Contains(n.Id)).OrderBy(n => n.Id).ToListAsync(ct);
             var result = new Dictionary<Guid, (LandNotificationState, QueuedMessageStatus?)>();
             foreach (var n in notes)
                 result[n.Id] = (n.State, n.QueueMessageId is Guid q

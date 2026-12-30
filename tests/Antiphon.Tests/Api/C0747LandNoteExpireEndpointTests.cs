@@ -183,7 +183,8 @@ internal static class C0747ExpireSeed
     /// <summary>
     /// Every land note, or only <paramref name="ids"/>. The real host's other background services may insert
     /// new notes for the seeded tasks while a test runs; the sweep only ever settles notes that already exist,
-    /// so "writes nothing" compares every note present before the request.
+    /// so "writes nothing" compares every note present before the request. In Id order, because ShouldBe compares
+    /// two dictionaries in the order of their rows.
     /// </summary>
     internal static async Task<Dictionary<Guid, (LandNotificationState State, string? Code)>> SnapshotAsync(
         AntiphonWebAppFactory factory, CancellationToken ct, IEnumerable<Guid>? ids = null)
@@ -196,7 +197,7 @@ internal static class C0747ExpireSeed
             var keep = ids.ToList();
             query = query.Where(n => keep.Contains(n.Id));
         }
-        var rows = await query.Select(n => new { n.Id, n.State, n.LastErrorCode }).ToListAsync(ct);
+        var rows = await query.OrderBy(n => n.Id).Select(n => new { n.Id, n.State, n.LastErrorCode }).ToListAsync(ct);
         return rows.ToDictionary(r => r.Id, r => (r.State, r.LastErrorCode));
     }
 }
