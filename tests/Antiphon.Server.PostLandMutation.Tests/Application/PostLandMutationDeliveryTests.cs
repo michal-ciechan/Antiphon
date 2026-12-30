@@ -264,28 +264,7 @@ public sealed partial class PostLandMutationDeliveryTests
             task.CompletionNoteDigest.ShouldBe(DelegationNoteDigest.Compute(task.Result!));
         }
 
-        var typed = settled.Bridge.Adapter.Inputs.Count;
-        using var hosted = await StartCompletionRecoveryAsync(settled.Bridge);
-        try
-        {
-            await UntilAsync(async () =>
-            {
-                await using var db = settled.World.Host.CreateContext();
-                return (await db.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId))
-                    .CompletionNoteQueuedAt is not null;
-            }, "completion stamp should already exist before the scanner runs");
-            (await ScanCompletionAsync(settled)).State.ShouldBe(LandNotificationState.Confirmed);
-            await using var recovered = settled.World.Host.CreateContext();
-            (await recovered.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(recovered), settled.Bridge.SessionId,
-                settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
-            settled.Bridge.Adapter.Inputs.Count.ShouldBe(typed);
-        }
-        finally
-        {
-            await hosted.StopAsync(CancellationToken.None);
-            hosted.Dispose();
-        }
+        await AssertNoReplayAfterRetentionAsync(settled);
     }
 
     [Test]
@@ -358,29 +337,7 @@ public sealed partial class PostLandMutationDeliveryTests
                 settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
         }
 
-        var typed = settled.Bridge.Adapter.Inputs.Count;
-        using var hosted = await StartCompletionRecoveryAsync(settled.Bridge);
-        try
-        {
-            await UntilAsync(async () =>
-            {
-                await using var db = settled.World.Host.CreateContext();
-                return (await db.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId))
-                    .CompletionNoteQueuedAt is not null
-                    && await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId) == 0;
-            }, "partial-enqueue stamp repair must survive retention without a replayed queue row");
-            (await ScanCompletionAsync(settled)).State.ShouldBe(LandNotificationState.Confirmed);
-            await using var recovered = settled.World.Host.CreateContext();
-            (await recovered.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(recovered), settled.Bridge.SessionId,
-                settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
-            settled.Bridge.Adapter.Inputs.Count.ShouldBe(typed);
-        }
-        finally
-        {
-            await hosted.StopAsync(CancellationToken.None);
-            hosted.Dispose();
-        }
+        await AssertNoReplayAfterRetentionAsync(settled);
     }
 
     [Test]
@@ -435,33 +392,18 @@ public sealed partial class PostLandMutationDeliveryTests
             await db.SaveChangesAsync();
         }
 
-        using var hosted = await StartCompletionRecoveryAsync(settled.Bridge);
-        try
-        {
-            var note = await ScanCompletionAsync(settled);
-            note.State.ShouldBe(LandNotificationState.Canceled);
-            note.ConfirmedAt.ShouldBeNull();
-            await UntilAsync(async () =>
-            {
-                await using var db = settled.World.Host.CreateContext();
-                var task = await db.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId);
-                return task.CompletionNoteQueuedAt is not null
-                    && await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId) == 1;
-            }, "scanner repair must stamp a canceled leftover without enqueueing a duplicate");
-            await using var observer = settled.World.Host.CreateContext();
-            (await observer.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(1);
-            var repaired = await observer.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId);
-            repaired.CompletionNoteQueuedAt.ShouldNotBeNull();
-            repaired.CompletionNoteDigest.ShouldBe(note.ContentDigest);
-            settled.Bridge.Adapter.Inputs.ShouldBeEmpty();
-            // The stored note owns the repair. Legacy recovery must never try another insert.
-            probe.HitsFor(settled.World.TaskId).ShouldBe(0);
-        }
-        finally
-        {
-            await hosted.StopAsync(CancellationToken.None);
-            hosted.Dispose();
-        }
+        var note = await ScanAfterStartupAsync(settled);
+        note.State.ShouldBe(LandNotificationState.Canceled);
+        note.ConfirmedAt.ShouldBeNull();
+        await using var observer = settled.World.Host.CreateContext();
+        (await observer.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == settled.World.TaskId))
+            .Id.ShouldBe(note.QueueMessageId.ShouldNotBeNull());
+        var repaired = await observer.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId);
+        repaired.CompletionNoteQueuedAt.ShouldNotBeNull();
+        repaired.CompletionNoteDigest.ShouldBe(note.ContentDigest);
+        settled.Bridge.Adapter.Inputs.ShouldBeEmpty();
+        // The stored note owns the repair. Legacy recovery must never try another insert.
+        probe.HitsFor(settled.World.TaskId).ShouldBe(0);
     }
 
     [Test]
@@ -505,27 +447,11 @@ public sealed partial class PostLandMutationDeliveryTests
             (await observer.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
         }
 
-        SessionQueuedMessage? queued = null;
-        using (var hosted = await StartCompletionRecoveryAsync(settled.Bridge))
-        {
-            try
-            {
-                await ScanCompletionAsync(settled);
-                await UntilAsync(async () =>
-                {
-                    await using var db = settled.World.Host.CreateContext();
-                    queued = await db.SessionQueuedMessages.AsNoTracking()
-                        .SingleOrDefaultAsync(m => m.SourceTaskId == settled.World.TaskId);
-                    return queued is not null;
-                }, "missing completion note was not recovered from the durable task");
-            }
-            finally
-            {
-                await hosted.StopAsync(CancellationToken.None);
-            }
-        }
-
-        await ConfirmQueuedReceiptAsync(settled.World.Host.Schema.ConnectionString, settled.Bridge, queued!,
+        var note = await ScanAfterStartupAsync(settled);
+        await using var scan = settled.World.Host.CreateContext();
+        var queued = await scan.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == settled.World.TaskId);
+        queued.Id.ShouldBe(note.QueueMessageId.ShouldNotBeNull());
+        await ConfirmQueuedReceiptAsync(settled.World.Host.Schema.ConnectionString, settled.Bridge, queued,
             settled.Bridge.SessionId, busy: false, cut: "after-receipt");
         (await ScanCompletionAsync(settled)).State.ShouldBe(LandNotificationState.Confirmed);
         settled.Bridge.Adapter.SubmittedBodies.ShouldHaveSingleItem();
@@ -1740,6 +1666,29 @@ public sealed partial class PostLandMutationDeliveryTests
         queued.DeliveryVerdictAt = null;
         queued.LastDeliveryStartedAt = EligibleInterruptedAt();
         queued.LastDeliveryBaselineSequence = baseline;
+    }
+
+    private static async Task AssertNoReplayAfterRetentionAsync(SettledMutation settled)
+    {
+        var typed = settled.Bridge.Adapter.Inputs.Count;
+        (await ScanAfterStartupAsync(settled)).State.ShouldBe(LandNotificationState.Confirmed);
+        await using var recovered = settled.World.Host.CreateContext();
+        (await recovered.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
+        (await recovered.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId)).CompletionNoteQueuedAt.ShouldNotBeNull();
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(recovered), settled.Bridge.SessionId,
+            settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
+        settled.Bridge.Adapter.Inputs.Count.ShouldBe(typed);
+    }
+
+    private static async Task<AgentTaskLandNotification> ScanAfterStartupAsync(SettledMutation settled)
+    {
+        // With an empty wake queue the first timer is armed after the legacy startup sweep.
+        var clock = new RecoveryClock();
+        using var worker = RecoveryWorker(settled.Bridge, clock, new CompletionNoteFlushQueue());
+        await worker.StartAsync(default);
+        try { await clock.TimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+        finally { await worker.StopAsync(default); }
+        return await ScanCompletionAsync(settled);
     }
 
     // A fresh scan owns recovery of stored notes. Advance only its clock to the first
