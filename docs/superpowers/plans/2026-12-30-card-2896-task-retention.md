@@ -22,6 +22,8 @@ No class has unbounded impact. One discovery page can pull in its incoming depen
 The unchanged per-sweep scan cap still limits candidate discovery. The timed control includes 200 committed delete transactions over four sweeps.
 The original Final estimate was 56 minutes before slot admission or native output reuse. The regenerated index adds two classes in CP-14 and four project filters in CP-19 through CP-22. Allow 79 minutes in total. Run serial groups CP-2, CP-3 through CP-7, CP-8 through CP-13, CP-14 with CP-15 and CP-18, CP-19 with CP-20, then CP-21 with CP-22 to keep each selection under 20 estimated minutes. No full Unit lane is selected.
 
+The temporary CP-23 rollback probe on `6e8831a0766ffb6ff030d49721b62fa8cb2b7527` isolated foreign-key costs after two CP-2 failures. The probe is retired. Its four transaction variants cannot substitute for CP-2.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
@@ -48,4 +50,3 @@ The original Final estimate was 56 minutes before slot admission or native outpu
 | CP-20 | S6 | `tests/Antiphon.Server.TaskCommits.Tests` | task-commits | `/*/*/(LandConflictResolverSpawnTests*)\|(LandGeneratedArtifactTests*)/*` | R-2 | named classes, 0 failed | 2 | 4 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-21 | S6 | `tests/Antiphon.Tests.Release` | release-impact | `/*/*/(C2607ImpactReleaseTests*)\|(IncrementalSelectionSoundnessInvariantTests*)\|(IncrementalSelectionSoundnessTests*)\|(QualificationRestartTests*)\|(RcImpactSelectionTests*)\|(RcInputManifestTests*)\|(RcInputOwnersMapTests*)\|(RcProjectSelectionTests*)\|(ReleaseImageProofTests*)\|(ReleaseImpactEnvelopeTests*)\|(ReleasePublishTests*)/*` | R-2 | named classes, 0 failed | 11 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-22 | S6 | `tests/Antiphon.Tests.Scripts` | scripts-impact | `/*/*/(DerivedImpactIndexTests*)\|(ImpactedClassesCensusTests*)\|(ImpactedClassesSelectorTests*)\|(RebaseOntoTests*)\|(SolutionImpactTests*)/*` | R-2 | named classes, 0 failed | 5 | 6 | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-23 | diagnostic | `tests/Antiphon.Server.DataRetention.Tests` | trigger-profile | `/*/*/CompletionNoteRetentionTests/Diagnose_task_delete_cost` | V-3 cost diagnosis only after CP-2 red | 100 deletes and rollback per variant | 1 | 3 | TUNIT_DISABLE_JSON_REPORT=true |

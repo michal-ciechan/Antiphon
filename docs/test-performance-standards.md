@@ -267,6 +267,14 @@ The assembly limits test concurrency to one. The retained cases share the
 project build with both load cases. The final incremental solution build
 enables analyzers and includes the retention project.
 
+On the replay, the initial no-note sweep took 48.24 seconds and the other
+fixture timed out seeding references. Collecting statistics after the insert
+let both fixtures run. They took 48.91 and 56.75 seconds, including 27.9
+and 29.1 seconds for task deletion. The isolated 100-task rollback probe
+showed 2,000 foreign-key trigger calls taking most of the delete. Retention
+keeps the constraints and transaction isolation. It now reads roots in
+index order and reuses member IDs and depths for the note lookup and delete.
+
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
 Other cases use in-process stores, HTTP handlers and a scripted WebSocket.

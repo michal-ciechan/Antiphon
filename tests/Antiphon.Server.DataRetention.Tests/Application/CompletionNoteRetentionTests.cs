@@ -365,35 +365,10 @@ public sealed class CompletionNoteRetentionTests
     [Test]
     public Task Compare_the_same_backlog_without_notes() => MeasureAsync(withNotes: false);
 
-    [Test]
-    public async Task Diagnose_task_delete_cost()
+    private static async Task MeasureAsync(bool withNotes)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await SeedAsync(false, options);
-        await using var db = new AppDbContext(options);
-        var ids = await db.AgentTasks.OrderBy(t => t.Id).Select(t => t.Id).Take(100).ToArrayAsync();
-        foreach (var mode in new[] { "repeatable", "committed", "generic", "bulk-events" })
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(mode == "committed"
-                ? System.Data.IsolationLevel.ReadCommitted : System.Data.IsolationLevel.RepeatableRead);
-            if (mode == "generic")
-                await db.Database.ExecuteSqlRawAsync("SET LOCAL plan_cache_mode = force_generic_plan");
-            if (mode == "bulk-events")
-                (await db.AgentTaskEvents.Where(e => ids.Contains(e.AgentTaskId)).ExecuteDeleteAsync()).ShouldBe(100);
-            var plan = await db.Database.SqlQuery<string>($"""
-                EXPLAIN (ANALYZE, BUFFERS) DELETE FROM "AgentTasks" WHERE "Id" = ANY({ids}) AND "Depth" = 0
-                """).ToListAsync();
-            Console.WriteLine(mode + Environment.NewLine + string.Join(Environment.NewLine, plan));
-            (await db.AgentTasks.CountAsync()).ShouldBe(19_900);
-            (await db.AgentTaskEvents.CountAsync()).ShouldBe(19_900);
-            await tx.RollbackAsync();
-        }
-        (await db.AgentTasks.CountAsync()).ShouldBe(20_000);
-    }
-
-    private static async Task SeedAsync(bool withNotes, DbContextOptions<AppDbContext> options)
-    {
         await using (var seed = new AppDbContext(options))
         {
             var note = Add(seed, Caller(seed), LandNotificationState.Confirmed);
@@ -443,13 +418,6 @@ public sealed class CompletionNoteRetentionTests
             }
         }
 
-    }
-
-    private static async Task MeasureAsync(bool withNotes)
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await SeedAsync(withNotes, options);
         var watch = new BatchWatch();
         var commands = new Dictionary<string, TimeSpan>();
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
@@ -480,7 +448,7 @@ public sealed class CompletionNoteRetentionTests
         Console.WriteLine($"CARD-2896 withNotesAndReferences={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
             $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
         foreach (var (sql, time) in commands.OrderByDescending(pair => pair.Value).Take(6))
-            Console.WriteLine($"Sweep SQL {time.TotalMilliseconds:F0} ms  {sql.Split('\n')[0]}");
+            Console.WriteLine($"Sweep SQL {time.TotalMilliseconds:F0} ms  {sql[..Math.Min(sql.Length, 80)]}");
         elapsed.Elapsed.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
         watch.Milliseconds.Max().ShouldBeLessThanOrEqualTo(200);
         watch.WriterBlockingLocks.ShouldBe(0);

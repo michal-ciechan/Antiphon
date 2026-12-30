@@ -219,13 +219,18 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
 
     public Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, HashSet<Guid>? previewed, CancellationToken ct)
     {
-        var candidates = db.AgentTasks.Where(t => (t.CompletedAt ?? t.CreatedAt) < cutoff);
-        if (cursor is Guid after)
-            candidates = candidates.Where(t => t.RootTaskId.CompareTo(after) > 0);
-        if (previewed is { Count: > 0 })
-            candidates = candidates.Where(t => !previewed.Contains(t.RootTaskId));
-        return candidates.Select(t => t.RootTaskId).Distinct()
-            .OrderBy(r => r).Take(batchSize).ToListAsync(ct);
+        // DISTINCT ON streams the root index in cursor order. A hash distinct
+        // followed by a sort would read the whole remaining backlog for each page.
+        var counted = previewed?.ToArray() ?? [];
+        return db.Database.SqlQuery<Guid>($"""
+            SELECT DISTINCT ON ("RootTaskId") "RootTaskId" AS "Value"
+            FROM "AgentTasks"
+            WHERE COALESCE("CompletedAt", "CreatedAt") < {cutoff}
+              AND ({cursor}::uuid IS NULL OR "RootTaskId" > {cursor})
+              AND "RootTaskId" <> ALL({counted})
+            ORDER BY "RootTaskId"
+            LIMIT {batchSize}
+            """).ToListAsync(ct);
     }
 
     public async Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff,
@@ -233,10 +238,11 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
     {
         var selection = await SelectTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed, ct);
         previewed.UnionWith(selection.Roots.Keys);
-        return (selection.Roots.Count, selection.Roots.Values.Sum());
+        return (selection.Roots.Count, selection.Roots.Values.Sum(members => members.Length));
     }
 
-    private sealed record TaskBatch(Dictionary<Guid, int> Roots, List<TaskNote> Notes);
+    private sealed record TaskBatch(Dictionary<Guid, TaskMember[]> Roots, List<TaskNote> Notes);
+    private sealed record TaskMember(Guid Root, Guid Id, int Depth);
     private sealed record TaskNote(Guid Root, Guid Id);
 
     private sealed record TaskReference(Guid OwnerId, Guid TargetId);
@@ -339,7 +345,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             FROM "AgentTaskLandNotifications" note
             CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(note."CompletionSnapshotJson", 'jsonb')
                 THEN note."CompletionSnapshotJson"::jsonb ->> 'subjectTaskId' END AS id) subject
-            WHERE pg_input_is_valid(subject.id, 'uuid')
+            WHERE note."CompletionSnapshotJson" IS NOT NULL AND pg_input_is_valid(subject.id, 'uuid')
             """).ToListAsync(ct);
         var reports = await ReadStoredReviewReferencesAsync(ct);
         if (references.Count == 0 && reports.Count == 0)
@@ -409,68 +415,68 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         // Check each member once and admit the root only when none of them is held.
         // Keep the root-index restriction before grouping. Nested scans back through
         // AgentTasks for each obligation lose the page bound on a fresh backlog.
-        var trees = await db.AgentTasks
+        var eligible = db.AgentTasks
             .Where(task => batch.Contains(task.RootTaskId))
             .GroupBy(task => task.RootTaskId)
-            .Select(group => new
-            {
-                Root = group.Key,
-                Rows = group.Count(),
-                Held = group.Count(member =>
-                    (member.CompletedAt ?? member.CreatedAt) >= cutoff
-                    || (member.Status != AgentTaskStatus.Succeeded
-                        && member.Status != AgentTaskStatus.Failed && member.Status != AgentTaskStatus.Canceled)
-                    || outboundTaskIds.Contains(member.Id)
-                    || member.SourceLandingOperationId != null
-                    || supervision.Any(n => n.TaskId == member.Id)
-                    || db.AgentTaskLandings.Any(op => op.TaskId == member.Id)
-                    || db.AgentTaskLandRequests.Any(r => r.TaskId == member.Id)
-                    || db.AgentTaskDispatchWarningIntents.Any(i => i.TaskId == member.Id)
-                    || db.PipelineHandoffActions.Any(a => a.PredecessorTaskId == member.Id)
-                    || db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == member.Id)
-                    || db.CardWorktreeCleanupTargets.Any(c => c.TaskId == member.Id)
-                    || db.VerificationExecutions.Any(e => e.TaskId == member.Id)
-                    || db.TaskWorktreeRetirements.Any(r => (r.TaskId == member.Id || r.CallerTaskId == member.Id)
-                        && r.Active && r.State != WorktreeRetirementState.Complete && r.State != WorktreeRetirementState.Revoked)
-                    || db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
-                        && (member.Id == r.OwningCheckTaskId
-                            || member.Id == r.UsefulCheckTaskId
-                            || member.AgentSessionId == r.SessionId
-                            || (r.ResumeSessionId != null && member.AgentSessionId == r.ResumeSessionId)))
-                    || db.LegacyCheckNotePublications.Any(p =>
-                        (member.Id == p.InterpretationTaskId || member.Id == p.CheckedTaskId)
-                        && (p.State == LegacyCheckNoteState.Captured
-                            || (p.State == LegacyCheckNoteState.Produced
-                                && !db.AgentTaskLandNotifications.Any(n =>
-                                    n.Id == p.NotificationId && n.ConfirmedAt != null))))),
-            })
-            .Where(tree => tree.Held == 0)
+            .Where(group => group.Count(member =>
+                (member.CompletedAt ?? member.CreatedAt) >= cutoff
+                || (member.Status != AgentTaskStatus.Succeeded
+                    && member.Status != AgentTaskStatus.Failed && member.Status != AgentTaskStatus.Canceled)
+                || outboundTaskIds.Contains(member.Id)
+                || member.SourceLandingOperationId != null
+                || supervision.Any(n => n.TaskId == member.Id)
+                || db.AgentTaskLandings.Any(op => op.TaskId == member.Id)
+                || db.AgentTaskLandRequests.Any(r => r.TaskId == member.Id)
+                || db.AgentTaskDispatchWarningIntents.Any(i => i.TaskId == member.Id)
+                || db.PipelineHandoffActions.Any(a => a.PredecessorTaskId == member.Id)
+                || db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == member.Id)
+                || db.CardWorktreeCleanupTargets.Any(c => c.TaskId == member.Id)
+                || db.VerificationExecutions.Any(e => e.TaskId == member.Id)
+                || db.TaskWorktreeRetirements.Any(r => (r.TaskId == member.Id || r.CallerTaskId == member.Id)
+                    && r.Active && r.State != WorktreeRetirementState.Complete && r.State != WorktreeRetirementState.Revoked)
+                || db.CheckCompactionRecoveries.Any(r => unresolvedRecovery.Contains(r.State)
+                    && (member.Id == r.OwningCheckTaskId
+                        || member.Id == r.UsefulCheckTaskId
+                        || member.AgentSessionId == r.SessionId
+                        || (r.ResumeSessionId != null && member.AgentSessionId == r.ResumeSessionId)))
+                || db.LegacyCheckNotePublications.Any(p =>
+                    (member.Id == p.InterpretationTaskId || member.Id == p.CheckedTaskId)
+                    && (p.State == LegacyCheckNoteState.Captured
+                        || (p.State == LegacyCheckNoteState.Produced
+                            && !db.AgentTaskLandNotifications.Any(n =>
+                                n.Id == p.NotificationId && n.ConfirmedAt != null))))) == 0)
+            .Select(group => group.Key);
+
+        // Read each member's identity and depth once for both note lookup and deletion.
+        var members = await db.AgentTasks.Where(t => eligible.Contains(t.RootTaskId))
+            .Select(t => new TaskMember(t.RootTaskId, t.Id, t.Depth))
             .ToListAsync(ct);
+        if (members.Count == 0) return new([], []);
 
         // Look up just this page by task id. A single outstanding note anywhere holds the whole tree.
         // Keep other history (including DispatchBase and legacy Check), even after confirmation.
-        var roots = trees.Select(t => t.Root).ToHashSet();
-        if (roots.Count == 0) return new([], []);
-        var notes = await (from task in db.AgentTasks
-                           join note in db.AgentTaskLandNotifications on task.Id equals note.TaskId
-                           where roots.Contains(task.RootTaskId)
+        var rootByTask = members.ToDictionary(m => m.Id, m => m.Root);
+        var taskIds = rootByTask.Keys.ToArray();
+        var notes = await (from note in db.AgentTaskLandNotifications
+                           where taskIds.Contains(note.TaskId)
                            select new
                            {
-                               task.RootTaskId, note.Id, note.IsLegacy, note.Kind, note.State,
+                               note.TaskId, note.Id, note.IsLegacy, note.Kind, note.State,
                                // Attention still shows a note that the queue gave up, by this verdict.
                                Lost = note.State == LandNotificationState.Canceled && db.SessionQueuedMessages.Any(m =>
                                    m.Id == note.QueueMessageId && m.DeliveryVerdict == DeliveryVerdict.SpillBodyMissing),
                            })
             .ToListAsync(ct);
+        var roots = members.GroupBy(m => m.Root).ToDictionary(g => g.Key, g => g.ToArray());
         foreach (var note in notes)
         {
             if (note.IsLegacy || note.Lost || !FinishedNotes.Contains(note.State)
                 || note.Kind is not (LandNotificationKind.TaskCompletion or LandNotificationKind.DeliveryFailure))
-                roots.Remove(note.RootTaskId);
+                roots.Remove(rootByTask[note.TaskId]);
         }
 
-        return new(trees.Where(t => roots.Contains(t.Root)).ToDictionary(t => t.Root, t => t.Rows),
-            notes.Where(n => roots.Contains(n.RootTaskId)).Select(n => new TaskNote(n.RootTaskId, n.Id)).ToList());
+        return new(roots, notes.Where(n => roots.ContainsKey(rootByTask[n.TaskId]))
+            .Select(n => new TaskNote(rootByTask[n.TaskId], n.Id)).ToList());
     }
 
     public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
@@ -480,16 +486,12 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         // serialization failure at its DELETE. The existing batch retry chooses again.
         await using var tx = await work.BeginAsync(ct, IsolationLevel.RepeatableRead, joinExisting: false);
         var selection = await SelectTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed: null, ct);
-        var eligibleRootIds = selection.Roots.Keys.ToList();
-        if (eligibleRootIds.Count == 0)
+        if (selection.Roots.Count == 0)
             return (0, 0);
 
         // Children-first so Restrict on ParentTaskId never fires. One transaction so a
         // mid-loop failure cannot leave a half-deleted tree.
-        var members = await db.AgentTasks
-            .Where(t => eligibleRootIds.Contains(t.RootTaskId))
-            .Select(t => new { t.Id, t.Depth })
-            .ToListAsync(ct);
+        var members = selection.Roots.Values.SelectMany(tree => tree).ToList();
         var eligibleTaskIds = members.Select(t => t.Id).ToList();
         var depths = members.Select(t => t.Depth).Distinct().OrderDescending().ToList();
         var retirementIds = await db.TaskWorktreeRetirements
@@ -542,7 +544,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             throw new InvalidOperationException("A task tree reopened during its deletion.");
 
         await tx.CommitAsync(ct);
-        return (eligibleRootIds.Count, removed);
+        return (selection.Roots.Count, removed);
     }
 
     public Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct)
