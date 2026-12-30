@@ -1024,6 +1024,18 @@ compose_temp() {
         --env-file "$SERVER2_TEMP_ENV" "$@"
 }
 
+# The shared broker survives volume recycling. Pass only the Linux device number.
+build_slots_work_device() {
+    local path data
+    if ! path="$(docker volume inspect -f '{{.Mountpoint}}' "${HOST_PROJECT}_work")"; then
+        # First deploy or just recycled. The runner's plain local volume is created under volumes/.
+        data="$(docker info -f '{{.DockerRootDir}}')" || return 1
+        [ -n "$data" ] || return 1
+        path="$data/volumes"
+    fi
+    sudo -n stat -c '%Hd:%Ld' -- "$path"
+}
+
 ensure_build_slots_broker() {
     if ! docker network inspect antiphon-build-slots >/dev/null 2>&1; then
         docker network create antiphon-build-slots >> "$CASE_DIR/command.log" 2>&1 \
@@ -1032,7 +1044,8 @@ ensure_build_slots_broker() {
     if [ -z "$(stack_env_value BUILD_SLOTS_SHA12)" ]; then
         printf 'BUILD_SLOTS_SHA12=%s\n' "${SHA:0:12}" >> "$SERVER2_ENV"
     fi
-    compose_host --profile broker up -d --no-build build-slots >> "$CASE_DIR/command.log" 2>&1 \
+    BUILD_SLOTS_WORK_DEVICE="$(build_slots_work_device 2>/dev/null || true)" \
+        compose_host --profile broker up -d --no-build build-slots >> "$CASE_DIR/command.log" 2>&1 \
         || write_result false BuildSlotsBrokerFailed 2
     local broker i
     broker="$(compose_host --profile broker ps -q build-slots)"
