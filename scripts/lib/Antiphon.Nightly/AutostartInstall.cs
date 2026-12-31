@@ -464,7 +464,7 @@ namespace Antiphon.Nightly
                     new[] { new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user) },
                     user,
                     // No time limit (a long-lived supervisor); restarts as the backstop when it dies.
-                    new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M")));
+                    new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M", Priority: WindowsStartPriority.ProductionTaskPriority)));
                 output.WriteLine("  Task registered (runs at logon as " + machine.Variables("USERNAME") + ").");
             }
 
@@ -477,7 +477,7 @@ namespace Antiphon.Nightly
                     AppHostAction(appHostLauncher),
                     new[] { new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user, Delay: options.AppHostDelay) },
                     user,
-                    new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M")));
+                    new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M", Priority: WindowsStartPriority.ProductionTaskPriority)));
                 output.WriteLine("  Task registered (runs " + options.AppHostDelay + " after logon as " + machine.Variables("USERNAME") + ").");
             }
             else

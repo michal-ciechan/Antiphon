@@ -128,6 +128,8 @@ namespace Antiphon.Nightly
                 Set(settings, "ExecutionTimeLimit", wanted.ExecutionTimeLimit);
                 if (wanted.RestartCount > 0) Set(settings, "RestartCount", wanted.RestartCount);
                 if (wanted.RestartInterval != null) Set(settings, "RestartInterval", wanted.RestartInterval);
+                // Null leaves the element out, which the scheduler reads as 7 (BelowNormal). Production tasks pass 5.
+                if (wanted.Priority != null) Set(settings, "Priority", wanted.Priority.Value);
                 Set(settings, "UseUnifiedSchedulingEngine", true);
 
                 var triggers = Get(task, "Triggers");

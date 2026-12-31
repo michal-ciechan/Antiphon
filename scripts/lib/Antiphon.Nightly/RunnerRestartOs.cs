@@ -214,6 +214,7 @@ namespace Antiphon.Nightly
                     }
                     break;
                 case RunnerRestartOperations.StartTask:
+                    // The task's process is born at the task priority (production tasks: WindowsStartPriority.ProductionTaskPriority).
                     var run = _host.Launch(new NightlyLaunch("schtasks.exe", new[] { "/Run", "/TN", TaskName }, "", CaptureOutput: true));
                     if (run.ExitCode != 0)
                     {

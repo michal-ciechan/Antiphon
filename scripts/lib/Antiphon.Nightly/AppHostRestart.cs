@@ -433,6 +433,7 @@ namespace Antiphon.Nightly
             AppHostLaunchLog.Rotate(files, paths.LogFile);
 
             // 5) Relaunch through the logon task (CARD-0427): Task Scheduler owns the launch, outside this process's Job.
+            // The new process is born at the task's priority (production tasks: WindowsStartPriority.ProductionTaskPriority).
             Say("  starting scheduled task '" + AppHost.LogonTaskName + "'...");
             var taskLog = files.Path.Combine(paths.LogDir, "autostart-apphost.log");
             DateTime? stalePidStamp = files.File.Exists(paths.PidFile) ? files.File.GetLastWriteTimeUtc(paths.PidFile) : null;
