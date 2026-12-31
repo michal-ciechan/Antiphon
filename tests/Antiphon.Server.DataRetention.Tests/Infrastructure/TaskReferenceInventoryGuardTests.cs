@@ -60,6 +60,10 @@ public sealed class TaskReferenceInventoryGuardTests
         TaskReferenceInventory.SerializedTypes.Keys.Except(columns).ShouldBeEmpty("SerializedTypes names a column that is not a JSON column.");
         TaskReferenceInventory.SerializedTypes.SelectMany(p => p.Value.Where(type => ResolveType(type) is null).Select(type => $"{p.Key}: {type}"))
             .ShouldBeEmpty("A serialized type was renamed or moved.");
+        TaskReferenceInventory.SerializedTypes.SelectMany(p => p.Value.Select(type => (Column: p.Key, Name: type, Type: ResolveType(type))))
+            .Where(x => x.Type is not null && ElementType(x.Type) is null && !HasMembers(x.Type))
+            .Select(x => $"{x.Column}: {x.Name}").ShouldBeEmpty(
+                "A mapped type has no public members, so the walk checks nothing: name the type that is serialized, not the class that writes it.");
     }
 
     [Test]
@@ -249,6 +253,10 @@ public sealed class TaskReferenceInventoryGuardTests
             }
         }
     }
+
+    private static bool HasMembers(Type type) =>
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(p => p.GetIndexParameters().Length == 0)
+        || type.GetFields(BindingFlags.Public | BindingFlags.Instance).Length > 0;
 
     private static bool TaskNamed(string name, Type type)
     {

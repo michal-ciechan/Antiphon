@@ -236,22 +236,61 @@ public sealed class TaskReferenceReaderTests
     }
 
     [Test]
+    public async Task A_runner_folder_is_kept_after_the_desktop_retirement_completes()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        // Review round 3 finding 1: the retirement leaves the runner folder on purpose, and the runner mirror still lists it.
+        var both = TaskRow(db, 200);
+        both.WorktreePath = "C:/w/desk";
+        both.RemoteWorktreePath = "/srv/antiphon/worktrees/both";
+        Retired(db, both);
+        var desktopOnly = TaskRow(db, 200);
+        desktopOnly.WorktreePath = "C:/w/desk-only";
+        Retired(db, desktopOnly);
+        await db.SaveChangesAsync();
+
+        (await Read(db)).Where(r => r.Entry == "worktree_not_retired").Select(r => r.TargetTaskId).ShouldBe([both.Id]);
+    }
+
+    [Test]
     public async Task A_worktree_named_again_after_normalizing_is_kept()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var byBranch = TaskRow(db, 181);
-        byBranch.WorktreeBranch = "feat/a";
-        TaskRow(db, 1).WorktreeBranch = "refs/heads/feat/a";
-        var byPath = TaskRow(db, 181);
-        byPath.WorktreePath = @"C:\Work\Tree\";
-        TaskRow(db, 1).WorktreePath = "c:/work/tree";
+        // Each pair is equal to WorkspaceReservationKey.NormalizeRef or PathsEqual: the old task is held while the recent one exists.
+        (string? Branch, string? Path, string? OtherBranch, string? OtherPath)[] pairs =
+        [
+            ("feat/a", null, "refs/heads/feat/a", null),
+            (null, @"C:\Work\Tree\", null, "c:/work/tree"),
+            (null, "/w//q2", null, "/w/q2"),
+            (null, "/w/./q3", null, "/w/q3"),
+            (null, "/w/x/../q4", null, "/w/q4"),
+            (null, "/w/q5", null, "/w/y/z/../../q5"),
+            (null, "/w/q6\t", null, "/w/q6"),
+            ("feat/b7\r\n", null, "feat/b7", null),
+        ];
+        var held = new List<Guid>();
+        foreach (var (branch, path, otherBranch, otherPath) in pairs)
+        {
+            var old = TaskRow(db, 181);
+            old.WorktreeBranch = branch;
+            old.WorktreePath = path;
+            held.Add(old.Id);
+            var recent = TaskRow(db, 1);
+            recent.WorktreeBranch = otherBranch;
+            recent.WorktreePath = otherPath;
+        }
+        // A '..' left over after resolving cannot be compared, so the path is held.
+        var escaping = TaskRow(db, 181);
+        escaping.WorktreePath = "/w/../../q8";
+        held.Add(escaping.Id);
         var alone = TaskRow(db, 181);
         alone.WorktreeBranch = "feat/other";
+        alone.WorktreePath = "/w/other";
         await db.SaveChangesAsync();
 
-        (await Read(db)).Where(r => r.Entry == "worktree_identity_ambiguity").Select(r => r.TargetTaskId)
-            .ShouldBe([byBranch.Id, byPath.Id], ignoreOrder: true);
+        (await Read(db)).Where(r => r.Entry == "worktree_identity_ambiguity").Select(r => r.TargetTaskId).ShouldBe(held, ignoreOrder: true);
     }
 
     [Test]
@@ -287,6 +326,26 @@ public sealed class TaskReferenceReaderTests
         // Review finding 1: the OR join took 6.2 s here (21 s in the review); the separate branch and path joins take about 0.14 s.
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
     }
+
+    private static void Retired(AppDbContext db, AgentTask task) => db.TaskWorktreeRetirements.Add(new TaskWorktreeRetirement
+    {
+        Id = Guid.NewGuid(),
+        TaskId = task.Id,
+        TaskAttempt = task.Attempt,
+        TerminalStatus = task.Status,
+        TaskCompletedAt = task.CompletedAt!.Value,
+        ReleasedTaskRevision = Guid.NewGuid(),
+        ReleasedAt = task.CompletedAt!.Value.AddHours(1),
+        State = WorktreeRetirementState.Complete,
+        Active = false,
+        UpdatedAt = task.CompletedAt!.Value.AddHours(2),
+        SourceSha = new string('a', 40),
+        SourceFullRef = "refs/heads/feat/retired",
+        WorktreePath = task.WorktreePath ?? "C:/w/retired",
+        RepositoryPath = "C:/w",
+        CommonDirectory = "C:/w",
+        GitDirectory = "C:/w/.git",
+    });
 
     private static Task<List<TaskRetentionReference>> Read(AppDbContext db) =>
         new DataRetentionStore(db, new EfUnitOfWork(db)).ReadTaskRetentionReferencesAsync(Cutoff, default);

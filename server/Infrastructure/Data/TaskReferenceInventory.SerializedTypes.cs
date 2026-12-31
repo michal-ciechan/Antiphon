@@ -143,7 +143,7 @@ public static partial class TaskReferenceInventory
         ["ReviewWorkflowRevisions.GraphJson"] = ["Antiphon.Server.Application.Review.WorkflowGraphDto"], // typed
         ["RoutingPins.CandidatesJson"] = ["Antiphon.Server.Domain.Entities.RoutingCandidate"], // typed
         ["RunAttempts.PhaseDurationsJson"] = [], // anonymous
-        ["RunnerRoutingRevisions.SnapshotJson"] = ["Antiphon.Server.Application.Services.RunnerDefaultSettingsService"], // typed
+        ["RunnerRoutingRevisions.SnapshotJson"] = ["Antiphon.Server.Application.Services.RunnerDefaultSettingsService.SnapshotBody"], // typed
         ["ScheduleFires.CommandRunJson"] = ["Antiphon.RepoCommands.RepoCommandRun"], // typed
         ["ScheduleFires.EventJson"] = [], // copied
         ["Schedules.CommandRequestJson"] = ["Antiphon.Server.Application.Dtos.ScheduledCommandRequest"], // typed
@@ -155,7 +155,7 @@ public static partial class TaskReferenceInventory
         ["SessionQueuedMessages.RulesReceiptJson"] = ["Antiphon.SessionRunner.Contracts.GrokRulesReceipt"], // copied
         ["SessionQueuedMessages.SpecialistInputPolicyJson"] = ["Antiphon.Server.Application.Services.SpecialistInputPolicy"], // copied
         ["SessionRuntimeActions.LateConfirmedChannelMessageIds"] = [], // array
-        ["SpecialistRequests.FactsSnapshotJson"] = ["Antiphon.Server.Application.Services.DelegateCheckProbe"], // typed
+        ["SpecialistRequests.FactsSnapshotJson"] = ["Antiphon.Server.Application.Services.DelegateCheckProbe.CheckFacts"], // typed
         ["StandingSpecialistCandidateStates.QualificationEvidenceJson"] = ["Antiphon.Server.Application.Services.SpecialistQualificationEvidence"], // typed
         ["StandingSpecialistRoutings.CandidatesJson"] = ["Antiphon.Server.Domain.Entities.RoutingCandidate"], // typed
         ["TaskWorktreeRetirements.HandoffDispositionJson"] = ["Antiphon.Server.Application.Dtos.WorktreeHandoffDispositionDto"], // typed
