@@ -50,6 +50,7 @@ else {
 console.log(JSON.stringify({mode,held,bound,watchdogMs,elapsed:Date.now()-start,nonce,preReadDelayMs,
  readElapsedMs,delayElapsedMs,timingValid,timingError,expired,survivor,...result,stdout,stderr}));
 // Neither a valid timing receipt nor an expected refusal can excuse watchdog rescue or a survivor.
-const projectTimingFailed=!timingValid||readElapsedMs>=bound||delayElapsedMs<preReadDelayMs;
+// Thread.Sleep and the probe Stopwatch are different clocks; one 15.6 ms Windows tick can land early.
+const projectTimingFailed=!timingValid||readElapsedMs>=bound||delayElapsedMs<preReadDelayMs-16;
 process.exitCode=expired||survivor||result.code!==0||projectTimingFailed?1:0;
 fs.rmSync(fixture,{recursive:true});

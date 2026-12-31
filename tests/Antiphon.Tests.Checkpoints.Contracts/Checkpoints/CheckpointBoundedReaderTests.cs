@@ -34,7 +34,9 @@ public sealed class CheckpointBoundedReaderTests : CheckpointTestBase
         probe.GetProperty("timingValid").GetBoolean().ShouldBeTrue();
         probe.GetProperty("bound").GetInt32().ShouldBe(4000);
         probe.GetProperty("watchdogMs").GetInt32().ShouldBe(30000);
-        probe.GetProperty("delayElapsedMs").GetInt64().ShouldBeGreaterThanOrEqualTo(5000);
+        // Thread.Sleep and the probe Stopwatch are different clocks; on Windows the sleep
+        // can return one 15.6 ms tick before the stopwatch reaches the requested delay.
+        probe.GetProperty("delayElapsedMs").GetInt64().ShouldBeGreaterThanOrEqualTo(5000 - 16);
         probe.GetProperty("elapsed").GetInt64().ShouldBeGreaterThanOrEqualTo(5000);
         probe.GetProperty("readElapsedMs").GetInt64().ShouldBeGreaterThanOrEqualTo(0);
         probe.GetProperty("readElapsedMs").GetInt64().ShouldBeLessThan(4000);

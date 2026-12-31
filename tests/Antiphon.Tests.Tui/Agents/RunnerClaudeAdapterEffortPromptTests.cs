@@ -97,7 +97,9 @@ public class RunnerClaudeAdapterEffortPromptTests
         {
             (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeTrue(fake.Evidence);
             early.ShouldBeTrue(); appeared.ShouldBeTrue(); fake.AppliedEffort.ShouldBe("xhigh");
-            fake.Writes.First(w => w.Key.StartsWith("zz")).At.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(800);
+            // DateTime.UtcNow's remaining wait is Task.Delay; this Stopwatch is a different
+            // clock. On Windows the timer can complete one 15.6 ms tick early.
+            fake.Writes.First(w => w.Key.StartsWith("zz")).At.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(800 - 16);
         }
         finally { await adapter.KillAsync(TimeSpan.FromSeconds(1), CancellationToken.None); await adapter.Exited; }
     }

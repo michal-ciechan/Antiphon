@@ -167,7 +167,9 @@ public class ClaudeAdapterEffortPromptTests
                         {
                             var received = json.RootElement.GetProperty("clearReceived").GetDateTime();
                             var painted = json.RootElement.GetProperty("clearPainted").GetDateTime();
-                            (painted - received).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(delay), "delayed clear reached");
+                            // DateTime.UtcNow stamps a Thread.Sleep; on Windows the sleep can
+                            // return one 15.6 ms tick before the wall clock shows the delay.
+                            (painted - received).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(delay - 16), "delayed clear reached");
                             Console.WriteLine($"C1516 delayed-clear received={received:O} painted={painted:O} requested-ms={delay}");
                         }
                     }

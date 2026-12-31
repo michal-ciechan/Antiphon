@@ -48,8 +48,9 @@ public class OperatorShutdownCoordinatorTests
         await coordinator.StopAsync("test");
 
         life.StopCalls.ShouldBe(1);
-        // CancelAfter's timer and the wall-clock sample can differ by a few microseconds.
-        life.ElapsedAtStop.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(995));
+        // CancelAfter's timer and DateTime.UtcNow are different clocks; on Windows the
+        // timer can complete one 15.6 ms tick before the wall clock shows the drain bound.
+        life.ElapsedAtStop.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1000 - 16));
         var line = logs.Entries.Single(e => e.Level == LogLevel.Information);
         line.Message.ShouldContain("drained=False");
     }
