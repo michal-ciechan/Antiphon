@@ -31,14 +31,15 @@ public static class PhoneHomeProtocol
     public const int CloseHandshakeSeconds = 3;
 }
 
-/// <summary>UTF-8 bytes of payload JSON, excluding the frame envelope. Prepare the sender's
-/// element once so JSON escaping during framing cannot change its measured size.</summary>
+/// <summary>SessionTranscript arrays are opt-in. Each element still consumes one event credit.</summary>
 public static class PhoneHomeEventPayload
 {
-    public static JsonElement Prepare(string json) =>
-        JsonSerializer.SerializeToElement(JsonSerializer.Deserialize<JsonElement>(json), PhoneHomeFraming.Json);
+    public const string TranscriptProtocol = "antiphon.transcripts.v1";
+    public const int MaxBatchBytes = 32 * 1024;
+    public const int MaxBatchRecords = 64;
+
     public static int Measure(JsonElement? payload) =>
-        payload is { } value ? Encoding.UTF8.GetByteCount(value.GetRawText()) : 0;
+        payload is { } value ? System.Runtime.InteropServices.JsonMarshal.GetRawUtf8Value(value).Length : 0;
 }
 
 /// <summary>CARD-0716 D-1: close-frame descriptions the runner can tell apart without parsing prose.</summary>

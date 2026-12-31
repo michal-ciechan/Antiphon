@@ -31,15 +31,8 @@ internal sealed class PhoneHomeEventWindow
                 lock (_gate)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (_sentEvents == long.MaxValue || _sentBytes > long.MaxValue - payloadBytes)
-                        throw Invalid("Event-window cumulative totals exhausted.");
-                    if (_sentEvents - _releasedEvents < _limits.MaxPendingEvents
-                        && _sentBytes - _releasedBytes <= _limits.MaxPayloadUtf8Bytes - payloadBytes)
-                    {
-                        _sentEvents++;
-                        _sentBytes += payloadBytes;
+                    if (TryReserveUnderLock(payloadBytes))
                         return;
-                    }
                     Volatile.Write(ref _waiting, 1);
                     changed = _changed.Task;
                 }
@@ -47,6 +40,25 @@ internal sealed class PhoneHomeEventWindow
             }
         }
         finally { Volatile.Write(ref _waiting, 0); }
+    }
+
+    // Additional records must never wait for credit held by the unsent first record.
+    public bool TryReserve(int payloadBytes)
+    {
+        lock (_gate)
+            return TryReserveUnderLock(payloadBytes);
+    }
+
+    private bool TryReserveUnderLock(int payloadBytes)
+    {
+        if (_sentEvents == long.MaxValue || _sentBytes > long.MaxValue - payloadBytes)
+            throw Invalid("Event-window cumulative totals exhausted.");
+        if (_sentEvents - _releasedEvents >= _limits.MaxPendingEvents
+            || _sentBytes - _releasedBytes > _limits.MaxPayloadUtf8Bytes - payloadBytes)
+            return false;
+        _sentEvents++;
+        _sentBytes += payloadBytes;
+        return true;
     }
 
     public void Update(PhoneHomeEventWindowUpdate update)

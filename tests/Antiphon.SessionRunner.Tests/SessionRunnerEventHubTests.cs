@@ -20,7 +20,7 @@ public class SessionRunnerEventHubTests
             10_000, 10_000_000, () => Interlocked.Exchange(ref overflow, 1), cts.Token);
         var lease = (ISessionRunnerEventLease)reader;
         var json = JsonSerializer.Serialize(new { n = "fixed" });
-        var eachBytes = SessionRunnerEventHub.MeasuredBytes("e", json);
+        var eachBytes = 1 + System.Text.Encoding.UTF8.GetByteCount(json);
         // Dedicated threads: a pool Barrier waits for workers the pool will not inject while they are blocked.
         var tasks = Enumerable.Range(0, publishers).Select(_ => Task.Factory.StartNew(() =>
         {
@@ -54,7 +54,7 @@ public class SessionRunnerEventHubTests
         using var cts = new CancellationTokenSource();
         var reader = hub.SubscribeBounded(100, 1_000_000, () => { }, cts.Token);
         var lease = (ISessionRunnerEventLease)reader;
-        var each = SessionRunnerEventHub.MeasuredBytes("e", JsonSerializer.Serialize(new { n = 1 }));
+        var each = 1 + JsonSerializer.SerializeToUtf8Bytes(new { n = 1 }).Length;
         for (var i = 0; i < count; i++)
             hub.Publish("e", new { n = 1 });
 
@@ -84,7 +84,7 @@ public class SessionRunnerEventHubTests
         using var cts = new CancellationTokenSource();
         var reader = hub.SubscribeBounded(100, 1_000_000, () => { }, cts.Token);
         var lease = (ISessionRunnerEventLease)reader;
-        var each = SessionRunnerEventHub.MeasuredBytes("e", JsonSerializer.Serialize(new { n = 1 }));
+        var each = 1 + JsonSerializer.SerializeToUtf8Bytes(new { n = 1 }).Length;
         for (var i = 0; i < count; i++)
             hub.Publish("e", new { n = 1 });
 

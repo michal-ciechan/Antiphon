@@ -47,19 +47,14 @@ public sealed class SessionRunnerEventHub
 
     public void Publish<T>(string eventName, T payload)
     {
-        var json = System.Text.Json.JsonSerializer.Serialize(payload);
-        var evt = new RunnerServerSentEvent(eventName, json);
-        var bytes = MeasuredBytes(eventName, json);
+        var evt = RunnerServerSentEvent.Create(eventName, payload);
         Subscriber[] subscribers;
         lock (_gate)
             subscribers = [.. _subscribers];
 
         foreach (var subscriber in subscribers)
-            subscriber.Accept(evt, bytes);
+            subscriber.Accept(evt);
     }
-
-    internal static int MeasuredBytes(string eventName, string json) =>
-        System.Text.Encoding.UTF8.GetByteCount(json) + eventName.Length;
 
     private sealed class Subscriber
     {
@@ -95,8 +90,9 @@ public sealed class SessionRunnerEventHub
         public int PendingEvents => Volatile.Read(ref _count);
         public int PendingBytes => Volatile.Read(ref _bytes);
 
-        internal void Accept(RunnerServerSentEvent evt, int bytes)
+        internal void Accept(RunnerServerSentEvent evt)
         {
+            var bytes = evt.MeasuredBytes;
             Action? overflow = null;
             lock (_io)
             {
@@ -152,7 +148,7 @@ public sealed class SessionRunnerEventHub
                 return;
 
             while (Channel.Reader.TryRead(out var evt))
-                Release(MeasuredBytes(evt.EventName, evt.Json));
+                Release(evt.MeasuredBytes);
         }
 
         public bool TryReserve(int incomingBytes, out bool overflowed)
@@ -205,7 +201,7 @@ public sealed class SessionRunnerEventHub
             public int PendingBytes => owner.PendingBytes;
 
             public void Release(RunnerServerSentEvent evt) =>
-                owner.Release(MeasuredBytes(evt.EventName, evt.Json));
+                owner.Release(evt.MeasuredBytes);
 
             public void ReleaseUnread() => owner.ReleaseUnread();
 
