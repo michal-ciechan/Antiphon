@@ -2027,6 +2027,13 @@ public partial class AppDbContext : DbContext
             // Pending messages for a session are flushed in FIFO order.
             entity.HasIndex(m => new { m.AgentSessionId, m.Status, m.Sequence })
                 .HasDatabaseName("IX_SessionQueuedMessages_AgentSessionId_Status_Sequence");
+            // CARD-2906. Empty receipt and interrupted-sent probes. The filters are HotProbeIndexes.
+            entity.HasIndex(m => m.AgentSessionId)
+                .HasDatabaseName(HotProbeIndexes.DeliveredSpillName)
+                .HasFilter(HotProbeIndexes.DeliveredSpillFilter);
+            entity.HasIndex(m => new { m.AgentSessionId, m.LastDeliveryStartedAt, m.Sequence })
+                .HasDatabaseName(HotProbeIndexes.InterruptedSentName)
+                .HasFilter(HotProbeIndexes.InterruptedSentFilter);
 
             entity.HasIndex(m => m.SourceScheduleId)
                 .HasDatabaseName("IX_SessionQueuedMessages_SourceScheduleId");
@@ -2731,6 +2738,13 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(t => t.LandRequestedAt)
                 .HasFilter("\"LandRequestedAt\" IS NOT NULL")
                 .HasDatabaseName("IX_AgentTasks_LandRequestedAt");
+            // CARD-2906. The released-seat scan and the unreleased-slot probe.
+            entity.HasIndex(t => new { t.ReleasedSeatAnswerAcceptedAt, t.Id })
+                .HasDatabaseName(HotProbeIndexes.ReleasedSeatName)
+                .HasFilter(HotProbeIndexes.ReleasedSeatFilter);
+            entity.HasIndex(t => new { t.CompletedAt, t.Id })
+                .HasDatabaseName(HotProbeIndexes.UnreleasedSlotName)
+                .HasFilter(HotProbeIndexes.UnreleasedSlotFilter);
 
             // Self-reference: deleting a parent must NOT cascade a whole subtree away — the tree is
             // the audit trail. Restrict forces an explicit decision instead.
