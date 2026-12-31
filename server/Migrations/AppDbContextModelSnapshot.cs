@@ -15590,6 +15590,56 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("TaskRefWorkspaceBindings");
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskRetentionArchive", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InventoryVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Manifest")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Members")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MigrationId")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<byte[]>("Payload")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ProductVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("RootTaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Rows")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArchivedAt");
+
+                    b.HasIndex("RootTaskId");
+
+                    b.ToTable("TaskRetentionArchives", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskRetentionMark", b =>
                 {
                     b.Property<Guid>("RootTaskId")
@@ -15598,6 +15648,10 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime>("DeleteAfter")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeleteRefusal")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<long>("EstimatedBytes")
                         .HasColumnType("bigint");

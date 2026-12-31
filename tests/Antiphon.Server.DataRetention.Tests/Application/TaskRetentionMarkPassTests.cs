@@ -170,6 +170,129 @@ public sealed class TaskRetentionMarkPassTests
         (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
     }
 
+    [Test]
+    public async Task C2896_Reads_slower_than_the_budget_still_write()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        Tree(db, 200);
+        await db.SaveChangesAsync();
+        var settings = Settings(TaskRetentionMode.Mark);
+        settings.TaskRetentionSweepSeconds = 120;
+
+        // Every reading after the first is five minutes on: the reads took longer than the whole budget.
+        var report = await Service(db, Options.Create(settings), new SlowReadsClock(Now, TimeSpan.FromMinutes(5))).RunTaskMarkPassAsync(default);
+
+        report.BudgetSpent.ShouldBeFalse();
+        report.Written.ShouldBe(1);
+        (await db.TaskRetentionMarks.AsNoTracking().SingleAsync()).MarkedAt.ShouldBe(Now);
+    }
+
+    [Test]
+    public async Task C2896_A_new_attempt_restarts_the_mark()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = Tree(db, 200);
+        await db.SaveChangesAsync();
+        (await Service(db, Settings(TaskRetentionMode.Mark)).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
+
+        tree.Attempt = 2;
+        await db.SaveChangesAsync();
+
+        (await Service(db, Settings(TaskRetentionMode.Mark)).RunTaskMarkPassAsync(default)).RestartedMarks.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2896_An_event_replaced_by_one_with_the_same_time_restarts_the_mark()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = Tree(db, 200);
+        var at = Now.AddDays(-200);
+        var first = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = tree.Id, Type = AgentTaskEventType.Created, At = at };
+        db.AgentTaskEvents.Add(first);
+        await db.SaveChangesAsync();
+        (await Service(db, Settings(TaskRetentionMode.Mark)).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
+
+        db.AgentTaskEvents.Remove(first);
+        db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = tree.Id, Type = AgentTaskEventType.Created, At = at });
+        await db.SaveChangesAsync();
+
+        (await Service(db, Settings(TaskRetentionMode.Mark)).RunTaskMarkPassAsync(default)).RestartedMarks.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2896_Setting_the_window_to_zero_stops_the_pass_before_its_next_write()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        Tree(db, 200);
+        await db.SaveChangesAsync();
+        var off = Settings(TaskRetentionMode.Mark);
+        off.TaskRetentionDays = 0;
+
+        var report = await Service(db, new SwitchingOptions(Settings(TaskRetentionMode.Mark), off), new FakeTimeProvider(Now))
+            .RunTaskMarkPassAsync(default);
+
+        report.StoppedByMode.ShouldBeTrue();
+        report.Written.ShouldBe(0);
+        (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2896_Tables_without_statistics_are_analyzed_before_the_reads()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        Tree(db, 200);
+        await db.SaveChangesAsync();
+        (await RelTuples(db, "AgentTasks")).ShouldBeLessThan(0, "a new table has no statistics");
+
+        var report = await Service(db, Settings(TaskRetentionMode.DryRun)).RunTaskMarkPassAsync(default);
+
+        report.AnalyzedTables.ShouldContain("AgentTasks");
+        report.AnalyzedTables.ShouldContain("AgentTaskEvents");
+        report.SkipReason.ShouldBeNull();
+        (await RelTuples(db, "AgentTasks")).ShouldBe(1);
+        (await Service(db, Settings(TaskRetentionMode.DryRun)).RunTaskMarkPassAsync(default)).AnalyzedTables.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2896_A_row_that_stays_and_references_an_event_of_the_tree_keeps_it()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = Tree(db, 200);
+        var dispatched = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = tree.Id, Type = AgentTaskEventType.Created, At = Now.AddDays(-200) };
+        db.AgentTaskEvents.Add(dispatched);
+        var other = Tree(db, 0);
+        db.AgentTaskDispatchWarningIntents.Add(new AgentTaskDispatchWarningIntent
+        {
+            Id = Guid.NewGuid(), DispatchEventId = dispatched.Id, TaskId = other.Id, WarningKey = "default-unresolved",
+            NotificationId = Guid.NewGuid(), Detail = "d", Body = "b", ContentDigest = "c", CreatedAt = Now,
+        });
+        await db.SaveChangesAsync();
+
+        var report = await Service(db, Settings(TaskRetentionMode.Mark)).RunTaskMarkPassAsync(default);
+
+        report.MarkableTrees.ShouldBe(0);
+        report.Reasons.Select(r => r.Reason).ShouldContain("restrict:AgentTaskDispatchWarningIntents.DispatchEventId");
+        (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
+    }
+
+    private static async Task<float> RelTuples(AppDbContext db, string table) =>
+        await db.Database.SqlQueryRaw<float>(
+            """SELECT c.reltuples AS "Value" FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relname = @table""",
+            new Npgsql.NpgsqlParameter("table", table)).SingleAsync();
+
+    /// <summary>The first reading is <c>start</c>; every later one is <c>start + late</c>, as if the reads in between took that long.</summary>
+    private sealed class SlowReadsClock(DateTime start, TimeSpan late) : TimeProvider
+    {
+        private int readings;
+        public override DateTimeOffset GetUtcNow() => new(readings++ == 0 ? start : start + late, TimeSpan.Zero);
+    }
+
     /// <summary>Keeps the task retention report lines (the S2 review asked for BudgetSpent and StoppedByMode in them).</summary>
     private sealed class CaptureLogger : ILogger<DataRetentionService>
     {
