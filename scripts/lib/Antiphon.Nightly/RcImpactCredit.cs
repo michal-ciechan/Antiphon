@@ -616,7 +616,7 @@ internal sealed class RcImpactCredit
     }
 
     // The platform's TRX writer spells each UTF-16 unit that XML cannot hold as \uXXXX; the diagnostic keeps it raw.
-    private static string TrxText(string display) => string.Concat(display.Select(c =>
+    internal static string TrxText(string display) => string.Concat(display.Select(c =>
         c is '\t' or '\n' or '\r' or >= ' ' and <= '\uD7FF' or >= '\uE000' and <= '\uFFFD' ? c.ToString()
             : "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
 
