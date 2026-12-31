@@ -45,6 +45,7 @@
     <Compile Include="..\Shared\TestHelperOutput.cs" Link="TestSupport\TestHelperOutput.cs" />
     <Compile Include="..\Shared\TestAppHostPath.cs" Link="TestSupport\TestAppHostPath.cs" />
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
+    <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />

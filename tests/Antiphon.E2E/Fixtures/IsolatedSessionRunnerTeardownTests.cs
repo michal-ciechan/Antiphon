@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner;
@@ -35,9 +36,13 @@ public class IsolatedSessionRunnerTeardownTests
             // first start here until the second host has swept and reached the same point.
             int SelectPort()
             {
-                if (host == "first")
+                if (host == "first" && !File.Exists(signal))
                 {
                     var directory = Directory.GetDirectories(root, "run-*", SearchOption.AllDirectories).Single();
+                    using var owner = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "owner.json")));
+                    using var current = Process.GetCurrentProcess();
+                    owner.RootElement.GetProperty("Pid").GetInt32().ShouldBe(current.Id);
+                    owner.RootElement.GetProperty("ProcessStartTimeUtc").GetDateTime().ShouldBe(current.StartTime.ToUniversalTime());
                     Directory.SetLastWriteTimeUtc(directory, DateTime.UtcNow.AddDays(-1));
                 }
                 File.WriteAllText(signal, "");
@@ -108,16 +113,37 @@ public class IsolatedSessionRunnerTeardownTests
                 return AntiphonAppFixture.GetRandomAvailablePort();
             }
 
-            await using var retry = new IsolatedSessionRunner(SelectPort, root);
-            await retry.StartAsync();
-            attempts.ShouldBe(2);
-            firstOwner.ShouldNotBeNull();
-            retry.BaseUrl.ShouldNotBe(winner.BaseUrl);
             var winnerPid = await AssertListenerAsync(winner);
-            (await AssertListenerAsync(retry)).ShouldNotBe(winnerPid);
-            await retry.KillAllSessionsAsync(CancellationToken.None);
-            await retry.StopAsync();
-            (await AssertListenerAsync(winner)).ShouldBe(winnerPid);
+            try
+            {
+                // The winner would still answer /health after a misdirected kill-all.
+                // Keep one real shell alive as the observable witness.
+                var session = Guid.NewGuid();
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                using var response = await http.PostAsJsonAsync(winner.BaseUrl + "/sessions",
+                    new RunnerLaunchRequest(session, TestShell.ShellPath, TestShell.InteractiveArgs,
+                        new Dictionary<string, string>(), root, 80, 24));
+                response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
+                var manifest = PtyHostManifest.TryLoad(PtyHostManifest.PathFor(
+                    Path.Combine(winner.RunDirectory, "pty-hosts", "manifests"), session)).ShouldNotBeNull();
+                using var shell = Process.GetProcessById(manifest.ChildPid.ShouldNotBeNull());
+                shell.HasExited.ShouldBeFalse();
+
+                await using var retry = new IsolatedSessionRunner(SelectPort, root);
+                await retry.StartAsync();
+                attempts.ShouldBe(2);
+                firstOwner.ShouldNotBeNull();
+                retry.BaseUrl.ShouldNotBe(winner.BaseUrl);
+                (await AssertListenerAsync(retry)).ShouldNotBe(winnerPid);
+                await retry.KillAllSessionsAsync(CancellationToken.None);
+                await retry.StopAsync();
+                (await AssertListenerAsync(winner)).ShouldBe(winnerPid);
+                shell.HasExited.ShouldBeFalse();
+            }
+            finally
+            {
+                await winner.KillAllSessionsAsync(CancellationToken.None);
+            }
         }
         finally
         {
