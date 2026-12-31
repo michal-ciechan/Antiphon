@@ -72,12 +72,24 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         public int Refusals { get; init; }
     }
 
-    public Task<List<AgentTask>> ListOwedAsync(CancellationToken ct) =>
-        Owed.Where(r => !r.Ambiguous && !r.Stuck && r.Refusals < SlotReleaseHistory.RefusalLimit)
+    public async Task<List<AgentTask>> ListOwedAsync(CancellationToken ct)
+    {
+        // Ids first. The full row, including Goal, is loaded only for the owed hits.
+        var ids = await Owed.Where(r => !r.Ambiguous && !r.Stuck && r.Refusals < SlotReleaseHistory.RefusalLimit)
             .OrderBy(r => r.Task.CompletedAt)
             .Take(50)
-            .Select(r => r.Task)
+            .Select(r => r.Task.Id)
             .ToListAsync(ct);
+        if (ids.Count == 0)
+            return [];
+        var rows = await db.AgentTasks.Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        var byId = rows.ToDictionary(t => t.Id);
+        var ordered = new List<AgentTask>(ids.Count);
+        foreach (var id in ids)
+            if (byId.TryGetValue(id, out var task))
+                ordered.Add(task);
+        return ordered;
+    }
 
     internal Task<List<AmbiguousSlotRelease>> ListAmbiguousAsync(CancellationToken ct) =>
         Owed.Where(r => r.Ambiguous)

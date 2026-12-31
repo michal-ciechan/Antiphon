@@ -377,8 +377,9 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
                 nameof(idOrShortId), $"'{value}' is neither a task id nor an 8-character short id.");
 
         var prefix = value.ToLowerInvariant();
+        var (first, last) = TaskShortId.Range(prefix);
         var matches = await tasks
-            .Where(t => t.Id.ToString().StartsWith(prefix))
+            .Where(t => t.Id.CompareTo(first) >= 0 && t.Id.CompareTo(last) <= 0)
             .Select(t => t.Id)
             .Take(2)
             .ToListAsync(ct);

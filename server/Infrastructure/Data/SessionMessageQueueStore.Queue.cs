@@ -297,13 +297,26 @@ public sealed partial class SessionMessageQueueStore
             .OrderByDescending(m => m.RulesRefreshKey != null).ThenBy(m => m.Sequence)
             .ToListAsync(ct);
 
-    public Task<List<SessionQueuedMessage>> ListTrackedForSessionAsync(
+    public async Task<List<SessionQueuedMessage>> ListTrackedForSessionAsync(
         Guid sessionId, Expression<Func<SessionQueuedMessage, bool>> predicate, bool orderBySequence, CancellationToken ct)
     {
-        var query = db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).Where(predicate);
+        // The hot probes match nothing. Read ids first so a miss does not detoast Body.
+        var ids = db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId).Where(predicate);
         if (orderBySequence)
-            query = query.OrderBy(m => m.Sequence);
-        return query.ToListAsync(ct);
+            ids = ids.OrderBy(m => m.Sequence);
+        var idList = await ids.Select(m => m.Id).ToListAsync(ct);
+        if (idList.Count == 0)
+            return [];
+
+        var rows = await db.SessionQueuedMessages.Where(m => idList.Contains(m.Id)).ToListAsync(ct);
+        if (!orderBySequence || rows.Count < 2)
+            return rows;
+        var position = new Dictionary<Guid, int>(idList.Count);
+        for (var i = 0; i < idList.Count; i++)
+            position[idList[i]] = i;
+        rows.Sort((left, right) => position[left.Id].CompareTo(position[right.Id]));
+        return rows;
     }
 
     public Task<bool> IsLegacyCheckNoteAsync(Guid notificationId, CancellationToken ct) =>

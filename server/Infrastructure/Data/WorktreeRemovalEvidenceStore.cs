@@ -16,8 +16,7 @@ public sealed class WorktreeRemovalEvidenceStore(AppDbContext db) : IWorktreeRem
     public async Task<IReadOnlyList<AgentTask>> ReadTasksByShortIdAsync(string shortId, CancellationToken ct)
     {
         // A range of ids, so that the primary key answers it.
-        var first = Guid.Parse(shortId + "-0000-0000-0000-000000000000");
-        var last = Guid.Parse(shortId + "-ffff-ffff-ffff-ffffffffffff");
+        var (first, last) = TaskShortId.Range(shortId);
         return await db.AgentTasks.AsNoTracking()
             .Where(t => t.Id.CompareTo(first) >= 0 && t.Id.CompareTo(last) <= 0).Take(2).ToListAsync(ct);
     }
