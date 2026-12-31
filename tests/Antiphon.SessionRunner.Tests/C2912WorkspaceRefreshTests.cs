@@ -188,13 +188,13 @@ public sealed class C2912WorkspaceRefreshTests
         // Fetch in the linked worktree before delivering that pack to the pool.
         Plant(scratch.Origin, ".git/race.sh", """
             (unset GIT_DIR GIT_CONFIG_PARAMETERS
-             git -C ../../work/worktrees/ws-01 -c remote.origin.uploadpack=git-upload-pack fetch --no-write-fetch-head origin main </dev/null >&2) || exit 1
+             git -C ../../work/worktrees/ws-01 fetch --upload-pack=git-upload-pack --no-write-fetch-head origin main </dev/null >&2) || exit 1
             exec "$@"
             """.ReplaceLineEndings("\n"));
         Git(scratch.Clone, "config", "remote.origin.uploadpack", "git -c 'uploadpack.packObjectsHook=sh ./race.sh' upload-pack");
         var result = await pool.ReleaseAsync(Settled(lease, TaskA), ct);
         result.Outcome.ShouldBe("deferred", result.Detail);
-        result.Detail.ShouldNotBeNull().ShouldContain($"is at {tip} but expected {scratch.Base}");
+        result.Detail.ShouldNotBeNull().ShouldContain($"is at {tip} but expected {scratch.Base}", customMessage: result.Detail);
         File.Exists(Path.Combine(scratch.Clone, ".git/refs/remotes/origin/main.lock")).ShouldBeFalse();
         Heartbeat(pool).Degraded.ShouldBeFalse();
         (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldNotBe(lease.Path);
