@@ -252,7 +252,7 @@ public sealed class C2912WorkspaceRefreshTests
         {
             var failure = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => command);
             failure.Message.ShouldContain("timed out");
-            failure.Message.ShouldContain("update-ref", "retain the child's partial stderr on timeout");
+            failure.Message.ShouldContain("update-ref", customMessage: "retain the child's partial stderr on timeout");
         }
         if (OperatingSystem.IsLinux()) File.Exists(path).ShouldBeFalse("Git cleans its lock on SIGTERM");
     }
