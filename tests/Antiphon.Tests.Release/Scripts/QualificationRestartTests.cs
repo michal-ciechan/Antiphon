@@ -243,6 +243,77 @@ public sealed class QualificationRestartTests
         next.Restart("skip").ShouldBeEmpty();
     }
 
+    // Isolate the hook from 886848cee5..142612196f. Another changed file must not
+    // make the regression pass. Use the checkout's actual table, index and projects.
+    [Test]
+    [Arguments("tests/Antiphon.Tests.Checkpoints/AssemblyHooks.cs", "checkpoints")]
+    [Arguments("tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs", "observability")]
+    public void C2902_Assembly_hook_repeats_every_group_of_its_consumers(string path, string suite)
+    {
+        var impact = QualificationRestart.Impacted(NightlyPlanCases.Repo, "886848cee5", "142612196f", git:
+            (_, args) => new(0, args[1] == "--name-only" ? path : ""));
+        string[] names = suite == "checkpoints"
+            ? ["CheckpointTrackedQuestionTests", "ProcStatVanishedReadTests", "ShadowCopyTests", "PlanCoverageGoldenTests",
+                "RunStateStoreTests", "CheckpointReadStallWitnessTests", "CheckpointRunOwnershipTests", "EvidenceFolderTests", "ExitCodeTests"]
+            : ["ProductionRunnerGuardTests"];
+        var chunks = names.Select((name, i) => (suite, suite == "checkpoints" ? "all-group-" + (i + 1) : "all", name)).ToArray();
+        AssertDispatch(impact, [.. chunks, ("messaging", "untouched", "ControlTests")], chunks.Select(c => c.Item2).ToArray());
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2902_Removed_source_with_unknown_consumers_reopens_all_suites(bool rename)
+    {
+        using var repo = new SelectionRepository("removed-helper");
+        const string old = "tests/Retired/Helper.cs", moved = "tests/Antiphon.Tests/Helper.cs";
+        const string helper = "internal static class Helper {}";
+        var before = repo.Commit("", "before", () =>
+        {
+            repo.Git("config", "diff.renames", "true");
+            repo.Put("tests/impacted-classes.json", """
+                {"schema":1,"kinds":[{"id":"guard","globs":["tests/**/*.cs"],"classes":["GuardTests"]}]}
+                """);
+            repo.Put("tests/derived-impact-index.json", """
+                {"schema":1,"testProjects":["tests/Antiphon.Tests/T.csproj"],"edges":[],"cappedPaths":[],"allowlist":[]}
+                """);
+            repo.Put("tests/Antiphon.Tests/T.csproj", ReleaseSelectionFixtures.MinimalTestProject());
+            repo.Put("tests/Antiphon.Tests/GuardTests.cs", "public class GuardTests {}");
+            repo.Put(old, helper);
+        });
+        var after = repo.Commit(before, "after", () =>
+        {
+            File.Delete(Path.Combine(repo.Root, old));
+            if (rename) repo.Put(moved, helper);
+        });
+        var impact = QualificationRestart.Impacted(repo.Root, before, after);
+        AssertDispatch(impact, [("antiphon", "one", "OneTests"), ("messaging", "two", "TwoTests")], ["one", "two"]);
+        var doc = JsonNode.Parse(impact)!;
+        doc["changedPaths"]!.GetValue<int>().ShouldBe(rename ? 2 : 1);
+        doc["incompleteReasons"]!.AsArray().Select(r => r!.ToString()).ShouldContain("unmapped:" + old);
+    }
+
+    private static void AssertDispatch(string selection, (string Suite, string Chunk, string Name)[] groups, string[] expected)
+    {
+        using var world = new World(simulated: true);
+        var path = Path.Combine(world.Root, "real-selection.json");
+        File.WriteAllText(path, selection);
+        var run = world.StoppedGroups("passed", world.A, groups.Select(g =>
+            (g.Suite, g.Chunk, (string?)g.Name, new[] { g.Name + ".Run" })).ToArray());
+        var restart = world.Plan(run, world.A, world.B, path);
+        restart.Code.ShouldBe(0, restart.Err);
+        var plan = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(restart.Directory, QualificationRestart.SelectionFile)));
+        var policy = NightlyPlanCases.Policy().Object;
+        var prepared = groups.GroupBy(g => g.Suite).Select(s => (object)new PlainObject(("id", s.Key),
+            ("project", policy.Suites[s.Key].Project), ("chunks", s.Select(g => (object)new PlainObject(("id", g.Chunk),
+                ("classes", new[] { g.Name }), ("nodes", new[] { NightlyPlanCases.Node(g.Name, g.Name, "Run", g.Name + ".Run") }))).ToArray()))).ToArray();
+        var schedule = NightlyDispatch.ImpactSchedule(prepared, plan, [], [], "", null!, "", "next", "1", world.B,
+            DateTime.UtcNow, _ => { }, out _);
+        PsValue.AsArray(PsValue.Prop(schedule, "entries")).Select(e => NightlyPlanCases.Str(e, "chunk")).ShouldBe(expected);
+        restart.Restart("run").Select(Id).Order().ShouldBe(expected.Order());
+        restart.Restart("skip").Select(Id).ShouldBe(groups.Select(g => g.Chunk).Except(expected));
+    }
+
     [Test]
     [Arguments("duplicate")]
     [Arguments("cold-first")]
