@@ -25180,8 +25180,8 @@
       "owed": 580,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
-        "TranscriptSinceReadTests",
         "HerdrNamedTabPlacementTests",
+        "TranscriptSinceReadTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "RunnerLaunchReadRefusalTests",
         "RunnerSessionGenerationTests",
@@ -63218,6 +63218,12 @@
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrProtocols.cs",
       "classes": [
         "HerdrClientTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Herdr/HerdrRunnerChanges.cs",
+      "classes": [
+        "HerdrNamedTabPlacementTests"
       ]
     },
     {
