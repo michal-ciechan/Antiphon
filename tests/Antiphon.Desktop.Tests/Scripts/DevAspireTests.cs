@@ -267,6 +267,51 @@ public sealed class DevAspireTests
         ClientInstallReuse.ReuseRefusal(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))).ShouldBe("");
     }
 
+    // The two node answers are different calls. A skip that reads one empty probe for both sides cannot pass.
+    [Test]
+    public void A_node_version_that_changes_between_calls_installs_again()
+    {
+        using var world = World();
+        var client = world.PathOf("client");
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
+        var versions = new Queue<string>(new[] { "v22.14.0", "v24.1.0" });
+        world.Tools = (launch, line) =>
+        {
+            if (launch.FileName == "node")
+            {
+                line(versions.Dequeue());
+                return 0;
+            }
+            return 0;
+        };
+
+        var first = Run(world);
+        first.Exit.ShouldBe(0, first.Text);
+        var second = Run(world);
+        second.Exit.ShouldBe(0, second.Text);
+        second.Text.ShouldNotContain("npm install skipped");
+        world.Launches.Count(launch => launch.FileName == "node" && launch.Arguments.Contains("--version")).ShouldBe(2);
+        world.Launches.Count(launch => launch.Arguments.Contains("install")).ShouldBe(2);
+    }
+
+    [Test]
+    public void An_empty_node_version_does_not_skip_npm_install()
+    {
+        using var world = World();
+        var client = world.PathOf("client");
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
+        var host = world.Host(Variables(world));
+        ClientInstallReuse.WriteStamp(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))!);
+        world.Tools = (launch, line) => 0;
+        var r = Run(world);
+        r.Exit.ShouldBe(0, r.Text);
+        r.Text.ShouldNotContain("npm install skipped");
+        world.Launches.ShouldContain(launch => launch.FileName == "node" && launch.Arguments.Contains("--version"));
+        world.Launches.ShouldContain(launch => launch.Arguments.Contains("install"));
+    }
+
     [Test]
     public void The_wrapper_skips_a_build_already_stamped_for_this_head()
     {
