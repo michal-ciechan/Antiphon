@@ -161,7 +161,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
 
     [Test]
     [Timeout(120_000)]
-    public async Task C2904_Platform_default_redirects_before_dispatch_and_can_launch_on_the_return_trip()
+    public async Task C2904_Platform_default_redirects_before_dispatch_and_can_launch_on_the_return_trip(CancellationToken ct)
     {
         const string standing = RollingRunnerSettings.Server2;
         const string temp = RollingRunnerSettings.Server2Temp;
@@ -190,7 +190,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
             await world.WaitPrepAsync();
         }
 
-        var launch = await world.PeerA.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
+        var launch = await world.PeerA.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60), ct);
         launch.Operation.ShouldBe(PhoneHomeOperation.LaunchPlatformConstrained);
         world.PeerB.Launches.ShouldBeEmpty();
         (await world.ReadTaskAsync(created.Id)).Task.RunnerId.ShouldBe(standing);
@@ -207,7 +207,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
 
     [Test]
     [Timeout(120_000)]
-    public async Task C2904_Platform_fallback_cannot_reselect_a_draining_runner_when_the_redirect_lacks_platform_support()
+    public async Task C2904_Platform_fallback_cannot_reselect_a_draining_runner_when_the_redirect_lacks_platform_support(
+        CancellationToken ct)
     {
         // The older temp peer advertises only workspace-repository support.
         await using var world = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
@@ -218,7 +219,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
             world.CreateTaskAsync("no eligible Linux host", platform: RequiredPlatform.Linux));
         refusal.Code.ShouldBe(RunnerPlatformProblems.Unavailable);
         await using var db = world.NewDb();
-        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTasks.AnyAsync(ct)).ShouldBeFalse();
     }
 
     [Test]
