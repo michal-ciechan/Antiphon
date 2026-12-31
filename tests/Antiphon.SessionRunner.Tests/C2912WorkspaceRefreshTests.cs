@@ -441,6 +441,37 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    public async Task Retry_releases_pushed_work_but_preserves_unpublished_work(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var b = await pool.LeaseAsync(scratch.RequestB(), ct);
+        Plant(a.Path, "a.txt", "published later");
+        var publish = ScratchGit.CommitPath(a.Path, "a.txt", "publish later", "c2912");
+        Plant(b.Path, "b.txt", "only copy");
+        var keep = ScratchGit.CommitPath(b.Path, "b.txt", "unpublished", "c2912");
+        ScratchGit.SetRemoteUrl(scratch.Clone, Path.Combine(scratch.Root, "offline"));
+        GitExit(a.Path, "push", "origin", BranchA).Exit.ShouldNotBe(0);
+        (await pool.ReleaseAsync(Settled(a, TaskA), ct)).Outcome.ShouldBe("deferred");
+        (await pool.ReleaseAsync(Settled(b, TaskB), ct)).Outcome.ShouldBe("deferred");
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() =>
+            pool.LeaseAsync(scratch.RequestC() with { Branch = BranchB }, ct))).Message.ShouldContain(WorkspaceSlotCodes.BranchCheckedOut);
+
+        ScratchGit.SetRemoteUrl(scratch.Clone, scratch.Origin);
+        Git(a.Path, "push", "origin", BranchA);
+        await pool.MaintainAsync(ct);
+        ScratchGit.RefSha(scratch.Origin, "refs/heads/" + BranchA).ShouldBe(publish);
+        pool.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.Path.ShouldBe(b.Path);
+        held.Reason.ShouldBe("unpushed");
+        ScratchGit.Head(b.Path).ShouldBe(keep);
+        File.ReadAllText(Path.Combine(b.Path, "b.txt")).ShouldBe("only copy");
+    }
+
+    [Test]
     public async Task Origin_warning_does_not_grant_custody_of_a_dirty_free_slot(CancellationToken ct)
     {
         using var scratch = Create();
