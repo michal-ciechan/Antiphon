@@ -2784,6 +2784,25 @@ headroom for durable frames. The screen snapshot restores paints, but those
 transient deltas can be missed. A replayed session keeps all its output, because
 agent mentions exist only there.
 
+CARD-2909. The hub serializes each record once as UTF-8. The runner offers the
+`antiphon.transcripts.v1` WebSocket subprotocol. On acceptance a SessionTranscript
+payload may be an array of consecutive ready records. Collection ends at the first
+other event, empty queue or unavailable credit, after 10 ms of gathering, or at
+64 records or 32 KiB including framing JSON, whichever comes first. A single record
+goes immediately as an object under the existing message limit, even if larger than
+the bundle limit. No timer waits for a second record. Socket and credit waits
+remain subject to the existing backpressure rules. The receiver splits before
+admission. Each record keeps its own count, raw payload bytes, FIFO place and
+observation lease. A disconnect still recovers from the transcript, including
+a UserPrompt that reached the server before its neighbours.
+
+Roll either endpoint first. Without subprotocol acceptance the runner sends single
+objects and the server continues to accept them. Both new endpoints negotiate
+per-message deflate without context takeover for transcript sends. Other messages
+stay uncompressed. A proxy declining compression leaves the same JSON protocol.
+After the rollout no older peer is required. There is no change to local SSE,
+the tailers, the replay cursor or the receipt decision.
+
 After the successful List, each listed session waits for its own bounded replay
 before its FIFO becomes ready. Held keys occupy no workers. Active sessions, and
 ended ones whose database row is still open, go first and establish dispatch

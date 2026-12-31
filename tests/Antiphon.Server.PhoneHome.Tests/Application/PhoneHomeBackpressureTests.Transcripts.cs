@@ -87,6 +87,13 @@ public partial class PhoneHomeBackpressureTests
         await CaptureAsync(runner.Service, rows[..8], true, true); // Warm serializers and deflate.
         var legacy = await CaptureAsync(runner.Service, rows[..2], false, false);
         legacy.Count.ShouldBe(2);
+        var large = Prompt(4, new string('x', 35_000));
+        var split = await CaptureAsync(runner.Service, [rows[0], rows[1], large, rows[2]], true, true,
+            limit: 40_000);
+        split.Count.ShouldBe(3);
+        split[0].Payload!.Value.GetArrayLength().ShouldBe(2);
+        split[1].Payload!.Value.Deserialize<RunnerTranscriptEvent>().ShouldBe(large);
+        split[2].Payload!.Value.Deserialize<RunnerTranscriptEvent>().ShouldBe(rows[2]);
         var plain = await CaptureAsync(runner.Service, rows, true, false);
         var compressed = await CaptureAsync(runner.Service, rows, true, true);
         foreach (var frames in new[] { plain, compressed })
@@ -107,7 +114,7 @@ public partial class PhoneHomeBackpressureTests
     }
 
     private static async Task<List<PhoneHomeFrame>> CaptureAsync(PhoneHomeConnectionService service,
-        RunnerTranscriptEvent[] rows, bool negotiated, bool compress)
+        RunnerTranscriptEvent[] rows, bool negotiated, bool compress, int limit = 32 * 1024)
     {
         using var stream = new MemoryStream(1024 * 1024);
         var options = new WebSocketCreationOptions
@@ -116,7 +123,7 @@ public partial class PhoneHomeBackpressureTests
             DangerousDeflateOptions = compress ? new() { ClientContextTakeover = false, ServerContextTakeover = false } : null,
         };
         using var sender = WebSocket.CreateFromStream(stream, options);
-        var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        var writer = new PhoneHomeConnectionWriter(sender, limit);
         var hub = new SessionRunnerEventHub();
         using var stop = new CancellationTokenSource();
         var reader = hub.Subscribe(stop.Token);
@@ -137,7 +144,7 @@ public partial class PhoneHomeBackpressureTests
         using var receiver = WebSocket.CreateFromStream(stream, options);
         var frames = new List<PhoneHomeFrame>();
         while (stream.Position < bytes)
-            frames.Add((await PhoneHomeFraming.ReadFrameAsync(receiver, 32 * 1024, CancellationToken.None))!);
+            frames.Add((await PhoneHomeFraming.ReadFrameAsync(receiver, limit, CancellationToken.None))!);
         Console.WriteLine($"C2909 rows={rows.Length} negotiated={negotiated} deflate={compress} bytes={bytes} frames={frames.Count} allocated={allocated} drainMs={elapsed.TotalMilliseconds:F3}");
         return frames;
     }

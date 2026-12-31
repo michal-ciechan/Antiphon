@@ -495,7 +495,13 @@ public static class SessionRunnerEndpoints
             if (string.IsNullOrWhiteSpace(ticket))
                 throw new ForbiddenException("Connection ticket is required.");
             directory.PeekTicket(runnerId, ticket);
-            var socket = await http.WebSockets.AcceptWebSocketAsync();
+            var batches = http.WebSockets.WebSocketRequestedProtocols.Contains(PhoneHomeEventPayload.TranscriptProtocol);
+            var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+            {
+                SubProtocol = batches ? PhoneHomeEventPayload.TranscriptProtocol : null,
+                DangerousEnableCompression = batches,
+                DisableServerContextTakeover = true,
+            });
             PhoneHomeLiveConnection connection;
             try
             {

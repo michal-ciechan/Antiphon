@@ -202,6 +202,12 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         try
         {
             ws.Options.SetRequestHeader(PhoneHomeProtocol.TicketHeader, ticket.Ticket);
+            ws.Options.AddSubProtocol(PhoneHomeEventPayload.TranscriptProtocol);
+            ws.Options.DangerousDeflateOptions = new WebSocketDeflateOptions
+            {
+                ClientContextTakeover = false,
+                ServerContextTakeover = false,
+            };
             var origin = new Uri(_settings.ServerOrigin);
             var wsScheme = origin.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
             var connect = new Uri($"{wsScheme}://{origin.Authority}/api/session-runners/{Uri.EscapeDataString(_settings.RunnerId)}/connect");
@@ -549,13 +555,6 @@ public sealed class PhoneHomeConnectionService : BackgroundService
                 }, PhoneHomeFraming.Json)), ct);
     }
 
-    internal Task SendEventAsync(PhoneHomeConnectionWriter writer, long epoch, RunnerServerSentEvent evt, CancellationToken ct)
-    {
-        var payload = PhoneHomeEventPayload.Prepare(evt.Json);
-        return writer.SendAsync(new PhoneHomeFrame(
-            PhoneHomeFrameKind.Event, epoch, Guid.Empty, EventName: evt.EventName, Payload: payload), ct);
-    }
-
     /// <summary>
     /// CARD-2398 D-3. A positive deadline arms one credit at connect. A same-epoch ack moves it.
     /// Silence through the deadline aborts and returns, so reconnect stays on the normal path.
@@ -616,22 +615,43 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         PhoneHomeConnectionWriter writer, long epoch, System.Threading.Channels.ChannelReader<RunnerServerSentEvent> reader,
         PhoneHomeEventWindow? window, CancellationToken ct)
     {
+        var batch = new List<RunnerServerSentEvent>(PhoneHomeEventPayload.MaxBatchRecords);
+        var negotiated = writer.Socket.SubProtocol == PhoneHomeEventPayload.TranscriptProtocol;
+        // Include room for the fixed event envelope, epoch, brackets and final brace.
+        var payloadLimit = Math.Min(writer.MaxUtf8Bytes, PhoneHomeEventPayload.MaxBatchBytes) - 160;
         try
         {
             await foreach (var evt in reader.ReadAllAsync(ct))
             {
                 try
                 {
-                    var payload = PhoneHomeEventPayload.Prepare(evt.Json);
-                    if (window is not null) await window.ReserveAsync(PhoneHomeEventPayload.Measure(payload), ct);
-                    await writer.SendAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Event, epoch, Guid.Empty,
-                        EventName: evt.EventName, Payload: payload), ct);
+                    batch.Add(evt);
+                    var bytes = evt.Utf8Json.Length;
+                    if (window is not null) await window.ReserveAsync(bytes, ct);
+                    if (negotiated && evt.EventName == SessionRunnerEventNames.SessionTranscript)
+                    {
+                        // Take only the consecutive prefix already ready. Never wait for a second line.
+                        var start = _clock.GetTimestamp();
+                        while (batch.Count < PhoneHomeEventPayload.MaxBatchRecords && bytes < payloadLimit
+                            && _clock.GetElapsedTime(start) < TimeSpan.FromMilliseconds(10)
+                            && reader.TryPeek(out var next) && next.EventName == evt.EventName
+                            && next.Utf8Json.Length < payloadLimit - bytes
+                            && (window is null || window.TryReserve(next.Utf8Json.Length))
+                            && reader.TryRead(out var taken))
+                        {
+                            batch.Add(taken);
+                            bytes += 1 + taken.Utf8Json.Length;
+                        }
+                    }
+                    await writer.SendEventsAsync(epoch, batch, ct);
                 }
                 finally
                 {
                     // After the send, so a socket held inside SendAsync still occupies queue depth.
                     if (reader is ISessionRunnerEventLease lease)
-                        lease.Release(evt);
+                        foreach (var sent in batch)
+                            lease.Release(sent);
+                    batch.Clear();
                 }
             }
         }

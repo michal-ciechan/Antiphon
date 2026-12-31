@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Net.WebSockets;
+using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
@@ -18,6 +20,9 @@ internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Byt
     // SemaphoreSlim without an AvailableWaitHandle holds nothing that needs disposal.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    // One event producer per connection. Do not retain an oversized individual record.
+    private readonly ArrayBufferWriter<byte> _eventBuffer = new(PhoneHomeEventPayload.MaxBatchBytes);
+
     public WebSocket Socket { get; } = socket;
     public int MaxUtf8Bytes { get; } = maxUtf8Bytes;
     public bool CountOnlyPool { get; init; }
@@ -28,6 +33,41 @@ internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Byt
         try
         {
             await PhoneHomeFraming.WriteFrameAsync(Socket, frame, MaxUtf8Bytes, CountOnlyPool, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SendEventsAsync(long epoch, IReadOnlyList<RunnerServerSentEvent> events, CancellationToken ct)
+    {
+        var name = events[0].EventName;
+        var buffer = events[0].Utf8Json.Length > PhoneHomeEventPayload.MaxBatchBytes - 256
+            ? new ArrayBufferWriter<byte>(256 + events[0].Utf8Json.Length)
+            : _eventBuffer;
+        buffer.ResetWrittenCount();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("kind", (int)PhoneHomeFrameKind.Event);
+            json.WriteNumber("epoch", epoch);
+            json.WriteString("requestId", Guid.Empty);
+            json.WriteString("eventName", name);
+            json.WritePropertyName("payload");
+            if (events.Count > 1) json.WriteStartArray();
+            // Only the hub's serializer constructs these values. Preserve its exact credit bytes.
+            for (var i = 0; i < events.Count; i++)
+                json.WriteRawValue(events[i].Utf8Json.Span, skipInputValidation: true);
+            if (events.Count > 1) json.WriteEndArray();
+            json.WriteEndObject();
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await PhoneHomeFraming.WriteMessageAsync(Socket, buffer.WrittenMemory, MaxUtf8Bytes,
+                compress: name == SessionRunnerEventNames.SessionTranscript, ct);
         }
         finally
         {

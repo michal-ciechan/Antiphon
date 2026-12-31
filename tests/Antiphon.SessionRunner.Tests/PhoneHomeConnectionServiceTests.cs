@@ -325,7 +325,7 @@ public class PhoneHomeConnectionServiceTests
         {
             ("reply", (svc, w, id) => svc.DispatchAndReplyAsync(w, Request(PhoneHomeOperation.Health, epoch) with { RequestId = id }, epoch, CancellationToken.None),
                 PhoneHomeFrameKind.Result, Service(new RecordingRuntime())),
-            ("event", (svc, w, _) => svc.SendEventAsync(w, epoch, new RunnerServerSentEvent("session", "{\"n\":1}"), CancellationToken.None),
+            ("event", (svc, w, _) => w.SendEventsAsync(epoch, [RunnerServerSentEvent.Create("session", new { n = 1 })], CancellationToken.None),
                 PhoneHomeFrameKind.Event, Service(new RecordingRuntime())),
             ("request-limit", (svc, w, id) => svc.SendRequestLimitAsync(w, epoch, Request(PhoneHomeOperation.Input, epoch) with { RequestId = id }, CancellationToken.None),
                 PhoneHomeFrameKind.Error, Service(new RecordingRuntime())),
@@ -601,6 +601,9 @@ public class PhoneHomeConnectionServiceTests
         app.UseWebSockets();
         app.MapGet("/api/session-runners/{runnerId}/connect", async (HttpContext http) =>
         {
+            http.WebSockets.WebSocketRequestedProtocols.ShouldContain("antiphon.transcripts.v1");
+            http.Request.Headers["Sec-WebSocket-Extensions"].ToString().ShouldContain("permessage-deflate");
+            // An older server accepts without negotiating either extension.
             using var socket = await http.WebSockets.AcceptWebSocketAsync();
             var heartbeat = await PhoneHomeFraming.ReadFrameAsync(socket, 64 * 1024, http.RequestAborted);
             heartbeat!.Kind.ShouldBe(PhoneHomeFrameKind.Heartbeat);
