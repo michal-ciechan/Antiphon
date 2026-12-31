@@ -23,6 +23,8 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         await FileTypes("fifo");
     }
 
+    // The four seconds are asserted on the tool as a process (CheckpointReceiptProcessContractTests). The name stays:
+    // tests/fixtures/checkpoint-historical-case-selections.json binds it.
     [Test]
     public async Task symlink_and_directory_receipts_refuse_within_four_seconds()
     {
@@ -410,20 +412,21 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
     // Bounds a hang only; no case asserts how long it took.
     private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
 
-    // The command's clock stands still: one that polls or retries on it never ends and meets HangGuard. So an answer here
-    // shows that the command did not wait on its clock, however busy the host is. The four seconds of real time are
-    // asserted on the tool as a process, in CheckpointReceiptProcessContractTests.
+    // The command's clock stands still, so a wait that ends only when it advances (the wait verb's poll, a retry's delay)
+    // does not end. An answer here shows that the command made no such wait, however busy the host is. HangGuard fails the
+    // case for any wait: the delay of a retry blocks its thread and does not see the token. The four seconds of real time
+    // are asserted on the tool as a process, in CheckpointReceiptProcessContractTests.
     private static async Task<(int Exit, string Output)> RunReceiptCommandAsync(string root, string run, string verb)
     {
         using var output = new StringWriter();
         using var deadline = new CancellationTokenSource(HangGuard);
         var defaults = CheckpointCleanupDefaults.Context;
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(CheckpointReceiptCase.Args(root, run, verb), new CheckpointApp.Runtime
+        var exit = await Task.Run(() => Antiphon.Checkpoints.Program.RunAsync(CheckpointReceiptCase.Args(root, run, verb), new CheckpointApp.Runtime
         {
             CleanupContext = new(defaults.Io, defaults.Git, new FakeTimeProvider(DateTimeOffset.UtcNow)),
             CancellationToken = deadline.Token,
             Output = output,
-        });
+        })).WaitAsync(HangGuard);
         return (exit, output.ToString());
     }
 
