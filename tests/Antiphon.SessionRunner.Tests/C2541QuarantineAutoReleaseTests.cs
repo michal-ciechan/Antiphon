@@ -751,7 +751,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         {
             await restarted.StartAsync(ct);
             LogGitStarts(scratch);
-            if (shape is "ws06-auto" or "ws26-auto" or "false-auto")
+            if (shape is "ws06-auto" or "ws26-auto" or "false-auto" or "folder-auto")
             {
                 AssertClosedOnce(restarted, dirId);
                 Directory.Exists(registration).ShouldBeFalse();
@@ -773,7 +773,7 @@ public sealed class C2541QuarantineAutoReleaseTests
 
         var result = await restarted.ReleaseQuarantineAsync(new(dirId, "Pushed", "verified"), ct);
         LogGitStarts(scratch);
-        if (shape is "ws06-pushed" or "ws26-pushed" or "false-pushed")
+        if (shape is "ws06-pushed" or "ws26-pushed" or "false-pushed" or "folder")
         {
             result.Outcome.ShouldBe("removed", result.Detail);
             Directory.Exists(registration).ShouldBeFalse();
@@ -1050,10 +1050,10 @@ public sealed class C2541QuarantineAutoReleaseTests
         var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         Console.WriteLine("C2744 " + cut + " Git starts including helpers=" +
             File.ReadLines(scratch.GitTrace).Count(line => line.Contains("\"event\":\"version\"")));
-        if (cut is "no intent" or "after-quarantine-intent")
+        if (cut == "no intent")
         {
             row.IsOpen.ShouldBeTrue();
-            row.Outcome.ShouldBe(cut == "no intent" ? "automatic: identity" : "automatic: worktree_removal_unconfirmed");
+            row.Outcome.ShouldBe("automatic: identity");
             File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
             (await restarted.ReleaseQuarantineAsync(new(id, "Pushed", "checked"), ct)).Outcome.ShouldBe("refused");
             return;
@@ -1089,10 +1089,11 @@ public sealed class C2541QuarantineAutoReleaseTests
             File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
         }
 
+        var registration = GitDir(lease.Path);
         using var restarted = scratch.Pool();
         await restarted.MaintainAsync(ct);
         Directory.Exists(lease.Path).ShouldBeFalse();
-        Directory.Exists(GitDir(lease.Path)).ShouldBeFalse();
+        Directory.Exists(registration).ShouldBeFalse();
         AssertClosedOnce(restarted, id);
     }
 
@@ -1207,10 +1208,11 @@ public sealed class C2541QuarantineAutoReleaseTests
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         var first = Task.Run(() => pool.MaintainAsync(ct), ct);
         using var secondStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var second = pool.MaintainAsync(secondStop.Token);
+        Task? second = null;
         try
         {
             await entered.Task.WaitAsync(ct);
+            second = pool.MaintainAsync(secondStop.Token);
             await second.WaitAsync(TimeSpan.FromSeconds(5), ct);
             var held = pool.Ledger().QuarantinedDirectories.Single();
             held.IsOpen.ShouldBeTrue();
@@ -1223,7 +1225,8 @@ public sealed class C2541QuarantineAutoReleaseTests
             release.Set();
             secondStop.Cancel();
             await first;
-            try { await second; } catch (OperationCanceledException) { }
+            if (second is not null)
+                try { await second; } catch (OperationCanceledException) { }
         }
 
         Directory.Exists(lease.Path).ShouldBeFalse();

@@ -595,10 +595,12 @@ eligibility and cleanup policy are unchanged.
   (after a fetch) and dirt, `AcceptLoss` retains the diff under `/work/retained/quarantine/<dirId>/`, and `Removed`
   is refused while the directory exists and its history is not proved published or its identity is broken
   (CARD-2689). Use `Pushed` for published residue. On Linux, automatic retry and `Pushed` can finish
-  an interrupted removal when the worktree is provably absent under the repository lock, including
-  a missing or false `worktreeRemoved` receipt (CARD-2908). Both require saved registration proof
-  and the same inventory, pointer, HEAD, reflog and branch checks against a fresh fetch.
-  An existing worktree or unproven absence keeps the interrupted removal open.
+  an interrupted removal. When the worktree is provably absent under the repository lock, including
+  a missing or false `worktreeRemoved` receipt, saved registration proof plus a fresh fetch completes
+  it (CARD-2908). When the folder is still there, a later sweep continues only with the same proofs
+  as a new removal: published, clean, nobody holds the folder, the exact recorded path, and no link
+  (CARD-2910). A missing proof keeps the folder and records why. A second sweep during the first
+  records `removal_in_progress`. A change outside the admitted attempt is unsupported.
   A quarantine whose identity is broken is cleared by repairing the
   identity or by an operator-only `AcceptLoss`. A dirId that is not 12 lower-case hex digits, a disposition other
   than exactly those three, a reason outside 1 to 200 printable characters, a requester the record-release rule refuses, or the token in the reason or

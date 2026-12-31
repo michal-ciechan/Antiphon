@@ -836,7 +836,12 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   including type, identity, mount, write stamp and nested repository custody.
   Other bytes, file counts and deadlines have the same limits. A missing
   worktree can complete an interrupted removal only with a saved registration
-  proof and the [recovery checks](ops-http.md#runner-workspace-slots-card-0824-s1).
+  proof and the [recovery checks](ops-http.md#runner-workspace-slots-card-0824-s1)
+  (CARD-2908). A later sweep continues a removal whose folder is still present
+  only when those same proofs pass again: published, clean, nobody holds the
+  folder, the exact recorded path, and no link (CARD-2910). A missing proof is
+  recorded and the folder stays. A second sweep during the first records
+  `removal_in_progress`. Writes after admission are unsupported.
 - A legacy removal never touches a slot: the runner refuses `slot_managed` for any `ws-*` path and the
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
   path. A Claude `--continue` is refused in a slot cwd (`continue_in_shared_workspace`): it would resume
