@@ -197,7 +197,9 @@ public class Card1653SocketDirTests
         elapsed.Stop();
 
         world.Runtime.Get(world.SessionId).Status.ShouldBe("Running");
-        elapsed.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
+        // Task.Delay(listenDelay) and this Stopwatch are different clocks; on Windows the
+        // timer can complete one 15.6 ms tick before the stopwatch reaches one second.
+        elapsed.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1) - TimeSpan.FromMilliseconds(16));
         elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
     }
 

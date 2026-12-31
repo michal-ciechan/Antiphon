@@ -143,7 +143,9 @@ public sealed class DelegateScriptLandCompatibilityTests
         stub.Requests.Single().Path.ShouldBe("/api/version");
         stub.LegacyLandPosts.ShouldBe(0);
         stub.Requests.ShouldNotContain(r => r.Method == "POST");
-        sw.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+        // HttpClient.Timeout and this Stopwatch are different clocks; on Windows the
+        // timer can complete one 15.6 ms tick before the stopwatch reaches five seconds.
+        sw.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5) - TimeSpan.FromMilliseconds(16));
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
         result.Output.ShouldContain("/api/version timed out after 5 s");
         result.Output.ShouldNotContain("does not advertise");

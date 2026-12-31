@@ -73,7 +73,9 @@ public class ReviewCodeOwnersTests
         var timed = System.Diagnostics.Stopwatch.StartNew();
         ReviewCodeOwners.OwnersOf(rules, deep + "/Other.cs").ShouldBe(["@acme/backend"],
             "the stacked rule times out as no match, so the earlier rule decides");
-        timed.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(90), "the stacked rule ran into its timeout");
+        // MatchTimeout is TickCount and this Stopwatch is a different clock; on Windows
+        // the timeout can fire one 15.6 ms tick before the stopwatch reaches 100 ms.
+        timed.Elapsed.ShouldBeGreaterThanOrEqualTo(bound - TimeSpan.FromMilliseconds(16), "the stacked rule ran into its timeout");
         total.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
     }
 
