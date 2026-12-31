@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -130,6 +131,8 @@ namespace Antiphon.Nightly
         /// </summary>
         public static int Run(CheckpointToolOptions options, NightlyHost host, IFileSystem files)
         {
+            // The tool build and the dotnet exec child inherit BelowNormal. ValidatePack does not come through here.
+            using var belowNormal = WindowsStartPriority.Borrow(ProcessPriorityClass.BelowNormal);
             var dll = Resolve(options, host, files);
             if (dll == null) return Unavailable;
             var arguments = new List<string> { "exec", dll };

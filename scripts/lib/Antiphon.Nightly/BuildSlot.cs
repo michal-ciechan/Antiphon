@@ -573,6 +573,8 @@ namespace Antiphon.Nightly
         /// </summary>
         public int Run(BuildSlotChild child)
         {
+            // Held for the child's life, so a phase CreateProcess and Process.Start both inherit BelowNormal on CPU, I/O and page.
+            using var belowNormal = WindowsStartPriority.Borrow(ProcessPriorityClass.BelowNormal);
             var start = StartInfo(child, _diagnostics);
             _prepare?.Invoke(start, child.CompilerGrant);
             if (child.ConfirmPhaseCleanup)

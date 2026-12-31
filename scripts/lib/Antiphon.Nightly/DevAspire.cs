@@ -446,7 +446,7 @@ namespace Antiphon.Nightly
                 timing.Stop(built == 0);
             }
             if (built != 0) return built;
-            return DevStack.Run(seams, new DevStackLaunch("dotnet", new[] { "run", "--no-build" }, appHostDir), log.WriteLine);
+            return DevStack.Run(seams, new DevStackLaunch("dotnet", new[] { "run", "--no-build" }, appHostDir, NormalPriority: true), log.WriteLine);
         }
     }
 
