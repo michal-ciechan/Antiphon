@@ -61,6 +61,11 @@ public sealed class DataRetentionPolicyTests
     }
 
     [Test]
+    public void C2896_A_mode_number_that_names_no_mode_is_refused() =>
+        new RetentionSettingsValidator().Validate(null, new RetentionSettings { TaskRetentionMode = (TaskRetentionMode)7 })
+            .FailureMessage.ShouldContain("TaskRetentionMode=7 is not a mode");
+
+    [Test]
     public void C2896_A_negative_wait_is_refused() =>
         new RetentionSettingsValidator().Validate(null, new RetentionSettings { TaskRetentionGraceDays = -1 }).Failed.ShouldBeTrue();
 

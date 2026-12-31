@@ -140,6 +140,9 @@ public sealed class RetentionSettingsValidator : Microsoft.Extensions.Options.IV
 {
     public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, RetentionSettings options)
     {
+        if (!Enum.IsDefined(options.TaskRetentionMode))
+            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
+                $"Retention:TaskRetentionMode={(int)options.TaskRetentionMode} is not a mode. Use Off, DryRun or Mark.");
         if (options.TaskRetentionMode == TaskRetentionMode.Delete)
             return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
                 "Retention:TaskRetentionMode=Delete is refused until task archive restore exists (CARD-2896 S4). Use Off, DryRun or Mark.");
