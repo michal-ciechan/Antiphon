@@ -66,6 +66,8 @@ public sealed class UnixPtyDeliveryEnvelopeTests
     public async Task Paced_ladder_matches_the_receipt()
     {
         RequireLinux();
+        SubmittedPayloads("SUBMITTED:" + new string('x', 4086)).ShouldBeEmpty(
+            "a full PTY read can end in the middle of FakeClaude's submission line");
         var receipt = LoadReceipt();
         foreach (var size in PacedSizes)
         {
@@ -218,13 +220,14 @@ public sealed class UnixPtyDeliveryEnvelopeTests
             await Task.Delay(200);
             await runner.WriteAsync("\r");
             var sawSubmit = await runner.WaitForOutputAsync(
-                static text => text.Contains("SUBMITTED:", StringComparison.Ordinal),
+                static text => SubmittedPayloads(text).Any(),
                 TimeSpan.FromSeconds(60));
             var output = runner.SnapshotText();
             var payload = SubmittedPayloads(output).ToArray();
-            var whole = sawSubmit && payload.Length == 1
+            var submits = CountSubmitted(output);
+            var whole = sawSubmit && submits == 1 && payload.Length == 1
                 && lines.All(line => payload[0].Contains(line, StringComparison.Ordinal));
-            return new Arrival(whole, payload.Length, PasteStartSeen(output), clock.ElapsedMilliseconds);
+            return new Arrival(whole, submits, PasteStartSeen(output), clock.ElapsedMilliseconds);
         }
         finally
         {
@@ -244,7 +247,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
             await Task.Delay(200);
             await runner.WriteAsync("\r");
             await runner.WaitForOutputAsync(
-                static text => text.Contains("SUBMITTED:", StringComparison.Ordinal),
+                static text => SubmittedPayloads(text).Any(),
                 TimeSpan.FromSeconds(30));
             var output = runner.SnapshotText();
             var submits = CountSubmitted(output);
@@ -281,7 +284,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
             await Task.Delay(200);
             await runner.WriteAsync("\r");
             await runner.WaitForOutputAsync(
-                static text => text.Contains("SUBMITTED:", StringComparison.Ordinal),
+                static text => SubmittedPayloads(text).Any(),
                 TimeSpan.FromSeconds(30));
             return SubmittedPayloads(runner.SnapshotText()).Any(payload => payload.Contains("\\n", StringComparison.Ordinal));
         }
@@ -503,7 +506,7 @@ public sealed class UnixPtyDeliveryEnvelopeTests
         {
             var start = index + token.Length;
             var end = output.IndexOfAny(['\r', '\n'], start);
-            if (end < 0) end = output.Length;
+            if (end < 0) yield break; // The reader has published only a prefix of this line.
             yield return output[start..end];
             index = end;
         }
