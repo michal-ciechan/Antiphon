@@ -58976,6 +58976,12 @@
       ]
     },
     {
+      "path": "server/Migrations/20261231093835_AddHotProbeIndexes.cs",
+      "classes": [
+        "Card2906HotProbeTests"
+      ]
+    },
+    {
       "path": "server/Migrations/AppDbContextModelSnapshot.cs",
       "classes": [
         "Card2687HotfixCheckTests",
