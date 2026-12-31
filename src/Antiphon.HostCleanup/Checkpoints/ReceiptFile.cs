@@ -16,10 +16,8 @@ public static class ReceiptFile
             // Windows metadata lookup refuses pipe/device namespaces before CreateFile.
             // Linux CheckpointFileReader uses statx(AT_SYMLINK_NOFOLLOW), O_NOFOLLOW,
             // O_NONBLOCK and then statx on the retained descriptor before reading.
-            if (context.Io.Platform == CheckpointPlatform.Windows &&
-                (context.Io.Attributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                throw new IOException("receipt-nonregular: " + path);
-            return CheckpointFileReader.ReadBytes(context, Path.GetDirectoryName(Path.GetFullPath(path))!, path, 64 * 1024 * 1024, cancellationToken: cancellationToken);
+            var seen = Seen(context, path);
+            return CheckpointFileReader.ReadBytes(context, Path.GetDirectoryName(Path.GetFullPath(path))!, path, 64 * 1024 * 1024, seen, null, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
         { throw new IOException("receipt-read-refused: " + path + ": " + ex.Message, ex); }
@@ -27,25 +25,33 @@ public static class ReceiptFile
 
     // Digest's refusals without the read (CheckpointFileReader.Verify): the same checks, bound and message.
     public static void Verify(CheckpointCleanupContext context, string path, CancellationToken cancellationToken = default) =>
-        Guarded<object?>(context, path, root =>
+        Guarded<object?>(context, path, (root, seen) =>
         {
-            CheckpointFileReader.Verify(context, root, path, CheckpointFileReader.ContentLimit, cancellationToken);
+            CheckpointFileReader.Verify(context, root, path, CheckpointFileReader.ContentLimit, seen, cancellationToken);
             return null;
         });
 
     public static (long Length, string Sha256) Digest(CheckpointCleanupContext context, string path,
         CancellationToken cancellationToken = default) =>
-        Guarded(context, path, root =>
-            CheckpointFileReader.Digest(context, root, path, CheckpointFileReader.ContentLimit, cancellationToken));
+        Guarded(context, path, (root, seen) =>
+            CheckpointFileReader.Digest(context, root, path, CheckpointFileReader.ContentLimit, seen, cancellationToken));
 
-    private static T Guarded<T>(CheckpointCleanupContext context, string path, Func<string, T> read)
+    // Windows: the attributes, read once for this check and for the reader's own check before it opens the file.
+    private static FileAttributes? Seen(CheckpointCleanupContext context, string path)
+    {
+        if (context.Io.Platform != CheckpointPlatform.Windows) return null;
+        var seen = context.Io.Attributes(path);
+        if ((seen & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new IOException("receipt-nonregular: " + path);
+        return seen;
+    }
+
+    private static T Guarded<T>(CheckpointCleanupContext context, string path, Func<string, FileAttributes?, T> read)
     {
         try
         {
-            if (context.Io.Platform == CheckpointPlatform.Windows &&
-                (context.Io.Attributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                throw new IOException("receipt-nonregular: " + path);
-            return read(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            var seen = Seen(context, path);
+            return read(Path.GetDirectoryName(Path.GetFullPath(path))!, seen);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
         { throw new IOException("receipt-read-refused: " + path + ": " + ex.Message, ex); }

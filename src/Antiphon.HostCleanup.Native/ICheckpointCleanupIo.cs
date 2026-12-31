@@ -90,6 +90,8 @@ public interface ICheckpointGitRunner
 public interface ICheckpointReadHandle : IDisposable
 {
     CheckpointHandleStat Inspect();
+    /// <summary>Inspect's size alone, for a second look at a handle that was already inspected.</summary>
+    ulong Size() => Inspect().Size;
     Stream OpenStream();
 }
 

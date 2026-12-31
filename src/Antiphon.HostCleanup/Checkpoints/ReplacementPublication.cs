@@ -20,7 +20,8 @@ internal static class ReplacementPublication
 
         if (Matches(io, destination, expected))
         {
-            TryUnlink(io, source);
+            // A replacement that reported no failure has moved the source away.
+            if (failure is not null) TryUnlink(io, source);
             TryUnlink(io, backup);
             return;
         }
@@ -56,7 +57,6 @@ internal static class ReplacementPublication
     {
         try
         {
-            if (!io.FileExists(path)) return false;
             using var handle = io.OpenRead(path, new CheckpointReadOpen(0x20000, 0x00200000));
             using var stream = handle.OpenStream();
             var actual = new byte[expected.Length + 1];
@@ -81,7 +81,7 @@ internal static class ReplacementPublication
         if (path is null) return;
         try
         {
-            if (io.FileExists(path)) io.Unlink(path);
+            io.Unlink(path); // An absent file is no failure.
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
