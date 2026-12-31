@@ -347,6 +347,55 @@ public sealed class TaskReferenceReaderTests
         GitDirectory = "C:/w/.git",
     });
 
+    /// <summary>
+    /// CARD-2896 S3. The fresh check reads for a batch only. For any set of targets it must give exactly what the whole-table read
+    /// gives for them: a column, a JSON id in any form <see cref="Guid.TryParse(string?, out Guid)"/> reads, a short id, and holds.
+    /// </summary>
+    [Test]
+    public async Task C2896_A_read_for_some_targets_equals_the_whole_read_for_them()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var subject = TaskRow(db, 181);
+        var reviewer = TaskRow(db, 0);
+        reviewer.ReviewSubjectTaskId = subject.Id;
+        var followed = TaskRow(db, 181, Guid.Parse("abcdef01-0000-4000-8000-000000000001"));
+        var twin = TaskRow(db, 181, Guid.Parse("abcdef01-ffff-4000-8000-000000000002"));
+        var padded = TaskRow(db, 181);
+        var braced = TaskRow(db, 181);
+        var bare = TaskRow(db, 181);
+        Schedule(db, enabled: true, $$"""{"goal":"g","followUpOnTask":"ABCDEF01","reviewSubjectTaskId":"  {{padded.Id}}\t"}""");
+        Schedule(db, enabled: true, $$"""{"goal":"g","worktreeBaseTask":"{{braced.Id.ToString("B").ToUpperInvariant()}}","repairSourceTaskId":"{{bare.Id:N}}"}""");
+        var source = TaskRow(db, 181);
+        TaskRow(db, 0).WorktreeBasePreviewJson = $$$"""{"decision":{"SourceTaskId":"{{{source.Id}}}"}}""";
+        var open = OpenCard(db);
+        var sibling = TaskRow(db, 181);
+        sibling.CardId = open.Id;
+        sibling.Role = AgentTaskRole.Code;
+        var renamed = TaskRow(db, 181);
+        renamed.WorktreePath = @"C:\Work\Tree\";
+        TaskRow(db, 1).WorktreePath = "c:/work/tree";
+        var unrelated = TaskRow(db, 181);
+        await db.SaveChangesAsync();
+        var store = new DataRetentionStore(db, new EfUnitOfWork(db));
+        var whole = await store.ReadTaskRetentionReferencesAsync(Cutoff, default);
+        foreach (var named in new[] { subject, followed, twin, padded, braced, bare, source, sibling, renamed })
+            whole.Select(r => r.TargetTaskId).ShouldContain(named.Id, "every kind of reference is present");
+
+        Guid[][] batches =
+        [
+            [subject.Id, followed.Id, padded.Id, renamed.Id],
+            [twin.Id, braced.Id, bare.Id, source.Id, sibling.Id, unrelated.Id],
+            [unrelated.Id],
+        ];
+        foreach (var batch in batches)
+        {
+            var scoped = await store.ReadTaskRetentionReferencesForAsync(batch, Cutoff, default);
+            scoped.Select(r => r.ToString()).Order(StringComparer.Ordinal).ShouldBe(
+                whole.Where(r => batch.Contains(r.TargetTaskId)).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+        }
+    }
+
     private static Task<List<TaskRetentionReference>> Read(AppDbContext db) =>
         new DataRetentionStore(db, new EfUnitOfWork(db)).ReadTaskRetentionReferencesAsync(Cutoff, default);
 

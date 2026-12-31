@@ -37,6 +37,21 @@ public sealed class RetentionSettings
     public int TaskRetentionSweepSeconds { get; set; } = 120;
 
     /// <summary>
+    /// CARD-2896 S3. Command timeout of each read statement of the task retention passes (the whole-table reads of the mark pass, the
+    /// statistics check). The default 30 s is too short on a slow disk. Nonpositive uses 300.
+    /// </summary>
+    public int TaskRetentionCommandSeconds { get; set; } = 300;
+
+    /// <summary>CARD-2896 S3. Rows one tree's archive may hold; a bigger tree stays and is reported. Nonpositive uses 20000.</summary>
+    public int TaskRetentionMaxTreeRows { get; set; } = 20_000;
+
+    /// <summary>
+    /// CARD-2896 S3. Bytes of row text one tree's archive may hold in memory before compression; a bigger tree stays and is reported.
+    /// Nonpositive uses 67108864 (64 MiB).
+    /// </summary>
+    public long TaskRetentionMaxTreeBytes { get; set; } = 64L * 1024 * 1024;
+
+    /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —
     /// the quota fact outlives the session that collected it.
     /// </summary>

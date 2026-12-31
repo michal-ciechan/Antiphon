@@ -16,4 +16,10 @@ public sealed class TaskRetentionMark
     public string InventoryVersion { get; set; } = string.Empty;
     public int Members { get; set; }
     public long EstimatedBytes { get; set; }
+
+    /// <summary>
+    /// CARD-2896 S3. The constraint that refused this tree's delete (23503) although the fresh check found nothing; the delete leaves
+    /// the tree out until the mark is restarted (a changed fingerprint or inventory version writes a new mark without it).
+    /// </summary>
+    public string? DeleteRefusal { get; set; }
 }

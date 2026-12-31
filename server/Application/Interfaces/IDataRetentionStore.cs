@@ -27,14 +27,26 @@ public sealed record TaskRetentionReference(string Entry, Guid? OwnerTaskId, Gui
 /// </summary>
 public sealed record TaskRetentionTree(Guid RootTaskId, int Members, bool Live, DateTime NewestAt, long EstimatedBytes);
 
-/// <summary>CARD-2896 S2. What a tree's fingerprint is made of, besides its incoming references.</summary>
+/// <summary>
+/// CARD-2896 S2. What a tree's fingerprint is made of, besides its incoming references. <see cref="Statuses"/> holds each member's
+/// id, status, parent and attempt; <see cref="NewestEventId"/> is the newest event by time, then id (S3: a replaced event with the
+/// same time and count still changes it).
+/// </summary>
 public sealed record TaskRetentionTreeFacts(Guid RootTaskId, int Members, DateTime NewestAt, string Statuses, int Events,
-    DateTime? NewestEventAt, int Notes, string NoteStates);
+    DateTime? NewestEventAt, int Notes, string NoteStates, Guid? NewestEventId = null);
+
+/// <summary>
+/// CARD-2896 S3. The statistics check before a task retention sweep. <see cref="Analyzed"/>: tables that had no statistics and were
+/// analyzed. <see cref="SkipReason"/>: set when they could not be analyzed; the sweep then reads nothing.
+/// </summary>
+public sealed record TaskRetentionStatistics(IReadOnlyList<string> Analyzed, string? SkipReason);
 
 public interface IDataRetentionStore
 {
     /// <summary>CARD-2896 S1. Every reference and existence hold from the task reference inventory; <paramref name="cutoff"/> bounds the existence holds to tasks retention could select.</summary>
     Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesAsync(DateTime cutoff, CancellationToken ct);
+    /// <summary>CARD-2896 S3. What <see cref="ReadTaskRetentionReferencesAsync"/> gives for <paramref name="targets"/>, read for them alone.</summary>
+    Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets, DateTime cutoff, CancellationToken ct);
     /// <summary>CARD-2896 S2. The <c>TaskReferenceInventory</c> version a mark records.</summary>
     string TaskReferenceInventoryVersion { get; }
     /// <summary>CARD-2896 S2. Every tree with a member whose <c>COALESCE(CompletedAt, CreatedAt)</c> is before <paramref name="cutoff"/>.</summary>
@@ -44,6 +56,20 @@ public interface IDataRetentionStore
     /// <summary>CARD-2896 S2. The roots of <paramref name="roots"/> that the existing task-prune rules would still select.</summary>
     Task<List<Guid>> ReadEligibleTaskRootsAsync(List<Guid> roots, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct);
     Task<List<TaskRetentionTreeFacts>> ReadTaskRetentionTreeFactsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    /// <summary>
+    /// CARD-2896 S3. For each foreign key the database does not resolve on delete (from the EF model, <c>TaskTreeDeletePlan</c>): a
+    /// hold on each member of <paramref name="roots"/>' trees whose deleted rows a row that stays still references.
+    /// </summary>
+    Task<List<TaskRetentionReference>> ReadTaskRetentionRestrictHoldsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    /// <summary>CARD-2896 S3. The tasks of <paramref name="roots"/>' trees.</summary>
+    Task<List<Guid>> ReadTaskRetentionMembersAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    /// <summary>
+    /// CARD-2896 S3. Analyzes the task retention tables that have no statistics (after a restore the reads would otherwise take
+    /// minutes); a missing permission skips the sweep with a reason.
+    /// </summary>
+    Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct);
+    /// <summary>CARD-2896 S3. Sets the command timeout of this store's reads until the result is disposed.</summary>
+    IDisposable UseTaskRetentionCommandTimeout(int seconds);
     Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct);
     /// <summary>CARD-2896 S2. In one transaction: removes <paramref name="removals"/>, then inserts or replaces <paramref name="marks"/>.</summary>
     Task WriteTaskRetentionMarksAsync(IReadOnlyCollection<TaskRetentionMark> marks, IReadOnlyCollection<Guid> removals, CancellationToken ct);
