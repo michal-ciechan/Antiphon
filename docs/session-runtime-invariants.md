@@ -677,6 +677,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   files, and the ordinary warm keep-list on a held or unreadable qualification fence.
   A requested cold reset takes precedence. Terminal-inventory
   release, direct slots and lease checkout never select a trim.
+- CARD-2908. When a settled slot fits its pool share but exceeds twice
+  `SlotBytesEstimateGiB`, release trims just the eligible `bin/` and `obj/` roots
+  under `tests/`. At twice the estimate the slot stays warm if it fits its share.
+  The existing pool trim still applies above the share.
 - Each slot gets an equal share of the budget left after reserving one slot estimate
   and open quarantines, divided by the larger of the active population and the
   configured target plus maximum overflow. Equality stays warm. Unknown quarantine
@@ -826,6 +830,13 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   refuses that attempt (`identity`); only another task's lease, or a directory that was never leased, makes the row
   unsettled. Pinned by `SlotResetHolderScanTests`.
   `AutoReleaseVerifiedQuarantines` defaults to true. Dirty and unpublished rows stay in custody.
+- CARD-2908. Linux quarantine disposal after publication and the Linux trim above
+  exclude regular file lengths inside whole Git-ignored `bin/` and `obj/` roots
+  from the metadata inventory byte charge. The walk still checks every entry,
+  including type, identity, mount, write stamp and nested repository custody.
+  Other bytes, file counts and deadlines have the same limits. A missing
+  worktree can complete an interrupted removal only with a saved registration
+  proof and the [recovery checks](ops-http.md#runner-workspace-slots-card-0824-s1).
 - A legacy removal never touches a slot: the runner refuses `slot_managed` for any `ws-*` path and the
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
   path. A Claude `--continue` is refused in a slot cwd (`continue_in_shared_workspace`): it would resume
