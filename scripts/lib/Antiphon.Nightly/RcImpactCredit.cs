@@ -615,10 +615,19 @@ internal sealed class RcImpactCredit
         Require(!current || r.Elsewhere.Count == 0, RcImpactSelectedClass.OwnerUndispatched);
     }
 
-    // The platform's TRX writer spells each UTF-16 unit that XML cannot hold as \uXXXX; the diagnostic keeps it raw.
-    internal static string TrxText(string display) => string.Concat(display.Select(c =>
-        c is '\t' or '\n' or '\r' or >= ' ' and <= '\uD7FF' or >= '\uE000' and <= '\uFFFD' ? c.ToString()
-            : "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
+    // TRX preserves valid surrogate pairs and escapes XML-forbidden units, including lone surrogates.
+    internal static string TrxText(string display)
+    {
+        var text = new StringBuilder(display.Length);
+        for (var i = 0; i < display.Length; i++)
+        {
+            var c = display[i];
+            if (XmlConvert.IsXmlChar(c)) text.Append(c);
+            else if (char.IsSurrogatePair(display, i)) text.Append(c).Append(display[++i]);
+            else text.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+        }
+        return text.ToString();
+    }
 
     private void Dispatch(Run r, bool current)
     {
