@@ -161,7 +161,10 @@ public sealed partial class PhoneHomeRollingRunnerTests
 
     [Test]
     [Timeout(120_000)]
-    public async Task C2904_Platform_default_redirects_before_dispatch_and_can_launch_on_the_return_trip(CancellationToken ct)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2904_Platform_default_redirects_before_dispatch_and_can_launch_on_the_return_trip(
+        bool disconnectTemp, CancellationToken ct)
     {
         const string standing = RollingRunnerSettings.Server2;
         const string temp = RollingRunnerSettings.Server2Temp;
@@ -181,8 +184,10 @@ public sealed partial class PhoneHomeRollingRunnerTests
         saved.Warnings.ShouldBeEmpty();
 
         (await PostClearAsync(world, standing, token: true)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await PostDrainAsync(world, temp, new DrainBody("return", standing), token: true))
+        (await PostDrainAsync(world, temp, new DrainBody("return", standing, RetireWhenIdle: true), token: true))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
+        if (disconnectTemp)
+            world.RunnerDirectory.Disconnect(world.RunnerDirectory.SnapshotLive(temp)!, "offline");
         await world.StampDesktopWorktreeAsync(created.Id);
         for (var tick = 0; tick < 5 && !world.PeerA.FirstLaunch.IsCompleted; tick++)
         {
@@ -190,10 +195,24 @@ public sealed partial class PhoneHomeRollingRunnerTests
             await world.WaitPrepAsync();
         }
 
-        var launch = await world.PeerA.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60), ct);
+        var launched = (await world.ReadTaskAsync(created.Id)).Task;
+        launched.RunnerId.ShouldBe(standing);
+        var sessionId = launched.AgentSessionId.ShouldNotBeNull();
+        await world.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(60), ct);
+        var launch = world.PeerA.Launches.ShouldHaveSingleItem();
         launch.Operation.ShouldBe(PhoneHomeOperation.LaunchPlatformConstrained);
+        var request = launch.Payload?.Deserialize<RunnerLaunchRequest>(PhoneHomeFraming.Json);
+        request.ShouldNotBeNull().SessionId.ShouldBe(sessionId);
+        request.RequiredPlatform.ShouldBe(RunnerPlatformWire.Linux);
         world.PeerB.Launches.ShouldBeEmpty();
-        (await world.ReadTaskAsync(created.Id)).Task.RunnerId.ShouldBe(standing);
+
+        await world.Queue.FlushSessionAsync(sessionId, ct);
+        await using var db = world.NewDb();
+        var brief = await db.SessionQueuedMessages.SingleAsync(m =>
+            m.AgentSessionId == sessionId && m.ExecutionTaskId == created.Id, ct);
+        var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == sessionId
+            && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > brief.LastDeliveryBaselineSequence, ct);
+        prompt.Text.ShouldBe(brief.Body);
 
         await world.SetDefaultsAsync(standing, new PutRunnerKindDefault(AgentKind.ClaudeCode, temp));
         var kind = await world.ReadTaskAsync((await world.CreateTaskAsync("kind", platform: RequiredPlatform.Linux)).Id);
@@ -203,6 +222,26 @@ public sealed partial class PhoneHomeRollingRunnerTests
         var pinned = await world.ReadTaskAsync((await world.CreateTaskAsync("pin", temp, RequiredPlatform.Linux)).Id);
         pinned.Task.RunnerId.ShouldBe(temp);
         pinned.Task.RunnerSelectionSource.ShouldBe(RunnerSelectionSource.Explicit);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2904_Drain_redirect_cannot_move_a_queued_task_to_a_runner_without_platform_enforcement(CancellationToken ct)
+    {
+        await using var world = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
+        var id = await world.SeedQueuedAsync(RollingRunnerSettings.Server2, "requires enforcement",
+            task => task.RequiredPlatform = RequiredPlatform.Linux);
+        world.RunnerDirectory.ApplyState(RollingRunnerSettings.Server2, Draining(RollingRunnerSettings.Server2Temp));
+
+        await world.TickAsync();
+        await world.WaitPrepAsync();
+
+        await using var db = world.NewDb();
+        var saved = await db.AgentTasks.SingleAsync(t => t.Id == id, ct);
+        saved.RunnerId.ShouldBe(RollingRunnerSettings.Server2);
+        saved.Status.ShouldBe(AgentTaskStatus.Queued);
+        world.PeerB.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBe(0);
+        world.PeerB.Launches.ShouldBeEmpty();
     }
 
     [Test]
