@@ -1105,3 +1105,26 @@ read each shipped file once or exercise settings and hosted startup in process w
 timer disabled. The focused pre-fix row took 4.18 seconds of test time, including 3.97
 seconds for the database case. Reuse the final retention build across the focused rerun
 and the direct classes. Inspect the two file arguments and both startup arguments in TRX.
+
+### CARD-2900 Hangfire JSON compatibility
+
+Both cases use the test host without starting CLI children on Linux or Windows
+(zero incremental Windows launch allowance). The existing assembly fixture
+prepares PostgreSQL once. Only the storage case clones its template and installs
+the Hangfire schema. Three enqueues exercise the real writer. A single ordered
+aggregate compares both stored columns with the 11.0.1 capture. One insert
+replays the three jobs for Hangfire's reader and in-process performer.
+Two production methods take cancellation tokens. The extra method carries
+a date, enum and null they cannot take. One directly seeded runner and a
+fixed clock make the retirement update observable without waiting or starting
+a worker. Each reader fetches a different job. There is no per-item rescan,
+poll, shell, Git call or new process limiter. Hangfire configuration uses
+process-wide storage, so its class runs alone.
+
+The pre-pin replay took 4.61 seconds of test time including the version case,
+20.31 seconds of host startup and 5.82 seconds of teardown on Linux. The
+initial capture, the independent replay and the upgrade differ in source or
+dependencies. Reuse the native build across each project's Final rows. CP-1
+selects just the two methods. CP-2 selects the two recurring-job methods.
+Inspect their TRX and the expanded direct, impact and invariant selections in
+the [verification plan](superpowers/plans/2026-12-31-card-2900-json-packages.md).
