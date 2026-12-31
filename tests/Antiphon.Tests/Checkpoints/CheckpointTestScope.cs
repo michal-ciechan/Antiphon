@@ -479,9 +479,11 @@ public abstract partial class CheckpointTestBase
     }
 
     protected string TempDir() => (_scope ?? throw new InvalidOperationException("checkpoint test has no scope")).TempDir();
-    protected string TinyToolDirectory()
+    protected string TinyToolDirectory() => TinyToolDirectory(TempDir());
+
+    protected static string TinyToolDirectory(string root)
     {
-        var source = Path.Combine(TempDir(), "tool-source");
+        var source = Path.Combine(root, "tool-source");
         Directory.CreateDirectory(source);
         File.WriteAllBytes(Path.Combine(source, "Antiphon.Checkpoints.dll"), [0x43, 0x38, 0x30, 0x34]);
         File.WriteAllText(Path.Combine(source, "Antiphon.Checkpoints.deps.json"), "{}");
