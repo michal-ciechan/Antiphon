@@ -475,13 +475,12 @@ is true, read `reason` in this order. The first two reasons block new leases eve
   `freeBytes` on the worktree volume is below `floorBytes`. The floor is the larger of 20 GiB
   and one tenth of total bytes rounded down. `shortfallBytes` is the difference. With 8 open
   out of 100, 89,638,514,688 B free and a 96,801,251,737 B floor, the pool is 7,162,737,049 B short.
-  Admission also logs a warning when this check finds less than twice the floor still free.
 - `origin_refresh` means the runner kept a proven stale Git lock or two consecutive
   origin refreshes failed (CARD-2912). Read `originFailure` for the diagnostic and
   any reported lock path. Check repository access or the named lock's holder.
-  Pending releases retry automatically on the next sweep. A new lease retries
-  the refresh once and can still use a verified local commit in a clean slot.
-  A successful refresh clears the warning.
+  Pending releases retry automatically on the next sweep. Each new lease fetches
+  its task branch independently. A failed fetch leaves the slots untouched.
+  Only a successful full refresh clears the warning.
 
 `quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
 absent and does not predict how much a release would free. A negative entry or overflowing

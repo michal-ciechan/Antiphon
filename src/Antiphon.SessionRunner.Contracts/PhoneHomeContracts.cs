@@ -296,16 +296,18 @@ public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuaran
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OriginFailure { get; init; }
 
+    // A failed release refresh says nothing about the next task's single-branch fetch.
+    [JsonIgnore]
+    public string? AdmissionReason => OpenQuarantines > MaxQuarantinedDirectories ? "quarantine_count"
+        : OpenQuarantines > 0 && FreeBytes < FloorBytes ? "disk_floor" : null;
+
+    [JsonIgnore]
+    public bool BlocksNewLeases => AdmissionReason is not null;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Reason => OpenQuarantines > MaxQuarantinedDirectories ? "quarantine_count"
-        : OpenQuarantines > 0 && FreeBytes < FloorBytes ? "disk_floor"
-        : OriginFailure is { Length: > 0 } ? "origin_refresh" : null;
+    public string? Reason => AdmissionReason ?? (OriginFailure is { Length: > 0 } ? "origin_refresh" : null);
 
     public bool Degraded => Reason is not null;
-
-    // An origin warning holds publication-dependent operations. A clean lease can use a local commit.
-    [JsonIgnore]
-    public bool BlocksNewLeases => Reason is "quarantine_count" or "disk_floor";
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ShortfallBytes => Reason == "disk_floor" && FreeBytes >= 0 ? FloorBytes - FreeBytes : null;

@@ -246,7 +246,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         RequirePoolAdmission(current);
         if (BranchCheckedOut(request.Branch, except: null))
             throw Refuse(WorkspaceSlotCodes.BranchCheckedOut + ": " + request.Branch + " is checked out in another worktree.");
-        await PrepareLeaseCommitAsync(request.Branch, request.Sha, current.LastOriginFailure, ct);
+        await FetchExactAsync(request.Branch, request.Sha, ct);
 
         WorktreeMounts? mounts = null;
         for (var attempt = 0; attempt < 3; attempt++)
@@ -338,11 +338,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     private void RequirePoolAdmission(WorkspaceSlotLedgerState state)
     {
         var summary = WithVolume(state.PoolSummary(Settings.MaxQuarantinedDirectories), _disk, _service.WorktreeRoot);
-        if (summary.FreeBytes >= summary.FloorBytes && summary.FreeBytes < 2 * summary.FloorBytes)
-            _logger?.LogWarning("Workspace slot volume has {FreeBytes} bytes free, below twice the floor of {FloorBytes}",
-                summary.FreeBytes, summary.FloorBytes);
-        if (!summary.BlocksNewLeases) return;
-        if (summary.Reason == "quarantine_count")
+        if (summary.AdmissionReason is not { } reason) return;
+        if (reason == "quarantine_count")
             _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
                 summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
         else
@@ -3357,68 +3354,24 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         finally { _repository.Release(); }
     }
 
-    private async Task PrepareLeaseCommitAsync(string branch, string sha, OriginRefreshFailure? failure, CancellationToken ct)
+    private async Task FetchExactAsync(string branch, string sha, CancellationToken ct)
     {
-        // Only a full refresh can clear the warning. Try once per new lease, outside the
-        // reservation loop, even when there is no pending release to drive recovery.
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(OriginRefreshTimeout);
-        if (failure is { Degraded: true } && await RefreshOriginAsync(ct) is null)
-        {
-            await RequireFetchedTipAsync();
-            return;
-        }
-        // A failed ref transaction may still have transferred the whole commit.
-        // Otherwise the ordinary single-branch fetch gets the remaining budget.
-        if (failure is not null && await HasLocalCommitAsync()) return;
-
+        await _repository.WaitAsync(ct);
+        using var lease = _activity?.EnterLease();
         try
         {
-            var fetch = await RepositoryGitAsync(budget.Token, "fetch", "origin",
+            var fetch = await SlotGitAsync(_service.PrimaryRepository, ct, "fetch", "origin",
                 "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
             if (fetch.ExitCode != 0)
                 throw Refuse("Mirror fetch failed: " + RunnerGitProcess.FetchDiagnostic(fetch.Stderr));
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            if (failure is null && await HasLocalCommitAsync()) return;
-            throw Refuse("Mirror fetch timed out.");
-        }
-        catch (PhoneHomeAdmissionException) when (failure is null)
-        {
-            // The first indication of an outage can be the task fetch itself.
-            if (await HasLocalCommitAsync()) return;
-            throw;
-        }
-        await RequireFetchedTipAsync();
-
-        // G-27: never override a successful fetch that disproves the requested branch tip.
-        async Task RequireFetchedTipAsync()
-        {
-            if (await RemoteTipAsync(branch, ct) != sha)
+            // G-27: the fetched tip must be exactly the sha the desktop pushed.
+            var tip = await SlotGitAsync(_service.PrimaryRepository, ct, "rev-parse", "refs/remotes/origin/" + branch);
+            if (tip.ExitCode != 0 || tip.Stdout.Trim() != sha)
                 throw Refuse($"Fetched tip of {branch} is not {sha}.");
         }
-
-        // A cut pack can leave the commit but not its trees or blobs. Check connectivity
-        // back to the last fetched origin refs without replacements or a lazy fetch.
-        async Task<bool> HasLocalCommitAsync()
+        finally
         {
-            if (!IsFullSha(sha)) return false;
-            using var inspection = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            inspection.CancelAfter(TimeSpan.FromSeconds(5));
-            try
-            {
-                var local = await _service.InspectionGitAsync(_service.PrimaryRepository, inspection.Token,
-                    "-c", "core.longpaths=true", "rev-parse", "--verify", sha + "^{commit}");
-                if (local.ExitCode != 0 || local.Stdout.Trim() != sha) return false;
-                var walk = await _service.InspectionGitAsync(_service.PrimaryRepository, inspection.Token,
-                    "-c", "core.longpaths=true", "rev-list", "--objects", "--quiet", sha, "--not", "--remotes=origin");
-                return walk.ExitCode == 0;
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is OperationCanceledException or PhoneHomeAdmissionException)
-            {
-                return false;
-            }
+            _repository.Release();
         }
     }
 
