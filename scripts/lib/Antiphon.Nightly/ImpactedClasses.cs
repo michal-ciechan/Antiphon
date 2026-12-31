@@ -506,8 +506,10 @@ namespace Antiphon.Nightly
         {
             var index = Index();
             var reasons = new Dictionary<string, HashSet<ImpactedReason>>(StringComparer.Ordinal);
+            var placed = new HashSet<string>(StringComparer.Ordinal);
             void Reason(string className, string why, string path, string kind)
             {
+                placed.Add(path);
                 if (!reasons.TryGetValue(className, out var set)) reasons[className] = set = new HashSet<ImpactedReason>();
                 set.Add(new ImpactedReason(why, path, kind));
             }
@@ -593,6 +595,19 @@ namespace Antiphon.Nightly
                     if (index.WindowsOnly.Contains(className) && !index.LinuxOnly.Contains(className)) windowsWhole.Add(className);
                     else whole.Add(className);
                 }
+
+            // A guard reading a build file does not describe the suites it can change. Imports,
+            // project references and generated tests can all escape the declaration census.
+            placed.UnionWith(derived.Skipped);
+            foreach (var path in distinct)
+            {
+                if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileName(path).Equals("global.json", StringComparison.OrdinalIgnoreCase))
+                    incomplete.Add("build-input:" + path);
+                else if (!placed.Contains(path)) incomplete.Add("unmapped:" + path);
+            }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
             var entries = new List<ImpactedRecord>();
