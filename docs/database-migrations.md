@@ -326,3 +326,84 @@ DROP INDEX CONCURRENTLY :"app_schema".:"index_name";
 
 Run the inventory again and confirm the recorded OID is gone. Preserve any
 mismatched or non-live relation for investigation.
+
+## CARD-2906 queue probe indexes
+
+Migration `AddHotProbeIndexes` adds four partial indexes. It adopts an index
+that already matches, and builds one inside the migration only while the table
+is still small. `Down` does not drop the indexes. A previous server keeps
+working with them present.
+
+The predicates are:
+
+```text
+IX_AgentTasks_ReleasedSeatAnswer
+(("ReleasedSeatAnswerId" IS NOT NULL) AND ("ReleasedSeatAnswer" IS NOT NULL))
+
+IX_AgentTasks_UnreleasedWorkspaceSlot
+(("RemoteWorkspaceSlotId" IS NOT NULL) AND ("RemoteWorkspaceSlotReleasedAt" IS NULL))
+
+IX_SessionQueuedMessages_DeliveredSpillReceipt
+(("Status" = 1) AND ("DeliveryVerdict" = 0) AND ("RemoteSpillBody" IS NOT NULL) AND ("DeliveryAttempts" > 0))
+
+IX_SessionQueuedMessages_InterruptedSent
+(("Status" = 1) AND ("DeliveryVerdict" IS NULL) AND ("LastDeliveryStartedAt" IS NOT NULL))
+```
+
+On 2026-12-31, `AgentTasks` held about 50,267 live rows and a heap of about
+58,318,848 bytes, plus TOAST. That is above the inline limit, so startup
+raises before it takes a write lock. `SessionQueuedMessages` uses the same
+limit. The migration checks `AgentTasks` first. A refusal rolls the migration
+transaction back, so an earlier inline create on a small table does not remain.
+
+What the migration locks, and for how long:
+
+- `ACCESS SHARE` while it reads the catalog and `pg_total_relation_size`. This
+  does not block `SELECT`, `INSERT`, `UPDATE`, or `DELETE`. It blocks
+  `ACCESS EXCLUSIVE` (for example `DROP TABLE`). The wait to acquire it is
+  bounded by `lock_timeout` of 2 seconds. The statement is bounded by
+  `statement_timeout` of 5 seconds. Both are reset before later statements in
+  the same migration transaction.
+- `SHARE ROW EXCLUSIVE` only when `pg_total_relation_size` is below 8 MiB
+  (8,388,608 bytes, including the heap, indexes, and TOAST) and the visible
+  row count is at most 100,000. A session may lower either cap with
+  `antiphon.hot_probe_index_inline_bytes` or
+  `antiphon.hot_probe_index_inline_rows`. This lock blocks writes and other
+  DDL. It does not block a plain `SELECT`. It is held while `CREATE INDEX`
+  runs. If that statement hits the 5-second timeout, PostgreSQL cancels it
+  and the migration rolls back.
+- Above either cap, and when no matching usable index exists, the migration
+  raises during the `ACCESS SHARE` check. It does not take
+  `SHARE ROW EXCLUSIVE`. Build the index with `CREATE INDEX CONCURRENTLY`
+  (below), which takes `SHARE UPDATE EXCLUSIVE`: that blocks other DDL and
+  `VACUUM`, and does not block `SELECT`, `INSERT`, `UPDATE`, or `DELETE`.
+  Watch `pg_stat_progress_create_index`. This document does not estimate how
+  many minutes that build takes.
+- An invalid index left by a failed `CREATE INDEX CONCURRENTLY` under the
+  same name makes startup raise. Drop that index with
+  `DROP INDEX CONCURRENTLY`, then create it again. Do not let startup drop it.
+
+Submit each missing index by itself, as the table owner, in an autocommit
+session. Replace `app_schema` with the application schema.
+
+```sql
+CREATE INDEX CONCURRENTLY "IX_AgentTasks_ReleasedSeatAnswer"
+ON :"app_schema"."AgentTasks" ("ReleasedSeatAnswerAcceptedAt", "Id")
+WHERE (("ReleasedSeatAnswerId" IS NOT NULL) AND ("ReleasedSeatAnswer" IS NOT NULL));
+
+CREATE INDEX CONCURRENTLY "IX_AgentTasks_UnreleasedWorkspaceSlot"
+ON :"app_schema"."AgentTasks" ("CompletedAt", "Id")
+WHERE (("RemoteWorkspaceSlotId" IS NOT NULL) AND ("RemoteWorkspaceSlotReleasedAt" IS NULL));
+
+CREATE INDEX CONCURRENTLY "IX_SessionQueuedMessages_DeliveredSpillReceipt"
+ON :"app_schema"."SessionQueuedMessages" ("AgentSessionId")
+WHERE (("Status" = 1) AND ("DeliveryVerdict" = 0) AND ("RemoteSpillBody" IS NOT NULL) AND ("DeliveryAttempts" > 0));
+
+CREATE INDEX CONCURRENTLY "IX_SessionQueuedMessages_InterruptedSent"
+ON :"app_schema"."SessionQueuedMessages" ("AgentSessionId", "LastDeliveryStartedAt", "Sequence")
+WHERE (("Status" = 1) AND ("DeliveryVerdict" IS NULL) AND ("LastDeliveryStartedAt" IS NOT NULL));
+```
+
+Restart the server after the indexes are valid. Startup adopts them and
+records the migration. A name that exists but does not match this identity
+also raises; do not rename over it inside the migration.

@@ -1024,6 +1024,16 @@ the exact class and compares all expanded TRX names with CP-1. CP-4 reuses
 the analyzer-enabled build for the stack lane guard. The policy and platform
 guards share the main test build.
 
+For CARD-2906, each probe case starts no child process on either operating
+system. It clones one migrated schema from the shared PostgreSQL template and
+seeds a few hundred rows in process. There is no sleep, poll, Git call, or
+shell. The sequential-scan comparison is one `EXPLAIN` on that schema with
+index scans disabled for that connection only. The lock case holds
+`ROW EXCLUSIVE` on the two tables and expects the size refusal in well under
+the 2-second lock timeout. Independent cases each own a schema. One build of
+the session-queue test project covers the class. Windows owes no separate
+filter: the cases talk to PostgreSQL.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start

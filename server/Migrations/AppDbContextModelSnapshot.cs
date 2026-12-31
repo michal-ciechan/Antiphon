@@ -1673,8 +1673,16 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("TokenHash")
                         .HasDatabaseName("IX_AgentTasks_TokenHash");
 
+                    b.HasIndex("CompletedAt", "Id")
+                        .HasDatabaseName("IX_AgentTasks_UnreleasedWorkspaceSlot")
+                        .HasFilter("((\"RemoteWorkspaceSlotId\" IS NOT NULL) AND (\"RemoteWorkspaceSlotReleasedAt\" IS NULL))");
+
                     b.HasIndex("ProjectId", "Status")
                         .HasDatabaseName("IX_AgentTasks_ProjectId_Status");
+
+                    b.HasIndex("ReleasedSeatAnswerAcceptedAt", "Id")
+                        .HasDatabaseName("IX_AgentTasks_ReleasedSeatAnswer")
+                        .HasFilter("((\"ReleasedSeatAnswerId\" IS NOT NULL) AND (\"ReleasedSeatAnswer\" IS NOT NULL))");
 
                     b.HasIndex("RootTaskId", "CreatedAt")
                         .HasDatabaseName("IX_AgentTasks_RootTaskId_CreatedAt");
@@ -14440,6 +14448,10 @@ namespace Antiphon.Server.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AgentSessionId")
+                        .HasDatabaseName("IX_SessionQueuedMessages_DeliveredSpillReceipt")
+                        .HasFilter("((\"Status\" = 1) AND (\"DeliveryVerdict\" = 0) AND (\"RemoteSpillBody\" IS NOT NULL) AND (\"DeliveryAttempts\" > 0))");
+
                     b.HasIndex("CapacityRecoveryActionKey")
                         .IsUnique()
                         .HasDatabaseName("IX_SessionQueuedMessages_CapacityRecoveryActionKey")
@@ -14502,6 +14514,10 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("Origin", "Status")
                         .HasDatabaseName("IX_SessionQueuedMessages_OpenChannelCorrelations")
                         .HasFilter("\"ChannelReplySettledAt\" IS NULL");
+
+                    b.HasIndex("AgentSessionId", "LastDeliveryStartedAt", "Sequence")
+                        .HasDatabaseName("IX_SessionQueuedMessages_InterruptedSent")
+                        .HasFilter("((\"Status\" = 1) AND (\"DeliveryVerdict\" IS NULL) AND (\"LastDeliveryStartedAt\" IS NOT NULL))");
 
                     b.HasIndex("AgentSessionId", "Status", "Sequence")
                         .HasDatabaseName("IX_SessionQueuedMessages_AgentSessionId_Status_Sequence");
