@@ -16,9 +16,6 @@ public sealed class TaskReferenceSqlScope(IModel model, string table, string ali
     /// <summary>CARD-2896 S3. The task ids a scoped query is limited to (uuid[]).</summary>
     public const string TargetsParameter = "@retention_targets";
 
-    /// <summary>CARD-2896 S3. The same ids as lower-case text, with their eight-character short ids (text[]).</summary>
-    public const string TargetTextsParameter = "@retention_target_texts";
-
     public string Table => table;
     public string Alias => alias;
     public string Cutoff => CutoffParameter;
@@ -30,14 +27,6 @@ public sealed class TaskReferenceSqlScope(IModel model, string table, string ali
     public bool Scoped => scoped;
 
     public TaskReferenceSqlScope For(string otherTable, string otherAlias) => new(model, otherTable, otherAlias, scoped);
-
-    /// <summary>
-    /// CARD-2896 S3. The texts a text or JSON value naming one of <paramref name="targets"/> can hold once trimmed and lower-cased:
-    /// every form <see cref="Guid.TryParse(string?, out Guid)"/> reads back (D, N, B, P), and the eight-character short id.
-    /// </summary>
-    public static string[] TargetTexts(IEnumerable<Guid> targets) =>
-        targets.SelectMany(id => new[] { id.ToString("D"), id.ToString("N"), id.ToString("B"), id.ToString("P"), id.ToString("N")[..8] })
-            .Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>CARD-2896 S3. <c> AND task id column is a target</c> when scoped, nothing otherwise.</summary>
     public string OnlyTargets(string taskIdColumn) => scoped ? $" AND {taskIdColumn} = ANY({TargetsParameter})" : "";
@@ -130,11 +119,12 @@ public static class TaskReferenceQuery
             ? $"""r."{reference.OwnerColumn}" """.TrimEnd()
             : "NULL::uuid";
         var open = reference.OpenWhen is { } predicate ? $" AND ({predicate(q)})" : "";
-        // Scoped: a uuid column keeps its index; a text or JSON value is compared as the lower-case text a target can be written as.
-        var only = !scoped ? ""
-            : reference.Form == TaskReferenceForm.Column && (Nullable.GetUnderlyingType(q.Property(reference.Column).ClrType) ?? q.Property(reference.Column).ClrType) == typeof(Guid)
+        // Scoped: a uuid column keeps its index. A text or JSON value is read whole and parsed in C# like the whole read does
+        // (Trim, Guid.TryParse): any SQL text filter would miss a spelling .NET accepts (U+00A0 padding, the X form).
+        var only = scoped && reference.Form == TaskReferenceForm.Column
+            && (Nullable.GetUnderlyingType(q.Property(reference.Column).ClrType) ?? q.Property(reference.Column).ClrType) == typeof(Guid)
                 ? $" AND {column} = ANY({TaskReferenceSqlScope.TargetsParameter})"
-                : $" AND lower(regexp_replace({target}, '^[[:space:]]+|[[:space:]]+$', '', 'g')) = ANY({TaskReferenceSqlScope.TargetTextsParameter})";
+                : "";
         return $"""
             SELECT {index} AS "Entry", {owner} AS "OwnerTaskId", {target} AS "Target"
             FROM "{reference.Table}" r

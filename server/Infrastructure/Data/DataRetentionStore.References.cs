@@ -60,7 +60,6 @@ public sealed partial class DataRetentionStore
         NpgsqlParameter[] Parameters() =>
         [
             new(TaskReferenceSqlScope.TargetsParameter.TrimStart('@'), ids),
-            new(TaskReferenceSqlScope.TargetTextsParameter.TrimStart('@'), TaskReferenceSqlScope.TargetTexts(ids)),
             new(TaskReferenceSqlScope.CutoffParameter.TrimStart('@'), cutoff),
         ];
 
@@ -76,7 +75,9 @@ public sealed partial class DataRetentionStore
             else if (reference.Form == TaskReferenceForm.JsonIdOrShortId && text is { Length: 8 } && text.All(Uri.IsHexDigit))
                 shortIds.Add((reference.Name, text.ToLowerInvariant()));
         }
-        result.AddRange(await ResolveShortIdsAsync(shortIds, ct));
+        // Only a prefix of a wanted task can resolve to one.
+        var prefixes = ids.Select(id => id.ToString("N")[..8]).ToHashSet(StringComparer.Ordinal);
+        result.AddRange(await ResolveShortIdsAsync(shortIds.Where(s => prefixes.Contains(s.Prefix)).ToList(), ct));
 
         var holds = await db.Database.SqlQueryRaw<TaskReferenceRow>(
                 TaskReferenceQuery.BuildExistenceHolds(db.Model, dependencies, scoped: true), Parameters())
