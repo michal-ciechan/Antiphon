@@ -13335,9 +13335,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 609,
+      "classes": 610,
       "reason": "cap",
-      "owed": 584,
+      "owed": 585,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -15754,9 +15754,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
         "StandingAgentHoldCreateTests",
         "TaskPlatformDispatchTests",
@@ -15895,9 +15895,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1002,
+      "classes": 1003,
       "reason": "cap",
-      "owed": 977,
+      "owed": 978,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -17011,9 +17011,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1000,
+      "classes": 1001,
       "reason": "cap",
-      "owed": 975,
+      "owed": 976,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -18017,9 +18017,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1000,
+      "classes": 1001,
       "reason": "cap",
-      "owed": 975,
+      "owed": 976,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -19481,9 +19481,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1002,
+      "classes": 1003,
       "reason": "cap",
-      "owed": 977,
+      "owed": 978,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -20524,9 +20524,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1001,
+      "classes": 1002,
       "reason": "cap",
-      "owed": 976,
+      "owed": 977,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -21519,9 +21519,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1000,
+      "classes": 1001,
       "reason": "cap",
-      "owed": 975,
+      "owed": 976,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -22939,9 +22939,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1000,
+      "classes": 1001,
       "reason": "cap",
-      "owed": 975,
+      "owed": 976,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -23933,9 +23933,9 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
@@ -30375,9 +30375,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 872,
+      "classes": 873,
       "reason": "cap",
-      "owed": 847,
+      "owed": 848,
       "first": [
         "PhoneHomeReconciliationTests",
         "TrackerBidirectionalSyncTests",
