@@ -1062,6 +1062,190 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertClosedOnce(restarted, id);
     }
 
+    // CARD-2910. A removal that stopped with the folder still present is continued on the next sweep.
+    [Test]
+    [Arguments("before-unlink")]
+    [Arguments("middle")]
+    public async Task C2910_Later_sweep_continues_an_interrupted_removal(string step, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        if (step == "middle")
+            Plant(lease.Path, "bin/partial.txt", "ignored residue");
+        var id = await InterruptBeforeUnlinkAsync(scratch, pool, lease.Path, ct);
+        if (step == "middle")
+        {
+            File.Delete(Path.Combine(lease.Path, "bin", "partial.txt"));
+            File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
+        }
+
+        using var restarted = scratch.Pool();
+        await restarted.MaintainAsync(ct);
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        Directory.Exists(GitDir(lease.Path)).ShouldBeFalse();
+        AssertClosedOnce(restarted, id);
+    }
+
+    // CARD-2910. Each missing proof keeps the quarantine and names that proof.
+    [Test]
+    [Arguments("unpublished")]
+    [Arguments("dirty")]
+    [Arguments("holder")]
+    [Arguments("path")]
+    [Arguments("link")]
+    [Arguments("registration-gone")]
+    [Arguments("holder-absent")]
+    public async Task C2910_Missing_proof_keeps_the_interrupted_removal(string proof, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        var registration = GitDir(lease.Path);
+        if (proof == "holder-absent")
+        {
+            pool.PhaseCut = phase =>
+            {
+                if (phase == "after-quarantine-worktree-unlink")
+                    throw new InvalidOperationException(phase);
+            };
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct)))
+                .Message.ShouldBe("after-quarantine-worktree-unlink");
+            Directory.Exists(lease.Path).ShouldBeFalse();
+        }
+        else
+            await InterruptBeforeUnlinkAsync(scratch, pool, lease.Path, ct);
+
+        var kept = lease.Path + "-kept";
+        switch (proof)
+        {
+            case "unpublished":
+                var commit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "private", "c2910");
+                File.AppendAllText(Path.Combine(registration, "logs", "HEAD"),
+                    commit + " " + scratch.ShaA + " c2910 <c2910@localhost> 1700000000 +0000\treset\n");
+                break;
+            case "dirty":
+                Plant(lease.Path, "only-copy.txt", "not published");
+                break;
+            case "path":
+                Directory.Move(lease.Path, kept);
+                Directory.CreateDirectory(lease.Path);
+                break;
+            case "link":
+                Directory.Move(lease.Path, kept);
+                Directory.CreateSymbolicLink(lease.Path, kept);
+                break;
+            case "registration-gone":
+                Antiphon.Tests.TestHelpers.ReadOnlyDirectory.Delete(registration);
+                break;
+        }
+
+        using var restarted = scratch.Pool(processes: proof is "holder" or "holder-absent" ? new HoldingScan() : null);
+        await restarted.MaintainAsync(ct);
+        var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        row.Outcome.ShouldBe(proof switch
+        {
+            "unpublished" => "automatic: unpushed_or_history_unknown",
+            "dirty" => "automatic: dirty_or_status_unknown",
+            "holder" or "holder-absent" => "automatic: holders",
+            _ => "automatic: identity",
+        });
+        if (proof == "holder-absent")
+            File.Exists(Path.Combine(registration, "HEAD")).ShouldBeTrue();
+        else if (proof is "path" or "link")
+            File.Exists(Path.Combine(kept, "a.txt")).ShouldBeTrue();
+        else
+            File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
+        Directory.Exists(registration).ShouldBe(proof != "registration-gone");
+    }
+
+    [Test]
+    public async Task C2910_A_second_sweep_does_not_remove_during_the_first(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        var id = pool.Ledger().QuarantinedDirectories.Single().DirId;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim(false);
+        pool.PhaseCut = phase =>
+        {
+            if (phase != "before-quarantine-removal")
+                return;
+            entered.TrySetResult();
+            release.Wait(ct);
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        var first = Task.Run(() => pool.MaintainAsync(ct), ct);
+        using var secondStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var second = pool.MaintainAsync(secondStop.Token);
+        try
+        {
+            await entered.Task.WaitAsync(ct);
+            await second.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            var held = pool.Ledger().QuarantinedDirectories.Single();
+            held.IsOpen.ShouldBeTrue();
+            held.Outcome.ShouldBe("automatic: removal_in_progress");
+            Directory.Exists(lease.Path).ShouldBeTrue();
+            File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
+        }
+        finally
+        {
+            release.Set();
+            secondStop.Cancel();
+            await first;
+            try { await second; } catch (OperationCanceledException) { }
+        }
+
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        AssertClosedOnce(pool, id);
+    }
+
+    private static async Task<string> InterruptBeforeUnlinkAsync(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, string path, CancellationToken ct)
+    {
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "after-quarantine-intent")
+                throw new InvalidOperationException(phase);
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe("after-quarantine-intent");
+        Directory.Exists(path).ShouldBeTrue();
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.AutoRemovalStarted.ShouldBeTrue();
+        return row.DirId;
+    }
+
     private static void AssertClosedOnce(RunnerWorkspaceSlotPool pool, string id)
     {
         var state = pool.Ledger();
@@ -1227,6 +1411,12 @@ public sealed class C2541QuarantineAutoReleaseTests
             ? new(Complete, _namedHolder ? [new WorkspaceSlotHolder(HolderPid, "fixture", "cwd")] : [])
             : new(true, []);
 
+        public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
+    }
+
+    private sealed class HoldingScan : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
+    {
+        public HolderScan Scan(string path) => new(true, [new WorkspaceSlotHolder(7, "fixture", "cwd")]);
         public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
     }
 }
