@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -183,9 +184,12 @@ public sealed class CompletionNoteRetentionTests
         await db.SaveChangesAsync();
         await using var prune = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, new FailCommit()));
         (await Service(db, TaskRetentionMode.Mark).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
-        var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
-            Service(prune, TaskRetentionMode.Delete).RunTaskDeletePassAsync(default));
-        failure.Message.ShouldBe("planned rollback");
+        // CARD-2896 S3b review: an unexpected error refuses its tree alone (by type, no text) and the pass goes on.
+        var report = await Service(prune, TaskRetentionMode.Delete).RunTaskDeletePassAsync(default);
+        var refusal = report.Refusals.ShouldHaveSingleItem();
+        refusal.Status.ShouldBe(TaskRetentionBatchStatus.Failed);
+        refusal.Detail.ShouldBe("System.InvalidOperationException");
+        report.DeletedTrees.ShouldBe(0);
         (await db.TaskRetentionArchives.CountAsync()).ShouldBe(0);
         (await db.AgentTasks.CountAsync()).ShouldBe(1);
         (await db.AgentTaskEvents.CountAsync()).ShouldBe(1);
