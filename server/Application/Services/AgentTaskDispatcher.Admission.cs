@@ -205,7 +205,7 @@ public sealed partial class AgentTaskDispatcher
                 _queuedAdmissionAlerts.RecordAttempt(task);
                 if (!await HasFreeAdmissionCapacityAsync(task.RunnerId, task.Id, localRemaining, token))
                     continue;
-                if (await ClassifyRequiredPlatformAsync(task, token) is not null)
+                if (await ClassifyRequiredPlatformAsync(task, task.RunnerId, token) is not null)
                     continue;
 
                 var entry = await _store.LatestAdmissionQueueEventAsync(task.Id, ResumedRoutingQueueEventPrefix, token);
