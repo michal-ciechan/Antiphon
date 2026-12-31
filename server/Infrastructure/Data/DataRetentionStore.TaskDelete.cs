@@ -41,6 +41,11 @@ public sealed partial class DataRetentionStore
                 .ToListAsync(token);
             var memberRoots = locked.ToDictionary(m => m.Id, m => m.RootTaskId);
 
+            // Every planned row of the batch, locked before the check: a row the check sees as closed cannot reopen before the delete,
+            // and a new row naming a locked one waits. Rows of a tree the check keeps stay locked only until this transaction ends.
+            var (steps, _) = Plan();
+            var read = memberRoots.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, memberRoots, token);
+
             // The fresh check: new statements, so they see every commit before them.
             var facts = await ReadTaskRetentionTreeFactsAsync(roots, token);
             var references = await ReadTaskRetentionReferencesForAsync(memberRoots.Keys, batch.Cutoff, token);
@@ -49,13 +54,11 @@ public sealed partial class DataRetentionStore
             foreach (var root in roots.Where(r => !refused.ContainsKey(r) && !memberRoots.ContainsValue(r)))
                 refused[root] = new(TaskRetentionRefusal.Gone, true);
 
-            var going = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
-            var (steps, _) = Plan();
-            var trees = going.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, going, token);
+            var trees = read.Where(t => !refused.ContainsKey(t.RootTaskId)).ToList();
             foreach (var tree in trees.Where(t => t.RowCount > batch.MaxTreeRows || t.Bytes > batch.MaxTreeBytes))
                 refused[tree.RootTaskId] = new(TaskRetentionRefusal.OverLimit, false);
             trees = trees.Where(t => !refused.ContainsKey(t.RootTaskId)).ToList();
-            going = going.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            var going = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
 
             if (trees.Count > 0)
             {
@@ -100,8 +103,9 @@ public sealed partial class DataRetentionStore
     }
 
     /// <summary>
-    /// Runs every step for the archived trees. What each step returns must hash like the archive, tree by tree; afterwards no step
-    /// may select anything, so a database cascade on the final task delete found nothing either.
+    /// Runs every step for the archived trees. Before a step, nothing may be left that a database cascade from its rows would delete
+    /// (the archive would not hold it); what the step returns must hash like the archive, tree by tree; afterwards no step selects
+    /// anything.
     /// </summary>
     private async Task DeleteArchivedAsync(IReadOnlyList<TaskTreeDeleteStep> steps, List<TaskTreeArchiveContent> trees,
         Dictionary<Guid, Guid> going, CancellationToken ct)
@@ -110,6 +114,13 @@ public sealed partial class DataRetentionStore
         var roots = manifests.Keys.ToArray();
         foreach (var step in steps)
         {
+            if (step.CascadeSql is { } cascade)
+            {
+                var would = await db.Database.SqlQueryRaw<int>(cascade, TaskTreeArchive.Parameters(going.Keys, roots)).SingleAsync(ct);
+                if (would != 0)
+                    throw new TaskTreeArchiveMismatchException(
+                        $"Task retention step {step.Name} would cascade to {would} row(s) no step removed.");
+            }
             var changed = roots.ToDictionary(r => r, _ => new List<string>());
             while (true)
             {
@@ -139,6 +150,29 @@ public sealed partial class DataRetentionStore
             if (left != 0)
                 throw new TaskTreeArchiveMismatchException($"Task retention step {step.Name} still selects {left} row(s) after the delete.");
         }
+    }
+
+    private sealed record CatalogKey(string Dependent, string Column, string Principal, string Action);
+
+    public async Task<List<string>> ReadTaskRetentionUnplannedCascadesAsync(CancellationToken ct)
+    {
+        var (steps, _) = Plan();
+        var known = TaskTreeDeletePlan.DatabaseResolvedKeys(db.Model, steps);
+        var tables = steps.Where(s => s.Kind == TaskTreeDeleteKind.Delete).Select(s => s.Table).Distinct().ToArray();
+        var keys = await db.Database.SqlQueryRaw<CatalogKey>("""
+            SELECT dc.relname::text AS "Dependent", a.attname::text AS "Column", pc.relname::text AS "Principal",
+                con.confdeltype::text AS "Action"
+            FROM pg_constraint con
+            JOIN pg_class pc ON pc.oid = con.confrelid
+            JOIN pg_namespace n ON n.oid = pc.relnamespace
+            JOIN pg_class dc ON dc.oid = con.conrelid
+            JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+            WHERE con.contype = 'f' AND n.nspname = current_schema() AND pc.relname = ANY(@tables) AND con.confdeltype IN ('c', 'n', 'd')
+            ORDER BY 1, 2
+            """, new NpgsqlParameter("tables", tables)).ToListAsync(ct);
+        return keys.Where(k => !known.Contains($"{k.Dependent}.{k.Column}"))
+            .Select(k => $"{k.Dependent}.{k.Column} ({(k.Action == "c" ? "cascade" : k.Action == "n" ? "set null" : "set default")} from {k.Principal})")
+            .ToList();
     }
 
     public Task SetTaskRetentionDeleteRefusalAsync(Guid root, string refusal, CancellationToken ct)

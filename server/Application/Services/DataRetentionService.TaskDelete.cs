@@ -33,6 +33,15 @@ public sealed partial class DataRetentionService
         using var commandTimeout = _store.UseTaskRetentionCommandTimeout(
             _settings.TaskRetentionCommandSeconds > 0 ? _settings.TaskRetentionCommandSeconds : 300);
 
+        // A database cascade the model does not know would delete rows no archive holds: no deletes until it is planned.
+        var unplanned = await _store.ReadTaskRetentionUnplannedCascadesAsync(ct);
+        if (unplanned.Count > 0)
+        {
+            var reason = $"foreign keys resolve on delete outside the plan: {string.Join(", ", unplanned)}";
+            _logger.LogWarning("Task retention delete skipped: {SkipReason}", reason);
+            return TaskRetentionDeleteReport.Skipped(_settings.TaskRetentionMode) with { SkipReason = reason };
+        }
+
         var marks = (await _store.ReadTaskRetentionMarksAsync(ct))
             .Where(m => m.DeleteAfter <= now && m.InventoryVersion == version && m.DeleteRefusal is null)
             .OrderBy(m => m.DeleteAfter).ThenBy(m => m.RootTaskId)
@@ -204,6 +213,9 @@ public sealed record TaskRetentionDeleteReport(
     int TimedOut, int RemovedMarks, IReadOnlyList<TaskRetentionReasonCount> Kept, IReadOnlyList<TaskRetentionDeleteRefusal> Refusals,
     IReadOnlyList<long> BatchMilliseconds, long ElapsedMilliseconds, bool BudgetSpent, bool StoppedByMode)
 {
+    /// <summary>Why the pass did not run although its mode is on (null: it ran, or its mode is off).</summary>
+    public string? SkipReason { get; init; }
+
     public static TaskRetentionDeleteReport Skipped(TaskRetentionMode mode) =>
         new(mode, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], [], [], 0, false, false);
 }
