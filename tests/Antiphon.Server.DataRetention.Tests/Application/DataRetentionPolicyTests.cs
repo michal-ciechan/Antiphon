@@ -131,9 +131,7 @@ public sealed class DataRetentionPolicyTests
     }
 
     [Test]
-    [Arguments("old")]
-    [Arguments("new")]
-    public async Task A_zero_task_window_skips_tasks(string pass)
+    public async Task A_zero_task_window_skips_tasks()
     {
         var work = new InMemoryDatabase().OpenUnitOfWork();
         var store = new DisabledWindowStore(work);
@@ -145,20 +143,13 @@ public sealed class DataRetentionPolicyTests
         });
 
         var service = CreateService(store, work);
-        if (pass == "old")
-        {
-            (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
-            (await service.PruneTasksAsync(default)).ShouldBe(0);
-        }
-        else
-        {
-            // The store throws on every task retention call: a zero window must not reach it.
-            (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
-            (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
-        }
+        // The store throws on every task retention call: a zero window must not reach it.
+        (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
+        (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
         var result = await service.RunOnceAsync(CancellationToken.None);
 
-        result.Passes!.Single(p => p.Pass == (pass == "old" ? "Tasks" : "TaskMarks")).Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == "TaskDeletes").Status.ShouldBe(DataRetentionPassStatus.Skipped);
         result.Tasks.ShouldBe(0);
         store.Tasks.Snapshot().ShouldHaveSingleItem().Id.ShouldBe(id);
     }
@@ -207,9 +198,6 @@ public sealed class DataRetentionPolicyTests
         public Task<List<TaskRetentionTreeFacts>> ReadTaskRetentionTreeFactsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task WriteTaskRetentionMarksAsync(IReadOnlyCollection<TaskRetentionMark> marks, IReadOnlyCollection<Guid> removals, CancellationToken ct) => throw new NotSupportedException();
-        public Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct) => throw new NotSupportedException();
-        public Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct) => throw new NotSupportedException();
-        public Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteUsageSamplesAsync(DateTime cutoff, int size, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteQuotaObservationsAsync(DateTime cutoff, int size, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteResidueCandidatesAsync(DateTime cutoff, int size, CancellationToken ct) => throw new NotSupportedException();

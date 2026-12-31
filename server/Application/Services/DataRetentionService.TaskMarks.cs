@@ -10,7 +10,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// CARD-2896 S2. The task retention mark pass. It finds the trees whose newest member is past
 /// <see cref="RetentionSettings.TaskRetentionDays"/>, gives every reason that keeps each one, and in mode
-/// <see cref="TaskRetentionMode.Mark"/> records a <see cref="TaskRetentionMark"/> with a fingerprint for each tree that nothing keeps.
+/// <see cref="TaskRetentionMode.Mark"/> (and <see cref="TaskRetentionMode.Delete"/>, where the delete pass follows) records a
+/// <see cref="TaskRetentionMark"/> with a fingerprint for each tree that nothing keeps.
 /// A held tree loses its mark; a changed fingerprint or inventory version restarts the wait. It never deletes.
 /// S3: the fingerprint does not see an edit in place (a result, title, note body or event text rewritten on a finished task); no
 /// current writer does that to a finished task without also writing a status, attempt, event, note or reference it does see.
@@ -27,10 +28,10 @@ public sealed partial class DataRetentionService
     private const int TaskMarkWriteChunk = 200;
 
     private bool TaskMarkPassEnabled =>
-        _settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode is TaskRetentionMode.DryRun or TaskRetentionMode.Mark;
+        _settings.TaskRetentionDays > 0
+        && _settings.TaskRetentionMode is TaskRetentionMode.DryRun or TaskRetentionMode.Mark or TaskRetentionMode.Delete;
 
-    private bool LegacyTaskDeleteEnabled =>
-        _settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode == TaskRetentionMode.Delete;
+    private static bool WritesMarks(TaskRetentionMode mode) => mode is TaskRetentionMode.Mark or TaskRetentionMode.Delete;
 
     /// <summary>
     /// Runs one mark pass in the configured mode. DryRun reads and counts only. Mark writes in transactions of at most
@@ -139,7 +140,7 @@ public sealed partial class DataRetentionService
         bool budgetSpent = false, stoppedByMode = false;
         var readMilliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         var writesFrom = UtcNow();
-        if (mode == TaskRetentionMode.Mark)
+        if (WritesMarks(mode))
         {
             var batches = removals.Chunk(TaskMarkWriteChunk).Select(chunk => (Marks: Array.Empty<TaskRetentionMark>(), Removals: chunk))
                 .Concat(upserts.Chunk(TaskMarkWriteChunk).Select(chunk => (Marks: chunk, Removals: Array.Empty<Guid>())));
@@ -151,7 +152,7 @@ public sealed partial class DataRetentionService
                     break;
                 }
                 var live = _liveSettings.Value;
-                if (live.TaskRetentionMode != TaskRetentionMode.Mark || live.TaskRetentionDays <= 0)
+                if (!WritesMarks(live.TaskRetentionMode) || live.TaskRetentionDays <= 0)
                 {
                     stoppedByMode = true;
                     break;

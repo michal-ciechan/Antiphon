@@ -34,7 +34,7 @@ public sealed class TaskRetentionMarkPassTests
         var result = await Service(db, new RetentionSettings()).RunOnceAsync(default);
 
         result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
-        result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == "TaskDeletes").Status.ShouldBe(DataRetentionPassStatus.Skipped);
         result.TaskMarks.ShouldBeNull();
         (await db.AgentTasks.AnyAsync(t => t.Id == old.Id)).ShouldBeTrue();
         (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
@@ -59,7 +59,7 @@ public sealed class TaskRetentionMarkPassTests
         var result = await Service(db, Settings(TaskRetentionMode.DryRun)).RunOnceAsync(default);
 
         result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Completed);
-        result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == "TaskDeletes").Status.ShouldBe(DataRetentionPassStatus.Skipped);
         var report = result.TaskMarks.ShouldNotBeNull();
         report.Mode.ShouldBe(TaskRetentionMode.DryRun);
         report.OldTrees.ShouldBe(3);

@@ -28,11 +28,11 @@ public sealed class DataRetentionHostedService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // CARD-2896 S2: only mode Delete runs the old task delete, and RetentionSettingsValidator refuses it, so this warns only
-        // where validation was bypassed.
+        // CARD-2896: mode Delete runs the mark pass and then the archived delete of due marks. RetentionSettingsValidator refuses
+        // it until the restore round trip is tested (S4), so this warns only where validation was bypassed.
         if (_settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode == TaskRetentionMode.Delete)
             _logger.LogWarning(
-                "CARD-2896: Retention:TaskRetentionMode=Delete with TaskRetentionDays={Days} lets retention sweeps delete tasks still in use. Use Off, DryRun or Mark until restore exists.",
+                "CARD-2896: Retention:TaskRetentionMode=Delete with TaskRetentionDays={Days} archives and deletes marked task trees before restore is tested. Use Off, DryRun or Mark until restore exists.",
                 _settings.TaskRetentionDays);
 
         if (_settings.SweepHours <= 0)
@@ -64,10 +64,10 @@ public sealed class DataRetentionHostedService : BackgroundService
             var retention = scope.ServiceProvider.GetRequiredService<DataRetentionService>();
             var result = await retention.RunOnceAsync(stoppingToken);
             _logger.LogInformation(
-                "Retention sweep deleted {Sessions} session row(s), {Transcripts} transcript row(s), {QueuedMessages} queued message(s), {Tasks} task row(s), {AuditRecords} audit record(s), {UsageSamples} subscription-usage sample(s), {ResidueRows} worktree-residue row(s), {DuplicateQueueRows} duplicate queue row(s); task prune {TaskBatches} batch(es), scan complete {TaskScanComplete}",
+                "Retention sweep deleted {Sessions} session row(s), {Transcripts} transcript row(s), {QueuedMessages} queued message(s), {Tasks} task row(s), {AuditRecords} audit record(s), {UsageSamples} subscription-usage sample(s), {ResidueRows} worktree-residue row(s), {DuplicateQueueRows} duplicate queue row(s); task retention {TaskMarks} new mark(s), {TaskTrees} tree(s) archived and deleted in {TaskBatches} transaction(s)",
                 result.Sessions, result.Transcripts, result.QueuedMessages, result.Tasks, result.AuditRecords,
                 result.SubscriptionUsageSamples, result.WorktreeResidueHeldRows, result.DuplicateQueueRows,
-                result.TaskPrune?.Batches ?? 0, result.TaskPrune?.ScanComplete ?? true);
+                result.TaskMarks?.NewMarks ?? 0, result.TaskDeletes?.DeletedTrees ?? 0, result.TaskDeletes?.Batches ?? 0);
             // CARD-1654: each failed pass already logged "Data retention sweep pass <name> failed".
             var failed = (result.Passes ?? []).Where(p => p.Status == DataRetentionPassStatus.Failed)
                 .Select(p => p.Pass).ToList();
