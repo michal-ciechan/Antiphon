@@ -4,7 +4,8 @@ internal static class StartupHook
 {
     public static void Initialize()
     {
-        if (!Environment.GetCommandLineArgs().Contains("--canary-record")) return;
+        var args = Environment.GetCommandLineArgs();
+        if (!args.Contains("--solution") || !args.Contains("--canary-record")) return;
         if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_HOLD_PASS2") == "1")
             Console.SetOut(new Pass2Writer(Console.Out));
         if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is not { } gate) return;
@@ -33,6 +34,16 @@ internal static class StartupHook
             if (value != "phase=pass2") return;
             output.WriteLine("held=pass2");
             output.Flush();
+            // The outer launcher cannot read this stdout until the gate exits.
+            if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_PASS2_PIPE") is { } name)
+            {
+                using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", name);
+                pipe.Connect(10_000);
+                var args = Environment.GetCommandLineArgs();
+                new BinaryWriter(pipe).Write(args[Array.IndexOf(args, "--canary-record") + 1]);
+                pipe.ReadByte();
+                return;
+            }
             Console.ReadLine();
         }
     }
