@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -18,7 +19,7 @@ public sealed class WindowsStartPriorityTests
     [Test]
     public void A_child_inherits_normal_or_below_normal_on_cpu_io_and_page_and_the_parent_returns()
     {
-        if (!OperatingSystem.IsWindows()) Skip.Test("priority class, I/O priority and page priority are Windows process attributes");
+        NativeWindowsGate.Require("priority class, I/O priority and page priority are Windows process attributes");
         var before = WindowsStartPriority.Read(Process.GetCurrentProcess());
         Process? below = null;
         Process? normal = null;
