@@ -207,7 +207,9 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
-    public async Task Unrelated_lock_still_allows_fetch_of_a_missing_task_commit(CancellationToken ct)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Unrelated_lock_still_allows_fetch_of_a_missing_task_commit(bool beforeTransfer, CancellationToken ct)
     {
         using var scratch = Create();
         using var pool = scratch.Pool();
@@ -218,10 +220,15 @@ public sealed class C2912WorkspaceRefreshTests
         Heartbeat(pool).Degraded.ShouldBeTrue();
         ScratchGit.CheckoutBranch(scratch.Origin, BranchB);
         var tip = ScratchGit.CommitEmpty(scratch.Origin, "new task commit");
+        // A real ref transaction failure leaves its transferred objects in the clone.
+        // Also cover failure before transfer, when only the single-ref fetch can supply the SHA.
+        if (beforeTransfer)
+            scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: could not refresh all heads"));
         scratch.Argv.Clear();
         var lease = await pool.LeaseAsync(scratch.RequestB() with { Sha = tip }, ct);
         ScratchGit.Head(lease.Path).ShouldBe(tip);
         scratch.Argv.Count(args => args.Contains("--atomic")).ShouldBe(1);
+        scratch.Argv.Count(args => args.Contains("fetch") && !args.Contains("--atomic")).ShouldBe(beforeTransfer ? 1 : 0);
         Heartbeat(pool).Degraded.ShouldBeTrue("a narrow fetch cannot clear the full refresh warning");
         File.ReadAllText(path).ShouldBe("reserved");
         pool.Ledger().Slot(pending.SlotId)!.ReleaseRequested.ShouldBeTrue();
