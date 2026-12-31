@@ -9,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -194,24 +195,117 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     [Test]
-    public async Task C2896_Three_unexpected_errors_in_a_row_end_the_pass()
+    public async Task C2896_Trees_that_always_fail_do_not_hold_back_the_others()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var session = Session(db);
-        for (var i = 0; i < 5; i++)
-            Event(db, Task(db, null, session), "explode");
+        var trees = Enumerable.Range(0, 10).Select(_ => Task(db, null, session)).OrderBy(tree => tree.Id).ToList();
+        foreach (var bad in trees.Take(3)) // the first three in mark order, every sweep
+            Event(db, bad, "explode");
         await db.SaveChangesAsync();
         await Explode(db);
         await Mark(db);
 
         var report = await Delete(db);
 
+        report.DeletedTrees.ShouldBe(7, "a tree's own error is refused and the next tree goes on");
+        report.Refusals.Select(r => r.RootTaskId).ShouldBe(trees.Take(3).Select(tree => tree.Id));
+        report.StoppedByErrors.ShouldBeFalse();
+        report.Batches.ShouldBe(11, "the batch of ten, then each alone");
+        var next = await Delete(db);
+        (next.DueMarks, next.DeletedTrees, next.Refusals.Count, next.StoppedByErrors).ShouldBe((3, 0, 3, false));
+    }
+
+    [Test]
+    public async Task C2896_Three_connection_failures_in_a_row_end_the_pass()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        for (var i = 0; i < 5; i++)
+            Task(db, null, session);
+        await db.SaveChangesAsync();
+        await Mark(db);
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(new LostConnection(beforeCommit: true)).Options);
+
+        var report = await Delete(deleting);
+
         report.StoppedByErrors.ShouldBeTrue();
         report.Batches.ShouldBe(4, "the batch of five, then three trees alone");
         report.Refusals.Count.ShouldBe(3);
+        report.Refusals.ShouldAllBe(r => r.Detail.Contains("Npgsql.NpgsqlException"));
         report.DeletedTrees.ShouldBe(0);
         (await db.TaskRetentionMarks.CountAsync()).ShouldBe(5);
+        (await db.TaskRetentionArchives.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2896_A_commit_answered_with_an_error_counts_its_trees_as_deleted()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        for (var i = 0; i < 4; i++)
+            Event(db, Task(db, null, session));
+        await db.SaveChangesAsync();
+        await Mark(db);
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(new LostConnection(beforeCommit: false)).Options);
+
+        var report = await Delete(deleting);
+
+        report.DeletedTrees.ShouldBe(4, "the database says the commit went through");
+        report.DeletedTasks.ShouldBe(4);
+        report.Rows.ShouldBeGreaterThan(0);
+        report.ArchiveBytes.ShouldBeGreaterThan(0);
+        report.Batches.ShouldBe(1, "nothing is retried");
+        report.Refusals.ShouldBeEmpty();
+        report.Kept.ShouldBeEmpty("not gone: deleted");
+        (await db.TaskRetentionArchives.CountAsync()).ShouldBe(4);
+        (await db.AgentTasks.CountAsync()).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2896_A_batch_that_fails_as_a_whole_says_so_at_once_by_type()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Session(db);
+        Task(db, null, session);
+        Event(db, Task(db, null, session), "explode");
+        await db.SaveChangesAsync();
+        await Explode(db);
+        await Mark(db);
+        var logger = new ListLogger<DataRetentionService>();
+
+        await Service(db, Options.Create(DeleteSettings()), logger).RunTaskDeletePassAsync(default);
+
+        var warning = logger.Entries.First(e => e.Level == LogLevel.Warning);
+        warning.Message.ShouldStartWith("Task retention delete: a batch of 2 tree(s) failed as a whole: Failed Npgsql.PostgresException");
+        logger.Entries.ShouldAllBe(e => !e.Message.Contains("row content"));
+    }
+
+    /// <summary>The connection drops at the commit: before it is sent (nothing committed) or after it went through.</summary>
+    private sealed class LostConnection(bool beforeCommit) : DbTransactionInterceptor
+    {
+        private bool thrown;
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData,
+            InterceptionResult result, CancellationToken cancellationToken = default) =>
+            beforeCommit ? throw Lost() : ValueTask.FromResult(result);
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (beforeCommit || thrown)
+                return System.Threading.Tasks.Task.CompletedTask;
+            thrown = true;
+            throw Lost();
+        }
+
+        private static Npgsql.NpgsqlException Lost() => new("connection lost", new System.IO.IOException("broken pipe"));
     }
 
     [Test]
@@ -583,12 +677,15 @@ public sealed class TaskRetentionDeletePassTests
 
     private static DataRetentionService Service(AppDbContext db, RetentionSettings settings) => Service(db, Options.Create(settings));
 
-    private static DataRetentionService Service(AppDbContext db, IOptions<RetentionSettings> settings)
+    private static DataRetentionService Service(AppDbContext db, IOptions<RetentionSettings> settings) =>
+        Service(db, settings, NullLogger<DataRetentionService>.Instance);
+
+    private static DataRetentionService Service(AppDbContext db, IOptions<RetentionSettings> settings, ILogger<DataRetentionService> logger)
     {
         var work = new EfUnitOfWork(db);
         var audit = Options.Create(new AuditSettings());
         return new DataRetentionService(new DataRetentionStore(db, work), work, settings, audit, new FakeTimeProvider(Now),
-            NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
+            logger, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
 
     private static Guid Session(AppDbContext db)
@@ -690,13 +787,14 @@ public sealed class TaskRetentionDeletePassTests
         }
     }
 
-    /// <summary>The service copies the first value when it is built; every later read sees the second, as a live override would.</summary>
+    /// <summary>The first value for the first <c>reads</c> reads (the constructor's included), the second after that.</summary>
     private sealed class SwitchingAfter(RetentionSettings first, RetentionSettings later, int reads) : IOptions<RetentionSettings>
     {
         private int count;
         public RetentionSettings Value => count++ < reads ? first : later;
     }
 
+    /// <summary>The service copies the first value when it is built; every later read sees the second, as a live override would.</summary>
     private sealed class SwitchingOptions(RetentionSettings first, RetentionSettings later) : IOptions<RetentionSettings>
     {
         private int reads;

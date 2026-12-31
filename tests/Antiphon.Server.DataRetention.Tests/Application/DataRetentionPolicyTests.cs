@@ -178,6 +178,8 @@ public sealed class DataRetentionPolicyTests
         public Task<List<Guid>> ReadTaskRetentionMembersAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
         public Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<List<string>> ReadTaskRetentionUnplannedCascadesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public bool IsTaskRetentionConnectionFault(Exception error) => throw new NotSupportedException();
+        public Task<List<TaskRetentionCommittedRoot>> ReadTaskRetentionCommittedRootsAsync(IReadOnlyCollection<Guid> roots, DateTime archivedAt, CancellationToken ct) => throw new NotSupportedException();
         public Task<TaskRetentionRestoreResult> RestoreTaskRetentionArchiveAsync(TaskRetentionRestoreRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TaskRetentionArchiveSummary>> ListTaskRetentionArchivesAsync(Guid? root, int limit, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTaskRetentionRestoredRootsAsync(DateTime since, CancellationToken ct) => throw new NotSupportedException();
