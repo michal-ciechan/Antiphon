@@ -5,6 +5,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -139,9 +140,11 @@ public sealed class TaskRetentionMarkPassTests
         await db.SaveChangesAsync();
         var options = new SwitchingOptions(Settings(TaskRetentionMode.Mark), Settings(TaskRetentionMode.Off));
 
-        var report = await Service(db, options, new FakeTimeProvider(Now)).RunTaskMarkPassAsync(default);
+        var log = new CaptureLogger();
+        var report = await Service(db, options, new FakeTimeProvider(Now), log).RunTaskMarkPassAsync(default);
 
         report.StoppedByMode.ShouldBeTrue();
+        log.Lines.ShouldHaveSingleItem().ShouldContain("stopped by mode True");
         report.NewMarks.ShouldBe(1);
         report.Written.ShouldBe(0);
         (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
@@ -158,11 +161,30 @@ public sealed class TaskRetentionMarkPassTests
         var settings = Settings(TaskRetentionMode.Mark);
         settings.TaskRetentionSweepSeconds = 120;
 
-        var report = await Service(db, settings, clock).RunTaskMarkPassAsync(default);
+        var log = new CaptureLogger();
+        var report = await Service(db, Options.Create(settings), clock, log).RunTaskMarkPassAsync(default);
 
         report.BudgetSpent.ShouldBeTrue();
+        log.Lines.ShouldHaveSingleItem().ShouldContain("budget spent True");
         report.Written.ShouldBe(0);
         (await db.TaskRetentionMarks.AnyAsync()).ShouldBeFalse();
+    }
+
+    /// <summary>Keeps the task retention report lines (the S2 review asked for BudgetSpent and StoppedByMode in them).</summary>
+    private sealed class CaptureLogger : ILogger<DataRetentionService>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var line = formatter(state, exception);
+            if (line.StartsWith("Task retention ", StringComparison.Ordinal))
+                Lines.Add(line);
+        }
     }
 
     private static RetentionSettings Settings(TaskRetentionMode mode) => new() { TaskRetentionDays = 90, TaskRetentionMode = mode };
@@ -170,12 +192,13 @@ public sealed class TaskRetentionMarkPassTests
     private static DataRetentionService Service(AppDbContext db, RetentionSettings settings, TimeProvider? clock = null) =>
         Service(db, Options.Create(settings), clock ?? new FakeTimeProvider(Now));
 
-    private static DataRetentionService Service(AppDbContext db, IOptions<RetentionSettings> settings, TimeProvider clock)
+    private static DataRetentionService Service(AppDbContext db, IOptions<RetentionSettings> settings, TimeProvider clock,
+        ILogger<DataRetentionService>? logger = null)
     {
         var work = new EfUnitOfWork(db);
         var audit = Options.Create(new AuditSettings());
         return new DataRetentionService(new DataRetentionStore(db, work), work, settings, audit, clock,
-            NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
+            logger ?? NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
 
     private static AgentTask Tree(AppDbContext db, int days)

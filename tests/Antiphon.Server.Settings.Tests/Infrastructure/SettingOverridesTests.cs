@@ -418,6 +418,32 @@ public sealed class SettingOverridesTests
         }
     }
 
+    public enum ProbeLevel
+    {
+        Low,
+        High,
+    }
+
+    /// <summary>
+    /// CARD-2896 S2 review: a value the binder cannot read, or an enum number that names no member, is refused like any failure
+    /// the candidate adds (it used to be stored, ignored by the live options and refused at the next start).
+    /// </summary>
+    [Test]
+    public void A_value_the_settings_cannot_read_is_refused()
+    {
+        var (configuration, source) = Configuration(new() { ["Probe:Level"] = "Low" });
+        var collection = new ServiceCollection();
+        collection.AddOptions<Probe>().Bind(configuration.GetSection("Probe")).Validate(_ => true);
+        var services = collection.BuildServiceProvider();
+        var validation = new SettingsValidation(services, source, () => SettingsValidation.ValidatedTypes(collection),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsValidation>.Instance);
+
+        validation.Problems("Probe:Level", "high").ShouldBeEmpty("names bind without regard to case");
+        validation.Problems("Probe:Level", "dry-run").ShouldHaveSingleItem().ShouldStartWith("Probe: cannot be read:");
+        validation.Problems("Probe:Level", "7").ShouldBe(["Probe: Level = 7 is not one of Low, High."]);
+        validation.Problems("Probe:Level", "1").ShouldBeEmpty("a number that names a member is accepted");
+    }
+
     public sealed class Other
     {
         public string Mode { get; set; } = "";
@@ -433,6 +459,8 @@ public sealed class SettingOverridesTests
     public sealed class Probe
     {
         public string Mode { get; set; } = "";
+
+        public ProbeLevel Level { get; set; }
 
         public int Count { get; set; }
     }
