@@ -28,7 +28,8 @@ public sealed class LandGraphOuterTimeoutTests
         var sibling = Directory.CreateDirectory(fixture.PathOf("antiphon-landgraph-canary-" + Guid.NewGuid().ToString("N")));
         var sentinel = Path.Combine(sibling.FullName, "keep");
         File.WriteAllText(sentinel, "another run");
-        var name = "c2898-" + Guid.NewGuid().ToString("N");
+        // Unix resolves a relative pipe name under TMPDIR, which the children override.
+        var name = OperatingSystem.IsWindows() ? "c2898-" + Guid.NewGuid().ToString("N") : fixture.PathOf("pass2");
         using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var options = new LandGraphAuditRunOptions
         {
@@ -59,7 +60,8 @@ public sealed class LandGraphOuterTimeoutTests
                 var connected = pipe.WaitForConnectionAsync(deadline.Token);
                 Task.WhenAny(connected, gate.WaitForExitAsync(deadline.Token)).GetAwaiter().GetResult().ShouldBeSameAs(connected);
                 connected.GetAwaiter().GetResult();
-                record = new BinaryReader(pipe).ReadString();
+                using var reader = new StreamReader(pipe, leaveOpen: true);
+                record = reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult().ShouldNotBeNull();
                 copy = File.ReadAllText(record);
                 File.Exists(Path.Combine(copy, "App", "App.csproj")).ShouldBeTrue(copy);
                 gate.HasExited.ShouldBeFalse();
