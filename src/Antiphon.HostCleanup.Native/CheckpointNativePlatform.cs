@@ -37,6 +37,13 @@ public abstract class CheckpointNativePlatform
     // ICheckpointCleanupIo.PlainlyNotLinkOrAbsent. The same security rule as PlainAttributes applies.
     public virtual bool PlainlyNotLinkOrAbsent(string path) => false;
 
+    // ICheckpointCleanupIo.PlainlyNoLinkInPath, under the same rule.
+    public virtual bool PlainlyNoLinkInPath(string path, out bool exists)
+    {
+        exists = false;
+        return false;
+    }
+
     // ICheckpointCleanupIo.IsTrustedSystemLink: false unless the OS provably owns and protects the link.
     public virtual bool IsTrustedSystemLink(string path) => false;
 
@@ -48,6 +55,13 @@ public abstract class CheckpointNativePlatform
     }
 
     public virtual void Move(string source, string destination, bool overwrite) => File.Move(source, destination, overwrite);
+
+    // ICheckpointCleanupIo.ReplaceKeeping: rename has no form that keeps the replaced file, so it is copied first.
+    public virtual void ReplaceKeeping(string source, string destination, string backup)
+    {
+        File.Copy(destination, backup, overwrite: false);
+        Move(source, destination, overwrite: true);
+    }
 
     // portable: true asks for the BCL answer even where a native one exists.
     public virtual CheckpointStat Stat(string path, bool portable = false) => PortableStat(path);

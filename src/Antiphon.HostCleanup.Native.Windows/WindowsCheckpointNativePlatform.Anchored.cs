@@ -178,6 +178,15 @@ public sealed partial class WindowsCheckpointNativePlatform
 
     private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, uint options, uint access, uint share = 7)
     {
+        var status = OpenChildStatus(parent, name, options, access, share, objectAttributes: 0x40, out var child);
+        return child ?? throw AnchoredNtStatus(status);
+    }
+
+    // The handle is null exactly when the status is a failure.
+    private static int OpenChildStatus(SafeFileHandle parent, string name, uint options, uint access, uint share,
+        uint objectAttributes, out SafeFileHandle? child)
+    {
+        child = null;
         var buffer = Marshal.StringToHGlobalUni(name);
         var unicode = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
         try
@@ -197,11 +206,11 @@ public sealed partial class WindowsCheckpointNativePlatform
                     Length = Marshal.SizeOf<ObjectAttributes>(),
                     RootDirectory = parent.DangerousGetHandle(),
                     ObjectName = unicode,
-                    Attributes = 0x40,
+                    Attributes = objectAttributes,
                 };
                 var status = NtCreateFile(out var handle, access, ref attributes, out _, IntPtr.Zero, 0, share, 1, options, IntPtr.Zero, 0);
-                if (status < 0) throw AnchoredNtStatus(status);
-                return new SafeFileHandle(handle, ownsHandle: true);
+                if (status >= 0) child = new SafeFileHandle(handle, ownsHandle: true);
+                return status;
             }
             finally
             {

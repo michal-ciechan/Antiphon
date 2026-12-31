@@ -9,15 +9,13 @@ internal static class ReplacementPublication
 {
     public static void Publish(ICheckpointCleanupIo io, string source, string destination, ReadOnlySpan<byte> expected)
     {
-        string? backup = null;
-        if (io.FileExists(destination))
-        {
-            backup = destination + "." + Guid.NewGuid().ToString("N") + ".bak";
-            io.Copy(destination, backup, overwrite: false);
-        }
-
+        var backup = io.FileExists(destination) ? destination + "." + Guid.NewGuid().ToString("N") + ".bak" : null;
         Exception? failure = null;
-        try { io.Move(source, destination, overwrite: true); }
+        try
+        {
+            if (backup is null) io.Move(source, destination, overwrite: true);
+            else io.ReplaceKeeping(source, destination, backup);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = ex; }
 
         if (Matches(io, destination, expected))

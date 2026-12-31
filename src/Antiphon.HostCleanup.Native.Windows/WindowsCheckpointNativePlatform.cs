@@ -99,6 +99,47 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
             && path[0] != '\\' && !path.Contains('\0');
     }
 
+    // Every guarded write asks whether its path runs through a link. Reading each ancestor costs one call a level (0.5 ms
+    // of processor time for nine levels); with OBJ_DONT_REPARSE the kernel makes the same check while it parses the name,
+    // in one open and at one moment. Three answers clear the path:
+    // - success: every component is there and none of them, the last one included, is a reparse point;
+    // - name not found and path not found: parsing got to a missing name without meeting one, so nothing at or below that
+    //   name is a link either.
+    // A reparse point, and any other failure (access denied, a file used as a folder), is no answer. OBJ_DONT_REPARSE also
+    // refuses the drive letter's own symbolic link, so the name is opened relative to the drive root. Only a path
+    // GetFullPath leaves as it is qualifies: the kernel does not apply Win32's name rules ("..", "/", trailing dots).
+    public override bool PlainlyNoLinkInPath(string path, out bool exists)
+    {
+        exists = false;
+        if (path.Length is < 4 or > 32_000 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\'
+            || path[^1] == '\\' || path.Contains('\0') || path.IndexOf(':', 2) >= 0
+            || !string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal))
+            return false;
+        // Only the system drive's root stays open: a handle kept on another drive would block its removal.
+        var shared = char.ToUpperInvariant(path[0]) == SystemDriveLetter;
+        var root = shared ? SystemDriveRoot.Value : OpenDriveRoot(path[0]);
+        try
+        {
+            if (root.IsInvalid) return false;
+            const uint readAttributes = 0x80;
+            const uint caseInsensitiveDontReparse = 0x40 | 0x1000;
+            var status = OpenChildStatus(root, path[3..], options: 0, readAttributes, share: 7, caseInsensitiveDontReparse, out var entry);
+            entry?.Dispose();
+            exists = status >= 0;
+            return exists || status is unchecked((int)0xC0000034) or unchecked((int)0xC000003A);
+        }
+        finally
+        {
+            if (!shared) root.Dispose();
+        }
+    }
+
+    private static readonly char SystemDriveLetter = char.ToUpperInvariant((Environment.SystemDirectory + "?")[0]);
+    private static readonly Lazy<SafeFileHandle> SystemDriveRoot = new(() => OpenDriveRoot(SystemDriveLetter));
+
+    private static SafeFileHandle OpenDriveRoot(char letter) =>
+        CreateFile(letter + @":\", 0x80 /* FILE_READ_ATTRIBUTES */, 7, IntPtr.Zero, 3, 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
+
     /// <summary>
     /// The entry's own attributes from the one direct read LinkTarget starts with (GetFileAttributesExW, which does
     /// not follow the entry and has no FindFirstFile fallback), when that read succeeds and shows no reparse point.
@@ -191,6 +232,11 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
         }
         File.Move(source, destination, overwrite);
     }
+
+    // ReplaceFileW renames the previous file to the backup name, so nothing is copied, and the caller restores it when
+    // error 1176 or 1177 dropped the destination. Copying first as well would keep the previous generation twice.
+    public override void ReplaceKeeping(string source, string destination, string backup) =>
+        File.Replace(source, destination, backup);
 
     public override void DeleteAnchored(string path, FilesystemIdentity expectedEntry, bool directory) =>
         DeleteAnchoredWindows(path, expectedEntry, directory);

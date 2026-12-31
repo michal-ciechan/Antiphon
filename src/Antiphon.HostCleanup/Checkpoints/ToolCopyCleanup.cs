@@ -263,9 +263,13 @@ public static class ContainedCleanup
     {
         try
         {
-            for (var current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
+            var io = (context ?? CheckpointCleanupDefaults.Context).Io;
+            var full = Path.GetFullPath(path);
+            // A missing name fails the attribute read below, which refuses.
+            if (io.PlainlyNoLinkInPath(full, out var exists)) return exists;
+            for (var current = full; current is not null; current = Path.GetDirectoryName(current))
             {
-                if (((context ?? CheckpointCleanupDefaults.Context).Io.Attributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+                if ((io.Attributes(current) & FileAttributes.ReparsePoint) != 0) return false;
             }
             return true;
         }

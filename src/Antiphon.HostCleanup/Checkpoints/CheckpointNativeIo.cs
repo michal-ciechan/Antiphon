@@ -38,6 +38,7 @@ public sealed class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpointReadHo
     public string? LinkTarget(string path) => Native.LinkTarget(path);
     public bool PlainlyNotReparsePoint(string path) => PlainAttributes(path) is not null;
     public bool PlainlyNotLinkOrAbsent(string path) => Native.PlainlyNotLinkOrAbsent(path);
+    public bool PlainlyNoLinkInPath(string path, out bool exists) => Native.PlainlyNoLinkInPath(path, out exists);
     public bool IsTrustedSystemLink(string path) => Native.IsTrustedSystemLink(path);
 
     /// <summary>
@@ -57,6 +58,7 @@ public sealed class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpointReadHo
     public void AppendText(string path, string text) => File.AppendAllText(path, text);
     public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
     public void Move(string source, string destination, bool overwrite) => Native.Move(source, destination, overwrite);
+    public void ReplaceKeeping(string source, string destination, string backup) => Native.ReplaceKeeping(source, destination, backup);
     public void Unlink(string path) => File.Delete(path);
     public void RemoveDirectory(string path, bool recursive) => Directory.Delete(path, recursive);
     public void DeleteAnchored(string path, FilesystemIdentity expectedEntry, bool directory) =>
