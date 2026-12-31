@@ -30,7 +30,7 @@ PC-3 removes per-row credit for additional records in C2909_window_splits_ready_
 | CP-1 | Red | tests/Antiphon.Server.PhoneHome.Tests | red | `/*/*/PhoneHomeBackpressureTests/C2909_*` | V-1, V-2, R-1 | Missing negotiation and bundles | 4 | 5 |
 | CP-2 | Final | tests/Antiphon.Server.PhoneHome.Tests | wire | `/*/*/PhoneHomeBackpressureTests/*` | V-1, V-2, R-1 | All cases green | 3 | 5 |
 | CP-3 | Final | tests/Antiphon.Server.PhoneHome.Tests | server-invariants | `/*/*.Invariants/*/*` | R-2 | All green | 1 | 1 |
-| CP-4 | Final | tests/Antiphon.SessionRunner.Tests | runner | `/*/*/(SessionRunnerEventHubTests*)\|(PhoneHomeConnectionServiceTests*)/*` | R-1 | Both classes green | 4 | 3 |
+| CP-4 | Final | tests/Antiphon.SessionRunner.Tests | runner | `/*/*/(SessionRunnerEventHubTests*)\|(PhoneHomeConnectionServiceTests*)\|(Card1619RunnerExitTests*)/*` | R-1 | Three classes green | 5 | 3 |
 | CP-5 | Final | tests/Antiphon.SessionRunner.Tests | runner-invariants | `/*/*.Invariants/*/*` | R-2 | All green | 2 | 1 |
 | CP-6 | Final | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | All nine classes | 9 | 6 |
 | CP-7 | Final | tests/Antiphon.Tests.Invariants | repository | `/*/*.Invariants/*/*` | R-2 | All green | 1 | 4 |

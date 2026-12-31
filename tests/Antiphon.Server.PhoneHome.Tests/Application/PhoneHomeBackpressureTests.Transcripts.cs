@@ -33,11 +33,16 @@ public partial class PhoneHomeBackpressureTests
         socket.HttpResponseHeaders!["Sec-WebSocket-Extensions"].Single().ShouldContain("permessage-deflate");
         var live = await host.WaitLiveAsync();
         var prompts = new[] { Prompt(1), Prompt(2), Prompt(3) };
-        var payload = JsonSerializer.SerializeToElement(prompts);
-        await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(new PhoneHomeFrame(
-            PhoneHomeFrameKind.Event, ticket.Epoch, Guid.Empty, Payload: payload,
-            EventName: SessionRunnerEventNames.SessionTranscript), PhoneHomeFraming.Json),
-            WebSocketMessageType.Text, true, stop.Token);
+        var hub = new SessionRunnerEventHub();
+        var reader = hub.Subscribe(stop.Token);
+        var events = new List<RunnerServerSentEvent>();
+        foreach (var prompt in prompts)
+        {
+            hub.Publish(SessionRunnerEventNames.SessionTranscript, prompt);
+            events.Add(await reader.ReadAsync(stop.Token));
+        }
+        var writer = new PhoneHomeConnectionWriter(socket, 32 * 1024);
+        await writer.SendEventsAsync(ticket.Epoch, events, stop.Token);
         await PhoneHomeHostedRunner.UntilAsync(() => live.PendingEvents == 3, "three individual leases");
         var total = prompts.Sum(p => JsonSerializer.SerializeToUtf8Bytes(p).Length);
         live.PendingEventBytes.ShouldBe(total);
