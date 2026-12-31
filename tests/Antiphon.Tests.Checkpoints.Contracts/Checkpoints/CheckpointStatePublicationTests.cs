@@ -93,6 +93,72 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         File.ReadAllText(source).ShouldBe("later");
     }
 
+    [Test]
+    public void a_written_file_is_recognised_after_a_replacement_and_only_while_it_is_unchanged()
+    {
+        var directory = TempDir();
+        var (source, destination) = (Path.Combine(directory, "new.tmp"), Path.Combine(directory, "state.json"));
+        ICheckpointCleanupIo io = new CheckpointNativeIo();
+        WrittenFile Published()
+        {
+            io.WriteBytes(destination, "previous"u8);
+            var file = io.WriteBytesStamped(source, "expected"u8);
+            io.ReplaceKeeping(source, destination, destination + ".bak");
+            File.Delete(destination + ".bak");
+            return file;
+        }
+
+        var written = Published();
+        io.HoldsWritten(destination, written, out _).ShouldBe(OperatingSystem.IsWindows(), "only Windows answers without the content");
+        if (!OperatingSystem.IsWindows()) return;
+
+        io.HoldsWritten(destination, written, out var identity).ShouldBeTrue();
+        identity.ShouldBe(FilesystemIdentityReader.Read(io, destination));
+        io.HoldsWritten(destination, written with { Written = 0 }, out _).ShouldBeFalse("a file written without a stamp");
+        io.HoldsWritten(Path.Combine(directory, "absent"), written, out _).ShouldBeFalse();
+        io.HoldsWritten(directory, written, out _).ShouldBeFalse();
+
+        // The same size through the same file, a moment later: only the write time tells.
+        Thread.Sleep(50);
+        using (var stream = new FileStream(destination, FileMode.Open, FileAccess.Write)) stream.Write("tampered"u8);
+        io.HoldsWritten(destination, written, out _).ShouldBeFalse("written to since");
+
+        written = Published();
+        using (var stream = new FileStream(destination, FileMode.Append)) stream.Write("!"u8);
+        File.SetLastWriteTimeUtc(destination, DateTime.UnixEpoch.AddTicks(written.Written / 100));
+        io.HoldsWritten(destination, written, out _).ShouldBeFalse("another size");
+
+        written = Published();
+        File.Delete(destination);
+        io.WriteBytes(destination, "expected"u8);
+        File.SetLastWriteTimeUtc(destination, DateTime.UnixEpoch.AddTicks(written.Written / 100));
+        io.HoldsWritten(destination, written, out _).ShouldBeFalse("another file, though with the same bytes and time");
+    }
+
+    [Test]
+    public void a_replacement_is_refused_when_the_destination_is_not_the_written_content()
+    {
+        var path = Path.Combine(TempDir(), "state.json");
+        var io = new SwappedPublicationIo();
+        var write = new CheckpointWrite(new CheckpointCleanupContext(io, new CheckpointNativeGitRunner()));
+        Should.Throw<IOException>(() => write.Text(path, "expected", write.Under(Path.GetDirectoryName(path)!)))
+            .Message.ShouldBe("replacement-unverified");
+        io.Swapped.ShouldBeTrue();
+    }
+
+    private sealed class SwappedPublicationIo : ForwardingNativeIo
+    {
+        public bool Swapped { get; private set; }
+
+        public override void Move(string source, string destination, bool overwrite)
+        {
+            base.Move(source, destination, overwrite);
+            File.Delete(destination);
+            File.WriteAllText(destination, "tampered");
+            Swapped = true;
+        }
+    }
+
     private sealed class InterleavedPublicationIo(string path, ManualResetEventSlim firstPublished,
         ManualResetEventSlim releaseFirst, ManualResetEventSlim secondPublished) : ForwardingNativeIo
     {

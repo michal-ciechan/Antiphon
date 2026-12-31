@@ -114,12 +114,13 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         if (context.Registry.Identity(path) is null)
             context.Registry.RecordIdentity(path, FilesystemIdentityReader.Read(Io, path));
     }
-    // A fresh temporary: created, with the identity of the entry the write itself made (WriteBytesAndIdentity).
-    private void WriteTemporary(string path, byte[] payload)
+    // A fresh temporary: created, with the identity of the entry the write itself made (WriteBytesStamped).
+    private WrittenFile WriteTemporary(string path, byte[] payload)
     {
-        var identity = Io.WriteBytesAndIdentity(path, payload);
+        var written = Io.WriteBytesStamped(path, payload);
         context.Registry.RecordCreated(path);
-        context.Registry.RecordIdentity(path, identity);
+        context.Registry.RecordIdentity(path, written.Identity);
+        return written;
     }
     internal string Describe(string path)
     {
@@ -266,9 +267,10 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     private void Publish(string full, byte[] payload)
     {
         var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        WrittenFile written;
         try
         {
-            WriteTemporary(temporary, payload);
+            written = WriteTemporary(temporary, payload);
         }
         catch
         {
@@ -280,7 +282,17 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
             throw;
         }
 
-        ReplacementPublication.Publish(Io, temporary, full, payload);
+        if (ReplacementPublication.Publish(Io, temporary, full, payload, written) is { } identity
+            && payload.Length <= CheckpointFileReader.ContentLimit)
+        {
+            // One open has shown the destination to be this payload in one regular, single-link file at this very path:
+            // all that Remember and RecordContent would open it for again.
+            context.Registry.RecordCreated(full);
+            if (context.Registry.Identity(full) is null) context.Registry.RecordIdentity(full, identity);
+            if (context.Registry.Content(full) is null)
+                context.Registry.RecordContent(full, payload.Length + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)));
+            return;
+        }
         Remember(full);
         RecordContent(full);
     }

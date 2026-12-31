@@ -200,4 +200,19 @@ public interface ICheckpointCleanupIo
         WriteBytes(path, bytes);
         return FilesystemIdentityReader.Read(this, path);
     }
+    // WriteBytesAndIdentity with what HoldsWritten needs to recognise the file later. Written 0: cannot be recognised.
+    WrittenFile WriteBytesStamped(string path, ReadOnlySpan<byte> bytes) => new(WriteBytesAndIdentity(path, bytes), bytes.Length, 0);
+    // True only when the entry at the path (no link followed) is provably the very file WriteBytesStamped wrote, under
+    // whatever name, nothing has written to it since, and it opened at that path itself: same volume and file id, size
+    // and last write time, a regular file, one link, no redirected folder. identity is then what
+    // FilesystemIdentityReader.Read gives for the path, from the same open. False says nothing: the caller then compares
+    // the content and reads the identity itself.
+    bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity)
+    {
+        identity = default;
+        return false;
+    }
 }
+
+/// <summary>A file as its writer left it, read from the handle it was written through.</summary>
+public readonly record struct WrittenFile(FilesystemIdentity Identity, long Size, long Written);

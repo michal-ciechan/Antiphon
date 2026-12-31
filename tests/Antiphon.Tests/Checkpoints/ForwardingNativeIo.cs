@@ -33,6 +33,8 @@ internal class ForwardingNativeIo : ICheckpointCleanupIo
     public virtual Stream Open(string path, FileMode mode, FileAccess access, FileShare share) => _inner.Open(path, mode, access, share);
     public virtual ICheckpointReadHandle OpenRead(string path, CheckpointReadOpen request) => _inner.OpenRead(path, request);
     public void WriteBytes(string path, ReadOnlySpan<byte> bytes) => _inner.WriteBytes(path, bytes);
+    public WrittenFile WriteBytesStamped(string path, ReadOnlySpan<byte> bytes) => _inner.WriteBytesStamped(path, bytes);
+    public virtual bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity) => _inner.HoldsWritten(path, file, out identity);
     public void AppendText(string path, string text) => _inner.AppendText(path, text);
     public void Copy(string source, string destination, bool overwrite) => _inner.Copy(source, destination, overwrite);
     public virtual void Move(string source, string destination, bool overwrite) => _inner.Move(source, destination, overwrite);

@@ -47,6 +47,14 @@ public abstract class CheckpointNativePlatform
     // ICheckpointCleanupIo.IsTrustedSystemLink: false unless the OS provably owns and protects the link.
     public virtual bool IsTrustedSystemLink(string path) => false;
 
+    public virtual WrittenFile WriteBytesStamped(ICheckpointCleanupIo io, string path, ReadOnlySpan<byte> bytes) =>
+        new(WriteBytesAndIdentity(io, path, bytes), bytes.Length, 0);
+    public virtual bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity)
+    {
+        identity = default;
+        return false;
+    }
+
     // ICheckpointCleanupIo.WriteBytesAndIdentity. io is the facade, so the default reads back through it.
     public virtual FilesystemIdentity WriteBytesAndIdentity(ICheckpointCleanupIo io, string path, ReadOnlySpan<byte> bytes)
     {
