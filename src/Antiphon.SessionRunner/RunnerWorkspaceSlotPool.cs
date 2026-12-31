@@ -53,6 +53,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private readonly Dictionary<string, Cleaner> _cleaning = [];
     // Repository-level git (fetch, worktree add/remove/lock) is serialized; per-slot git is not.
     private readonly SemaphoreSlim _repository = new(1, 1);
+    // One quarantine removal at a time. A second sweep records the refusal and does not wait.
+    private int _quarantineRemoval;
     private readonly RunnerRepositoryActivity? _activity;
     private readonly ILogger? _logger;
     private TaskCompletionSource _freed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2402,6 +2404,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
                     if (!record.IsOpen)
                         return;
+                    // The owner may already have recorded its own reason after releasing the sweep.
+                    if (held == "removal_in_progress" && Volatile.Read(ref _quarantineRemoval) == 0)
+                        return;
                     record.LastAutoCheckAt = _clock.GetUtcNow();
                     record.Outcome = "automatic: " + held;
                 });
@@ -2468,46 +2473,62 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "qualification_fence";
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
-        if (entry.AutoRemovalStarted)
-            return await FinishInterruptedQuarantineAsync(entry, pushedReason, ct);
-
-        if (await RestoreLeaseGenerationAsync(entry) is not { } known)
-            return "identity";
-        entry = known;
-        var settled = entry.SettledLeaseGeneration is not null;
-        var lease = QuarantineLease(entry);
-        if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)
-            return "identity";
-        // A direct store also proves the quarantine's recorded directory identity before removal.
-        if (_ledger.IsDirect)
-        {
-            try { RequireQuarantineOwner(entry); }
-            catch (PhoneHomeAdmissionException) { return "identity"; }
-        }
-        var scan = ScanHolders(entry.Path, ct);
-        if (!scan.Complete || scan.Holders.Count > 0)
-            return scan.Complete ? "holders" : "holder_scan_incomplete";
-
-        if (await RefreshOriginAsync(ct) is { } failure)
-            return failure;
-        if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
-            return "unpushed_or_history_unknown";
-        var output = new HashSet<string>(StringComparer.Ordinal);
-        if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
-            return refusal;
-
+        if (Interlocked.CompareExchange(ref _quarantineRemoval, 1, 0) != 0)
+            return "removal_in_progress";
         try
         {
-            if (entry.TaskId is { } task)
-                RetainEvidence(lease, task);
+            // A started removal whose folder is still present continues with the same proofs as a new
+            // removal. Absence, or a receipt that the folder was already removed, keeps the CARD-2908 path.
+            if (entry.AutoRemovalStarted)
+            {
+                if (entry.AutoRemovalRegistration is not { } proof)
+                    return "worktree_removal_unconfirmed";
+                if (proof.WorktreeRemoved == true || RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(entry.Path))
+                    return await FinishInterruptedQuarantineAsync(entry, pushedReason, ct);
+            }
+
+            if (await RestoreLeaseGenerationAsync(entry) is not { } known)
+                return "identity";
+            entry = known;
+            var settled = entry.SettledLeaseGeneration is not null;
+            var lease = QuarantineLease(entry);
+            if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)
+                return "identity";
+            // A direct store also proves the quarantine's recorded directory identity before removal.
+            if (_ledger.IsDirect)
+            {
+                try { RequireQuarantineOwner(entry); }
+                catch (PhoneHomeAdmissionException) { return "identity"; }
+            }
+            var scan = ScanHolders(entry.Path, ct);
+            if (!scan.Complete || scan.Holders.Count > 0)
+                return scan.Complete ? "holders" : "holder_scan_incomplete";
+
+            if (await RefreshOriginAsync(ct) is { } failure)
+                return failure;
+            if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
+                return "unpushed_or_history_unknown";
+            var output = new HashSet<string>(StringComparer.Ordinal);
+            if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
+                return refusal;
+
+            try
+            {
+                if (entry.TaskId is { } task)
+                    RetainEvidence(lease, task);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
+
+            if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains) is { } held)
+                return held;
+
+            await CloseQuarantineAsync(entry, "Pushed", pushedReason ?? AutomaticQuarantineReason, automatic: pushedReason is null);
+            return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
-
-        if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains) is { } held)
-            return held;
-
-        await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
-        return null;
+        finally
+        {
+            Volatile.Write(ref _quarantineRemoval, 0);
+        }
     }
 
     private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, string? pushedReason,
@@ -2569,6 +2590,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (await PreservationRefusalAsync(new Owned(_service.PrimaryRepository, registration), entry.Branch, ct,
                     refreshOrigin: false, requiredHead: entry.Head, recovery: proof) is { } history)
                 return history.Detail;
+            var scan = ScanHolders(worktree, ct);
+            if (!scan.Complete || scan.Holders.Count > 0)
+                return scan.Complete ? "holders" : "holder_scan_incomplete";
             if (!absent)
                 await RemoveProvedRegistrationAsync(entry, proof, ct, automatic: pushedReason is null);
 
@@ -2737,13 +2761,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             finalScan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
                     if (!RemovalAuthorized(quarantine) || _fence.Held())
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", owned.Path);
+                    var continuing = quarantine?.AutoRemovalStarted == true;
                     if (quarantine is not null && !await MutateAsync(state =>
                         {
-                            var entry = state.QuarantinedDirectories.First(item => item.DirId == quarantine.DirId);
-                            if (!entry.IsOpen || entry.AutoRemovalStarted)
+                            var row = state.QuarantinedDirectories.First(item => item.DirId == quarantine.DirId);
+                            if (!row.IsOpen || row.AutoRemovalStarted != continuing)
                                 return false;
-                            entry.AutoRemovalStarted = true;
-                            entry.AutoRemovalRegistration = proof;
+                            if (!continuing)
+                            {
+                                row.AutoRemovalStarted = true;
+                                row.AutoRemovalRegistration = proof;
+                            }
                             return true;
                         }))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
