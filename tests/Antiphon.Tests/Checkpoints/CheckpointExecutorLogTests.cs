@@ -10,7 +10,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No limiter: the executor runs in process with scripted drivers; the only child is this process's one shared
+// `dotnet --version` probe (HostSnapshot), which every executor test uses.
 public sealed class CheckpointExecutorLogTests : CheckpointTestBase
 {
     // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time

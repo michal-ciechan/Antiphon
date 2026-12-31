@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Antiphon.Checkpoints;
@@ -11,11 +10,12 @@ using Antiphon.TestSupport;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No class limiter: everything but the FIFO case runs in process. The same refusals from the tool as a process are
+// CheckpointReceiptProcessContractTests (the checkpoint contracts suite).
 public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
 {
     [NativeLinuxOnly("Linux FIFO qualification requires Linux")]
-    [Test]
+    [Test, ParallelLimiter<CheckpointToolSpawnLimit>]
     public async Task linux_fifo_receipts_refuse_within_four_seconds()
     {
         if (!OperatingSystem.IsLinux()) Skip.Test("Linux FIFO qualification requires Linux");
@@ -32,9 +32,12 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
     private async Task FileTypes(string kind)
     {
         var failures = new List<string>();
+        // A FIFO can block an open, so every FIFO case is a killable child. A symlink or directory cannot block.
+        Func<string, string, string, Task<(int Exit, string Output)>> command =
+            kind == "fifo" ? CheckpointReceiptCase.Child : RunReceiptCommandAsync;
         var (controlRoot, controlRun) = Fixture();
-        var control = await Child(controlRoot, controlRun, "report-json");
-        control.Exit.ShouldBe(0, "healthy native control: " + control.Output);
+        var control = await command(controlRoot, controlRun, "report-json");
+        control.Exit.ShouldBe(0, "healthy control: " + control.Output);
         foreach (var verb in new[] { "report", "report-json", "stop" })
         foreach (var name in new[] { "state.json", "report.json", "report.md" })
         {
@@ -51,12 +54,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             }
             try
             {
-                // Group-110 round 13: a FIFO can block an open, so every FIFO case stays a killable native child. A
-                // symlink or directory cannot block: state.json keeps one native child per verb and the report.json /
-                // report.md cases run the same CLI dispatch in-process (six fewer dotnet children per kind).
-                var result = kind == "fifo" || name == "state.json"
-                    ? await Child(root, run, verb)
-                    : await RunReceiptCommandAsync(root, run, verb);
+                var result = await command(root, run, verb);
                 if (result.Exit != 2 || !result.Output.Contains("refused:", StringComparison.Ordinal))
                     failures.Add($"{kind}/{name}/{verb}: exit={result.Exit} {result.Output}");
                 if (kind == "symlink") File.ReadAllBytes(path + ".target").ShouldBe(original);
@@ -170,7 +168,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         var output = new StringWriter();
         try
         {
-            var code = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, verb), new CheckpointApp.Runtime { Output = output });
+            var code = await Antiphon.Checkpoints.Program.RunAsync(CheckpointReceiptCase.Args(root, run, verb), new CheckpointApp.Runtime { Output = output });
             var lines = output.ToString().Split('\n').Select(line => line.TrimEnd('\r'));
             var printed = refusal is null
                 ? lines.Any(line => line.StartsWith("refused: ", StringComparison.Ordinal))
@@ -211,9 +209,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
 
     // Group-110 round 12: the subject is fixture reuse (a restored receipt pair answers exactly like a fresh one), so
     // the fresh, first-reuse and second-reuse legs all run the CLI dispatch in-process (Program.RunAsync, as
-    // RunReceiptCommandAsync). The out-of-process contract for each verb stays in
-    // malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb). This test used 21
-    // dotnet children (18 s).
+    // RunReceiptCommandAsync). The out-of-process contract for each verb is CheckpointReceiptProcessContractTests.
     [Test]
     public async Task reused_state_fixture_matches_a_fresh_fixture_refusal()
     {
@@ -287,16 +283,12 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             json[collection]![0]!["id"] = identity;
             File.WriteAllText(path, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             var before = Directory.GetFiles(run).ToDictionary(file => file, File.ReadAllBytes);
-            // Group-110 round 33: the identity refusal is decided inside Program.RunAsync, so every combination runs
-            // in process except one: the empty identity's report.json/rows/validate runs as a native child, the one
-            // out-of-process validate that refuses (exit 2, CHECKPOINT SOURCE INVALID). The out-of-process path of the
-            // other verbs (and validate's exit 0) is malformed_state_shape_by_verb_table_matches_documented_exits, one
-            // native child per verb. This test used 8 dotnet children (state.json status and report.json validate for
-            // each identity); now 1.
-            var native = identity == "" && (receipt, collection, verb) is ("report.json", "rows", "validate");
-            var result = native ? await Child(root, run, verb) : await RunReceiptCommandAsync(root, run, verb);
-            if (native && (result.Exit != 2 || !result.Output.Contains("CHECKPOINT SOURCE INVALID reason=", StringComparison.Ordinal)))
-                failures.Add($"native {receipt}/{collection}/{verb}: expected exit=2 CHECKPOINT SOURCE INVALID, exit={result.Exit} {result.Output}");
+            // The identity refusal is decided inside Program.RunAsync. The one validate that refuses it as a process is
+            // in CheckpointReceiptProcessContractTests.
+            var result = await RunReceiptCommandAsync(root, run, verb);
+            if (identity == "" && (receipt, collection, verb) is ("report.json", "rows", "validate")
+                && (result.Exit != 2 || !result.Output.Contains("CHECKPOINT SOURCE INVALID reason=", StringComparison.Ordinal)))
+                failures.Add($"{receipt}/{collection}/{verb}: expected exit=2 CHECKPOINT SOURCE INVALID, exit={result.Exit} {result.Output}");
             var expected = valid && verb != "clean" ? 0 : 2;
             if (result.Exit != expected)
                 failures.Add($"{receipt}/{collection}/{verb}: expected={expected} exit={result.Exit} {result.Output}");
@@ -339,10 +331,8 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             // (RunStateStore.TryRead). A verb's outcome depends only on whether that reader refuses and on whether the
             // refusal is an identity refusal (wait reports receipt-identity: itself and the rest as a dead executor), so
             // each shape asserts both directly. Two shapes run all nine verbs with the full exit, reason and byte
-            // assertions: rows/missing as a native child per verb (the out-of-process contract for each verb) and
-            // rows/blank-identity in-process (the identity refusal). This test ran 90 verbs. Round 39: one native child
-            // per verb, not per report form: the report forms --json, --merge and --merge --json run in process (the same
-            // dispatch after argument parsing); plain report keeps the verb's out-of-process exit.
+            // assertions: rows/missing and rows/blank-identity (the identity refusal). rows/missing also runs once per
+            // verb as a process, in CheckpointReceiptProcessContractTests.
             var state = new RunStateStore(CheckpointCleanupDefaults.Context).TryRead(path, out var refusal, CancellationToken.None);
             var identity = refusal?.Contains("receipt-identity:", StringComparison.Ordinal) == true;
             if (state is not null || refusal is null)
@@ -355,9 +345,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
                 Restore(run, snapshot);
                 File.WriteAllText(path, json.ToJsonString());
                 var before = Directory.GetFiles(run).ToDictionary(p => p, File.ReadAllBytes);
-                var result = shape == "missing" && verb is not ("report-json" or "report-merge" or "report-merge-json")
-                    ? await Child(root, run, verb)
-                    : await RunReceiptCommandAsync(root, run, verb);
+                var result = await RunReceiptCommandAsync(root, run, verb);
                 // validate accepts report only; malformed-state wait retains the documented dead-executor exit 6.
                 var expected = verb == "validate" ? 0 : verb == "wait" && !identity ? 6 : 2;
                 var reason = verb == "validate" ? "CHECKPOINT SOURCE VALID"
@@ -374,26 +362,6 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             }
         }
         failures.ShouldBeEmpty(string.Join('\n', failures));
-    }
-
-    private (string Root, string Run) Fixture()
-    {
-        var root = TempDir();
-        var run = Path.Combine(root, "run");
-        Directory.CreateDirectory(run);
-        CheckpointFixtures.MarkRun(run, alive: false);
-        var observation = new SourceObservation(new string('a', 40), 0, new string('1', 64), DateTimeOffset.UnixEpoch, "known");
-        var source = new SourceEvidence { Start = observation, End = observation, State = "clean", BuildSource = "verified" };
-        SafeWrite.Require(new RunStateStore().Write(Path.Combine(run, "state.json"), new RunState
-        { RunId = "run", Phase = "done", ExitCode = 0, Source = source,
-            Builds = [new BuildProgress { Id = "owned", State = "built", Slot = "granted" }],
-            Rows = [new RowProgress { Id = "CP-fixture", State = "green", Slot = "granted" }] }));
-        ReportWriter.WriteFiles(run, new ReportModel { RunId = "run", Commit = observation.Commit!, Source = source,
-            Builds = [new ReportBuild { Id = "owned", Project = "fixture", State = "built", Slot = "granted", Source = source }],
-            Rows = [new ReportRow { Id = "CP-fixture", State = "green", Source = source, Executed = 1, Passed = 1, Failed = 0, Skipped = 0,
-                Line = "CHECKPOINT CP-fixture commit=" + observation.Commit + " source=" + observation.Commit
-                    + " dirty=0 sourceState=clean buildSource=verified executed=1 passed=1 failed=0 skipped=0" }] });
-        return (root, run);
     }
 
     private static Dictionary<string, byte[]> Snapshot(string run)
@@ -432,54 +400,24 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         File.WriteAllText(path, json.ToJsonString());
         var before = File.ReadAllBytes(Path.Combine(run, "state.json"));
         var output = new StringWriter();
-        var code = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, "status"), new CheckpointApp.Runtime { Output = output });
+        var code = await Antiphon.Checkpoints.Program.RunAsync(CheckpointReceiptCase.Args(root, run, "status"), new CheckpointApp.Runtime { Output = output });
         return (code, output.ToString(), File.ReadAllBytes(Path.Combine(run, "state.json")).SequenceEqual(before));
     }
 
-    private static string[] Args(string root, string run, string verb) =>
-        verb == "validate" ? ["validate", "--evidence", Path.Combine(run, "report.json"), "--expected-source-sha", new string('a', 40), "--repo-root", root]
-        : (verb.StartsWith("report", StringComparison.Ordinal)
-            ? new[] { "report" }.Concat(verb.Contains("json", StringComparison.Ordinal) ? new[] { "--json" } : [])
-                .Concat(verb.Contains("merge", StringComparison.Ordinal) ? new[] { "--merge" } : [])
-            : new[] { verb }).Concat(new[] { "--repo-root", root, "--run", run, "--results-root", root }).ToArray();
+    private (string Root, string Run) Fixture() => CheckpointReceiptCase.Create(TempDir());
 
     private static async Task<(int Exit, string Output)> RunReceiptCommandAsync(string root, string run, string verb)
     {
         using var output = new StringWriter();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         var defaults = CheckpointCleanupDefaults.Context;
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, verb), new CheckpointApp.Runtime
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(CheckpointReceiptCase.Args(root, run, verb), new CheckpointApp.Runtime
         {
             CleanupContext = new(defaults.Io, defaults.Git),
             CancellationToken = deadline.Token,
             Output = output,
         });
         return (exit, output.ToString());
-    }
-
-    private static Task<(int Exit, string Output)> Child(string root, string run, string verb)
-    {
-        var start = new ProcessStartInfo("dotnet");
-        var testAssembly = typeof(CheckpointReceiptSafetyTests).Assembly.Location;
-        foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(testAssembly, ".runtimeconfig.json"),
-            "--depsfile", Path.ChangeExtension(testAssembly, ".deps.json"), typeof(Antiphon.Checkpoints.Program).Assembly.Location }.Concat(Args(root, run, verb)))
-            start.ArgumentList.Add(arg);
-        return Child(start);
-    }
-
-    private static async Task<(int Exit, string Output)> Child(ProcessStartInfo start)
-    {
-        var launch = Stopwatch.StartNew();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-        try
-        {
-            var result = await CheckpointFixtureProcess.RunAsync(start, deadline.Token);
-            return (result.Exit, result.Stdout + result.Stderr);
-        }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
-        {
-            return (-1, FormattableString.Invariant($"HUNG: four-second hard bound on exit and output drains (wall={launch.Elapsed.TotalSeconds:F3}s)"));
-        }
     }
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
