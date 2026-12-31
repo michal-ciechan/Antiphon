@@ -26,13 +26,22 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
     private readonly Action<string>? _beforeDelete;
     private readonly TimeProvider _cleanupClock;
     private readonly string _attemptId = Guid.NewGuid().ToString("N");
+    private readonly bool _sharedTemp;
     private bool _sealed;
+    private static long _nextSharedSweepAsk;
+
+    private static bool SharedSweepMayBeDue()
+    {
+        var now = Environment.TickCount64;
+        var next = Volatile.Read(ref _nextSharedSweepAsk);
+        return now >= next && Interlocked.CompareExchange(ref _nextSharedSweepAsk, now + 60_000, next) == next;
+    }
 
     public CheckpointTestScope(ProcessIdentityProbe? probe = null, Action<string>? beforeMarker = null,
         Action<string, IReadOnlyList<string>>? beforeReturn = null, Action<string>? beforeDelete = null,
         TimeProvider? cleanupClock = null)
         : this(CheckpointCleanupDefaults.Context, CheckpointTestTemp.Root, probe, beforeMarker,
-            beforeReturn, beforeDelete, cleanupClock) { }
+            beforeReturn, beforeDelete, cleanupClock) => _sharedTemp = true;
 
     public CheckpointTestScope(CheckpointCleanupContext context, string temp,
         ProcessIdentityProbe? probe = null, Action<string>? beforeMarker = null,
@@ -78,7 +87,9 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
             _roots.Add(path);
             CheckpointUsageEvent.Write("root-create", path, context: _context);
             _beforeReturn?.Invoke(path, _roots);
-            coordinator.SweepOnce(Console.Out);
+            // The shared folder was swept by the assembly hook and is due again only after CheckpointSweepOptions.Interval
+            // (minutes): this process asks once a minute, not at every root, each of which read the shared state file.
+            if (!_sharedTemp || SharedSweepMayBeDue()) coordinator.SweepOnce(Console.Out);
             return path;
         }
         catch
@@ -217,7 +228,8 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
                     _beforeDelete?.Invoke(path);
                     _io.RemoveDirectory(path, recursive);
                 }
-                if (native) ReadOnlyDirectory.Delete(root, Remove, attributesCleared: true);
+                // The inventory above refuses a tree with a link anywhere, and its writers have been joined.
+                if (native) ReadOnlyDirectory.Delete(root, Remove, attributesCleared: true, linksAbsent: true);
                 else Remove(root, true);
                 new CheckpointTempRootSweep(_context, _temp).Unregister(root);
                 CheckpointUsageEvent.Write("root-delete", root, context: _context);
