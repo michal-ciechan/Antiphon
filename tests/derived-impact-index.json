@@ -25819,11 +25819,11 @@
       "reason": "cap",
       "owed": 2,
       "first": [
-        "C2912WorkspaceRefreshTests",
+        "C0824WorkspaceSlotRoleGateTests",
         "RunnerWorktreeRetentionServiceUnitTests"
       ],
       "owedClasses": [
-        "C2912WorkspaceRefreshTests",
+        "C0824WorkspaceSlotRoleGateTests",
         "RunnerWorktreeRetentionServiceUnitTests"
       ]
     },
@@ -63047,7 +63047,6 @@
         "C0824WorkspaceSlotOverflowTests",
         "C0824WorkspaceSlotRehomeTests",
         "C0824WorkspaceSlotResetTests",
-        "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
         "C1656RecordReleaseHardeningTests",
         "C1960QuarantineReleaseRouteTests",
@@ -63061,6 +63060,7 @@
         "C2616SettledSlotHolderTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
+        "C2912WorkspaceRefreshTests",
         "NamedSlotColdResetTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRollingRunnerTests"
@@ -64018,7 +64018,8 @@
     {
       "path": "src/Antiphon.SessionRunner/RunnerGitProcess.cs",
       "classes": [
-        "C1441RunnerGitMaintenanceTests"
+        "C1441RunnerGitMaintenanceTests",
+        "C2912WorkspaceRefreshTests"
       ]
     },
     {
