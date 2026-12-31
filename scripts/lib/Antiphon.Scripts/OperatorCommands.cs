@@ -24,9 +24,11 @@ namespace Antiphon.Scripts
         internal const string RunnerSlots = "runner-slots";
         internal const string KeepSix = "keep-six";
         internal const string PruneTestData = "prune-test-data";
+        internal const string TaskRetention = "task-retention";
 
         internal const string Usage = HostLoadOptions.Usage + " | " + RunnerDrainOptions.Usage + " | " + WorkspaceSlotsOptions.Usage + " | " + HerdrPaneOptions.Usage
-            + " | " + WorktreeResidueOptions.Usage + " | " + RunnerSlotsOptions.Usage + " | " + KeepSixOptions.Usage + " | " + TestDataPruneOptions.Usage;
+            + " | " + WorktreeResidueOptions.Usage + " | " + RunnerSlotsOptions.Usage + " | " + KeepSixOptions.Usage + " | " + TestDataPruneOptions.Usage
+            + " | " + TaskRetentionOptions.Usage;
 
         private static string Api => Environment.GetEnvironmentVariable("ANTIPHON_API");
 
@@ -73,6 +75,12 @@ namespace Antiphon.Scripts
         internal static int RunPruneTestData(string[] args) =>
             TestDataPrune.Run(TestDataPruneOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken), NightlyHost.Production(Console.Out, Console.Error),
                 NightlyReport.HttpTransport(timeout: TestDataPrune.Deadline));
+
+        // CARD-2896 S4: exit 0 answered (restore: restored, or the dry run); 1 no token file, a failed request or a refused
+        // restore; 2 usage. --by defaults to the account name.
+        internal static int RunTaskRetention(string[] args) =>
+            Antiphon.Nightly.TaskRetention.Run(TaskRetentionOptions.Parse(args.Skip(1).ToArray(), Api, OperatorTokenFile(), Environment.UserName),
+                NightlyHost.Production(Console.Out, Console.Error), new FileSystem(), NightlyReport.HttpTransport(timeout: Antiphon.Nightly.TaskRetention.Deadline));
 
         // ANTIPHON_OPERATOR_TOKEN_FILE, else where the server creates the token (OperatorTokenFile.DefaultPath): on Windows
         // %LOCALAPPDATA%\Antiphon\operator-token, elsewhere $XDG_DATA_HOME (default ~/.local/share)/antiphon/operator-token.
