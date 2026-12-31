@@ -142,14 +142,7 @@ internal static class AdoptedHostStop
                 AcceptedStartedAt = manifest.AcceptedStartedAt ?? DateTime.MinValue, RequestedAtUtc = DateTime.UtcNow,
                 Target = target, TargetPid = pid, TargetStartedAtUtc = started,
                 AttemptedSignal = SigKill, Path = ProcessStopPath.OwnerShutdown,
-            }, () =>
-            {
-                var reader = bound.ClientSafePipeHandle;
-                if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
-                    return false;
-                bound.WriteByte(1);
-                return true;
-            });
+            }, () => SendSignal(bound));
             return stop.Outcome == ProcessStopOutcome.Issued;
         }
     }
@@ -157,12 +150,21 @@ internal static class AdoptedHostStop
     // Linux 4.15 predates pidfd. F_SETOWN takes a kernel reference to the process
     // on a private pipe. Bind before checking the generation, enable notification
     // only for a verified stop. The reference cannot follow a recycled PID.
-    private static AnonymousPipeServerStream? BindSignal(int pid)
+    internal static AnonymousPipeServerStream? BindSignal(int pid)
     {
         var signal = new AnonymousPipeServerStream(PipeDirection.Out);
         if (Fcntl(signal.ClientSafePipeHandle, SetOwner, pid) == 0) return signal;
         signal.Dispose();
         return null;
+    }
+
+    internal static bool SendSignal(AnonymousPipeServerStream bound)
+    {
+        var reader = bound.ClientSafePipeHandle;
+        if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
+            return false;
+        bound.WriteByte(1);
+        return true;
     }
 
     private const int SetOwner = 8, SetSignal = 10, SetFlags = 4, AsyncNotification = 0x2000, SigKill = 9;

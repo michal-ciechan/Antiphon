@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
     <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
