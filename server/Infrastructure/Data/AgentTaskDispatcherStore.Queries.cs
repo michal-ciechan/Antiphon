@@ -783,10 +783,7 @@ public sealed partial class AgentTaskDispatcherStore
     }
 
     public Task<List<Guid>> ListReleasedSeatAnswerTaskIdsAsync(CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking()
-            .Where(t => t.ReleasedSeatAnswerId != null && t.ReleasedSeatAnswer != null)
-            .OrderBy(t => t.ReleasedSeatAnswerAcceptedAt).ThenBy(t => t.Id)
-            .Select(t => t.Id).ToListAsync(ct);
+        ReleasedSeatAnswers.Ids(db.AgentTasks.AsNoTracking()).ToListAsync(ct);
 
     public Task<AgentTask> RequireTrackedTaskSingleAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.SingleAsync(t => t.Id == taskId, ct);

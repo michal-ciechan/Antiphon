@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -138,10 +139,7 @@ public sealed class Card2906HotProbeTests
         await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks";""");
         db.ChangeTracker.Clear();
 
-        var query = db.AgentTasks.AsNoTracking()
-            .Where(t => t.ReleasedSeatAnswerId != null && t.ReleasedSeatAnswer != null)
-            .OrderBy(t => t.ReleasedSeatAnswerAcceptedAt).ThenBy(t => t.Id)
-            .Select(t => t.Id);
+        var query = ReleasedSeatAnswers.Ids(db.AgentTasks.AsNoTracking());
         (await query.ToListAsync()).ShouldBe([hit.Id]);
         await using var command = query.CreateDbCommand();
         var captured = CapturedCommand.From(command);
@@ -266,6 +264,138 @@ public sealed class Card2906HotProbeTests
         after.NodeTypes.ShouldNotContain("Seq Scan");
         Console.WriteLine($"CARD-2906 owed id-probe shared_blocks={after.SharedBlocks} commands={capture.Commands.Count}");
         probes.Count.ShouldBeGreaterThan(1);
+    }
+
+    [Test]
+    public void Probe_filters_are_the_documented_index_predicates()
+    {
+        HotProbeIndexes.DeliveredSpillFilter.ShouldContain("\"Status\" = 1");
+        HotProbeIndexes.DeliveredSpillFilter.ShouldContain("\"DeliveryVerdict\" = 0");
+        HotProbeIndexes.DeliveredSpillFilter.ShouldContain("\"RemoteSpillBody\" IS NOT NULL");
+        HotProbeIndexes.DeliveredSpillFilter.ShouldContain("\"DeliveryAttempts\" > 0");
+        HotProbeIndexes.InterruptedSentFilter.ShouldContain("\"Status\" = 1");
+        HotProbeIndexes.InterruptedSentFilter.ShouldContain("\"DeliveryVerdict\" IS NULL");
+        HotProbeIndexes.InterruptedSentFilter.ShouldContain("\"LastDeliveryStartedAt\" IS NOT NULL");
+        HotProbeIndexes.ReleasedSeatFilter.ShouldContain("\"ReleasedSeatAnswerId\" IS NOT NULL");
+        HotProbeIndexes.ReleasedSeatFilter.ShouldContain("\"ReleasedSeatAnswer\" IS NOT NULL");
+        HotProbeIndexes.UnreleasedSlotFilter.ShouldContain("\"RemoteWorkspaceSlotId\" IS NOT NULL");
+        HotProbeIndexes.UnreleasedSlotFilter.ShouldContain("\"RemoteWorkspaceSlotReleasedAt\" IS NULL");
+
+        var doc = File.ReadAllText(Path.Combine(RepoRoot(), "docs/database-migrations.md"));
+        doc.ShouldContain(HotProbeIndexes.DeliveredSpillFilter);
+        doc.ShouldContain(HotProbeIndexes.InterruptedSentFilter);
+        doc.ShouldContain(HotProbeIndexes.ReleasedSeatFilter);
+        doc.ShouldContain(HotProbeIndexes.UnreleasedSlotFilter);
+        doc.ShouldContain("ACCESS SHARE");
+        doc.ShouldContain("SHARE ROW EXCLUSIVE");
+        doc.ShouldContain("SHARE UPDATE EXCLUSIVE");
+        doc.ShouldContain("lock_timeout");
+        doc.ShouldContain(HotProbeIndexes.InlineBytesSetting);
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    public async Task Startup_adopts_a_ready_index_and_refuses_a_large_table_before_the_write_lock()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var predicates = await IndexPredicatesAsync(schema.ConnectionString);
+        predicates[HotProbeIndexes.ReleasedSeatName].ShouldBe(HotProbeIndexes.ReleasedSeatFilter);
+        predicates[HotProbeIndexes.UnreleasedSlotName].ShouldBe(HotProbeIndexes.UnreleasedSlotFilter);
+        predicates[HotProbeIndexes.DeliveredSpillName].ShouldBe(HotProbeIndexes.DeliveredSpillFilter);
+        predicates[HotProbeIndexes.InterruptedSentName].ShouldBe(HotProbeIndexes.InterruptedSentFilter);
+
+        await using var holder = new NpgsqlConnection(schema.ConnectionString);
+        await holder.OpenAsync();
+        await using var held = await holder.BeginTransactionAsync();
+        await ExecuteAsync(holder, held, """LOCK TABLE "AgentTasks" IN ROW EXCLUSIVE MODE""");
+        await ExecuteAsync(holder, held, """LOCK TABLE "SessionQueuedMessages" IN ROW EXCLUSIVE MODE""");
+        var adopted = Stopwatch.StartNew();
+        await RunEnsureAsync(schema.ConnectionString, inlineBytes: 1);
+        adopted.Stop();
+        adopted.ElapsedMilliseconds.ShouldBeLessThan(1500);
+
+        await held.CommitAsync();
+        await ExecuteAsync(schema.ConnectionString, $"""DROP INDEX "{HotProbeIndexes.ReleasedSeatName}" """);
+        (await IndexPredicatesAsync(schema.ConnectionString)).ContainsKey(HotProbeIndexes.ReleasedSeatName)
+            .ShouldBeFalse();
+
+        await using var heldAgain = await holder.BeginTransactionAsync();
+        await ExecuteAsync(holder, heldAgain, """LOCK TABLE "AgentTasks" IN ROW EXCLUSIVE MODE""");
+        await ExecuteAsync(holder, heldAgain, """LOCK TABLE "SessionQueuedMessages" IN ROW EXCLUSIVE MODE""");
+        var started = Stopwatch.StartNew();
+        var refused = await Should.ThrowAsync<PostgresException>(() =>
+            RunEnsureAsync(schema.ConnectionString, inlineBytes: 1));
+        started.Stop();
+        started.ElapsedMilliseconds.ShouldBeLessThan(1500);
+        refused.MessageText.ShouldContain("inline size limit");
+        (await IndexPredicatesAsync(schema.ConnectionString)).ContainsKey(HotProbeIndexes.ReleasedSeatName)
+            .ShouldBeFalse();
+
+        await heldAgain.CommitAsync();
+        await RunEnsureAsync(schema.ConnectionString, inlineBytes: null);
+        (await IndexPredicatesAsync(schema.ConnectionString))[HotProbeIndexes.ReleasedSeatName]
+            .ShouldBe(HotProbeIndexes.ReleasedSeatFilter);
+    }
+
+    private static async Task RunEnsureAsync(string connectionString, int? inlineBytes)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var tx = await connection.BeginTransactionAsync();
+        await ExecuteAsync(connection, tx, "SET LOCAL lock_timeout = '2s'");
+        await ExecuteAsync(connection, tx, "SET LOCAL statement_timeout = '5s'");
+        if (inlineBytes is { } bytes)
+            await ExecuteAsync(connection, tx,
+                $"SET LOCAL {HotProbeIndexes.InlineBytesSetting} = '{bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)}'");
+        await ExecuteAsync(connection, tx, HotProbeIndexes.EnsureSql);
+        await tx.CommitAsync();
+    }
+
+    private static async Task<Dictionary<string, string>> IndexPredicatesAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT c.relname, pg_get_expr(i.indpred, i.indrelid)
+            FROM pg_class c
+            JOIN pg_index i ON i.indexrelid = c.oid
+            WHERE c.relname = ANY (@names)
+            """, connection);
+        command.Parameters.AddWithValue("names", new[]
+        {
+            HotProbeIndexes.ReleasedSeatName,
+            HotProbeIndexes.UnreleasedSlotName,
+            HotProbeIndexes.DeliveredSpillName,
+            HotProbeIndexes.InterruptedSentName,
+        });
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            found[reader.GetString(0)] = reader.GetString(1);
+        return found;
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, System.Data.Common.DbTransaction tx, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, (NpgsqlTransaction)tx);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task ExecuteAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
+            dir = dir.Parent;
+        dir.ShouldNotBeNull();
+        return dir.FullName;
     }
 
     private static CapturedCommand OnlyProbe(SqlCapture capture, int mark)
