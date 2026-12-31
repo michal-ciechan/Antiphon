@@ -17,6 +17,7 @@ namespace Antiphon.E2E.Fixtures;
 internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSessionRunnerClient
 {
     private static readonly TimeSpan ReadinessBudget = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan StartupGrace = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ProcessStartTimeTolerance = TimeSpan.FromSeconds(2);
     private static readonly object CrashedRunSweepGate = new();
     private static Task? _crashedRunSweep;
@@ -58,16 +59,13 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             var process = StartProcess(port, directories);
             _process = process;
 
-            await File.WriteAllTextAsync(
-                Path.Combine(RunDirectory, "runner.json"),
-                JsonSerializer.Serialize(new
-                {
-                    Pid = process.Id,
-                    ProcessStartTimeUtc = process.StartTime.ToUniversalTime()
-                }));
-
+            // A failed bind can leave a dead pid while this directory is still needed for the retry.
+            var marker = new RunnerMarker(process.Id, process.StartTime.ToUniversalTime());
             if (await WaitUntilHealthyAsync(process))
+            {
+                await File.WriteAllTextAsync(Path.Combine(RunDirectory, "runner.json"), JsonSerializer.Serialize(marker));
                 return;
+            }
 
             if (process.HasExited)
                 await DrainOutputAsync();
@@ -286,7 +284,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         log ??= Console.Error;
         foreach (var runDirectory in Directory.EnumerateDirectories(runnerRoot, "run-*", SearchOption.TopDirectoryOnly))
         {
-            if (IsConcurrentRunner(runDirectory, processes))
+            if (IsStartingOrRunning(runDirectory, processes))
                 continue;
 
             var manifestDirectory = Path.Combine(runDirectory, "logs", "pty-hosts", "manifests");
@@ -319,23 +317,26 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         return Task.CompletedTask;
     }
 
-    private static bool IsConcurrentRunner(string runDirectory, IProcessInspector processes)
+    private static bool IsStartingOrRunning(string runDirectory, IProcessInspector processes)
     {
-        var markerPath = Path.Combine(runDirectory, "runner.json");
-        if (!File.Exists(markerPath))
-            return false;
-
+        RunnerMarker? marker;
         try
         {
-            var marker = JsonSerializer.Deserialize<RunnerMarker>(File.ReadAllText(markerPath));
-            return marker is not null
-                && processes.TryGet(marker.Pid, out var runner)
-                && Matches(runner, "Antiphon.SessionRunner", marker.ProcessStartTimeUtc);
+            marker = JsonSerializer.Deserialize<RunnerMarker>(File.ReadAllText(Path.Combine(runDirectory, "runner.json")));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            return false;
+            marker = null;
         }
+
+        if (marker is { Pid: > 0 } && marker.ProcessStartTimeUtc != default)
+            return processes.TryGet(marker.Pid, out var runner)
+                && Matches(runner, "Antiphon.SessionRunner", marker.ProcessStartTimeUtc);
+
+        // Another host may still be launching or writing its marker. Protect the whole
+        // directory, including any detached hosts, until well past both readiness attempts.
+        try { return Directory.GetLastWriteTimeUtc(runDirectory) >= DateTime.UtcNow - StartupGrace; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static bool Matches(ProcessIdentity process, string expectedName, DateTime expectedStartTimeUtc) =>
