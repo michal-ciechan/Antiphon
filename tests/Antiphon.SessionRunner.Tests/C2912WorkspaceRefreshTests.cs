@@ -176,6 +176,37 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    public async Task Consecutive_failures_count_even_when_the_diagnostic_changes(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var release = Settled(lease, TaskA);
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: Could not resolve host: example.invalid"));
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable"));
+        (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
+        Heartbeat(pool).Degraded.ShouldBeFalse();
+        (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
+        Heartbeat(pool).OriginFailure.ShouldNotBeNull().ShouldContain("origin unavailable");
+        (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("released");
+        Heartbeat(pool).Degraded.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Local_start_commit_covers_an_outage_but_never_overrides_a_fetched_mismatch(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var request = scratch.RequestB() with { Sha = scratch.Base };
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldContain("Fetched tip");
+        pool.Ledger().Slots.ShouldBeEmpty();
+        ScratchGit.SetRemoteUrl(scratch.Clone, Path.Combine(scratch.Root, "offline"));
+        var lease = await pool.LeaseAsync(scratch.RequestB(), ct);
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaB);
+    }
+
+    [Test]
     public async Task Concurrent_worktree_fetch_wins_ref_race_without_degrading_pool(CancellationToken ct)
     {
         using var scratch = Create();
@@ -237,7 +268,7 @@ public sealed class C2912WorkspaceRefreshTests
         var lease = await pool.LeaseAsync(scratch.RequestB(), ct);
         scratch.Argv.Count(args => args.Contains("--atomic")).ShouldBe(1);
         Heartbeat(pool).Degraded.ShouldBeFalse();
-        ScratchGit.RefSha(lease.Path, "HEAD").ShouldBe(scratch.ShaB);
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaB);
     }
 
     [Test]
@@ -264,8 +295,8 @@ public sealed class C2912WorkspaceRefreshTests
                 degraded.ShouldBe(day > 1);
                 (offline.Hits - before).ShouldBe(degraded ? 1 : 0);
             }
-            ScratchGit.RefSha(lease.Path, "HEAD").ShouldBe(request.Sha);
-            Git(lease.Path, "symbolic-ref", "HEAD").Trim().ShouldBe("refs/heads/" + request.Branch);
+            ScratchGit.Head(lease.Path).ShouldBe(request.Sha);
+            ScratchGit.HeadRef(lease.Path).ShouldBe("refs/heads/" + request.Branch);
             Git(lease.Path, "status", "--porcelain").ShouldBeEmpty();
         }
         var missing = scratch.RequestB() with { Sha = new string('1', 40) };
@@ -291,7 +322,7 @@ public sealed class C2912WorkspaceRefreshTests
         Heartbeat(pool).Degraded.ShouldBeTrue();
         (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestC(), ct)))
             .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
-        pool.Ledger().QuarantinedDirectories.Single().Reason.ShouldBe("dirty");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Reason.ShouldBe("dirty");
         File.ReadAllText(Path.Combine(a.Path, "only-copy")).ShouldBe("keep");
     }
 
