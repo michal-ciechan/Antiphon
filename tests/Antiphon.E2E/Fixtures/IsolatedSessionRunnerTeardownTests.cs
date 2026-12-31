@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
@@ -8,8 +9,88 @@ using TUnit.Core;
 namespace Antiphon.E2E.Fixtures;
 
 [Category("OptIn")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class IsolatedSessionRunnerTeardownTests
 {
+    private const string HostVariable = "ANTIPHON_C2903_HOST";
+
+    [Test]
+    public async Task Two_test_hosts_starting_together_keep_both_runner_directories()
+    {
+        // Each process must run its own once-per-process sweep. Start only the runner part
+        // of the E2E fixture, with a private TestOutput shared by these two hosts.
+        var host = Environment.GetEnvironmentVariable(HostVariable);
+        if (host is "first" or "second")
+        {
+            var root = Environment.CurrentDirectory;
+            Path.GetFileName(root).ShouldStartWith("antiphon-c2903-");
+            var first = Path.Combine(root, "first");
+            var second = Path.Combine(root, "second");
+            if (host == "second") WaitFor(first);
+
+            // Port selection is after directory creation and before runner.json. Hold the
+            // first start here until the second host has swept and reached the same point.
+            int SelectPort()
+            {
+                File.WriteAllText(Path.Combine(root, host), "");
+                if (host == "first") WaitFor(second);
+                return AntiphonAppFixture.GetRandomAvailablePort();
+            }
+
+            await using var runner = new IsolatedSessionRunner(SelectPort, root);
+            await runner.StartAsync();
+            File.Exists(Path.Combine(runner.RunDirectory, "runner.json")).ShouldBeTrue();
+            return;
+        }
+
+        var workspace = Directory.CreateTempSubdirectory("antiphon-c2903-").FullName;
+        try
+        {
+            using var span = TestTrace.ChunkSpan("two E2E hosts starting isolated runners");
+            await Task.WhenAll(RunHostAsync(workspace, "first"), RunHostAsync(workspace, "second"));
+            Directory.GetFiles(workspace, "runner.json", SearchOption.AllDirectories).Length.ShouldBe(2);
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(workspace);
+        }
+
+        static void WaitFor(string signal) =>
+            SpinWait.SpinUntil(() => File.Exists(signal), TimeSpan.FromSeconds(30))
+                .ShouldBeTrue($"The other test host never reached {signal}");
+    }
+
+    private static async Task RunHostAsync(string workspace, string host)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = workspace,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            ArgumentList =
+            {
+                typeof(IsolatedSessionRunnerTeardownTests).Assembly.Location,
+                "--treenode-filter", $"/*/*/{nameof(IsolatedSessionRunnerTeardownTests)}/{nameof(Two_test_hosts_starting_together_keep_both_runner_directories)}",
+                "--results-directory", Path.Combine(workspace, host + "-results")
+            }
+        };
+        start.Environment[HostVariable] = host;
+        using var process = Process.Start(start)!;
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(90));
+            process.ExitCode.ShouldBe(0, $"{host} E2E host failed");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
     [Test]
     public async Task Snapshot_then_kill_all_then_census_preserves_every_listed_host()
     {
@@ -79,6 +160,43 @@ public class IsolatedSessionRunnerTeardownTests
     }
 
     [Test]
+    public async Task Sweep_leaves_incomplete_starts_and_their_hosts_until_they_are_stale()
+    {
+        var root = Directory.CreateTempSubdirectory("antiphon-e2e-sweep-").FullName;
+        var starting = Path.Combine(root, "run-starting");
+        var writing = Path.Combine(root, "run-writing");
+        var now = DateTime.UtcNow;
+        var processes = new FakeProcessInspector
+        {
+            [301] = new ProcessIdentity("Antiphon.PtyHost", now),
+            [302] = new ProcessIdentity("Antiphon.PtyHost", now)
+        };
+        try
+        {
+            WriteManifest(starting, 301, now);
+            WriteManifest(writing, 302, now);
+            File.WriteAllText(Path.Combine(writing, "runner.json"), "{");
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+
+            processes.KilledPids.ShouldBeEmpty();
+            Directory.Exists(starting).ShouldBeTrue();
+            Directory.Exists(writing).ShouldBeTrue();
+
+            Directory.SetLastWriteTimeUtc(starting, now.AddHours(-1));
+            Directory.SetLastWriteTimeUtc(writing, now.AddHours(-1));
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+
+            processes.KilledPids.Order().ShouldBe([301, 302]);
+            Directory.Exists(starting).ShouldBeFalse();
+            Directory.Exists(writing).ShouldBeFalse();
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
+    }
+
+    [Test]
     public async Task Old_run_that_cannot_be_deleted_does_not_stop_the_sweep()
     {
         var root = Path.Combine(Path.GetTempPath(), $"antiphon-e2e-sweep-{Guid.NewGuid():N}");
@@ -90,6 +208,8 @@ public class IsolatedSessionRunnerTeardownTests
             Directory.CreateDirectory(stuck);
             File.WriteAllText(Path.Combine(stuck, "marker"), "keep");
             Directory.CreateDirectory(gone);
+            Directory.SetLastWriteTimeUtc(stuck, DateTime.UtcNow.AddHours(-1));
+            Directory.SetLastWriteTimeUtc(gone, DateTime.UtcNow.AddHours(-1));
 
             await IsolatedSessionRunner.SweepCrashedRunsAsync(root, new FakeProcessInspector(),
                 delete: path =>
