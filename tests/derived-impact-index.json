@@ -960,7 +960,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 464,
+      "classes": 465,
       "reason": "allowlist"
     },
     {
@@ -3349,9 +3349,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 252,
+      "classes": 253,
       "reason": "cap",
-      "owed": 227,
+      "owed": 228,
       "first": [
         "PostLandMutationCustodyTests",
         "AgentTaskReplyOverlayTests",
@@ -3434,6 +3434,7 @@
         "C2878FoldTests",
         "C2878PruneTests",
         "C2880MovedSpillTests",
+        "Card2906HotProbeTests",
         "CardCompletionAcceptanceUnitTests",
         "CardFileBoardLookupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
@@ -3610,20 +3611,21 @@
     },
     {
       "path": "server/Application/Exceptions/NotFoundException.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
+        "Card2906HotProbeTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceUnitTests",
         "CascadeServiceUnitTests",
         "DelegationCapabilityServiceUnitTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogStatusUnitTests",
-        "HostBudgetServiceTests",
-        "MultiRunnerDirectoryTests"
+        "HostBudgetServiceTests"
       ],
       "owedClasses": [
+        "Card2906HotProbeTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceUnitTests",
         "CascadeServiceUnitTests",
@@ -3696,9 +3698,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "ComplexityChainServiceTests",
         "ModelAvailabilityManualTests",
@@ -3738,6 +3740,7 @@
         "C1514HostLoadHistoryTests",
         "C2526ReviewSubjectTests",
         "C2878PruneTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardCommentServiceUnitTests",
         "CardIdentifierResolutionTests",
@@ -12741,9 +12744,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 383,
+      "classes": 384,
       "reason": "cap",
-      "owed": 358,
+      "owed": 359,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -12853,6 +12856,7 @@
         "CapacityWaitOrphanSweepTests",
         "Card1619ExitConsumerTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardClosedAttentionTests",
         "CardCorrectionIntegrationTests",
         "CardDoneWorktreeCleanupTests",
@@ -13147,9 +13151,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 606,
+      "classes": 607,
       "reason": "cap",
-      "owed": 581,
+      "owed": 582,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13318,6 +13322,7 @@
         "CapacityRecoveryServiceUnitTests",
         "CapacityRecoveryTaskTests",
         "CapacityWaitOrphanSweepTests",
+        "Card2906HotProbeTests",
         "CardClosedAttentionTests",
         "CardCompletionAcceptanceUnitTests",
         "CardDiagnosisApplyTests",
@@ -14795,9 +14800,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 242,
+      "classes": 243,
       "reason": "cap",
-      "owed": 217,
+      "owed": 218,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -14860,6 +14865,7 @@
         "CapacityRecoveryGrantLivenessTests",
         "CapacityRecoveryServiceUnitTests",
         "CapacityRecoverySupervisionTests",
+        "Card2906HotProbeTests",
         "CardTaskSettlementTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
@@ -15549,9 +15555,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "StandingAgentHoldCreateTests",
         "TaskPlatformDispatchTests",
@@ -15604,6 +15610,7 @@
         "C0824RefOnlyConsumerTests",
         "C1081BlockedProjectionTests",
         "CapacityRecoveryRefusalTests",
+        "Card2906HotProbeTests",
         "CardSpawnModelArgumentTests",
         "CardTaskSettlementTests",
         "ChannelOutboundMaterializationTests",
@@ -15686,9 +15693,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 999,
+      "classes": 1000,
       "reason": "cap",
-      "owed": 974,
+      "owed": 975,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -15908,6 +15915,7 @@
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
         "Card2687HotfixCheckTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -16798,9 +16806,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 997,
+      "classes": 998,
       "reason": "cap",
-      "owed": 972,
+      "owed": 973,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -17019,6 +17027,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -17800,9 +17809,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 997,
+      "classes": 998,
       "reason": "cap",
-      "owed": 972,
+      "owed": 973,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -18021,6 +18030,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -19258,9 +19268,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 999,
+      "classes": 1000,
       "reason": "cap",
-      "owed": 974,
+      "owed": 975,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -19480,6 +19490,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -20297,9 +20308,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 998,
+      "classes": 999,
       "reason": "cap",
-      "owed": 973,
+      "owed": 974,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -20518,6 +20529,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -21288,9 +21300,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 997,
+      "classes": 998,
       "reason": "cap",
-      "owed": 972,
+      "owed": 973,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -21509,6 +21521,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -22278,20 +22291,21 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Parts.cs",
-      "classes": 112,
+      "classes": 113,
       "reason": "cap",
-      "owed": 87,
+      "owed": 88,
       "first": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
-        "AgentTaskLandAdmissionControlledTests",
-        "AgentTaskLandAdmissionTests"
+        "AgentTaskLandAdmissionControlledTests"
       ],
       "owedClasses": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -22383,20 +22397,21 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Prune.cs",
-      "classes": 112,
+      "classes": 113,
       "reason": "cap",
-      "owed": 87,
+      "owed": 88,
       "first": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
-        "AgentTaskLandAdmissionControlledTests",
-        "AgentTaskLandAdmissionTests"
+        "AgentTaskLandAdmissionControlledTests"
       ],
       "owedClasses": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -22488,20 +22503,21 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Queue.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
-        "AgentTaskLandAdmissionControlledTests",
-        "AgentTaskLandAdmissionTests"
+        "AgentTaskLandAdmissionControlledTests"
       ],
       "owedClasses": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -22595,20 +22611,21 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.cs",
-      "classes": 112,
+      "classes": 113,
       "reason": "cap",
-      "owed": 87,
+      "owed": 88,
       "first": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
-        "AgentTaskLandAdmissionControlledTests",
-        "AgentTaskLandAdmissionTests"
+        "AgentTaskLandAdmissionControlledTests"
       ],
       "owedClasses": [
+        "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -22700,9 +22717,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 997,
+      "classes": 998,
       "reason": "cap",
-      "owed": 972,
+      "owed": 973,
       "first": [
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
@@ -22921,6 +22938,7 @@
         "CapacityRecoverySupervisionTests",
         "CapacityRecoveryTaskTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardAliasApiTests",
         "CardClosedAttentionTests",
         "CardCommentApiTests",
@@ -23690,20 +23708,21 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 60,
+      "classes": 61,
       "reason": "cap",
-      "owed": 35,
+      "owed": 36,
       "first": [
+        "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
         "ChannelOutboundDeliveryTests",
         "CheckpointAdmissionBudgetTests",
-        "CheckpointReceiptStallBudgetTests",
-        "CheckpointTerminalReceiptTests"
+        "CheckpointReceiptStallBudgetTests"
       ],
       "owedClasses": [
+        "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
@@ -30112,9 +30131,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 870,
+      "classes": 871,
       "reason": "cap",
-      "owed": 845,
+      "owed": 846,
       "first": [
         "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
@@ -30290,6 +30309,7 @@
         "CapacityRecoveryTaskTests",
         "CapacityWaitOrphanSweepTests",
         "Card1619ExitPersistenceTests",
+        "Card2906HotProbeTests",
         "CardClosedAttentionTests",
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
@@ -32132,6 +32152,12 @@
       "classes": [
         "AgentContextContractTests",
         "CodexGpt63AstraTests"
+      ]
+    },
+    {
+      "path": "docs/database-migrations.md",
+      "classes": [
+        "Card2906HotProbeTests"
       ]
     },
     {
@@ -46446,6 +46472,7 @@
     {
       "path": "server/Application/Services/QueueAttention.cs",
       "classes": [
+        "Card2906HotProbeTests",
         "SessionMessageQueueDeliveredSpillTests",
         "SessionMessageQueueWedgedHeadTests"
       ]
@@ -55026,6 +55053,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/HotProbeIndexes.cs",
+      "classes": [
+        "Card2906HotProbeTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/IncidentPageStore.cs",
       "classes": [
         "ChannelInboundRecoveryTests",
@@ -55474,6 +55507,12 @@
       "path": "server/Infrastructure/Data/RegisteredProjectRootStore.cs",
       "classes": [
         "DelegationCapabilityTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReleasedSeatAnswers.cs",
+      "classes": [
+        "Card2906HotProbeTests"
       ]
     },
     {
@@ -56218,11 +56257,11 @@
         "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandReceiptTests",
         "C2837ParkedTextTests",
         "C2878FoldTests",
+        "Card2906HotProbeTests",
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -56248,11 +56287,11 @@
         "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandReceiptTests",
         "C2837ParkedTextTests",
         "C2878FoldTests",
+        "Card2906HotProbeTests",
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -56278,11 +56317,11 @@
         "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandReceiptTests",
         "C2837ParkedTextTests",
         "C2878FoldTests",
+        "Card2906HotProbeTests",
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -56308,11 +56347,11 @@
         "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandReceiptTests",
         "C2837ParkedTextTests",
         "C2878FoldTests",
+        "Card2906HotProbeTests",
         "ChannelPromptCorrelationTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -56892,10 +56931,10 @@
         "C1307CliCancellationTests",
         "C1307ToolRemovalTests",
         "C1656RecordReleaseHardeningTests",
-        "C2531HeldSyncDebtTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
+        "Card2906HotProbeTests",
         "ChannelInboundRecoveryTests",
         "ChannelReplyLateConfirmDispatchTests",
         "Phase9WorkspaceSlotReleaseStoreTests",
