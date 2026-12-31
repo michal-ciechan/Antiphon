@@ -13,8 +13,10 @@ namespace Antiphon.Server.Application.Services;
 /// that refuses a delete although nothing held the tree sends the batch's trees through one by one, and the tree it refuses keeps
 /// its mark with the constraint name and is left out until the mark restarts. A batch that gave way, or failed with any other
 /// error, goes through one by one as well; a single tree that gives way is named, one that fails is refused for this pass with the
-/// error's type, and three such failures in a row end the pass. Every transaction, a retry of a single tree included, first checks
-/// the live mode and window and the time budget.
+/// error's type. Three connection failures in a row end the pass; a tree's own error never does, so trees that always fail cannot
+/// hold back the others. After an error that may have come after the commit, the database is asked what was deleted. Every
+/// transaction, a retry of a single tree included, first checks the live mode and window and the time budget. A batch that times
+/// out is not split: it is tried again whole next sweep.
 /// </summary>
 public sealed partial class DataRetentionService
 {
@@ -73,7 +75,8 @@ public sealed partial class DataRetentionService
                 break;
             }
             var result = await DeleteBatchAsync(batch, marks, cutoff, now, version, tally, ct);
-            failedInRow = result.Status == TaskRetentionBatchStatus.Failed && batch.Count == 1 ? failedInRow + 1 : 0;
+            // Only the connection failing counts towards ending the pass: a tree's own error is refused and the next tree goes on.
+            failedInRow = result is { Status: TaskRetentionBatchStatus.Failed, ConnectionFault: true } && batch.Count == 1 ? failedInRow + 1 : 0;
             // Trees past the transaction's byte limit go in a transaction of their own later in this pass.
             var full = result.Refused.Where(p => p.Value.Reason == TaskRetentionRefusal.BatchFull).Select(p => p.Key).ToList();
             if (full.Count > 0)
@@ -83,6 +86,10 @@ public sealed partial class DataRetentionService
                 continue;
             if (batch.Count > 1)
             {
+                // Said now: the budget may be spent before any of its trees gets a transaction of its own.
+                if (result.Status != TaskRetentionBatchStatus.GaveWay)
+                    _logger.LogWarning("Task retention delete: a batch of {Trees} tree(s) failed as a whole: {Status} {Detail}; each is tried alone",
+                        batch.Count, result.Status, result.Detail);
                 // One bad or held tree must not hold the others back: each goes alone, through the same checks as any batch.
                 foreach (var root in batch)
                     waiting.Enqueue([root]);
@@ -94,7 +101,7 @@ public sealed partial class DataRetentionService
                 await RefuseAloneAsync(batch[0], result, tally, ct);
             if (failedInRow >= 3)
             {
-                // The database itself is likely the problem: the next sweep tries again.
+                // The connection itself is failing: the next sweep tries again.
                 tally.StoppedByErrors = true;
                 break;
             }
@@ -130,14 +137,52 @@ public sealed partial class DataRetentionService
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            // Any other error rolled the transaction back. Only the exception's type chain is kept: no message, no row content.
+            // Any other error. Only the exception's type chain is kept: no message, no row content.
             result = new(TaskRetentionBatchStatus.Failed, ExceptionTypeChain(ex), [], 0, 0, 0, new Dictionary<Guid, TaskRetentionRefusal>(),
-                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds)
+            {
+                ConnectionFault = _store.IsTaskRetentionConnectionFault(ex),
+            };
         }
         if (result.Status != TaskRetentionBatchStatus.Committed)
             _work.Discard();
+        if (result.Status is TaskRetentionBatchStatus.Failed or TaskRetentionBatchStatus.TimedOut)
+            result = await ConfirmUncertainCommitAsync(result, roots, marks, now, ct);
         tally.Add(result);
         return result;
+    }
+
+    /// <summary>
+    /// An error can arrive after the commit went through (the connection dropped while the commit was answered). The archives this
+    /// pass wrote, with no task row left, say what was deleted: those trees count as deleted, not as gone on their retry.
+    /// </summary>
+    private async Task<TaskRetentionDeleteBatchResult> ConfirmUncertainCommitAsync(TaskRetentionDeleteBatchResult result, List<Guid> roots,
+        Dictionary<Guid, TaskRetentionMark> marks, DateTime now, CancellationToken ct)
+    {
+        List<TaskRetentionCommittedRoot> committed;
+        try
+        {
+            committed = await _store.ReadTaskRetentionCommittedRootsAsync(roots, now, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Not knowable now; the trees are tried alone and a deleted one is found gone there.
+            _logger.LogWarning("Task retention delete could not ask whether a failed batch committed: {ErrorType}", ExceptionTypeChain(ex));
+            return result;
+        }
+        if (committed.Count == 0)
+            return result;
+        _logger.LogWarning("Task retention delete: a batch of {Trees} tree(s) reported {Status} ({Detail}) but its commit went through: {Committed} tree(s) archived and deleted",
+            roots.Count, result.Status, result.Detail, committed.Count);
+        return result with
+        {
+            Status = TaskRetentionBatchStatus.Committed,
+            DeletedRoots = committed.Select(c => c.RootTaskId).ToList(),
+            DeletedTasks = committed.Sum(c => marks.TryGetValue(c.RootTaskId, out var mark) ? mark.Members : 0),
+            Rows = committed.Sum(c => c.Rows),
+            ArchiveBytes = committed.Sum(c => c.ArchiveBytes),
+            Refused = new Dictionary<Guid, TaskRetentionRefusal>(),
+        };
     }
 
     /// <summary>

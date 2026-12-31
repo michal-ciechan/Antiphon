@@ -186,6 +186,28 @@ public sealed partial class DataRetentionStore
     }
 
     /// <summary>The PostgreSQL error under an exception; EF's execution strategy wraps it.</summary>
+    public bool IsTaskRetentionConnectionFault(Exception error)
+    {
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            if (e is NpgsqlException { IsTransient: true } or System.IO.IOException or System.Net.Sockets.SocketException or TimeoutException)
+                return true;
+        }
+        return false;
+    }
+
+    public async Task<List<TaskRetentionCommittedRoot>> ReadTaskRetentionCommittedRootsAsync(IReadOnlyCollection<Guid> roots,
+        DateTime archivedAt, CancellationToken ct)
+    {
+        var chosen = roots.Distinct().ToArray();
+        if (chosen.Length == 0)
+            return [];
+        return await db.TaskRetentionArchives.AsNoTracking()
+            .Where(a => chosen.Contains(a.RootTaskId) && a.ArchivedAt == archivedAt && !db.AgentTasks.Any(t => t.Id == a.RootTaskId))
+            .Select(a => new TaskRetentionCommittedRoot(a.RootTaskId, a.Rows, a.Payload.Length))
+            .ToListAsync(ct);
+    }
+
     private static PostgresException? Postgres(Exception? e)
     {
         for (; e is not null; e = e.InnerException)

@@ -69,6 +69,9 @@ public sealed record TaskRetentionDeleteBatch(IReadOnlyList<Guid> Roots, DateTim
 public sealed record TaskRetentionFreshBatch(IReadOnlyDictionary<Guid, Guid> MemberRoots, IReadOnlyList<TaskRetentionTreeFacts> Facts,
     IReadOnlyList<TaskRetentionReference> References);
 
+/// <summary>CARD-2896 S3b review. A tree whose delete committed although the client saw an error: its archive's size.</summary>
+public sealed record TaskRetentionCommittedRoot(Guid RootTaskId, int Rows, long ArchiveBytes);
+
 public enum TaskRetentionBatchStatus
 {
     /// <summary>Committed: the deleted trees are archived, the refused ones are untouched.</summary>
@@ -96,6 +99,9 @@ public sealed record TaskRetentionDeleteBatchResult(TaskRetentionBatchStatus Sta
 
     /// <summary>From the member locks to the commit or rollback: the longest a writer touching the batch waits.</summary>
     public long LockedMilliseconds { get; init; }
+
+    /// <summary>For <see cref="TaskRetentionBatchStatus.Failed"/>: the error says the connection failed, not the tree.</summary>
+    public bool ConnectionFault { get; init; }
 }
 
 /// <summary>CARD-2896 S4. One task tree archive, without its rows: ids, times, counts and sizes only.</summary>
@@ -204,6 +210,20 @@ public interface IDataRetentionStore
     /// but are not in the model: each would change rows the archive does not hold, so the delete pass does not run.
     /// </summary>
     Task<List<string>> ReadTaskRetentionUnplannedCascadesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2896 S3b review. True when an error says the database connection itself failed (a transient database exception, a
+    /// broken socket or stream, a time-out): only these count towards ending the delete pass, a tree's own error never does.
+    /// </summary>
+    bool IsTaskRetentionConnectionFault(Exception error);
+
+    /// <summary>
+    /// CARD-2896 S3b review. After a batch failed with an uncertain outcome (an error that may have come after the commit): the
+    /// roots among <paramref name="roots"/> that this pass did delete, known by an archive written at <paramref name="archivedAt"/>
+    /// (the pass's own time) and no task row left, with the archive's row count and payload size.
+    /// </summary>
+    Task<List<TaskRetentionCommittedRoot>> ReadTaskRetentionCommittedRootsAsync(IReadOnlyCollection<Guid> roots, DateTime archivedAt,
+        CancellationToken ct);
     /// <summary>CARD-2896 S3. Sets the command timeout of this store's reads until the result is disposed.</summary>
     IDisposable UseTaskRetentionCommandTimeout(int seconds);
     Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct);
