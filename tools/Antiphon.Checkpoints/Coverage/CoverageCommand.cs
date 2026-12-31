@@ -282,7 +282,9 @@ public sealed class CoverageCommand
         return canonical;
     }
     // Resolves every link in a full path. folders holds the resolved form of each folder met so far, so the files of one
-    // folder check that folder's components once; the last component is always read.
+    // folder check that folder's components once; the last component is always read. This chooses the name to read. What
+    // keeps the bytes inside the root is ConfinedFileReader, which refuses an opened file whose real path is outside it,
+    // so a folder swapped for a link after its check (here, or before the read as ever) gets nothing read.
     private static string ResolveComponents(string path, Dictionary<string, string> folders)
     {
         var full = Path.TrimEndingDirectorySeparator(path);

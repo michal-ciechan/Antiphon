@@ -14,11 +14,10 @@ internal static class SourceGitReads
     private static readonly Regex FullOid = new("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.Compiled);
 
     /// <summary>
-    /// The two passes of a head capture, both through the same reader. An in-process pass is closed in itself: it
-    /// declines when HEAD, the index file or the index flags moved between its first read and its last, so it stands for
-    /// both. All a second one could add is an edit made to a tracked file after the first looked at it, which is an edit
-    /// after the capture: the next capture shows it. A checkout read through git (five children, each at its own moment,
-    /// nothing checked at the end) is read twice and compared.
+    /// The two passes of a head capture, both through the same reader. An in-process reading makes both
+    /// itself: it asks for HEAD, the index flags and the tracked status through two handles, one opened after the other,
+    /// and declines on any difference (<see cref="Antiphon.GitInProcess.WorkTreeHeadState.Read"/>), so it stands for
+    /// both. A checkout read through git is read twice and compared.
     /// </summary>
     public static (HeadReading, HeadReading) ReadHeadTwice(string repository)
     {
