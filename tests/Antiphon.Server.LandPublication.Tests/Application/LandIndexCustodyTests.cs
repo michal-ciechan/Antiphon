@@ -130,8 +130,7 @@ public sealed class LandIndexCustodyTests
     // Drop the query handle before stopping the gate. Holding it would defeat kill-on-close.
     private static void RequireMembership(JsonNode journal, params Process[] processes)
     {
-        var id = journal["WindowsIndexJob"].ShouldNotBeNull().GetValue<Guid>();
-        using var job = OpenJobObjectW(4 /* JOB_OBJECT_QUERY */, false, $@"Global\Antiphon.Index.{id:N}");
+        using var job = OpenJobObjectW(4 /* JOB_OBJECT_QUERY */, false, JobName(journal));
         job.IsInvalid.ShouldBeFalse();
         foreach (var process in processes)
         {
@@ -139,6 +138,9 @@ public sealed class LandIndexCustodyTests
             member.ShouldBeTrue($"outside index job: {process.Id}/{process.StartTime.ToUniversalTime().Ticks} {process.MainModule?.FileName}");
         }
     }
+
+    private static string JobName(JsonNode journal) =>
+        $@"Global\Antiphon.Index.{journal["WindowsIndexJob"].ShouldNotBeNull().GetValue<Guid>():N}";
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern SafeFileHandle OpenJobObjectW(uint access, bool inherit, string name);
@@ -149,6 +151,7 @@ public sealed class LandIndexCustodyTests
     [Test]
     [Arguments("legacy")]
     [Arguments("held")]
+    [Arguments("lookup-error")]
     public async Task Unproven_windows_tree_keeps_the_journal_and_refuses_admission(string reason)
     {
         NativeWindowsGate.Require("Windows index job and child lock must both be resolved.");
@@ -158,13 +161,16 @@ public sealed class LandIndexCustodyTests
             new(taskId, "land-index-regen"), CancellationToken.None))
             await journal.StartedAsync(int.MaxValue, 1L, CancellationToken.None);
         var entry = Directory.GetFiles(Children(repo.Path)).Single();
+        var record = JsonNode.Parse(File.ReadAllText(entry))!.AsObject();
         if (reason == "legacy")
         {
-            var record = JsonNode.Parse(File.ReadAllText(entry))!.AsObject();
-            record.Remove("WindowsIndexJob");
+            record.Remove("WindowsIndexJob").ShouldBeTrue();
             File.WriteAllText(entry, record.ToJsonString());
         }
         var bytes = File.ReadAllBytes(entry);
+        // An event with this name makes OpenJobObject fail with ERROR_INVALID_HANDLE.
+        using var collision = reason == "lookup-error"
+            ? new EventWaitHandle(false, EventResetMode.ManualReset, JobName(record)) : null;
         using var holder = reason == "held" ? File.Open(Directory.GetFiles(
             Path.Combine(repo.Path, ".git", "antiphon", "child-locks")).Single(), FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null;
         var leases = new RepositoryMutationLease(new LandingGitFixture.FixtureGit(repo.Path, taskId));
