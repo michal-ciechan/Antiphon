@@ -1333,7 +1333,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007🤖)";
 
         // Use the installed reporter as the oracle, including for two cases with identical XML names.
-        private static readonly Func<string, Guid> WriterId = Assembly.Load("Microsoft.Testing.Extensions.TrxReport")
+        private static readonly Func<string, Guid> WriterId = System.Reflection.Assembly.Load("Microsoft.Testing.Extensions.TrxReport")
             .GetType("Microsoft.Testing.Extensions.TrxReport.Abstractions.TrxReportEngine", throwOnError: true)!
             .GetMethod("GuidFromString", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
             .CreateDelegate<Func<string, Guid>>();
