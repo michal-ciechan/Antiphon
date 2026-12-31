@@ -810,8 +810,15 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   `ReleaseRequested` set, even on the first failure. This costs one slot and its
   current bytes per pending release. A launch, publication or lease replay cannot
   use that slot. The next release attempt or maintenance pass retries the ordinary
-  custody and clean checks. A lock refusal or a second consecutive refresh failure
-  of the same kind holds new leases pool-wide until a successful refresh.
+  custody and clean checks. Two consecutive failures raise the origin warning even
+  if the cause changes. Only a proven old regular lock that the runner could not
+  remove raises it immediately. Ref races and fresh locks count as one failure.
+  A new lease retries a degraded refresh once under the same 15-second budget,
+  independently of the maintenance cadence. A successful fetch must prove the
+  requested branch tip. During an outage the runner can instead prove the exact
+  server-supplied commit locally without a lazy fetch. The usual disk, ownership,
+  history, clean tree and final branch and SHA checks still apply. Local proof
+  never authorizes a release or quarantine removal.
   The ledger carries the cause across restarts. See [pool observations](ops-http.md#runner-workspace-slots-card-0824-s1).
 - A Linux runner first sends SIGTERM to a cancelled Git fetch and gives Git two
   seconds to remove its locks before the hard stop. During a failed atomic refresh
