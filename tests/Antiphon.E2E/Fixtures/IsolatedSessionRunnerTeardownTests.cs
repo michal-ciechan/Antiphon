@@ -120,8 +120,10 @@ public class IsolatedSessionRunnerTeardownTests
                 // Keep one real shell alive as the observable witness.
                 var session = Guid.NewGuid();
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var windows = OperatingSystem.IsWindows();
+                var executable = windows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
                 using var response = await http.PostAsJsonAsync(winner.BaseUrl + "/sessions",
-                    new RunnerLaunchRequest(session, TestShell.ShellPath, TestShell.InteractiveArgs,
+                    new RunnerLaunchRequest(session, executable, windows ? ["/d", "/q", "/k"] : ["-i"],
                         new Dictionary<string, string>(), root, 80, 24));
                 response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
                 var manifest = PtyHostManifest.TryLoad(PtyHostManifest.PathFor(

@@ -1,10 +1,8 @@
 using System.Diagnostics;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;
 
@@ -79,7 +77,7 @@ internal static class AdoptedHostStop
             }
 
             if (!OperatingSystem.IsLinux()) return false;
-            using var signal = BindSignal(host.Id);
+            using var signal = LinuxProcessSignal.Bind(host.Id);
             if (!MatchesImageAndGeneration()
                 || !PtyHostLauncher.NamesSession(PtyHostLauncher.LinuxArguments(host.Id), manifest.SessionId))
                 return false;
@@ -93,14 +91,14 @@ internal static class AdoptedHostStop
         catch (Exception ex) when (Unavailable(ex)) { return false; }
     }
 
-    private static bool StopLinuxHost(Process host, AnonymousPipeServerStream? signal, PtyHostManifest manifest,
+    private static bool StopLinuxHost(Process host, LinuxProcessSignal? signal, PtyHostManifest manifest,
         Guid instance, LegacyProof? legacy, ProcessStopIntentStore? intents)
     {
         // Pin the direct child while its verified parent still owns it. The old host
         // cannot help, and even a current host's watchdog can beat terminal teardown.
         // A disk PID on its own is never authority to signal a process.
         var pid = manifest.ChildPid.GetValueOrDefault();
-        using var childSignal = pid > 0 ? BindSignal(pid) : null;
+        using var childSignal = LinuxProcessSignal.Bind(pid);
         using var child = childSignal is null ? null : VerifiedChild();
         if (host.HasExited) return false;
 
@@ -133,7 +131,7 @@ internal static class AdoptedHostStop
             catch (Exception ex) when (Unavailable(ex)) { return null; }
         }
 
-        bool Send(AnonymousPipeServerStream bound, ProcessStopTarget target, int pid, DateTime? started)
+        bool Send(LinuxProcessSignal bound, ProcessStopTarget target, int pid, DateTime? started)
         {
             if (intents is null) return false;
             var stop = intents.Attempt(new()
@@ -141,36 +139,11 @@ internal static class AdoptedHostStop
                 RequestId = Guid.NewGuid(), SessionId = manifest.SessionId, HostInstanceId = instance,
                 AcceptedStartedAt = manifest.AcceptedStartedAt ?? DateTime.MinValue, RequestedAtUtc = DateTime.UtcNow,
                 Target = target, TargetPid = pid, TargetStartedAtUtc = started,
-                AttemptedSignal = SigKill, Path = ProcessStopPath.OwnerShutdown,
-            }, () => SendSignal(bound));
+                AttemptedSignal = LinuxProcessSignal.SigKill, Path = ProcessStopPath.OwnerShutdown,
+            }, bound.Send);
             return stop.Outcome == ProcessStopOutcome.Issued;
         }
     }
-
-    // Linux 4.15 predates pidfd. F_SETOWN takes a kernel reference to the process
-    // on a private pipe. Bind before checking the generation, enable notification
-    // only for a verified stop. The reference cannot follow a recycled PID.
-    internal static AnonymousPipeServerStream? BindSignal(int pid)
-    {
-        var signal = new AnonymousPipeServerStream(PipeDirection.Out);
-        if (Fcntl(signal.ClientSafePipeHandle, SetOwner, pid) == 0) return signal;
-        signal.Dispose();
-        return null;
-    }
-
-    internal static bool SendSignal(AnonymousPipeServerStream bound)
-    {
-        var reader = bound.ClientSafePipeHandle;
-        if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
-            return false;
-        bound.WriteByte(1);
-        return true;
-    }
-
-    private const int SetOwner = 8, SetSignal = 10, SetFlags = 4, AsyncNotification = 0x2000, SigKill = 9;
-
-    [DllImport("libc", EntryPoint = "fcntl")]
-    private static extern int Fcntl(SafePipeHandle fd, int command, int value);
 
     private static bool Unavailable(Exception ex) =>
         ex is ArgumentException or InvalidOperationException or IOException or TimeoutException

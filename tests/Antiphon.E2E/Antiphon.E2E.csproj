@@ -24,7 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\server\Antiphon.Server.csproj" />
     <!-- The E2E fixture starts this real HTTP runner from its own output directory. -->
-    <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" Aliases="runner" />
+    <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
     <!-- Drives a REAL Claude in a ConPTY for the delegation end-to-end test. -->
     <ProjectReference Include="..\..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <!-- W2-nightly S06: ReleaseGateReportDeliveryTests runs the nightly report (NightlyReport) in-process. -->
@@ -45,7 +45,6 @@
     <Compile Include="..\Shared\TestHelperOutput.cs" Link="TestSupport\TestHelperOutput.cs" />
     <Compile Include="..\Shared\TestAppHostPath.cs" Link="TestSupport\TestAppHostPath.cs" />
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
-    <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
