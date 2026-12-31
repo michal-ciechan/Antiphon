@@ -177,9 +177,42 @@ public class IsolatedSessionRunnerTeardownTests
             child.ShouldNotBeNull();
             child.HasExited.ShouldBeFalse();
             File.Exists(Path.Combine(runner.RunDirectory, "runner.json")).ShouldBe(published);
-            await WriteMarkerAsync(runner.RunDirectory, "owner.json", int.MaxValue, DateTime.UtcNow);
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(
-                Path.GetDirectoryName(runner.RunDirectory)!, SystemRunProcess.Open);
+            var manifest = published && OperatingSystem.IsLinux()
+                ? await LaunchHangupIgnoringChildAsync(runner) : null;
+            using var host = manifest is null ? null : Process.GetProcessById(manifest.HostPid);
+            using var terminal = manifest is null ? null : Process.GetProcessById(manifest.ChildPid.ShouldNotBeNull());
+            // Keep independent, generation-bound cleanup for the red path.
+            using var stopHost = host is null ? null : LinuxProcessSignal.Bind(host.Id);
+            using var stopChild = terminal is null ? null : LinuxProcessSignal.Bind(terminal.Id);
+            try
+            {
+                if (terminal is not null)
+                {
+                    // exec has completed, so the ignored SIGHUP disposition is in effect.
+                    SpinWait.SpinUntil(() =>
+                    {
+                        terminal.Refresh();
+                        return terminal.ProcessName == "sleep";
+                    }, TimeSpan.FromSeconds(2)).ShouldBeTrue();
+                    host!.HasExited.ShouldBeFalse();
+                    terminal.HasExited.ShouldBeFalse();
+                }
+                await WriteMarkerAsync(runner.RunDirectory, "owner.json", int.MaxValue, DateTime.UtcNow);
+                await IsolatedSessionRunner.SweepCrashedRunsAsync(
+                    Path.GetDirectoryName(runner.RunDirectory)!, SystemRunProcess.Open, delete: path =>
+                    {
+                        host?.HasExited.ShouldBeTrue("the detached host must exit before deletion");
+                        terminal?.HasExited.ShouldBeTrue("the hangup-ignoring child must exit before deletion");
+                        ReadOnlyDirectory.Delete(path);
+                    });
+            }
+            finally
+            {
+                if (terminal is { HasExited: false }) stopChild!.Send();
+                if (host is { HasExited: false }) stopHost!.Send();
+                terminal?.WaitForExit(2000).ShouldBeTrue();
+                host?.WaitForExit(2000).ShouldBeTrue();
+            }
             child.HasExited.ShouldBeTrue();
             Directory.Exists(runner.RunDirectory).ShouldBeFalse();
         }
@@ -187,6 +220,19 @@ public class IsolatedSessionRunnerTeardownTests
         {
             ReadOnlyDirectory.Delete(root);
         }
+    }
+
+    private static async Task<PtyHostManifest> LaunchHangupIgnoringChildAsync(IsolatedSessionRunner runner)
+    {
+        using var span = TestTrace.ChunkSpan("E2E crash recovery terminal launch");
+        var id = Guid.NewGuid();
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var response = await http.PostAsJsonAsync(runner.BaseUrl + "/sessions",
+            new RunnerLaunchRequest(id, "/bin/sh", ["-c", "trap '' HUP; stty raw -echo && exec sleep 120"],
+                new Dictionary<string, string>(), runner.RunDirectory, 80, 24));
+        response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
+        return PtyHostManifest.TryLoad(PtyHostManifest.PathFor(
+            Path.Combine(runner.RunDirectory, "pty-hosts", "manifests"), id)).ShouldNotBeNull();
     }
 
     private static async Task RunHostAsync(string workspace, string host)
@@ -359,9 +405,19 @@ public class IsolatedSessionRunnerTeardownTests
             // Include the old default location so the old tolerant sweep sees the same stale PID.
             WriteManifest(Path.Combine(run, "logs"), 302, now);
             Directory.SetLastWriteTimeUtc(run, now.AddDays(-1));
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open);
+            // A reused host PID proves the original host is gone, but cannot
+            // authorize killing a surviving child or discarding its record.
+            var unresolved = Path.Combine(root, "run-unresolved");
+            await WriteMarkerAsync(unresolved, "owner.json", 100, now);
+            processes[303] = new ProcessIdentity("sleep", now);
+            var path = WriteManifest(unresolved, 302, now, childPid: 303);
+            var log = new StringWriter();
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open, log: log);
             processes.KilledPids.ShouldBeEmpty();
             Directory.Exists(run).ShouldBeFalse();
+            File.Exists(path).ShouldBeTrue();
+            log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+                .Single().ShouldContain(unresolved);
         }
         finally
         {
@@ -416,21 +472,24 @@ public class IsolatedSessionRunnerTeardownTests
             JsonSerializer.Serialize(new { Pid = pid, ProcessStartTimeUtc = startedAt }));
     }
 
-    private static void WriteManifest(string runDirectory, int hostPid, DateTime startedAt)
+    private static string WriteManifest(string runDirectory, int hostPid, DateTime startedAt, int? childPid = null)
     {
         var directories = RunnerChildDirectories.Create(runDirectory, "logs", "pty-hosts");
         var settings = new SessionRunnerSettings { PtyHostDir = directories.PtyHostDir };
         var session = Guid.NewGuid();
+        var path = PtyHostManifest.PathFor(settings.PtyHostManifestDir, session);
         new PtyHostManifest
         {
             SessionId = session,
             PipeName = "test-pipe",
             HostPid = hostPid,
             HostStartTimeUtc = startedAt,
+            ChildPid = childPid,
             Cols = 80,
             Rows = 24,
             CreatedAtUtc = startedAt
-        }.SaveAtomic(PtyHostManifest.PathFor(settings.PtyHostManifestDir, session));
+        }.SaveAtomic(path);
+        return path;
     }
 
     private sealed class FakeRunner(IReadOnlyList<RunnerSessionDto> sessions, List<string> order) : IIsolatedSessionRunnerClient
