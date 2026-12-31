@@ -30008,9 +30008,9 @@
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
+        "LandIndexCustodyTests",
         "LandVerificationWindowTests",
-        "LandingGitBatchingTests",
-        "LandingSourceOptionalLockTests"
+        "LandingGitBatchingTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -30975,9 +30975,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 76,
+      "classes": 77,
       "reason": "cap",
-      "owed": 51,
+      "owed": 52,
       "first": [
         "ReviewLoopTests",
         "TestTimingChokePointTests",
@@ -31014,6 +31014,7 @@
         "GrokSizeCaptureTests",
         "GrokStartupSizeTests",
         "LandConflictResolverSpawnTests",
+        "LandIndexCustodyTests",
         "LandingFixtureGitInProcessTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
@@ -75811,6 +75812,7 @@
         "DirectoryLinkFixtureWindowsTests",
         "HerdrLabelFollowSchedulingTests",
         "LandAuditToolResolverTests",
+        "LandIndexCustodyTests",
         "LandVerifyFolderReleaseTests",
         "NativeWindowsFixtureGateTests",
         "NightlyTestsRunTests",
