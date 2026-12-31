@@ -18,9 +18,9 @@ namespace Antiphon.Tests.Application;
 // 42.739s alone at loadavg 14.8 22.9 24.4 (n=1) and 26.546s beside the group-56 filter (n=1;
 // git-lane neighbors finished within 9.5s). Windows rc 6591e378 was still in this method at
 // 81.042s. The same chunk's C971 methods ran 1.9x-3.9x those Linux durations (median 3.3x),
-// which scales the 26.546s completion to about 87s. 170s is 2x the censored Windows lower
-// bound. Provisional until a Windows completion is collected.
-[Timeout(170_000)]
+// which scales the 26.546s completion to about 87s. The busy cut then waits up to 60s for
+// the lease-busy signal and 60s to settle, so the pack is 300s.
+[Timeout(300_000)]
 public sealed class C0824RefOnlyReceiptTests
 {
     [Test]

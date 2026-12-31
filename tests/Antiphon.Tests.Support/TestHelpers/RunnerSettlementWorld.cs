@@ -354,15 +354,20 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         // before holding the lease so the behavioral witness reaches the recovery guard.
         if (fetchSourceObjects)
             await Git.RunAsync(Git.Desktop, "fetch", "--no-tags", "origin", Git.FullRef);
+        // LeaseBusy.Observe is the signal. The observation (ls-remote, cat-file, refused
+        // acquire) exceeds 10s under load, so both this wait and the settle use 60s.
+        var watchdog = TimeSpan.FromSeconds(60);
         var busy = LeaseBusy.Next();
         await using (var lease = await Git.Leases.TryAcquireAsync(Git.Desktop, default))
         {
             lease.ShouldNotBeNull("debt producer holds the real repository lease");
             var settle = SettleAsync(report);
-            (await System.Threading.Tasks.Task.WhenAny(busy, settle).WaitAsync(TimeSpan.FromSeconds(10)))
-                .ShouldBe(busy, "reached:debt:producer:lease-busy");
+            var signaled = busy.WaitAsync(watchdog);
+            (await System.Threading.Tasks.Task.WhenAny(signaled, settle))
+                .ShouldBe(signaled, "reached:debt:producer:lease-busy");
+            await signaled;
             SyncClock.Advance(TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds));
-            await settle.WaitAsync(TimeSpan.FromSeconds(10));
+            await settle.WaitAsync(watchdog);
         }
         Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Task.CompletionProgressEvidenceJson);
         await using var db = CreateContext();
