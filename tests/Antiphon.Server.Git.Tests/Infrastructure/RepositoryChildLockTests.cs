@@ -20,10 +20,8 @@ public sealed class RepositoryChildLockTests
         var entry = Path.Combine(repo.Path, "children", "one.json");
         using var owner = RepositoryChildLock.Create(entry);
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
-        using var child = Process.Start(new ProcessStartInfo("cat")
-        {
-            RedirectStandardInput = true, RedirectStandardOutput = true
-        })!;
+        await using var neighbour = new Neighbour();
+        using var child = Process.Start(Cat())!;
         try
         {
             owner.Dispose();
@@ -38,6 +36,7 @@ public sealed class RepositoryChildLockTests
             await child.WaitForExitAsync();
         }
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
+        neighbour.AssertRunning();
         RepositoryChildLock.Delete(entry);
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Missing);
     }
@@ -63,11 +62,36 @@ public sealed class RepositoryChildLockTests
             }, ct);
         entry.ShouldNotBeNull();
         File.Exists(entry).ShouldBeTrue();
+        await using var neighbour = OperatingSystem.IsLinux() ? new Neighbour() : null;
         Should.Throw<InvalidOperationException>(journal.NotStarted).Message.ShouldBe("delete denied");
         File.Exists(entry).ShouldBeTrue();
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
         await using var lease = await new RepositoryMutationLease(new LandingGit()).TryAcquireAsync(repo.Path, ct);
         File.Exists(entry).ShouldBe(!OperatingSystem.IsLinux());
         (lease is not null).ShouldBe(OperatingSystem.IsLinux());
+        neighbour?.AssertRunning();
+    }
+
+    private static ProcessStartInfo Cat() => new("cat")
+    {
+        RedirectStandardInput = true, RedirectStandardOutput = true
+    };
+
+    // A second, unrelated launch while the journal is open. Keep it blocked on stdin
+    // until after recovery, so the failure does not depend on test scheduling.
+    private sealed class Neighbour : IAsyncDisposable
+    {
+        private readonly Process _child = Process.Start(Cat())!;
+
+        public void AssertRunning() => _child.HasExited.ShouldBeFalse();
+
+        public async ValueTask DisposeAsync()
+        {
+            using (_child)
+            {
+                _child.StandardInput.Close();
+                await _child.WaitForExitAsync();
+            }
+        }
     }
 }
