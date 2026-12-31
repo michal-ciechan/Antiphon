@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Scripts;
 // The qualification timing driver's Integration cases: the capture shell and the capture identity start real shells, and the
 // release cut runs on a real candidate checkout. They were Integration methods of the Unit class QualificationTimingTests,
 // whose [Category=Unit] lane picked them as well; the lane categories are per class (TestLaneCategoryAnalyzer, 2026-12-26).
-// The helpers stay in QualificationTimingTests. Same NotInParallel key: the budget and read-log seams are process-wide.
+// The helpers stay in QualificationTimingTests. Same NotInParallel key: the budget seams are process-wide.
 [Category("Integration")]
 [NotInParallel(nameof(QualificationTimingTests))]
 public sealed class QualificationTimingCaptureTests

@@ -11,8 +11,8 @@ namespace Antiphon.Tests.Scripts;
 
 // The chunk timing sidecar, its terminal reads and the timing report (Antiphon.Nightly.QualificationTiming), called
 // in-process: no PowerShell. These were the timing cases of the qualification timing driver; its run, environment,
-// capture and release-cut cases are in QualificationTimingTests.Runs.cs (W2-nightly S16). The class runs alone: the
-// budget and read-log seams are process-wide.
+// capture and release-cut cases are in QualificationTimingTests.Runs.cs (W2-nightly S16). The class does not run
+// beside itself: the budget seams are process-wide. The read log belongs to the calling execution.
 [Category("Unit")]
 [NotInParallel(nameof(QualificationTimingTests))]
 public sealed partial class QualificationTimingTests

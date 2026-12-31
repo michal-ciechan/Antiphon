@@ -18,7 +18,7 @@
 // Test seams:
 //   - BudgetWatch and BudgetDeadlineMilliseconds replace the terminal budget (a stopped Stopwatch holds the
 //     clock still);
-//   - ReadLog records every open, stream, listing and byte read;
+//   - ReadLog records every open, stream, listing and byte read on the calling execution;
 //   - Forget drops one chunk's process memory.
 using System;
 using System.Collections.Generic;
@@ -28,6 +28,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Antiphon.TestPhase;
 using Microsoft.Win32.SafeHandles;
 
@@ -333,8 +334,13 @@ namespace Antiphon.Nightly
         public static Stopwatch BudgetWatch;
         /// <summary>Test seam: the terminal budget in milliseconds.</summary>
         public static int BudgetDeadlineMilliseconds = DefaultBudget;
-        /// <summary>Test seam: while set, every read is recorded here.</summary>
-        public static QualificationReadLog ReadLog;
+        /// <summary>Test seam: while set, every read on this execution is recorded here.</summary>
+        private static readonly AsyncLocal<QualificationReadLog> ReadLogLocal = new AsyncLocal<QualificationReadLog>();
+        public static QualificationReadLog ReadLog
+        {
+            get => ReadLogLocal.Value;
+            set => ReadLogLocal.Value = value;
+        }
 
         public static QualificationReadLog StartReadLog() => ReadLog = new QualificationReadLog();
 
