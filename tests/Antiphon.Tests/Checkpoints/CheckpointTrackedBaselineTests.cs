@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Checkpoints;
 // (a real referenced-project OutputPath escape) keep real builds as the MSBuild contracts, in
 // CheckpointTrackedBaselineBuildContractTests (the checkpoint contracts suite, group-110 round 16).
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No limiter: the builds are scripted; the children are the tool's own short git reads in the case's temp root.
 public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFixture
 {
     [Test]

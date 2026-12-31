@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Checkpoints;
 // process. The usage verifiers (verify-checkpoint-temp-usage.ps1, verify-checkpoint-orphan-usage.ps1 and their
 // lib/checkpoint-usage.ps1) were deleted with run-checkpoint.ps1's body; the roster the test assembly writes for them stays.
 [Category("Integration")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No limiter: the class starts no child.
 public sealed class CheckpointTempUsageTests : CheckpointTestBase
 {
     [Test]
