@@ -20,6 +20,13 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed partial class DataRetentionService
 {
+    /// <summary>
+    /// CARD-2896 S4 review D-2. Due when the wait written at marking has run out and the current grace, counted from the mark, has
+    /// too: a longer grace set later reaches the marks that exist; a shorter one never brings a mark forward.
+    /// </summary>
+    private bool TaskRetentionMarkDue(TaskRetentionMark mark, DateTime now) =>
+        mark.DeleteAfter <= now && mark.MarkedAt.AddDays(Math.Max(0, _settings.TaskRetentionGraceDays)) <= now;
+
     private bool TaskDeletePassEnabled =>
         _settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode == TaskRetentionMode.Delete;
 
@@ -47,7 +54,7 @@ public sealed partial class DataRetentionService
         }
 
         var marks = (await _store.ReadTaskRetentionMarksAsync(ct))
-            .Where(m => m.DeleteAfter <= now && m.InventoryVersion == version && m.DeleteRefusal is null)
+            .Where(m => TaskRetentionMarkDue(m, now) && m.InventoryVersion == version && m.DeleteRefusal is null)
             .OrderBy(m => m.DeleteAfter).ThenBy(m => m.RootTaskId)
             .ToDictionary(m => m.RootTaskId);
         var batches = new List<List<Guid>>();

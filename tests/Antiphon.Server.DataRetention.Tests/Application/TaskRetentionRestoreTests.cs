@@ -18,7 +18,8 @@ namespace Antiphon.Tests.Application;
 /// CARD-2896 S4. Restore: a deleted tree comes back from its archive with every row as it was (to_jsonb equal per table, cascaded
 /// and set-null rows included), parents first and with its original ids; a set-null value goes back only where the column is still
 /// null; a dry run changes nothing; an archive is not used twice without a word; existing ids, a newer migration, a damaged archive
-/// and a row naming a gone row are refused; a column added since gets its default and one dropped since is listed; a restored tree
+/// are refused; rows naming a row that went away since are left out or cleared as the database would, the tree's tasks excepted; a
+/// column added since gets its default and one dropped since is listed; a restored tree
 /// waits a whole window before the mark pass marks it again. The archives' own retention deletes in mode Delete only.
 /// </summary>
 [Category("Integration")]
@@ -152,7 +153,7 @@ public sealed class TaskRetentionRestoreTests
     }
 
     [Test]
-    public async Task C2896_A_row_naming_a_row_that_is_gone_refuses_the_restore()
+    public async Task C2896_Rows_naming_a_row_that_is_gone_are_left_out_or_cleared_as_the_database_would()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -162,11 +163,97 @@ public sealed class TaskRetentionRestoreTests
         await db.AgentTasks.Where(t => t.Id == tree.Other).ExecuteDeleteAsync();
         await db.AgentSessions.ExecuteDeleteAsync();
 
+        var dryRun = await Restore(db, tree, dryRun: true);
         var result = await Restore(db, tree);
 
-        result.Status.ShouldBe(TaskRetentionRestoreStatus.MissingReference);
-        result.Detail.ShouldNotBeNull().ShouldContain("names a row that is gone (FK_");
-        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+        result.Status.ShouldBe(TaskRetentionRestoreStatus.Restored, result.Detail);
+        dryRun.Adjustments.ShouldBe(result.Adjustments, "the dry run lists the same");
+        result.Adjustments.ShouldNotBeEmpty();
+        result.Adjustments.ShouldAllBe(a => a.Rows > 0 && (a.Action == "left-out" || a.Action == "cleared") && a.Constraint.StartsWith("FK_"));
+        foreach (var step in result.Steps.Where(s => s.Kind == "insert"))
+            step.Kept.ShouldBe(result.Adjustments.Where(a => a.Table == step.Table && a.Action == "left-out").Sum(a => a.Rows), step.Table);
+        (await db.AgentTasks.CountAsync()).ShouldBe(2, "the tree's tasks are back");
+        (await db.TaskRetentionArchives.SingleAsync()).Rows.ShouldBeGreaterThan(result.Steps.Sum(s => s.Kind == "insert" ? s.Restored : 0),
+            "the archive still holds the rows left out");
+    }
+
+    [Test]
+    public async Task C2896_A_whole_sweep_between_delete_and_restore_leaves_the_tree_restorable()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var caller = Session(db);
+        var delegateSession = Session(db, SessionStatus.Stopped);
+        var root = Task(db, null, caller);
+        root.AgentSessionId = delegateSession;
+        Event(db, root);
+        db.AgentTaskDecisionQuestions.Add(new AgentTaskDecisionQuestion
+        {
+            Id = Guid.NewGuid(), AgentTaskId = root.Id, Attempt = 1, AgentSessionId = delegateSession, RequestId = Guid.NewGuid(),
+            CanonicalPayloadJson = "{}", PayloadHash = "h", Disposition = InternalDecisionDisposition.Continue, Reason = "r",
+            CreatedAt = root.CreatedAt,
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await Service(db, Settings(TaskRetentionMode.Mark), new FakeTimeProvider(Now)).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
+        (await Service(db, Settings(TaskRetentionMode.Delete), new FakeTimeProvider(Now)).RunTaskDeletePassAsync(default)).DeletedTrees.ShouldBe(1);
+
+        // Six hours later the whole sweep runs: no task names the delegate's ended session any more, so the session pass removes it.
+        await Service(db, Settings(TaskRetentionMode.Delete), new FakeTimeProvider(Now.AddHours(6))).RunOnceAsync(default);
+        (await db.AgentSessions.AnyAsync(s => s.Id == delegateSession)).ShouldBeFalse();
+
+        var dryRun = await Service(db, Settings(TaskRetentionMode.Delete), new FakeTimeProvider(Now.AddHours(7)))
+            .RestoreTaskTreeAsync(root.Id, null, true, false, "mc", default);
+        dryRun.Status.ShouldBe(TaskRetentionRestoreStatus.WouldRestore, dryRun.Detail);
+        dryRun.Adjustments.ShouldContain(a => a.Table == "AgentTaskDecisionQuestions" && a.Action == "left-out" && a.Rows == 1
+            && a.Constraint == "FK_AgentTaskDecisionQuestions_AgentSessions_AgentSessionId");
+        var result = await Service(db, Settings(TaskRetentionMode.Delete), new FakeTimeProvider(Now.AddHours(7)))
+            .RestoreTaskTreeAsync(root.Id, null, false, false, "mc", default);
+        result.Status.ShouldBe(TaskRetentionRestoreStatus.Restored, result.Detail);
+        result.Adjustments.ShouldBe(dryRun.Adjustments);
+        (await db.AgentTasks.AnyAsync(t => t.Id == root.Id)).ShouldBeTrue();
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == root.Id)).ShouldBe(1);
+        (await db.AgentTaskDecisionQuestions.AnyAsync()).ShouldBeFalse("its session is gone; the archive keeps the question");
+    }
+
+    [Test]
+    public async Task C2896_A_longer_grace_reaches_marks_that_exist()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = await SeedAsync(db);
+        (await Service(db, Settings(TaskRetentionMode.Mark), new FakeTimeProvider(Now)).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
+        var longer = Settings(TaskRetentionMode.Delete);
+        longer.TaskRetentionGraceDays = 30;
+
+        var markSettings = Settings(TaskRetentionMode.Mark);
+        markSettings.TaskRetentionGraceDays = 30;
+        var marks = await Service(db, markSettings, new FakeTimeProvider(Now.AddDays(1))).RunTaskMarkPassAsync(default);
+        var early = await Service(db, longer, new FakeTimeProvider(Now.AddDays(29))).RunTaskDeletePassAsync(default);
+        var due = await Service(db, longer, new FakeTimeProvider(Now.AddDays(30))).RunTaskDeletePassAsync(default);
+
+        marks.DueMarks.ShouldBe(0, "30 days from the mark have not passed");
+        (early.DueMarks, early.DeletedTrees).ShouldBe((0, 0));
+        (due.DueMarks, due.DeletedTrees).ShouldBe((1, 1));
+        (await db.AgentTasks.AnyAsync(t => t.RootTaskId == tree.Root.Id)).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2896_An_archive_stays_while_its_restore_protects_the_tree()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var recent = Archive(db, Now.AddDays(-400), Now.AddDays(-40));
+        var old = Archive(db, Now.AddDays(-400), Now.AddDays(-100));
+        await db.SaveChangesAsync();
+        var settings = Settings(TaskRetentionMode.Delete);
+        settings.TaskRetentionArchiveDays = 30; // shorter than the 90-day window a restore protects the tree for
+
+        var report = await Service(db, settings, new FakeTimeProvider(Now)).RunTaskArchivePassAsync(null, default);
+
+        (report.Expired, report.Deleted).ShouldBe((1, 1));
+        report.Archives.Select(a => a.Id).ShouldBe([old]);
+        (await db.TaskRetentionArchives.Select(a => a.Id).ToListAsync()).ShouldBe([recent]);
     }
 
     [Test]
@@ -367,13 +454,14 @@ public sealed class TaskRetentionRestoreTests
             NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
 
-    private static Guid Session(AppDbContext db)
+    private static Guid Session(AppDbContext db, SessionStatus status = SessionStatus.Running)
     {
         var id = Guid.NewGuid();
         db.AgentSessions.Add(new AgentSession
         {
-            Id = id, DefinitionName = "caller", Cwd = ".", Status = SessionStatus.Running,
-            CreatedAt = Now.AddDays(-200), StartedAt = Now.AddDays(-200), LastSeenAt = Now,
+            Id = id, DefinitionName = "caller", Cwd = ".", Status = status,
+            CreatedAt = Now.AddDays(-200), StartedAt = Now.AddDays(-200),
+            LastSeenAt = status == SessionStatus.Running ? Now : Now.AddDays(-200),
         });
         return id;
     }

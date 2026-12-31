@@ -194,6 +194,8 @@ namespace Antiphon.Nightly
             host.Out.WriteLine(OperatorApi.Pretty(parsed));
             if (options.Verb == "restore")
             {
+                if (parsed?["adjustments"] is JsonArray adjustments && adjustments.Count > 0)
+                    host.Out.WriteLine("Rows naming a row that is gone: " + adjustments.Count + " adjustment(s) listed above (cleared links, rows left out); the archive keeps them.");
                 var status = parsed?["status"]?.GetValue<string>() ?? "";
                 if (status == "WouldRestore")
                 {

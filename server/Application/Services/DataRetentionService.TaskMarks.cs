@@ -124,7 +124,7 @@ public sealed partial class DataRetentionService
                 if (mark.Fingerprint == fingerprint && mark.InventoryVersion == version)
                 {
                     unchanged++;
-                    if (mark.DeleteAfter <= now)
+                    if (TaskRetentionMarkDue(mark, now))
                         due++;
                     continue;
                 }
