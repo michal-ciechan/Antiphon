@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Services;
@@ -7,6 +8,7 @@ using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.TestHelpers.IndexDriverFixture;
@@ -82,15 +84,9 @@ public sealed class LandIndexCustodyTests
                 await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
-            string Owners() => WindowsLockDiagnostics.QueryFiles(
-                Directory.GetFiles(Path.Combine(repo, ".git", "antiphon", "child-locks"), "*.lock"));
-            var before = "";
             if (interruptJoin)
             {
-                before = $"gate={root.Id}/{root.StartTime.ToUniversalTime().Ticks} " +
-                    $"driver={child.Id}/{child.StartTime.ToUniversalTime().Ticks} " +
-                    $"leaf={leaf.Id}/{leaf.StartTime.ToUniversalTime().Ticks} before={Owners()}";
-                Console.WriteLine(before);
+                RequireMembership(journal.ShouldNotBeNull(), root, child, leaf);
                 // Interrupt recovery after its first signal, while the driver is
                 // blocked on its child. The next server sees only a dead gate.
                 root.Kill(entireProcessTree: false);
@@ -103,8 +99,9 @@ public sealed class LandIndexCustodyTests
             var driverAliveAtReturn = Alive(child);
             var leafAliveAtReturn = Alive(leaf);
             if (interruptJoin && File.Exists(entries.Single()))
-                details += $" {before} driverAlive={driverAliveAtReturn} leafAlive={leafAliveAtReturn} " +
-                    $"lock={RepositoryChildLock.Read(entries.Single())} after={Owners()}";
+                details += $" driverAlive={driverAliveAtReturn} leafAlive={leafAliveAtReturn} " +
+                    $"lock={RepositoryChildLock.Read(entries.Single())} " + WindowsLockDiagnostics.QueryFiles(
+                        Directory.GetFiles(Path.Combine(repo, ".git", "antiphon", "child-locks"), "*.lock"));
             Alive(root).ShouldBeFalse(details);
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
@@ -128,6 +125,53 @@ public sealed class LandIndexCustodyTests
             Stop(child);
             Stop(leaf);
         }
+    }
+
+    // Drop the query handle before stopping the gate. Holding it would defeat kill-on-close.
+    private static void RequireMembership(JsonNode journal, params Process[] processes)
+    {
+        var id = journal["WindowsIndexJob"].ShouldNotBeNull().GetValue<Guid>();
+        using var job = OpenJobObjectW(4 /* JOB_OBJECT_QUERY */, false, $@"Global\Antiphon.Index.{id:N}");
+        job.IsInvalid.ShouldBeFalse();
+        foreach (var process in processes)
+        {
+            IsProcessInJob(process.SafeHandle, job, out var member).ShouldBeTrue();
+            member.ShouldBeTrue($"outside index job: {process.Id}/{process.StartTime.ToUniversalTime().Ticks} {process.MainModule?.FileName}");
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle OpenJobObjectW(uint access, bool inherit, string name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool member);
+
+    [Test]
+    [Arguments("legacy")]
+    [Arguments("held")]
+    public async Task Unproven_windows_tree_keeps_the_journal_and_refuses_admission(string reason)
+    {
+        NativeWindowsGate.Require("Windows index job and child lock must both be resolved.");
+        using var repo = new ScratchGitRepo();
+        var taskId = Guid.NewGuid();
+        using (var journal = await RepositoryChildJournal.BeginAsync(repo.Path,
+            new(taskId, "land-index-regen"), CancellationToken.None))
+            await journal.StartedAsync(int.MaxValue, 1L, CancellationToken.None);
+        var entry = Directory.GetFiles(Children(repo.Path)).Single();
+        if (reason == "legacy")
+        {
+            var record = JsonNode.Parse(File.ReadAllText(entry))!.AsObject();
+            record.Remove("WindowsIndexJob");
+            File.WriteAllText(entry, record.ToJsonString());
+        }
+        var bytes = File.ReadAllBytes(entry);
+        using var holder = reason == "held" ? File.Open(Directory.GetFiles(
+            Path.Combine(repo.Path, ".git", "antiphon", "child-locks")).Single(), FileMode.Open, FileAccess.ReadWrite, FileShare.None) : null;
+        var leases = new RepositoryMutationLease(new LandingGitFixture.FixtureGit(repo.Path, taskId));
+        await leases.RecoverAtStartupAsync([repo.Path], CancellationToken.None);
+        await using var refused = await leases.TryAcquireAsync(repo.Path, CancellationToken.None);
+        refused.ShouldBeNull();
+        File.ReadAllBytes(entry).ShouldBe(bytes);
     }
 
     [Test]
