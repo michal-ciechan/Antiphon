@@ -1,3 +1,5 @@
+extern alias runner;
+
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
@@ -10,6 +12,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
+using AdoptedHostStop = runner::Antiphon.SessionRunner.AdoptedHostStop;
 
 namespace Antiphon.E2E.Fixtures;
 
