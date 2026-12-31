@@ -813,14 +813,11 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   custody and clean checks. Two consecutive failures raise the origin warning even
   if the cause changes. Only a proven old regular lock that the runner could not
   remove raises it immediately. Ref races and fresh locks count as one failure.
-  A new lease retries a degraded refresh once under the same 15-second budget,
-  independently of the maintenance cadence. A successful fetch must prove the
-  requested branch tip. During an outage the runner can instead prove the exact
-  server-supplied commit locally without a lazy fetch. If the object is missing,
-  the task branch alone can still be fetched within the remaining refresh budget.
-  The usual disk, ownership,
-  history, clean tree and final branch and SHA checks still apply. Local proof
-  never authorizes a release or quarantine removal.
+  The origin warning leaves new leases open. Each new lease fetches its task branch
+  and verifies the exact requested tip before reserving a slot. A failed fetch or
+  a mismatched tip leaves every slot untouched, even if the commit is cached.
+  In a `blob:none` mirror the tracking ref can exist while checkout still needs
+  files from origin. A successful task fetch leaves the full refresh warning in place.
   The ledger carries the cause across restarts. See [pool observations](ops-http.md#runner-workspace-slots-card-0824-s1).
 - A Linux runner records the fetch's descendants before SIGTERM, gives Git two
   seconds to remove its locks, then stops surviving helpers even if the parent

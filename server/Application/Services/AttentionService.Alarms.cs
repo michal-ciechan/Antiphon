@@ -29,7 +29,7 @@ public sealed partial class AttentionService
                     ? $" · below disk floor by {shortfall.ToString("N0", CultureInfo.InvariantCulture)} B"
                     : "";
                 if (pool.OriginFailure is { Length: > 0 } origin) cause += " · " + origin;
-                var impact = pool.BlocksNewLeases ? "New slot leases blocked" : "Origin refresh failed · clean local leases can continue";
+                var impact = pool.BlocksNewLeases ? "New slot leases blocked" : "Origin refresh failed · leases require a successful task branch fetch";
                 items.Add(new AttentionItemDto(
                     AttentionKind.WorkspaceSlotPoolDegraded, AlertSeverity.Warning,
                     null, null, null, null,
