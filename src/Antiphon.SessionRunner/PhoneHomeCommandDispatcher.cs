@@ -1499,7 +1499,7 @@ public sealed class PhoneHomeCommandDispatcher
 
     private void RequireLeasedSlot(string path)
     {
-        if (Workspace().SlotPool!.SlotContaining(path) is not { State: WorkspaceSlotStates.Leased })
+        if (Workspace().SlotPool!.SlotContaining(path) is not { State: WorkspaceSlotStates.Leased, ReleaseRequested: false })
             throw new PhoneHomeAdmissionException(DirectWorkspaceSlotLaunchGate.NotLeased,
                 "A workspace slot must be leased before use.", 409);
     }

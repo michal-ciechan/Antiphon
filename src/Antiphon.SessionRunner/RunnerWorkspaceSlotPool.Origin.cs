@@ -1,0 +1,140 @@
+using System.Text.RegularExpressions;
+
+namespace Antiphon.SessionRunner;
+
+internal sealed record OriginRefreshFailure(string Kind, string Detail, bool Degraded = false);
+
+public sealed partial class RunnerWorkspaceSlotPool
+{
+    // Only a local Git diagnostic is authority. A remote's progress line, a bare ref name,
+    // a list of locks or a path we would have to normalize is never an unlink request.
+    [GeneratedRegex(@"^(?:fatal|error): (?:(?:cannot lock ref '[^'\r\n]+': )?Unable to create '(?<path>[^'\r\n]+\.lock)'|could not lock config file (?<path>[^\r\n]+\.lock)): File exists\.?\r?$",
+        RegexOptions.Multiline | RegexOptions.NonBacktracking)]
+    private static partial Regex ExistingLock();
+
+    private async Task<OriginRefreshFailure?> RefreshOriginAsync(CancellationToken ct)
+    {
+        // One deadline and one repository lease cover fetch, custody and the single retry.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(15));
+        OriginRefreshFailure? failure = null;
+        try
+        {
+            await RunUnderRepositoryLockAsync(async () =>
+            {
+                failure = await FetchOriginAsync(budget.Token);
+                ct.ThrowIfCancellationRequested();
+                var previous = _ledger.Read().LastOriginFailure;
+                if (failure is null && previous is null) return;
+                if (failure is not null)
+                {
+                    failure = failure with
+                    {
+                        Degraded = failure.Kind == "lock" || previous?.Kind == failure.Kind || previous?.Degraded == true,
+                    };
+                    _logger?.LogWarning("Workspace origin refresh failed, degraded={Degraded}: {Detail}",
+                        failure.Degraded, failure.Detail);
+                }
+                await MutateAsync(state => state.LastOriginFailure = failure);
+            }, budget.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new("timeout", "origin refresh failed (timeout) waiting for the repository lock");
+        }
+        return failure;
+    }
+
+    private async Task<OriginRefreshFailure?> FetchOriginAsync(CancellationToken ct)
+    {
+        try
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                var fetch = await SlotGitAsync(_service.PrimaryRepository, ct, "fetch", "--atomic", "--prune",
+                    "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*");
+                if (fetch.ExitCode == 0) return null;
+
+                var error = fetch.Stderr;
+                var matches = ExistingLock().Matches(error);
+                if (matches.Count == 1)
+                {
+                    var path = matches[0].Groups["path"].Value;
+                    var refusal = attempt == 0 ? RemoveStaleLock(path, ct) : "retry failed";
+                    if (refusal is null) continue;
+                    return Failure("lock", matches[0].Value + " Kept: " + refusal);
+                }
+                var kind = error.Contains(".lock", StringComparison.Ordinal) || error.Contains("cannot lock ref", StringComparison.Ordinal)
+                    ? "lock" : PushProbeOutcome.Classify(fetch.ExitCode, error) == PushProbeCategory.Unreachable
+                        ? "network" : "git";
+                return Failure(kind, error);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Failure("timeout", "git fetch timed out");
+        }
+        catch (PhoneHomeAdmissionException ex)
+        {
+            return Failure(ex.Message.EndsWith("timed out.", StringComparison.Ordinal) ? "timeout" : "git", ex.Message);
+        }
+
+        static OriginRefreshFailure Failure(string kind, string message)
+        {
+            // Neither credential-bearing remote URLs nor remote progress belong in the ledger/heartbeat.
+            var detail = Regex.Replace(message, @"://[^\s'""<>]+", "://[redacted]", RegexOptions.NonBacktracking);
+            return new(kind, Bound($"origin refresh failed ({kind}) " + detail.ReplaceLineEndings(" ")));
+        }
+    }
+
+    // Called only under _repository. Outside writers after admission are unsupported (CARD-2590).
+    private string? RemoveStaleLock(string path, CancellationToken ct)
+    {
+        var repository = _service.PrimaryRepository;
+        var git = repository + "/.git";
+        var age = Settings.StaleGitLockMinutes;
+        if (!OperatingSystem.IsLinux() || age <= 0 || _processes is not IWorkspaceHolderScan observer)
+            return "privileged recovery unavailable";
+        if (!path.StartsWith(git + "/", StringComparison.Ordinal) || path.Contains('\\') || path.Contains('\uFFFD'))
+            return "not a repository lock";
+        var name = path[(git.Length + 1)..];
+        if (name is not ("index.lock" or "packed-refs.lock" or "config.lock" or "HEAD.lock")
+            && !name.StartsWith("refs/remotes/origin/", StringComparison.Ordinal))
+            return "unexpected lock name";
+
+        try
+        {
+            if (Path.GetFullPath(path) != path || WorktreeMounts.Read(repository, ReadMounts).Refusal(git) is not null)
+                return "ambiguous path or mount";
+            var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId, requireSingleLink: true);
+            if (leaf.Kind != 0x8000 || _clock.GetUtcNow().UtcDateTime - leaf.ModifiedUtc <= TimeSpan.FromMinutes(age))
+                return "not an old regular file";
+            if (_activity is { TaskGitInFlight: true } or { WorktreeAddOrLandInFlight: true })
+                return "runner Git active";
+
+            // A transaction can close the lock descriptor before committing. Also check Git
+            // working in the primary checkout and in the runner's linked worktrees.
+            foreach (var root in new[] { path, repository, _service.WorktreeRoot })
+            {
+                var scan = observer.Scan(root, ct);
+                if (!scan.Complete || scan.Observation is not { ExitCode: 0, TimedOut: false })
+                    return "privileged holder scan incomplete";
+                foreach (var holder in scan.Holders)
+                {
+                    if (root == path) return "live holder";
+                    var executable = Path.GetFileName(holder.Argv0);
+                    if (string.IsNullOrEmpty(executable) || executable == "git" || executable.StartsWith("git-", StringComparison.Ordinal))
+                        return "Git active or process unknown";
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(path, leaf, ReadMountId);
+            _logger?.LogWarning("Removed stale Git lock {LockPath} before retrying origin refresh", path);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return "lock custody unavailable (" + ex.GetType().Name + ")";
+        }
+    }
+}

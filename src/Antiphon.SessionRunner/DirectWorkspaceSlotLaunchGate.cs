@@ -46,7 +46,7 @@ internal static class DirectWorkspaceSlotLaunchGate
 
         try
         {
-            if (slotOf() is not { State: WorkspaceSlotStates.Leased })
+            if (slotOf() is not { State: WorkspaceSlotStates.Leased, ReleaseRequested: false })
             {
                 var state = slotOf()?.State ?? "gone";
                 return Results.Problem(title: NotLeased, statusCode: 409, type: NotLeased,

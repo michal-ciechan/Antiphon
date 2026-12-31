@@ -80,14 +80,14 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static LinuxLeaf ReadLinuxLeaf(string path, Func<int, string, ulong?>? readMount = null,
-        bool requireReadableRegular = false)
+        bool requireReadableRegular = false, bool requireSingleLink = false)
     {
         using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var fd = parent.DangerousGetHandle().ToInt32();
         var name = Path.GetFileName(path);
         var mountReader = readMount ?? TempSweepNative.MountId;
         using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
-        var proof = ReadLinuxLeaf(fd, name, leaf, mountReader);
+        var proof = ReadLinuxLeaf(fd, name, leaf, mountReader, requireSingleLink);
         if (requireReadableRegular && proof.Kind == 0x8000)
         {
             using var readable = OpenLinuxEntry(fd, name);
@@ -97,11 +97,13 @@ internal static class RunnerWorkspaceNoFollowDelete
         return proof;
     }
 
-    private static LinuxLeaf ReadLinuxLeaf(int fd, string name, SafeFileHandle held, Func<int, string, ulong?> readMount)
+    private static LinuxLeaf ReadLinuxLeaf(int fd, string name, SafeFileHandle held, Func<int, string, ulong?> readMount,
+        bool requireSingleLink = false)
     {
         var parent = LinuxMetadata(fd);
         var mount = ParentMount(fd, name, readMount);
         var opened = LinuxMetadata(held.DangerousGetHandle().ToInt32());
+        if (requireSingleLink && opened.Links != 1) throw new Refusal("multiple_links", name);
         CheckMount(fd, name, opened, parent.Device, mount, readMount);
         if (readMount(held.DangerousGetHandle().ToInt32(), "") != mount || LinuxMetadata(fd, name) != opened)
             Changed(name);

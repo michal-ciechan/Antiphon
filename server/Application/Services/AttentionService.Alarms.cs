@@ -28,6 +28,7 @@ public sealed partial class AttentionService
                 var cause = pool.ShortfallBytes is long shortfall
                     ? $" · below disk floor by {shortfall.ToString("N0", CultureInfo.InvariantCulture)} B"
                     : "";
+                if (pool.OriginFailure is { Length: > 0 } origin) cause += " · " + origin;
                 items.Add(new AttentionItemDto(
                     AttentionKind.WorkspaceSlotPoolDegraded, AlertSeverity.Warning,
                     null, null, null, null,

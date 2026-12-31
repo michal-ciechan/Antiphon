@@ -26,10 +26,14 @@ public sealed class LinuxProcessSignal : IDisposable
         return null;
     }
 
-    public bool Send()
+    public bool Send() => Send(SigKill);
+
+    internal bool Terminate() => Send(15); // SIGTERM
+
+    private bool Send(int signal)
     {
         var reader = _pipe.ClientSafePipeHandle;
-        if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
+        if (Fcntl(reader, SetSignal, signal) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
             return false;
         _pipe.WriteByte(1);
         return true;

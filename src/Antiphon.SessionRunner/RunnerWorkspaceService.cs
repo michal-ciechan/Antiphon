@@ -624,7 +624,7 @@ public sealed partial class RunnerWorkspaceService
         var name = Path.GetFileName(path.TrimEnd('/', '\\'));
         // CARD-0824 S1: a slot leaf is admitted only for its current lessee's own branch (by ledger).
         var slot = RunnerWorkspaceSlotPool.IsSlotLeaf(name) ? SlotPool?.SlotByPath(path) : null;
-        var owner = slot is { State: WorkspaceSlotStates.Leased, TaskId: { } lessee }
+        var owner = slot is { State: WorkspaceSlotStates.Leased, ReleaseRequested: false, TaskId: { } lessee }
             && string.Equals(slot.Branch, request.Branch, StringComparison.Ordinal)
             ? lessee.ToString("N")[..8]
             : NamePattern.IsMatch(name) ? name[5..] : null;
@@ -1342,8 +1342,21 @@ public sealed partial class RunnerWorkspaceService
         }
         catch (OperationCanceledException)
         {
-            // Timeout or caller cancellation: either way this operation's own git child is killed
-            // and reaped, and its redirected readers observed, before the operation lets go of it.
+            // A fetch may be mid-transaction. Let Git's signal handler unlink its own locks.
+            // Bind before checking the child so a recycled pid cannot receive our signal.
+            if (OperatingSystem.IsLinux() && verb < args.Length && args[verb] == "fetch")
+            {
+                try
+                {
+                    using var signal = LinuxProcessSignal.Bind(process.Id);
+                    if (!process.HasExited && signal?.Terminate() == true)
+                        await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or Win32Exception)
+                {
+                    // Fall through to the bounded grace period's hard stop.
+                }
+            }
             try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
             try { await process.WaitForExitAsync(CancellationToken.None); } catch { /* reaped or gone */ }
             try { await Task.WhenAll(stdout, stderr); } catch { /* cancelled with the operation */ }
