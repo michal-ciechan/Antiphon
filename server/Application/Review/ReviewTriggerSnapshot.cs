@@ -213,6 +213,19 @@ public sealed partial class ReviewTriggerSnapshot(
                 && snapshot.Rules.Any(current => current.Origin.Scope == scope && current.Origin.Key == key))));
     }
 
+    /// <summary>
+    /// GitHub #397: the rules of the other layers behind <see cref="InheritedSettings"/>, in the order they apply. An enrolled repo's
+    /// policy file comes last: it applies after the repo's own rule.
+    /// </summary>
+    public IReadOnlyList<ReviewTriggerRule> InheritedLayers(Snapshot snapshot, ReviewTriggerScope scope, string key, ReviewTriggerOutcome inherited)
+    {
+        var repository = scope == ReviewTriggerScope.Repo ? Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key) : null;
+        return repository is not null && snapshot.ById(key)?.RepoFile is { Triggers: not null } file
+            && IsEnrolled(snapshot, key, new ReviewPollingRepo { Host = repository.Host, Repo = repository.FullName })
+                ? [.. inherited.Contributions, RepoFileRule(key, repository.FullName, file)]
+                : inherited.Contributions;
+    }
+
     private static ReviewTriggerOutcome ResolveSettings(IEnumerable<ReviewTriggerRule> rules) =>
         ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""), ReviewTriggerEvent.Other, rules);
 

@@ -122,7 +122,10 @@ file setting, is not read while the repo is unenrolled); not on a user's rule, w
 A team request that the rules refuse (`start: off`, a skipped PR) is also ignored without a reply. Someone who asked for the
 bot by name still gets the reason.
 
-**Taking one repo out of a team's automatic reviews.** Unenroll it and set `reviewRequests: off` on its repo rule.
+The rule editor has both under **Team review requests**: `off` and `manual` are **Ignore**, `on` and `any` are **Accept**.
+
+**Taking one repo out of a team's automatic reviews.** Unenroll it and set `reviewRequests: off` on its repo rule (**Review
+repos** links it as **Repo rule**, also under **Seen**).
 Unenrolling alone is not enough: `commandsOnUnenrolledRepos` lets requests through. Neither is the repo's `start: off`
 when the team's rule locks `start`: a lock means that a repo cannot bypass the team, in either direction. Explain says when
 that happens. A team that wants its repos to be able to opt out leaves `reviewRequests` unlocked.

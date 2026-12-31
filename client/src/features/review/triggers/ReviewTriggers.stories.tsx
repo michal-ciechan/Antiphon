@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createSeed } from '../fake/seed'
 import { forceReviewApiMode } from '../reviewApi'
-import type { TriggerExplanation } from '../../../api/reviewEngine'
+import type { TriggerExplanation, TriggerRule, TriggerRuleOrigin, TriggerRuleSettings } from '../../../api/reviewEngine'
+import { stubApi } from '../../../stories/support/stubApi'
 import { ReviewReposPage, TriggerExplanationDetails } from './ReviewReposPage'
 import { ReviewTeamPage, ReviewTriggerCoveragePage } from './ReviewTriggerPages'
 import { RunTriggerDetails } from './RunTriggerDetails'
@@ -117,5 +118,63 @@ function EditablePathRules() {
   ])
   return <TriggerPathEditor entries={entries} onChange={setEntries} disabled={false} />
 }
+
+const instanceRule = { scope: 'Instance', key: 'default', source: 'database', revision: 7 }
+const orgRule = { scope: 'Org', key: 'acme', source: 'database', revision: 4 }
+const layer = (origin: TriggerRuleOrigin, settings: TriggerRuleSettings): TriggerRule => ({ origin, settings, deleted: false })
+const instanceLayer = layer(instanceRule, { start: 'Command', reviewRequestTeams: ['acme/payments'] })
+const orgLayer = layer(orgRule, { start: 'Auto', updates: 'Command', skipAuthors: ['renovate[bot]'] })
+const teamLayer = layer(team, { start: 'Auto', updates: 'Auto', reviewRequestSource: 'manual', lockedFields: ['start'] })
+
+/** A rule you can change and save: the story keeps it, with its history, until it is reloaded. */
+function requestRule(scope: 'team' | 'repo', key: string, first: TriggerRuleSettings, inherited: object): Story {
+  return {
+    beforeEach: () => {
+      const revision = (number: number, settings: TriggerRuleSettings): TriggerRule =>
+        ({ origin: { scope, key, source: 'database', revision: number }, settings, updatedBy: 'alice', updatedAt: when, deleted: false })
+      const saved = [revision(1, first)]
+      const path = `/api/review-triggers/rules/${scope}/:key`
+      const restore = stubApi({
+        [`GET ${path}`]: () => saved[0],
+        [`GET ${path}/inherited`]: { locks: {}, ...inherited },
+        [`GET ${path}/revisions`]: () => saved,
+        [`PUT ${path}`]: ({ body }) => {
+          saved.unshift(revision(saved.length + 1, body as TriggerRuleSettings))
+          return undefined
+        },
+        [`DELETE ${path}`]: () => {
+          saved.unshift(revision(saved.length + 1, {}))
+          return undefined
+        },
+        'GET /api/review-triggers/caps': [],
+      })
+      forceReviewApiMode('http')
+      return () => {
+        restore()
+        forceReviewApiMode('fake')
+      }
+    },
+    render: () => <StoryClient><TriggerRuleEditor scope={scope} ruleKey={key} /></StoryClient>,
+  }
+}
+
+function StoryClient({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }))
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+}
+
+/** GitHub #397: a team rule that ignores the requests GitHub makes from CODEOWNERS and locks Start. */
+export const TeamRequestRule = requestRule('team', team.key, teamLayer.settings, {
+  effective: { ...instanceLayer.settings, ...orgLayer.settings },
+  provenance: { start: orgRule, updates: orgRule, skipAuthors: orgRule, reviewRequestTeams: instanceRule },
+  contributions: [instanceLayer, orgLayer],
+})
+/** GitHub #397: a repo that takes itself out of the team's review requests. Its own Start does not count: the team locks it. */
+export const RepoRequestRule = requestRule('repo', 'ledger', { start: 'Off', baseBranches: ['main'], reviewRequests: 'off' }, {
+  effective: { ...instanceLayer.settings, ...orgLayer.settings, ...teamLayer.settings, lockedFields: undefined },
+  provenance: { start: team, updates: team, skipAuthors: orgRule, reviewRequestTeams: instanceRule, reviewRequestSource: team },
+  locks: { start: team },
+  contributions: [instanceLayer, orgLayer, teamLayer],
+})
 
 export const FilesAndOwners: Story = { render: () => <EditablePathRules /> }

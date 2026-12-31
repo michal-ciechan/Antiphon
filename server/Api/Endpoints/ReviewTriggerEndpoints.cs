@@ -150,7 +150,8 @@ public static class ReviewTriggerEndpoints
             decimal? spentTodayUsd = budgeted ? await store.SpentTodayAsync(ruleScope.ToString(), key, day, ct) : null;
             return Results.Ok(new
             {
-                inherited.Effective, inherited.Provenance, inherited.Locks, RepoFile = repoFile, RunsToday = runsToday,
+                inherited.Effective, inherited.Provenance, inherited.Locks,
+                Contributions = policy.InheritedLayers(snapshot, ruleScope, key, inherited), RepoFile = repoFile, RunsToday = runsToday,
                 RoundsToday = roundsToday, SpentTodayUsd = spentTodayUsd,
             });
         });

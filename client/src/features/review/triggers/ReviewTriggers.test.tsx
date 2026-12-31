@@ -169,6 +169,37 @@ test('shows enrolled and seen repos and keeps the enrollment refusal on the row'
   expect(screen.getByRole('button', { name: 'Enroll' })).toBeEnabled()
 })
 
+test('GH397_a_seen_repo_links_its_rule_and_explain_says_what_a_request_does', async () => {
+  const off = { result: 'Ignore', reason: 'Team review requests are off (repo acme/seen)' }
+  server.use(
+    http.get(`${policy}/repos`, ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get('state') === 'seen'
+      ? [{ repositoryId: '88', owner: 'acme', fullName: 'acme/seen', source: 'database', prEvents7d: 12 }] : [])),
+    http.get(`${policy}/decisions`, () => HttpResponse.json([])),
+    http.post(`${policy}/explain`, () => HttpResponse.json({
+      result: 'Ignore', reason: 'Repo is not enrolled',
+      effective: { start: 'Off', updates: 'Auto' }, provenance: { start: { ...team, source: 'database' }, updates: instance },
+      contributions: [{ origin: { ...team, source: 'database' }, settings: { start: 'Auto' } }],
+      files: [{ file: 'docs/a.md', start: 'Off', updates: 'Auto' }], decidingFiles: { start: 'docs/a.md' },
+      requests: { teamRequest: off, codeOwnersRequest: off, mention: { result: 'StartRun', reason: 'Asked by a comment' }, startLock: 'start is locked' },
+    })),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<ReviewReposPage />)
+  await user.click(await screen.findByRole('tab', { name: 'Seen' }, MOUNT))
+  expect(await screen.findByRole('link', { name: 'Repo rule' })).toHaveAttribute('href', '/reviews/rules/repo?key=88')
+  await user.click(screen.getByRole('button', { name: 'Decisions and explain' }))
+  await user.type(screen.getByRole('textbox', { name: 'PR number' }), '91')
+  await user.click(screen.getByRole('button', { name: 'Explain PR' }))
+  const requests = await screen.findByRole('region', { name: 'If a review is requested now' })
+  expect(requests).toHaveTextContent('A person asks the team: Ignored · Team review requests are off (repo acme/seen)')
+  expect(requests).toHaveTextContent('Someone mentions the bot: Starts a review · Asked by a comment')
+  expect(requests).toHaveTextContent('Note: start is locked.')
+  const table = screen.getByRole('table', { name: 'Rules by layer' })
+  expect(layerRow(table, 'Updates')).toEqual(['Updates', 'Autobuilt-in default', '—'])
+  // The team's Files and owners entry decided it for this file, not the rule's plain value.
+  expect(layerRow(table, 'Start')).toEqual(['Start', 'OffFiles and owners of Team acme/payments (database, revision 2) · for docs/a.md', 'Auto overridden'])
+})
+
 test('shows the start decision and behind head on the run page', async () => {
   const runId = runIdFor(612)
   const run = createSeed(Date.parse(when)).runs.find((entry) => entry.id === runId)!
@@ -245,6 +276,97 @@ test('GH397_keeps_a_saved_field_the_form_does_not_show_and_its_lock', async () =
   renderWithProviders(<TriggerRuleEditor scope="team" ruleKey="acme/payments" />)
   await userEvent.click(await screen.findByRole('button', { name: /save/i }, MOUNT))
   await waitFor(() => expect(writes).toEqual([{ start: 'Auto', reviewRequests: 'off', lockedFields: ['start', 'reviewRequests'] }]))
+})
+
+function serveRequestRule(scope: 'repo' | 'user', settings: TriggerRuleSettings, inherited: object) {
+  const writes: unknown[] = []
+  const url = `${policy}/rules/${scope}/widget`
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin: { scope, key: 'widget', source: 'database', revision: 1 }, settings })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ provenance: {}, locks: {}, ...inherited })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([
+      { origin: { scope, key: 'widget', source: 'database', revision: 1 }, settings, updatedBy: 'alice', updatedAt: when, deleted: false },
+    ])),
+    http.put(url, async ({ request }) => {
+      writes.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  renderWithProviders(<TriggerRuleEditor scope={scope} ruleKey="widget" />)
+  return writes
+}
+
+const requestPanel = () => screen.findByRole('region', { name: 'Team review requests' }, MOUNT)
+const choice = (panel: HTMLElement, setting: string, option: string | RegExp) =>
+  within(within(panel).getByRole('radiogroup', { name: setting })).getByRole('radio', { name: option })
+
+test('GH397_request_panel_shows_the_outcome_and_saves_both_settings_with_their_locks', async () => {
+  const writes = serveRequestRule('repo', { start: 'Auto', reviewRequestSource: 'manual', lockedFields: ['reviewRequestSource'] },
+    { effective: { reviewRequestTeams: ['acme/payments'] } })
+  const user = userEvent.setup()
+  const panel = await requestPanel()
+  expect(within(panel).getByText('acme/payments')).toBeVisible()
+  const outcome = within(panel).getByRole('status')
+  expect(outcome).toHaveTextContent('A person asks the team: Accepted')
+  expect(outcome).toHaveTextContent('GitHub asks the team from CODEOWNERS: Ignored, without a reply')
+  expect(await screen.findByText('Requests GitHub makes from CODEOWNERS · Inherited → Ignore')).toBeVisible()
+  expect(screen.getByText('Locked · Inherited → Requests GitHub makes from CODEOWNERS')).toBeVisible()
+
+  await user.click(choice(panel, 'All team requests', 'Ignore'))
+  expect(outcome).toHaveTextContent('A person asks the team: Ignored, without a reply')
+  await user.click(within(panel).getByRole('checkbox', { name: 'Lock All team requests' }))
+  await user.click(choice(panel, 'Requests GitHub makes from CODEOWNERS', /^Inherit/))
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ start: 'Auto', reviewRequests: 'off', lockedFields: ['reviewRequests'] }]))
+})
+
+test('GH397_request_panel_follows_another_rules_lock_and_start_off', async () => {
+  serveRequestRule('repo', { start: 'Off', reviewRequests: 'on' },
+    { effective: { start: 'Auto', reviewRequests: 'off' }, locks: { reviewRequests: { scope: 'Team', key: 'acme/payments', source: 'database' } } })
+  const panel = await requestPanel()
+  expect(choice(panel, 'All team requests', 'Accept')).toBeDisabled()
+  expect(within(panel).getByText('Locked by Team acme/payments (database)')).toBeVisible()
+  expect(within(panel).getByText(/No team counts yet/)).toBeVisible()
+  expect(within(panel).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, without a reply')
+})
+
+test('GH397_request_panel_says_when_start_off_ignores_team_requests', async () => {
+  serveRequestRule('repo', { start: 'Off' }, { effective: { start: 'Auto' } })
+  expect(within(await requestPanel()).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, because Start is Off')
+})
+
+const layerRow = (table: HTMLElement, setting: string) =>
+  within(within(table).getByRole('cell', { name: setting }).closest('tr')!).getAllByRole('cell').map((cell) => cell.textContent)
+
+test('GH397_the_layer_table_shows_each_layer_the_lock_and_the_draft', async () => {
+  const org = { scope: 'Org', key: 'acme', source: 'database' }
+  const layers = [
+    { origin: org, settings: { start: 'Command', updates: 'Command', includeDrafts: true } },
+    { origin: { ...team, source: 'database' }, settings: { start: 'Auto', lockedFields: ['start'] } },
+    { origin: { scope: 'Repo', key: 'widget', source: 'repo-file', displayName: 'acme/widget' }, settings: { includeDrafts: false } },
+  ]
+  const locker = layers[1].origin
+  serveRequestRule('repo', { start: 'Off' }, {
+    effective: { start: 'Auto', updates: 'Command', includeDrafts: true },
+    provenance: { start: locker, updates: org, includeDrafts: org }, locks: { start: locker }, contributions: layers,
+  })
+  const table = await screen.findByRole('table', { name: 'Rules by layer' }, MOUNT)
+  expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(
+    ['Setting', 'Result', 'Organizationacme', 'Teamacme/payments', 'Repo (this rule)acme/widget', 'Repo fileacme/widget'])
+  expect(layerRow(table, 'Start')).toEqual(
+    ['Start', 'Autofrom Team', 'Command ignored, the setting is locked', 'Auto counts, locked here', 'Off ignored, the setting is locked', '—'])
+  expect(layerRow(table, 'Include drafts')).toEqual(['Include drafts', 'Nofrom Repo file', 'Yes overridden', '—', '—', 'No counts'])
+  expect(within(table).getByRole('link', { name: 'acme/payments' })).toHaveAttribute('href', '/reviews/teams/acme/payments')
+
+  expect(layerRow(table, 'Updates')).toEqual(['Updates', 'Commandfrom Organization', 'Command counts', '—', '—', '—'])
+  await userEvent.selectOptions(screen.getByLabelText('Updates', { selector: 'select' }), 'Off')
+  expect(layerRow(table, 'Updates')).toEqual(['Updates', 'Offfrom Repo', 'Command overridden', '—', 'Off counts', '—'])
+})
+
+test('GH397_a_persons_rule_has_no_request_panel', async () => {
+  serveRequestRule('user', {}, { effective: {} })
+  await screen.findByRole('button', { name: 'Save rule' }, MOUNT)
+  expect(screen.queryByRole('region', { name: 'Team review requests' })).toBeNull()
 })
 
 test('requires a nonblank reason to save a user override of an inherited lock', async () => {
@@ -348,7 +470,7 @@ test('C2597_explain_approval_history', async () => {
   await user.type(input, '612')
   await user.click(screen.getByRole('button', { name: 'Explain PR' }))
   expect(await screen.findByText(/Review skipped for PR 612/)).toBeVisible()
-  expect(screen.getByRole('cell', { name: 'Instance default' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Auto built-in default' })).toBeVisible()
   for (const event of events) {
     const row = screen.getByText(event.reason).closest('tr')
     expect(row).toBeVisible()
@@ -366,12 +488,14 @@ test('C2597_explain_approval_history', async () => {
 })
 
 test('explains conflicts, lock provenance and a PR override', async () => {
+  const locker = { ...instance, source: 'database' }
   server.use(
     http.get(`${policy}/repos`, () => HttpResponse.json([repo])),
     http.get(`${policy}/decisions`, () => HttpResponse.json([])),
     http.post(`${policy}/explain`, () => HttpResponse.json({
       result: 'Ignore', reason: 'Review skipped', effective: { start: 'Auto' },
-      provenance: { start: team }, locks: { start: instance },
+      provenance: { start: locker }, locks: { start: locker },
+      contributions: [{ origin: locker, settings: { start: 'Auto', lockedFields: ['start'] } }, { origin: team, settings: { start: 'Off' } }],
       conflicts: [{ field: 'start', firstTeam: 'acme/platform', secondTeam: team.key, winner: team.key }],
       overrides: [prOverride],
       files: Array.from({ length: 101 }, (_, index) => ({
@@ -388,9 +512,9 @@ test('explains conflicts, lock provenance and a PR override', async () => {
   await user.type(screen.getByRole('textbox', { name: 'PR number' }), '612')
   await user.click(screen.getByRole('button', { name: 'Explain PR' }))
   expect(await screen.findByText(/start.*acme\/platform and acme\/payments.*Winner acme\/payments/)).toBeVisible()
-  expect(screen.getByRole('cell', { name: 'Instance default (default)' })).toBeVisible()
+  expect(layerRow(screen.getByRole('table', { name: 'Rules by layer' }), 'Start')).toEqual(
+    ['Start', 'Autofrom Instancefor docs/309.md', 'Auto counts, locked here', 'Off ignored, the setting is locked'])
   expect(screen.getByText('Reviewed in pairing')).toBeVisible()
-  expect(screen.getByRole('cell', { name: 'docs/309.md' })).toBeVisible()
   expect(screen.getByText(/changed-file list was cut short/)).toBeVisible()
   const table = within(screen.getByRole('table', { name: 'Per-file decisions' }))
   const firstFile = within(table.getByRole('row', { name: /docs\/0.md/ }))

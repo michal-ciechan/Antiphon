@@ -2,9 +2,11 @@ import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Pagination, Pa
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type TriggerExplanation, type TriggerPathBehavior, type TriggerRepository, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerExplanation, type TriggerRepository, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { TriggerOverridesTable } from './TriggerOverridesTable'
+import { TriggerRequestOutcomes } from './TriggerRequestOutcomes'
+import { TriggerExplainedLayers } from './TriggerExplainedLayers'
 import { ReviewRunsLink } from './RunTriggerDetails'
 import { teamRuleLink, triggerRuleLink } from './triggerRuleLinks'
 import { decidingRule, isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
@@ -38,6 +40,7 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
     <Stack gap="xs">
       <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
       {result.enrollment && <Text size="sm">{result.enrollment}</Text>}
+      {result.requests && <TriggerRequestOutcomes requests={result.requests} />}
       {result.pendingRound && (
         <Text size="sm">
           Next round at {triggerDate(result.pendingRound.dueAt)} on {result.pendingRound.latestHead.slice(0, 7)} · held
@@ -72,25 +75,7 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
           ].filter(Boolean).join(' and ')}
         </Text>
       ))}
-      <Table.ScrollContainer minWidth={650}>
-        <Table fz="sm">
-          <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source', 'Lock', 'Deciding file'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
-          <Table.Tbody>{Object.entries(result.provenance).map(([field, origin]) => {
-            const key = field as keyof TriggerRuleSettings
-            const lock = result.locks?.[key]
-            return (
-              <Table.Tr key={field}>
-                <Table.Td>{field}</Table.Td>
-                <Table.Td>{triggerValue(result.effective[key])}</Table.Td>
-                <Table.Td>{origin.scope} {origin.displayName ?? origin.key}</Table.Td>
-                <Table.Td>{origin.source}</Table.Td>
-                <Table.Td>{lock ? ruleOrigin(lock) : '—'}</Table.Td>
-                <Table.Td>{result.decidingFiles?.[field as TriggerPathBehavior] ?? '—'}</Table.Td>
-              </Table.Tr>
-            )
-          })}</Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+      <TriggerExplainedLayers result={result} layers={result.contributions ?? []} />
       <TriggerFileTable result={result} />
       {result.blocked?.map(({ field, lock, attempt }) => (
         <Text size="sm" key={JSON.stringify([field, lock, attempt])}>
@@ -256,7 +241,8 @@ function RepoRow({ repo, enrolled }: { repo: TriggerRepository; enrolled: boolea
           ) : <Text size="sm">{repo.prEvents7d} PR events in 7 days · Last event {triggerDate(repo.lastEventAt)}</Text>}
         </div>
         <Group gap="xs">
-          {enrolled && <Anchor size="sm" component={Link} to={triggerRuleLink('repo', repo.repositoryId)}>Repo rule</Anchor>}
+          {/* An unenrolled repo has a rule too: it can ignore team review requests (GitHub #397). */}
+          <Anchor size="sm" component={Link} to={triggerRuleLink('repo', repo.repositoryId)}>Repo rule</Anchor>
           {/* GitHub #274: what this repository's reviewers looked up beyond their packs */}
           <Anchor size="sm" component={Link} to={`/reviews/context-map?repo=${encodeURIComponent(repo.fullName)}`}>Context map</Anchor>
           <Button variant="subtle" size="xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Decisions and explain</Button>

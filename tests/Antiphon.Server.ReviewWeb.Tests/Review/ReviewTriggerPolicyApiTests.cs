@@ -186,6 +186,11 @@ public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTe
             var file = inherited.GetProperty("repoFile");
             file.GetProperty("error").GetString().ShouldNotBeNullOrWhiteSpace();
             file.GetProperty("triggers").GetProperty("start").GetString().ShouldBe("Command");
+            // GitHub #397: the layers behind the inherited values, in order; the repo's file applies after the repo's own rule.
+            var layers = inherited.GetProperty("contributions").EnumerateArray().Select(rule => rule.GetProperty("origin")).ToArray();
+            layers[0].GetProperty("scope").GetString().ShouldBe("Instance");
+            layers.ShouldContain(origin => origin.GetProperty("scope").GetString() == "Org" && origin.GetProperty("key").GetString() == owner);
+            layers[^1].GetProperty("source").GetString().ShouldBe("repo-file");
 
             foreach (var (name, key) in new[] { (repo, 8341), (explicitRepo, 8342) })
                 await Send("custom_property_values", "updated", new
@@ -241,6 +246,8 @@ public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTe
             var inherited = await client.GetFromJsonAsync<JsonElement>($"{rule}/inherited");
             inherited.GetProperty("effective").GetProperty("start").GetString().ShouldBe("Auto");
             inherited.GetProperty("provenance").GetProperty("start").GetProperty("source").GetString().ShouldBe("default");
+            inherited.GetProperty("contributions").EnumerateArray()
+                .ShouldNotContain(r => r.GetProperty("origin").GetProperty("scope").GetString() == "Repo", "the rule itself is not inherited");
             var refreshed = await client.GetFromJsonAsync<JsonElement>("/api/review-triggers/repos?state=enrolled");
             var enrolledRepo = refreshed.EnumerateArray().Single(r => r.GetProperty("fullName").GetString() == repo);
             enrolledRepo.GetProperty("start").GetString().ShouldBe("Label");

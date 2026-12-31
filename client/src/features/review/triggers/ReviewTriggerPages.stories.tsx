@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
-import { within } from 'storybook/test'
+import { userEvent, within } from 'storybook/test'
 import type { CapNotice, TriggerRule, TriggerRuleOrigin, TriggerRuleSettings } from '../../../api/reviewEngine'
 import { status, type StubRoutes } from '../../../stories/support/stubApi'
 import { apiPage, daysAgo, hoursAgo, minutesAgo, serveReviewApi } from '../apiPageSeed'
@@ -113,6 +113,45 @@ export const ReposEmpty: Story = { beforeEach: serveReviewApi({ 'GET /api/review
 export const ReposError: Story = {
   beforeEach: serveReviewApi({ 'GET /api/review-triggers/repos': status(500, { title: 'The trigger store did not answer.' }) }),
   render: repos,
+}
+
+const TEAM: TriggerRuleOrigin = { scope: 'Team', key: 'lumen/payments-core', source: 'database', revision: 3 }
+const LEDGER: TriggerRuleOrigin = { scope: 'Repo', key: '88', displayName: 'lumen/ledger', source: 'database', revision: 2 }
+const OPTED_OUT = { result: 'Ignore', reason: 'Team review requests are off (repo lumen/ledger)', decidingRule: LEDGER }
+
+/** GitHub #397: a repo that was unenrolled and ignores its team's review requests, with Explain open on one of its pull requests. */
+export const RepoOptedOut: Story = {
+  beforeEach: serveReviewApi({
+    ...ruleRoutes(rule(LEDGER, { start: 'Off', reviewRequests: 'off' }), {}),
+    'GET /api/review-triggers/repos': ({ url }: { url: URL }) => url.searchParams.get('state') !== 'seen' ? [] : [
+      { repositoryId: '88', fullName: 'lumen/ledger', owner: 'lumen', source: 'database', prEvents7d: 31, lastEventAt: minutesAgo(14),
+        layerTeam: 'lumen/payments-core', layerTeamSource: '.github/CODEOWNERS' },
+    ],
+    'GET /api/review-triggers/decisions': [],
+    'POST /api/review-triggers/explain': {
+      result: 'Ignore', reason: 'Repo is not enrolled', needsChangedPaths: false,
+      effective: { start: 'Auto', updates: 'Auto', includeDrafts: false, skipAuthors: ['renovate[bot]'], reviewRequests: 'off', reviewRequestSource: 'manual' },
+      provenance: { start: TEAM, updates: TEAM, includeDrafts: DEFAULTS, skipAuthors: ORG, reviewRequests: LEDGER, reviewRequestSource: TEAM },
+      locks: { start: TEAM }, blocked: [{ field: 'start', lock: TEAM, attempt: LEDGER }],
+      contributions: [
+        rule(ORG, { start: 'Command', updates: 'Command', skipAuthors: ['renovate[bot]'] }),
+        rule(TEAM, { start: 'Auto', updates: 'Auto', reviewRequestSource: 'manual', lockedFields: ['start'] }),
+        rule(LEDGER, { start: 'Off', reviewRequests: 'off' }),
+      ],
+      requests: {
+        teamRequest: OPTED_OUT, codeOwnersRequest: OPTED_OUT, mention: { result: 'StartRun', reason: 'Review requested by command' },
+        startLock: "start is locked by the team rule lumen/payments-core; the repo rule's start: off is ignored",
+      },
+    },
+  }),
+  render: () => apiPage('/reviews/repos', '/reviews/repos', <ReviewReposPage />),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    await userEvent.click(await page.findByRole('tab', { name: 'Seen' }))
+    await userEvent.click(await page.findByRole('button', { name: 'Decisions and explain' }))
+    await userEvent.type(await page.findByRole('textbox', { name: 'PR number' }), '91')
+    await userEvent.click(page.getByRole('button', { name: 'Explain PR' }))
+  },
 }
 
 /** Every event was understood. */

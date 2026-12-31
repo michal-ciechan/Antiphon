@@ -481,7 +481,8 @@ While updates are paused or off, they leave new commits and base moves for later
 from retrying. Checks on the reviewed head can still finish. **Request review round** stays for a custom round with a steer.
 
 In **Review repos**, follow a repository's layer team link to open the team's rule, its
-repositories, and its **Overrides** history. The rule editor shows which upstream rule
+repositories, and its **Overrides** history. **Rules by layer**, at the top of every rule page and in Explain, shows what the
+instance, organization, team and repo each set and which value counts. The rule editor shows which upstream rule
 locked a field. In **My review settings**, enter an override reason before saving a value
 for a locked field. The team's history shows the affected fields, actor, reason, PR or
 user scope, and when the override was recorded or removed.

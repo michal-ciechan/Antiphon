@@ -2343,9 +2343,9 @@ export interface TriggerRuleSettings {
   reviewRequestTeams?: string[] | null
   /** GitHub #351: whether a listed team's request needs the bot in the team */
   reviewRequestTeamsMembership?: 'required' | 'not-required' | null
-  /** GitHub #397: off ignores a listed team's review requests here, without a reply. Not in the rule editor yet. */
+  /** GitHub #397: off ignores a listed team's review requests here, without a reply. */
   reviewRequests?: 'on' | 'off' | null
-  /** GitHub #397: manual ignores the review requests GitHub makes from CODEOWNERS. Not in the rule editor yet. */
+  /** GitHub #397: manual ignores the review requests GitHub makes from CODEOWNERS. */
   reviewRequestSource?: 'any' | 'manual' | null
 }
 
@@ -2386,6 +2386,8 @@ export interface TriggerRepoFile {
 }
 
 interface TriggerResolution {
+  /** The rules of the layers, from the widest to the narrowest. For a rule's inherited values: the other layers only. */
+  contributions?: TriggerRule[]
   repoFile?: TriggerRepoFile | null
   runsToday?: number | null
   roundsToday?: number | null
@@ -2421,7 +2423,21 @@ export interface TriggerFileExplanation {
   updates: TriggerRuleSettings['updates']
 }
 
+export interface TriggerRequestOutcome {
+  result: string
+  reason: string
+  decidingRule?: TriggerRuleOrigin | null
+}
+
 export interface TriggerExplanation extends TriggerResolution {
+  /** GitHub #397: what a listed team's review request, the same one made by GitHub from CODEOWNERS, and a mention would do now. */
+  requests?: {
+    teamRequest: TriggerRequestOutcome
+    codeOwnersRequest: TriggerRequestOutcome
+    mention: TriggerRequestOutcome
+    /** A lock that makes a narrower rule's start count for nothing, in words. */
+    startLock?: string | null
+  } | null
   approvalEvents?: TriggerDecision[]
   files?: TriggerFileExplanation[] | null
   changedFileCount?: number | null
@@ -2432,7 +2448,6 @@ export interface TriggerExplanation extends TriggerResolution {
   result: string
   reason: string
   needsChangedPaths: boolean
-  contributions?: TriggerRule[]
   conflicts?: { field: string; firstTeam: string; secondTeam: string; winner: string }[] | null
   blocked?: { field: string; lock: TriggerRuleOrigin; attempt?: TriggerRuleOrigin | null }[] | null
   overrides?: TriggerOverride[] | null

@@ -3,19 +3,16 @@ import { TriggerPathEditor } from './TriggerPathEditor'
 import { pathEntryDraft, pathEntrySettings, pathValidationError } from './triggerPaths'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { CapBanner } from './CapBanner'
+import { requestSettings } from './requestSettings'
+import { TeamReviewRequests } from './TeamReviewRequests'
+import { TriggerLayerTable, type TriggerLayer, type TriggerLayerRow } from './TriggerLayerTable'
+import { fieldName, fields, requestFields, settingText, type RuleField } from './triggerRuleFields'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import {
   isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerSettingText, triggerValue, useTriggerQuery, useTriggerRule,
 } from './useTriggerPolicy'
-
-interface RuleField {
-  key: keyof TriggerRuleSettings
-  label: string
-  choices?: string[]
-  type?: 'number' | 'boolean' | 'list'
-}
 
 const teamApplicability = [
   { value: '', label: 'Layer team' },
@@ -26,37 +23,13 @@ const teamApplicability = [
   { value: 'layer,authors,owners', label: 'Layer team, authors and code owners' },
 ]
 
-const fields: RuleField[] = [
-  { key: 'start', label: 'Start', choices: ['Auto', 'Label', 'Command', 'Off'] },
-  { key: 'updates', label: 'Updates', choices: ['Auto', 'Command', 'Off'] },
-  { key: 'updateDebounceSeconds', label: 'Update debounce (seconds)', type: 'number' },
-  { key: 'updateDebounceMaxSeconds', label: 'Maximum wait after the first unreviewed push (seconds)', type: 'number' },
-  { key: 'includeDrafts', label: 'Include drafts', type: 'boolean' },
-  { key: 'baseBranches', label: 'Base branches', type: 'list' },
-  { key: 'allowSkipLabel', label: 'Allow skip label', type: 'boolean' },
-  { key: 'skipLabels', label: 'Skip labels', type: 'list' },
-  { key: 'skipAuthors', label: 'Skip authors (* and ? wildcards, e.g. *[bot])', type: 'list' },
-  { key: 'onlyAuthors', label: 'Only authors', type: 'list' },
-  { key: 'optInLabel', label: 'Opt-in label' },
-  { key: 'includePaths', label: 'Include paths', type: 'list' },
-  { key: 'excludePaths', label: 'Exclude paths', type: 'list' },
-  { key: 'pathMatch', label: 'Path match', choices: ['any', 'all'] },
-  { key: 'baseMoved', label: 'Base moved', choices: ['Auto', 'Off'] },
-  { key: 'maxChangedFiles', label: 'Maximum changed files for an automatic start', type: 'number' },
-  { key: 'maxChangedLines', label: 'Maximum changed lines for an automatic start', type: 'number' },
-  { key: 'sizeAction', label: 'Larger PRs start by', choices: ['command', 'label'] },
-  { key: 'commandsOnUnenrolledRepos', label: 'Commands on unenrolled repos', type: 'boolean' },
-  { key: 'reRequest', label: 'Re-request review on a reviewed head', choices: ['nothing', 'rerun'] },
-  { key: 'reviewRequestTeams', label: 'Teams whose review requests count (org/team)', type: 'list' },
-  { key: 'reviewRequestTeamsMembership', label: 'Bot must be a member of those teams', choices: ['required', 'not-required'] },
-]
-
-/** Settings with inputs of their own above, named here for the history. */
-const otherLabels: Partial<Record<keyof TriggerRuleSettings, string>> = {
-  notify: 'Notify', notifyAtPercent: 'Warn at (% of each limit)', notifyAtUsd: 'Warn at spend (USD)', selector: 'Repositories',
-  maxRunsPerDay: 'Maximum runs per day', maxRoundsPerDay: 'Maximum rounds per day', maxUsdPerDay: 'Maximum spend per day (USD)',
-  lockedFields: 'Locked', appliesTo: 'Applies to', ownerPosition: 'Code owner position', enrollBySelector: 'Enroll repositories by selector',
-  reason: 'Override reason', requireLabel: 'Required label',
+/** Which layers can still change what a rule sets. */
+const layerHints: Record<TriggerRuleScope, string> = {
+  instance: 'This is the widest layer. Organization, team, repo and personal rules can override it, unless a setting is locked.',
+  org: 'Each layer overrides the ones to its left, unless one of them locks the setting. Team, repo and personal rules can still override this one.',
+  team: 'Each layer overrides the ones to its left, unless one of them locks the setting. Repo and personal rules can still override this one.',
+  repo: 'Each layer overrides the ones to its left, unless one of them locks the setting. The PR author’s personal rule can still override this one.',
+  user: 'Your rule is the last layer. Organization, team and repo rules also apply, depending on the PR: Explain on Review repos shows them for one PR.',
 }
 
 /** Fields only the instance rule may set. */
@@ -71,12 +44,10 @@ function toSetting(field: RuleField, value: string) {
   }
 }
 
-const fieldName = (key: keyof TriggerRuleSettings) => fields.find((item) => item.key === key)?.label ?? otherLabels[key] ?? key
-
 function fieldText(key: keyof TriggerRuleSettings, settings: TriggerRuleSettings): string {
   if (settings[key] == null) return 'Inherited'
   if (key === 'lockedFields') return settings.lockedFields?.map(fieldName).join(', ') || 'None'
-  return triggerSettingText(key, settings)
+  return requestSettings.some((item) => item.key === key) ? settingText(key, settings) : triggerSettingText(key, settings)
 }
 
 function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
@@ -134,8 +105,11 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   rule: TriggerRule | null
   inherited: Awaited<ReturnType<typeof reviewTriggerApi.inherited>>
 }) {
-  const visibleFields = fields.filter(({ key }) => (scope === 'instance' || !instanceOnly.includes(key))
+  // The server refuses the request settings on a person's rule.
+  const showRequests = scope !== 'user'
+  const gridFields = fields.filter(({ key }) => (scope === 'instance' || !instanceOnly.includes(key))
     && (scope !== 'user' || (key !== 'skipAuthors' && key !== 'onlyAuthors')))
+  const visibleFields = showRequests ? [...gridFields, ...requestFields] : gridFields
   const [draft, setDraft] = useState<Partial<Record<keyof TriggerRuleSettings, string | null>>>({})
   const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])
   const [appliesTo, setAppliesTo] = useState(() => {
@@ -200,6 +174,43 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const saveDisabled = disabled || (reasonRequired && !reason.trim())
     || (canSelect && (!!propertyName.trim() !== !!propertyValue.trim() || (enroll && !hasSelector)))
 
+  function change(key: RuleField['key'], next: string | null) {
+    if (save.error) save.reset()
+    if (next === null) setLocks((previous) => previous.filter((field) => field !== key))
+    setDraft((previous) => ({ ...previous, [key]: next }))
+  }
+  const setLock = (key: RuleField['key'], locked: boolean) =>
+    setLocks((previous) => locked ? [...previous, key] : previous.filter((item) => item !== key))
+  /** The lock another rule holds on a field. */
+  const lockFrom = (key: RuleField['key']) => {
+    const origin = inherited.locks?.[key]
+    return origin?.scope.toLowerCase() === scope ? undefined : origin
+  }
+
+  /** The other layers with this rule, as it is in the form now, in its place. */
+  function byLayer(): { layers: TriggerLayer[]; rows: TriggerLayerRow[] } {
+    const settings: TriggerRuleSettings = {}
+    for (const field of visibleFields)
+      if (hasValue(field)) Object.assign(settings, { [field.key]: toSetting(field, fieldValue(field.key)!) })
+    const others = inherited.contributions ?? []
+    const file = others.find((layer) => layer.origin.source === 'repo-file')
+    const origin = { ...(rule?.origin ?? { scope, key: ruleKey, source: 'database' }) }
+    origin.displayName ??= file?.origin.displayName
+    const own: TriggerLayer = { origin, settings, current: true }
+    const layers = [...others.filter((layer) => layer !== file), own, ...(file ? [file] : [])]
+    const rows = [...fields, ...requestFields].filter(({ key }) => layers.some((layer) => layer.settings[key] != null)).map(({ key }) => {
+      const above = lockFrom(key)
+      const ownLock = locks.includes(key) && settings[key] != null
+      const winner = file?.settings[key] != null && !inherited.locks?.[key] && !ownLock ? file
+        : settings[key] != null && (!above || (scope === 'user' && !!reason.trim())) ? own : undefined
+      return {
+        key, winner: winner?.origin ?? inherited.provenance[key], lock: above ?? (ownLock ? origin : inherited.locks?.[key]),
+        result: settingText(key, winner?.settings ?? inherited.effective),
+      }
+    })
+    return { layers, rows }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (saveDisabled) return
@@ -218,7 +229,8 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     const lockedFields = [
       ...visibleFields.filter((field) => locks.includes(field.key) && hasValue(field)).map(({ key }) => key),
       // A lock on a field this form does not show (GitHub #397) stays as it was saved.
-      ...locks.filter((key) => !fields.some((field) => field.key === key) && settings[key] != null),
+      ...locks.filter((key) => !fields.some((field) => field.key === key) && !visibleFields.some((field) => field.key === key)
+        && settings[key] != null),
     ]
     if (lockedFields.length) settings.lockedFields = lockedFields
     else delete settings.lockedFields
@@ -262,6 +274,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     <Paper withBorder p="md" component="form" onSubmit={submit}>
       <Stack>
         {canEditPaths && <CapBanner filter={(notice) => notice.scope.toLowerCase() === scope && notice.key === ruleKey} />}
+        <TriggerLayerTable {...byLayer()} hint={layerHints[scope]} />
         {configured && <Alert>Configuration supplies this rule. Change it in the server configuration.</Alert>}
         {save.error && !pathError && <Alert color="red">{triggerError(save.error)}</Alert>}
         {save.isSuccess && <Text size="sm" role="status">Rule updated.</Text>}
@@ -329,11 +342,10 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
           </SimpleGrid>
         )}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          {visibleFields.map((field) => {
+          {gridFields.map((field) => {
             const { key, label, type } = field
             const value = fieldValue(key)
-            const lockOrigin = inherited.locks?.[key]
-            const lock = lockOrigin?.scope.toLowerCase() === scope ? undefined : lockOrigin
+            const lock = lockFrom(key)
             const fieldDisabled = disabled || (!!lock && scope !== 'user')
             const origin = inherited.provenance[key]
             const description = lock
@@ -341,11 +353,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
               : value === null
                 ? `Inherited: ${triggerValue(inherited.effective[key])}${origin ? ` from ${origin.scope} ${origin.displayName ?? origin.key} (${origin.source})` : ''}`
                 : 'Set by this rule'
-            const onChange = (next: string | null) => {
-              if (save.error) save.reset()
-              if (next === null) setLocks((previous) => previous.filter((field) => field !== key))
-              setDraft((previous) => ({ ...previous, [key]: next }))
-            }
+            const onChange = (next: string | null) => change(key, next)
             const choices = type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : field.choices ?? []
             return (
               <Stack key={key} gap="xs">
@@ -366,12 +374,20 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
                 {scope !== 'user' && (
                   <Checkbox size="xs" label={`Lock ${label}`} checked={locks.includes(key) && hasValue(field)}
                     disabled={disabled || !hasValue(field) || (!!lock && !locks.includes(key))}
-                    onChange={(event) => setLocks(event.currentTarget.checked ? [...locks, key] : locks.filter((item) => item !== key))} />
+                    onChange={(event) => setLock(key, event.currentTarget.checked)} />
                 )}
               </Stack>
             )
           })}
         </SimpleGrid>
+        {showRequests && (
+          <TeamReviewRequests scope={scope} disabled={disabled} inherited={inherited} locks={locks}
+            teams={splitList(fieldValue('reviewRequestTeams') ?? (inherited.effective.reviewRequestTeams ?? []).join(', '))}
+            own={{ reviewRequests: fieldValue('reviewRequests'), reviewRequestSource: fieldValue('reviewRequestSource') }}
+            lockedBy={{ reviewRequests: lockFrom('reviewRequests'), reviewRequestSource: lockFrom('reviewRequestSource') }}
+            start={(lockFrom('start') ? null : fieldValue('start')) || inherited.effective.start}
+            onChange={change} onLock={setLock} />
+        )}
         {canEditPaths && <TriggerPathEditor entries={paths} disabled={disabled} error={pathError} onChange={(entries) => {
           if (save.error) save.reset()
           setPaths(entries)
