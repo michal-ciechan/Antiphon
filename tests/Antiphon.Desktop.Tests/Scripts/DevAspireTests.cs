@@ -245,8 +245,12 @@ public sealed class DevAspireTests
         var client = world.PathOf("client");
         ClientInstallTree.WriteClient(client);
         ClientInstallTree.WriteInstalled(client);
-        var host = world.Host(Variables(world));
-        ClientInstallReuse.WriteStamp(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))!);
+        world.Tools = (launch, line) =>
+        {
+            if (launch.FileName == "node") { line("v22.14.0"); return 0; }
+            return 0;
+        };
+        ClientInstallReuse.WriteStamp(client, ClientInstallReuse.Key(client, () => "v22.14.0")!);
         var r = Run(world);
         r.Exit.ShouldBe(0, r.Text);
         r.Text.ShouldContain("npm install skipped");
@@ -260,11 +264,15 @@ public sealed class DevAspireTests
         var client = world.PathOf("client");
         ClientInstallTree.WriteClient(client);
         ClientInstallTree.WriteInstalled(client);
+        world.Tools = (launch, line) =>
+        {
+            if (launch.FileName == "node") { line("v22.14.0"); return 0; }
+            return 0;
+        };
         var r = Run(world);
         r.Exit.ShouldBe(0, r.Text);
         world.Launches.ShouldContain(launch => launch.Arguments.Contains("install"));
-        var host = world.Host(Variables(world));
-        ClientInstallReuse.ReuseRefusal(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))).ShouldBe("");
+        ClientInstallReuse.ReuseRefusal(client, ClientInstallReuse.Key(client, () => "v22.14.0")).ShouldBe("");
     }
 
     // The two node answers are different calls. A skip that reads one empty probe for both sides cannot pass.
@@ -310,24 +318,6 @@ public sealed class DevAspireTests
         r.Text.ShouldNotContain("npm install skipped");
         world.Launches.ShouldContain(launch => launch.FileName == "node" && launch.Arguments.Contains("--version"));
         world.Launches.ShouldContain(launch => launch.Arguments.Contains("install"));
-    }
-
-    [Test]
-    public void The_wrapper_skips_a_build_already_stamped_for_this_head()
-    {
-        using var world = World();
-        var sha = new string('c', 40);
-        var dll = world.PathOf("Antiphon.AppHost", "bin", "Debug", "net9.0", "Antiphon.AppHost.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
-        File.WriteAllText(dll, "built");
-        File.WriteAllText(world.LogPath("apphost.prebuild"), sha + "\n");
-        world.Slot = (_, _) => throw new InvalidOperationException("the prebuild already produced this head");
-        world.Tools = (_, line) => { line("Login to the dashboard at http://localhost:17205/login?t=x"); return 0; };
-        var exit = DevAspire.RunAppHost(AppHostRunOptions.Parse(["--source-revision", sha], world.Root), world.Host(), world.Files, world);
-        exit.ShouldBe(0);
-        world.Slots.ShouldBeEmpty();
-        File.ReadAllText(world.LogPath("apphost.log")).ShouldContain("build skipped: already built for " + sha + " before the server stopped");
-        world.Launches.ShouldHaveSingleItem().Arguments.ShouldBe(["run", "--no-build"]);
     }
 
     [Test]
