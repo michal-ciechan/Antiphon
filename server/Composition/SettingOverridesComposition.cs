@@ -66,6 +66,8 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ExpectationWatchdogSettings>();
         builder.Services.AddLiveOptions<WatchdogSettings>();
         builder.Services.AddLiveOptions<LandingSettings>();
+        // CARD-2896 S2: the retention service copies .Value per sweep scope and reads the task mode again between its mark writes.
+        builder.Services.AddLiveOptions<RetentionSettings>();
         // CARD-2495 slice 2: every scoped reader copies .Value per scope, and the singletons, hosted loops and session adapters keep the
         // IOptions and read it per use. What a hosted loop reads once before it starts (its switch or interval), the distiller channel's
         // capacity and the boot clock's catch-up window are SettingKeys.RestartKeys.
