@@ -1204,6 +1204,7 @@ public sealed partial class RunnerWorkspaceService
         // Named by the subcommand, after any leading -c key=value pairs (the slot pool's core.longpaths prefix).
         var verb = 0;
         while (verb + 1 < args.Length && args[verb] == "-c") verb += 2;
+        var isFetch = verb < args.Length && args[verb] == "fetch";
         using var span = Antiphon.Observability.AntiphonTrace.Span(
             "git " + (verb < args.Length ? args[verb] : ""), "git.runner", inspection ? "session-runner-inspection" : "session-runner");
         span?.SetTag("git.spawned", true);
@@ -1267,6 +1268,7 @@ public sealed partial class RunnerWorkspaceService
         // credential and it is BatchMode.
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        if (isFetch) psi.Environment["LC_ALL"] = "C"; // Stable local lock diagnostics.
 
         var answering = Stopwatch.GetTimestamp();
         if (standardInput is null
@@ -1322,7 +1324,8 @@ public sealed partial class RunnerWorkspaceService
         var stdout = ReferenceEquals(psi.StandardOutputEncoding, GitPathEncoding)
             ? ReadStrictGitOutputAsync(process.StandardOutput.BaseStream, timeout.Token)
             : process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        var stderr = isFetch ? ReadFetchErrorAsync(process.StandardError, timeout.Token)
+            : process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
             // A test starter may substitute a child that does not read its input.
@@ -1344,7 +1347,7 @@ public sealed partial class RunnerWorkspaceService
         {
             // A fetch may be mid-transaction. Let Git's signal handler unlink its own locks.
             // Bind before checking the child so a recycled pid cannot receive our signal.
-            if (OperatingSystem.IsLinux() && verb < args.Length && args[verb] == "fetch")
+            if (OperatingSystem.IsLinux() && isFetch)
             {
                 try
                 {
@@ -1354,19 +1357,37 @@ public sealed partial class RunnerWorkspaceService
                 }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or Win32Exception)
                 {
-                    // Fall through to the bounded grace period's hard stop.
+                    // Fall through to the hard stop.
                 }
             }
-            try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ }
             try { await process.WaitForExitAsync(CancellationToken.None); } catch { /* reaped or gone */ }
             try { await Task.WhenAll(stdout, stderr); } catch { /* cancelled with the operation */ }
+            var diagnostic = isFetch && stderr.IsCompletedSuccessfully && stderr.Result.Length > 0
+                ? " " + RunnerGitProcess.FetchDiagnostic(stderr.Result) : "";
+            if (ct.IsCancellationRequested && diagnostic.Length != 0)
+                throw new OperationCanceledException("git fetch cancelled." + diagnostic, ct);
             if (ct.IsCancellationRequested)
                 throw;
             throw new PhoneHomeAdmissionException(
-                PhoneHomeProblemTypes.UnsupportedTarget, "git " + string.Join(' ', args) + " timed out.", 409);
+                PhoneHomeProblemTypes.UnsupportedTarget, "git " + string.Join(' ', args) + " timed out." + diagnostic, 409);
         }
 
         return (process.ExitCode, await stdout, await stderr);
+    }
+
+    // ReadToEndAsync discards everything already read when its token expires.
+    private static async Task<string> ReadFetchErrorAsync(StreamReader reader, CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        var buffer = new char[4096];
+        try
+        {
+            while (await reader.ReadAsync(buffer.AsMemory(), ct) is var read && read > 0)
+                text.Append(buffer, 0, read);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        return text.ToString();
     }
 
     private static async Task<string> ReadStrictGitOutputAsync(Stream stdout, CancellationToken ct)

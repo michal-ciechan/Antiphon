@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Antiphon.SessionRunner;
 
@@ -10,6 +11,14 @@ namespace Antiphon.SessionRunner;
 /// </summary>
 internal static class RunnerGitProcess
 {
+    // Keep the Git diagnostic but never copy a credential-bearing URL into a lease or heartbeat.
+    internal static string FetchDiagnostic(string stderr)
+    {
+        var safe = Regex.Replace(stderr, @"://[^\s'""<>]+", "://[redacted]", RegexOptions.NonBacktracking)
+            .ReplaceLineEndings(" ").Trim();
+        return safe.Length <= 4096 ? safe : safe[..4096];
+    }
+
     /// <summary>Appends <c>gc.auto=0</c> and <c>maintenance.auto=false</c> after any existing entries.</summary>
     internal static void DisableAutoMaintenance(ProcessStartInfo start)
     {
