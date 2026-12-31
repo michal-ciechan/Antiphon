@@ -146,7 +146,21 @@ public sealed record TaskRetentionRestoreStep(string Step, string Table, string 
 /// <see cref="Detail"/> names ids, steps and constraints, never row content.
 /// </summary>
 public sealed record TaskRetentionRestoreResult(TaskRetentionRestoreStatus Status, string? Detail, Guid? ArchiveId, Guid RootTaskId,
-    bool DryRun, IReadOnlyList<TaskRetentionRestoreStep> Steps, IReadOnlyList<string> DroppedColumns, DateTime? RestoredAt);
+    bool DryRun, IReadOnlyList<TaskRetentionRestoreStep> Steps, IReadOnlyList<string> DroppedColumns, DateTime? RestoredAt)
+{
+    /// <summary>
+    /// CARD-2896 S4 review D-1. What the restore did, as the database would have, for rows whose target went away after the delete:
+    /// links of a set-null key cleared, rows of any other key left out. The archive itself still holds every row.
+    /// </summary>
+    public IReadOnlyList<TaskRetentionRestoreAdjustment> Adjustments { get; init; } = [];
+}
+
+/// <summary>
+/// CARD-2896 S4 review D-1. <see cref="Rows"/> rows of <see cref="Table"/> whose <see cref="Constraint"/> (columns
+/// <see cref="Columns"/>) names a <see cref="Target"/> row that is gone: <see cref="Action"/> "cleared" (the link set to null, as a
+/// set-null key does) or "left-out" (the row is not restored, as it could not exist without its target).
+/// </summary>
+public sealed record TaskRetentionRestoreAdjustment(string Table, string Constraint, string Columns, string Target, string Action, int Rows);
 
 public interface IDataRetentionStore
 {
@@ -163,9 +177,9 @@ public interface IDataRetentionStore
     /// <summary>CARD-2896 S4. Trees restored after <paramref name="since"/>: the mark pass leaves them alone.</summary>
     Task<List<Guid>> ReadTaskRetentionRestoredRootsAsync(DateTime since, CancellationToken ct);
     /// <summary>CARD-2896 S4. Archives older than <paramref name="before"/>, counted from their restore when restored, oldest first.</summary>
-    Task<List<TaskRetentionArchiveSummary>> ReadExpiredTaskRetentionArchivesAsync(DateTime before, int limit, CancellationToken ct);
+    Task<List<TaskRetentionArchiveSummary>> ReadExpiredTaskRetentionArchivesAsync(DateTime before, DateTime restoredBefore, int limit, CancellationToken ct);
     /// <summary>CARD-2896 S4. Deletes those of <paramref name="ids"/> still older than <paramref name="before"/>.</summary>
-    Task<int> DeleteTaskRetentionArchivesAsync(IReadOnlyCollection<Guid> ids, DateTime before, CancellationToken ct);
+    Task<int> DeleteTaskRetentionArchivesAsync(IReadOnlyCollection<Guid> ids, DateTime before, DateTime restoredBefore, CancellationToken ct);
     /// <summary>
     /// CARD-2896 S3. One delete transaction for <paramref name="batch"/>' trees. First, without locks, the wide check: facts, the
     /// scoped references, restrict holds, asked of <paramref name="check"/>. Then the transaction: locks the members in Id order

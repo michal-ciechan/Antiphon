@@ -32,9 +32,11 @@ public sealed partial class DataRetentionService
         var result = await _store.RestoreTaskRetentionArchiveAsync(new(root, archive, dryRun, again, by, UtcNow()), ct);
         // Ids, counts and the refusal only: the archive holds message texts.
         _logger.LogInformation(
-            "Task retention restore of tree {RootTaskId} from archive {ArchiveId}: {Status}{DryRun}, {Rows} row(s) inserted, {SetBack} value(s) set back{Detail}",
+            "Task retention restore of tree {RootTaskId} from archive {ArchiveId}: {Status}{DryRun}, {Rows} row(s) inserted, {SetBack} value(s) set back, {LeftOut} row(s) left out and {Cleared} link(s) cleared for targets that are gone{Detail}",
             root, result.ArchiveId, result.Status, dryRun ? " (dry run)" : "",
             result.Steps.Where(s => s.Kind == "insert").Sum(s => s.Restored), result.Steps.Where(s => s.Kind == "set-back").Sum(s => s.Restored),
+            result.Adjustments.Where(a => a.Action == "left-out").Sum(a => a.Rows),
+            result.Adjustments.Where(a => a.Action == "cleared").Sum(a => a.Rows),
             result.Detail is null ? "" : $": {result.Detail}");
         return result;
     }
@@ -59,8 +61,11 @@ public sealed partial class DataRetentionService
         var deletes = execute ?? mode == TaskRetentionMode.Delete;
         var now = UtcNow();
         var before = now.AddDays(-days);
+        // D-3: a restore protects its tree for a whole TaskRetentionDays window (the mark pass reads it from the archive), so the
+        // archive stays at least that long after its restore.
+        var restoredBefore = _settings.TaskRetentionDays > 0 ? now.AddDays(-_settings.TaskRetentionDays) : now;
         var budget = TimeSpan.FromSeconds(_settings.TaskRetentionSweepSeconds > 0 ? _settings.TaskRetentionSweepSeconds : 120);
-        var expired = await _store.ReadExpiredTaskRetentionArchivesAsync(before, TaskArchiveListLimit, ct);
+        var expired = await _store.ReadExpiredTaskRetentionArchivesAsync(before, restoredBefore, TaskArchiveListLimit, ct);
         var deleted = 0;
         bool budgetSpent = false, stoppedByMode = false;
         if (deletes)
@@ -79,7 +84,7 @@ public sealed partial class DataRetentionService
                     stoppedByMode = true;
                     break;
                 }
-                deleted += await _store.DeleteTaskRetentionArchivesAsync(chunk.Select(a => a.Id).ToList(), before, ct);
+                deleted += await _store.DeleteTaskRetentionArchivesAsync(chunk.Select(a => a.Id).ToList(), before, restoredBefore, ct);
             }
         }
         var report = new TaskRetentionArchiveReport(mode, days, before, expired.Count, deleted, !deletes, expired,
