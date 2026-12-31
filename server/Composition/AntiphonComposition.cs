@@ -525,7 +525,7 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<RetentionSettings>, RetentionSettingsValidator>();
         builder.Services.AddOptions<RetentionSettings>()
-            .Bind(builder.Configuration.GetSection("Retention"))
+            .Bind(builder.Configuration.GetSection(RetentionSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<AgentTuiSettings>, AgentTuiSettingsValidator>();
         builder.Services.AddOptions<AgentTuiSettings>()
