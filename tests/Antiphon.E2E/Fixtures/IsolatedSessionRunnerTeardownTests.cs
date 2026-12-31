@@ -472,7 +472,7 @@ public class IsolatedSessionRunnerTeardownTests
             JsonSerializer.Serialize(new { Pid = pid, ProcessStartTimeUtc = startedAt }));
     }
 
-    private static string WriteManifest(string runDirectory, int hostPid, DateTime startedAt, int? childPid = null)
+    private static string WriteManifest(string runDirectory, int hostPid, DateTime startedAt, int childPid = 401)
     {
         var directories = RunnerChildDirectories.Create(runDirectory, "logs", "pty-hosts");
         var settings = new SessionRunnerSettings { PtyHostDir = directories.PtyHostDir };
@@ -526,6 +526,15 @@ public class IsolatedSessionRunnerTeardownTests
 
         private sealed class Handle(int pid, ProcessIdentity identity, List<int> killed) : IRunProcess
         {
+            public bool HasExited => killed.Contains(pid);
+            public bool TryStopHost(PtyHostManifest manifest)
+            {
+                if (identity.Name != "Antiphon.PtyHost" || identity.StartTimeUtc != manifest.HostStartTimeUtc)
+                    return false;
+                killed.Add(pid);
+                return true;
+            }
+
             public ProcessIdentity? Identify() => identity;
             public Task StopAsync(CancellationToken cancellationToken)
             {
