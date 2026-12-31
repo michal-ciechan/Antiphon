@@ -209,6 +209,24 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+For CARD-2908 the first green Linux trace at `53d2d99974` counted 16–26 Git
+processes including helpers per trim or quarantine case and 17–48 per recovery
+case. A detached fixture adds one Git checkout outside the trace, or one
+`mkfifo` for the cold-reset variant. Windows skips the Linux trim suite and
+reaches only the unsupported branch in the recovery cases. Replaying the
+Linux path on Windows would cost roughly 29 seconds for 48 starts alone,
+before any launcher overhead. Keep the 60-second Git floor. The assembly's
+width-one process limiter serializes real worktrees. Setup copies one shared
+LibGit2Sharp template per process. Teardown removes the private tree in process.
+Sparse lengths test the observed size and the first byte above the inventory
+limit. A fake clock and phase cuts model interruption without sleeping. The
+tests check files, locks and ledger outcomes. Git supplies exact ignored roots
+in the existing status query. The native inventory looks up each directory in
+a set and carries the decision to its descendants. No file payload scan or
+per-file Git call is needed. Each checkpoint group shares one build per project.
+The focused filters expanded to 19 recovery and 11 output cases. Final selects
+the changed classes, impacted readers and relevant repository guards.
+
 For CARD-2897, the phase and recorded cleanup cases start zero child processes on
 either OS. They use a fake time provider, a held worker and one private directory
 with a nested read-only file. The existing command witness uses a recording
