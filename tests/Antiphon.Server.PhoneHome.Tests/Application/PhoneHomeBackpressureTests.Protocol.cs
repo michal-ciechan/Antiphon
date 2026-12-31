@@ -194,13 +194,14 @@ public partial class PhoneHomeBackpressureTests
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "c1523-protocol-" + Guid.NewGuid().ToString("N"));
         private readonly CancellationTokenSource _stop = new();
-        public PhoneHomeTestWebSocket Socket { get; } = new();
+        public PhoneHomeTestWebSocket Socket { get; }
         public PhoneHomeConnectionService Service { get; }
         public SessionRunnerRuntime Runtime { get; }
         public Task Loop { get; }
         public IReadOnlyList<PhoneHomeFrame> Events => Socket.Sent.Where(f => f.Kind == PhoneHomeFrameKind.Event).ToArray();
-        public ProtocolRunner(PhoneHomeEventWindowOptions? window)
+        public ProtocolRunner(PhoneHomeEventWindowOptions? window, string? protocol = null)
         {
+            Socket = new() { NegotiatedProtocol = protocol };
             Directory.CreateDirectory(_root);
             Runtime = new SessionRunnerRuntime(Options.Create(new Antiphon.SessionRunner.SessionRunnerSettings
                 { SessionLogPath = Path.Combine(_root, "sessions") }), NullLogger<SessionRunnerRuntime>.Instance);
