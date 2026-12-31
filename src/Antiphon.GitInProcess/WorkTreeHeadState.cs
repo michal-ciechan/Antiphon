@@ -63,8 +63,8 @@ internal static class WorkTreeHeadState
     /// <summary>
     /// The head reading of <paramref name="repository"/> (a checkout root) as the git child would read it: with the
     /// command-level <paramref name="commandConfig"/> (<c>-c key=value</c> pairs as arguments) in
-    /// <paramref name="childEnvironment"/> (its whole environment). HEAD and the index flags are read again after the
-    /// status: the old git reading compared the work tree with the commit it had read (<c>diff --quiet &lt;commit&gt;</c>),
+    /// <paramref name="childEnvironment"/> (its whole environment). HEAD, the index flags and the status are read again
+    /// after the status, through a second handle: the old git reading compared the work tree with the commit it had read (<c>diff --quiet &lt;commit&gt;</c>),
     /// and the status compares with whatever HEAD is then, so a HEAD that moved in between declines. Any failure
     /// declines (the reason says which); only cancellation and fatal runtime errors pass.
     /// </summary>
@@ -88,13 +88,17 @@ internal static class WorkTreeHeadState
             if (tags.FirstOrDefault(tag => tag != 'H') is var other and not '\0')
                 throw new WorkTreeIdentityDeclinedException("index-tag " + other);
             Probe.Value?.Invoke("head-read");
-            var status = TrackedStatus(session, commandConfig, childEnvironment);
+            if (session.IndexStamp is null) throw new WorkTreeIdentityDeclinedException("index-missing");
+            var status = TrackedStatus(session.Repository, root, commandConfig, childEnvironment);
             Probe.Value?.Invoke("status-read");
-            // Not through the session: a handle opened now shares nothing libgit2 kept from the reading above.
+            // The second pass, not through the session: a handle opened now shares nothing libgit2 kept from the first
+            // (config, attributes, index). It asks everything again, the status included: a tracked file edited after the
+            // first pass looked at it, or a changed conversion rule, shows as a different listing.
             using var after = new Repository(root);
             if (Head(root, after) != commit) throw new WorkTreeIdentityDeclinedException("head-moved");
             if (!session.IndexHolds()) throw new WorkTreeIdentityDeclinedException("index-changed");
             if (Flags(root, childEnvironment, after) != flags) throw new WorkTreeIdentityDeclinedException("flags-moved");
+            if (TrackedStatus(after, root, commandConfig, childEnvironment) != status) throw new WorkTreeIdentityDeclinedException("status-moved");
             CheckRacyEntries(session, status);
             return new Reading(root, commit, flags, status);
         }
@@ -170,14 +174,13 @@ internal static class WorkTreeHeadState
             : throw new WorkTreeIdentityDeclinedException(what);
 
     /// <summary>
-    /// git's stdout for the tracked status of the session's checkout: <see cref="InProcessGitStatus"/>'s listing, with
+    /// git's stdout for the tracked status of the checkout <paramref name="repo"/> holds open: <see cref="InProcessGitStatus"/>'s listing, with
     /// racy entries still to check (<see cref="CheckRacyEntries"/>); declined (with the reason) otherwise.
     /// </summary>
-    private static string TrackedStatus(Session session, IReadOnlyList<string> commandConfig,
+    private static string TrackedStatus(Repository repo, string root, IReadOnlyList<string> commandConfig,
         IReadOnlyDictionary<string, string?> childEnvironment)
     {
         var overrides = CommandPairs(commandConfig);
-        var (repo, root) = (session.Repository, session.Root);
         if (repo.Info.IsBare) throw new WorkTreeIdentityDeclinedException("bare");
         if (InProcessGitReads.ConfigOf(repo) is not { } view) throw new WorkTreeIdentityDeclinedException("worktree-config");
         try
@@ -189,7 +192,6 @@ internal static class WorkTreeHeadState
         {
             if (view.Owned) view.Config.Dispose();
         }
-        if (session.IndexStamp is null) throw new WorkTreeIdentityDeclinedException("index-missing");
         var answer = InProcessGitStatus.TryAnswer(root, [.. commandConfig, .. Form], childEnvironment, repo);
         if (answer is not { ExitCode: 0 } || answer.Output.Contains((char)0xFFFD))
             throw new WorkTreeIdentityDeclinedException("status " + StatusDecline(root, overrides, childEnvironment));

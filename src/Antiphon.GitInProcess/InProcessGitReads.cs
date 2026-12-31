@@ -722,11 +722,14 @@ internal static partial class InProcessGitReads
     /// </summary>
     private static bool HeadReadOtherwise(Repository repo)
     {
-        // A ref is a loose file or a packed-refs line (reftable is git's, see Unusual): with neither file, libgit2 has
-        // nothing to look up.
-        var packed = CommonOf(repo) is not { } common || File.Exists(Path.Combine(common, "packed-refs"));
+        // A ref is a loose file or a packed-refs line (reftable is git's, see Unusual). With no packed-refs and no entry
+        // of any kind at the name (a file, a folder, a link to nothing), libgit2 has nothing to look up.
+        if (CommonOf(repo) is not { } common) return true;
+        var packed = File.Exists(Path.Combine(common, "packed-refs"));
+        bool Entry(string name) => (int)new FileInfo(Path.Combine(repo.Info.Path, name)).Attributes != -1
+            || (int)new FileInfo(Path.Combine(common, name)).Attributes != -1;
         return new[] { "refs/HEAD", "refs/tags/HEAD", "refs/heads/HEAD", "refs/remotes/HEAD", "refs/remotes/HEAD/HEAD" }
-            .Any(name => HasLooseRef(repo, name) || packed && Ref(repo, name) is not null);
+            .Any(name => (packed || Entry(name)) && (Ref(repo, name) is not null || HasLooseRef(repo, name)));
     }
 
     /// <summary>

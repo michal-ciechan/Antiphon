@@ -149,6 +149,13 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
             (Path.Combine(root, "missing") + Path.DirectorySeparatorChar, false),
             (Path.Combine(deep, "missing"), false), (deep, null), ("", false),
         };
+        // A cloud files placeholder folder is a reparse point no open is redirected by; the walk calls it a link. Only a
+        // machine with OneDrive has one (its tag needs the cloud filter behind it), and it is only read here.
+        if (windows && Environment.GetEnvironmentVariable("OneDrive") is { Length: > 3 } cloud && Directory.Exists(cloud))
+        {
+            shapes.Add((cloud, null));
+            shapes.Add((Path.Combine(cloud, "antiphon-missing", "child.txt"), null));
+        }
         var links = new List<IDisposable>();
         var missing = new List<string>();
         try

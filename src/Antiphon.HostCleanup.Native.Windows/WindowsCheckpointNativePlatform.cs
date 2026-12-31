@@ -108,6 +108,9 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
     // A reparse point, and any other failure (access denied, a file used as a folder), is no answer. OBJ_DONT_REPARSE also
     // refuses the drive letter's own symbolic link, so the name is opened relative to the drive root. Only a path
     // GetFullPath leaves as it is qualifies: the kernel does not apply Win32's name rules ("..", "/", trailing dots).
+    // A reparse point that redirects nothing (a cloud files placeholder: OneDrive's folders) opens like any other entry,
+    // and the walk calls it a link. So the entry's own attributes are read from the handle, and each folder's once a
+    // process (PlainFolders): a folder that turns into a link later is still the kernel's to refuse.
     public override bool PlainlyNoLinkInPath(string path, out bool exists)
     {
         exists = false;
@@ -124,14 +127,36 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
             const uint readAttributes = 0x80;
             const uint caseInsensitiveDontReparse = 0x40 | 0x1000;
             var status = OpenChildStatus(root, path[3..], options: 0, readAttributes, share: 7, caseInsensitiveDontReparse, out var entry);
-            entry?.Dispose();
+            using (entry)
+            {
+                if (entry is null && status is not (unchecked((int)0xC0000034) or unchecked((int)0xC000003A))) return false;
+                if (entry is not null && (!GetFileInformationByHandle(entry, out var info)
+                        || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0)) return false;
+            }
+            if (!FoldersPlain(Path.GetDirectoryName(path))) return false;
             exists = status >= 0;
-            return exists || status is unchecked((int)0xC0000034) or unchecked((int)0xC000003A);
+            return true;
         }
         finally
         {
             if (!shared) root.Dispose();
         }
+    }
+
+    // Folders read once and found to be no reparse point. A folder is added only after every folder above it.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> PlainFolders = new(StringComparer.OrdinalIgnoreCase);
+    private const int PlainFolderLimit = 16_384;
+
+    private static bool FoldersPlain(string? folder)
+    {
+        if (folder is null || folder.Length <= 3 || PlainFolders.ContainsKey(folder)) return true;
+        if (!FoldersPlain(Path.GetDirectoryName(folder))) return false;
+        if (!GetFileAttributesExW(folder, 0, out var data))
+            return Marshal.GetLastPInvokeError() is 2 or 3; // Missing: nothing to call a link, and nothing to remember.
+        if ((data.Attributes & (uint)FileAttributes.ReparsePoint) != 0) return false;
+        if (PlainFolders.Count >= PlainFolderLimit) PlainFolders.Clear();
+        PlainFolders[folder] = 0;
+        return true;
     }
 
     private static readonly char SystemDriveLetter = char.ToUpperInvariant((Environment.SystemDirectory + "?")[0]);

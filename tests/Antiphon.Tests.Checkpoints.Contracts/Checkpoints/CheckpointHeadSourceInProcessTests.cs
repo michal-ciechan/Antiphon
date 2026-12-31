@@ -279,6 +279,28 @@ public sealed class CheckpointHeadSourceInProcessTests
         mine.DirtyFiles.ShouldBe(1, "git reads the staged change");
     }
 
+    // HEAD, the index and its flags all hold here: only asking for the status again shows the edit.
+    [Test]
+    public void tracked_file_edited_after_the_status_declines()
+    {
+        using var repo = new Repo();
+        var edited = false;
+        var declines = new List<string>();
+        SourceSnapshot.HeadInProcess.SetReadProbe(stage =>
+        {
+            if (stage != "status-read" || edited) return;
+            edited = true;
+            repo.Write("seed.txt", "edited after it was looked at\n");
+        });
+        SourceObservation mine;
+        try { mine = Read(repo.Root, inProcess: true, null, declines); }
+        finally { SourceSnapshot.HeadInProcess.SetReadProbe(null); }
+
+        edited.ShouldBeTrue();
+        declines.ShouldBe(["status-moved"]);
+        mine.DirtyFiles.ShouldBe(1, "git reads the edit");
+    }
+
     [Test]
     public void switched_off_reads_through_git()
     {
