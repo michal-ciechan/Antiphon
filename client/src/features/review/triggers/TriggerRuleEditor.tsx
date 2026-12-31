@@ -5,8 +5,8 @@ import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { CapBanner } from './CapBanner'
 import { requestSettings } from './requestSettings'
 import { TeamReviewRequests } from './TeamReviewRequests'
-import { TriggerLayerTable, type TriggerLayer, type TriggerLayerRow } from './TriggerLayerTable'
-import { fieldName, fields, requestFields, settingText, type RuleField } from './triggerRuleFields'
+import { TriggerLayerTable, type TriggerLayer } from './TriggerLayerTable'
+import { fieldName, fields, perFileFields, requestFields, settingText, withoutAlias, type RuleField } from './triggerRuleFields'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
@@ -187,29 +187,40 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     return origin?.scope.toLowerCase() === scope ? undefined : origin
   }
 
-  /** The other layers with this rule, as it is in the form now, in its place. */
-  function byLayer(): { layers: TriggerLayer[]; rows: TriggerLayerRow[] } {
+  /** The other layers with this rule, as it is in the form now, in its place, and what counts: the rules of ReviewTriggerResolver.Decide. */
+  function byLayer() {
     const settings: TriggerRuleSettings = {}
     for (const field of visibleFields)
       if (hasValue(field)) Object.assign(settings, { [field.key]: toSetting(field, fieldValue(field.key)!) })
-    const others = inherited.contributions ?? []
+    const others = (inherited.contributions ?? []).map(withoutAlias)
     const file = others.find((layer) => layer.origin.source === 'repo-file')
     const origin = { ...(rule?.origin ?? { scope, key: ruleKey, source: 'database' }) }
     origin.displayName ??= file?.origin.displayName
     const own: TriggerLayer = { origin, settings, current: true }
-    const layers = [...others.filter((layer) => layer !== file), own, ...(file ? [file] : [])]
-    const rows = [...fields, ...requestFields].filter(({ key }) => layers.some((layer) => layer.settings[key] != null)).map(({ key }) => {
+    const layers: TriggerLayer[] = [...others.filter((layer) => layer !== file), own, ...(file ? [file] : [])]
+    const ownedFilesOnly = scope === 'team' && appliesTo === 'owners'
+    const decide = (key: RuleField['key']) => {
       const above = lockFrom(key)
-      const ownLock = locks.includes(key) && settings[key] != null
-      const winner = file?.settings[key] != null && !inherited.locks?.[key] && !ownLock ? file
-        : settings[key] != null && (!above || (scope === 'user' && !!reason.trim())) ? own : undefined
-      return {
-        key, winner: winner?.origin ?? inherited.provenance[key], lock: above ?? (ownLock ? origin : inherited.locks?.[key]),
-        result: settingText(key, winner?.settings ?? inherited.effective),
-      }
+      const sets = settings[key] != null && (!ownedFilesOnly || perFileFields.includes(key))
+      // A value of this rule also replaces a lock the server configuration holds in the same scope.
+      const lock = above ?? (sets ? (locks.includes(key) ? origin : undefined) : inherited.locks?.[key])
+      const winner = file?.settings[key] != null && !lock ? file
+        : sets && (!above || (scope === 'user' && !!reason.trim())) ? own : undefined
+      return { winner: winner?.origin ?? inherited.provenance[key], lock, from: winner?.settings ?? inherited.effective }
+    }
+    const rows = [...fields, ...requestFields].filter(({ key }) => layers.some((layer) => layer.settings[key] != null)).map(({ key }) => {
+      const { from, ...decided } = decide(key)
+      return { key, ...decided, result: settingText(key, from) }
     })
-    return { layers, rows }
+    const names = perFileFields.map(fieldName).join(', ')
+    const notes = [
+      ownedFilesOnly && `This rule applies only to files the team owns, so only these count: ${names}.`,
+      (paths.length > 0 || others.some((layer) => layer.settings.paths?.length))
+        && `Files and owners entries can change these for some files: ${names}. Explain on Review repos shows the result for one PR.`,
+    ].filter((note) => note !== false)
+    return { layers, rows, notes, decide }
   }
+  const { decide, ...layerTable } = byLayer()
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -274,7 +285,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     <Paper withBorder p="md" component="form" onSubmit={submit}>
       <Stack>
         {canEditPaths && <CapBanner filter={(notice) => notice.scope.toLowerCase() === scope && notice.key === ruleKey} />}
-        <TriggerLayerTable {...byLayer()} hint={layerHints[scope]} />
+        <TriggerLayerTable {...layerTable} hint={layerHints[scope]} />
         {configured && <Alert>Configuration supplies this rule. Change it in the server configuration.</Alert>}
         {save.error && !pathError && <Alert color="red">{triggerError(save.error)}</Alert>}
         {save.isSuccess && <Text size="sm" role="status">Rule updated.</Text>}
@@ -385,7 +396,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
             teams={splitList(fieldValue('reviewRequestTeams') ?? (inherited.effective.reviewRequestTeams ?? []).join(', '))}
             own={{ reviewRequests: fieldValue('reviewRequests'), reviewRequestSource: fieldValue('reviewRequestSource') }}
             lockedBy={{ reviewRequests: lockFrom('reviewRequests'), reviewRequestSource: lockFrom('reviewRequestSource') }}
-            start={(lockFrom('start') ? null : fieldValue('start')) || inherited.effective.start}
+            decided={{ reviewRequests: decide('reviewRequests'), reviewRequestSource: decide('reviewRequestSource'), start: decide('start') }}
             onChange={change} onLock={setLock} />
         )}
         {canEditPaths && <TriggerPathEditor entries={paths} disabled={disabled} error={pathError} onChange={(entries) => {

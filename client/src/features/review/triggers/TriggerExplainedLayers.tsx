@@ -1,11 +1,12 @@
 import { Text } from '@mantine/core'
 import type { TriggerExplanation, TriggerPathBehavior, TriggerRule, TriggerRuleSettings } from '../../../api/reviewEngine'
 import { TriggerLayerTable, type TriggerLayerRow } from './TriggerLayerTable'
-import { sameLayer, settingText } from './triggerRuleFields'
+import { sameLayer, settingText, withoutAlias } from './triggerRuleFields'
 import { ruleOrigin } from './useTriggerPolicy'
 
 /** Explain's settings for one PR: what every layer that applies to it says, and what counts. */
-export function TriggerExplainedLayers({ result, layers }: { result: TriggerExplanation; layers: TriggerRule[] }) {
+export function TriggerExplainedLayers({ result, layers: rules }: { result: TriggerExplanation; layers: TriggerRule[] }) {
+  const layers = rules.map(withoutAlias)
   const paused = result.overrides?.some((item) => item.pr != null && !item.removedAt && item.fields.includes('updates'))
   const rows = Object.entries(result.provenance).map(([field, origin]): TriggerLayerRow => {
     const key = field as keyof TriggerRuleSettings

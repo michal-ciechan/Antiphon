@@ -58,3 +58,12 @@ export function settingText(key: keyof TriggerRuleSettings, settings: TriggerRul
 /** Whether two origins are the same rule. */
 export const sameLayer = (a: TriggerRuleOrigin | null | undefined, b: TriggerRuleOrigin) =>
   !!a && a.scope.toLowerCase() === b.scope.toLowerCase() && a.key === b.key && a.source === b.source
+
+/** The old required label setting means start by label, with that label. */
+export function withoutAlias<T extends { settings: TriggerRuleSettings }>(layer: T): T {
+  const label = layer.settings.requireLabel?.trim()
+  return label ? { ...layer, settings: { ...layer.settings, start: 'Label', optInLabel: label } } : layer
+}
+
+/** What a Files and owners entry, or a rule for the files its team owns, can set. */
+export const perFileFields: (keyof TriggerRuleSettings)[] = ['start', 'updates', 'updateDebounceSeconds', 'baseMoved']

@@ -1,4 +1,4 @@
-import { Badge, Checkbox, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Badge, Button, Checkbox, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import type { TriggerRuleOrigin, TriggerRuleScope, TriggerRuleSettings } from '../../../api/reviewEngine'
 import { RequestOutcomeLine } from './RequestOutcomeLine'
 import { requestSettings, type RequestKey } from './requestSettings'
@@ -14,19 +14,20 @@ interface TeamReviewRequestsProps {
   /** Locks held by a less specific rule. */
   lockedBy: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>>
   locks: (keyof TriggerRuleSettings)[]
-  start: string | null | undefined
+  /** What counts for each setting after every layer, and the rule it is from. */
+  decided: Record<RequestKey | 'start', { winner?: TriggerRuleOrigin; from: TriggerRuleSettings }>
   disabled: boolean
   onChange: (key: RequestKey, value: string | null) => void
   onLock: (key: RequestKey, locked: boolean) => void
 }
 
 /** What a review request to a team does here: the two settings side by side, and the outcome in words. */
-export function TeamReviewRequests({ scope, teams, own, inherited, lockedBy, locks, start, disabled, onChange, onLock }: TeamReviewRequestsProps) {
-  const ignores = ({ key, ignore }: (typeof requestSettings)[number]) =>
-    ((lockedBy[key] ? null : own[key]) ?? inherited.effective[key]) === ignore
-  const [allIgnored, githubIgnored] = requestSettings.map(ignores)
-  const startOff = start?.toLowerCase() === 'off'
-  const outcome = (ignored: boolean) => ignored ? 'Ignored, without a reply'
+export function TeamReviewRequests({ scope, teams, own, inherited, lockedBy, locks, decided, disabled, onChange, onLock }: TeamReviewRequestsProps) {
+  const [allIgnored, githubIgnored] = requestSettings.map(({ key, ignore }) => decided[key].from[key] === ignore)
+  const startOff = decided.start.from.start === 'Off'
+  const accepts = teams.length > 0 && !startOff
+  const outcome = (ignored: boolean) => !teams.length ? 'Ignored, because no team counts yet'
+    : ignored ? 'Ignored, without a reply'
     : startOff ? 'Ignored, because Start is Off' : 'Accepted'
   return (
     <Paper withBorder p="sm" component="section" aria-labelledby="team-review-requests">
@@ -58,8 +59,11 @@ export function TeamReviewRequests({ scope, teams, own, inherited, lockedBy, loc
                   data={[{ value: '', label: `Inherit (${from})` }, { value: accept, label: 'Accept' }, { value: ignore, label: 'Ignore' }]} />
                 <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
                   <Text size="xs" c="dimmed">
-                    {lock ? `Locked by ${ruleOrigin(lock)}` : own[key] !== null ? 'Set by this rule' : `Inherited from ${origin ? ruleOrigin(origin) : 'the default'}`}
+                    {lock ? `Locked by ${ruleOrigin(lock)}` : decided[key].winner?.source === 'repo-file' ? 'The repo file decides this' : own[key] !== null ? 'Set by this rule' : `Inherited from ${origin ? ruleOrigin(origin) : 'the default'}`}
                   </Text>
+                  {lock && own[key] !== null && (
+                    <Button variant="subtle" size="compact-xs" aria-label={`Clear ${label}`} disabled={disabled} onClick={() => onChange(key, null)}>Clear</Button>
+                  )}
                   <Checkbox size="xs" label="Lock" aria-label={`Lock ${label}`} checked={locks.includes(key) && own[key] !== null}
                     disabled={disabled || own[key] === null || (!!lock && !locks.includes(key))}
                     onChange={(event) => onLock(key, event.currentTarget.checked)} />
@@ -69,8 +73,8 @@ export function TeamReviewRequests({ scope, teams, own, inherited, lockedBy, loc
           })}
         </SimpleGrid>
         <Stack gap={4} role="status" aria-label="What happens">
-          <RequestOutcomeLine ok={!allIgnored && !startOff} who="A person asks the team">{outcome(allIgnored)}</RequestOutcomeLine>
-          <RequestOutcomeLine ok={!allIgnored && !githubIgnored && !startOff} who="GitHub asks the team from CODEOWNERS">
+          <RequestOutcomeLine ok={accepts && !allIgnored} who="A person asks the team">{outcome(allIgnored)}</RequestOutcomeLine>
+          <RequestOutcomeLine ok={accepts && !allIgnored && !githubIgnored} who="GitHub asks the team from CODEOWNERS">
             {outcome(allIgnored || githubIgnored)}
           </RequestOutcomeLine>
           <RequestOutcomeLine who="Someone asks the bot by name">Not changed by these settings</RequestOutcomeLine>

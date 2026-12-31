@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import type { TriggerRuleOrigin, TriggerRuleScope, TriggerRuleSettings } from '../../../api/reviewEngine'
 import { teamRuleLink, triggerRuleLink } from './triggerRuleLinks'
 import { fieldName, sameLayer, settingText } from './triggerRuleFields'
+import { ruleOrigin } from './useTriggerPolicy'
 
 export interface TriggerLayer {
   origin: TriggerRuleOrigin
@@ -26,12 +27,6 @@ export interface TriggerLayerRow {
   note?: ReactNode
 }
 
-/** The old required label setting means start by label with that label. */
-const withoutAlias = (layer: TriggerLayer): TriggerLayer => {
-  const label = layer.settings.requireLabel?.trim()
-  return label ? { ...layer, settings: { ...layer.settings, start: 'Label', optInLabel: label } } : layer
-}
-
 const layerNames: Record<string, string> = { instance: 'Instance', org: 'Organization', team: 'Team', repo: 'Repo', user: 'Person' }
 
 const layerName = (origin: TriggerRuleOrigin) =>
@@ -46,7 +41,7 @@ function LayerHead({ origin, current }: TriggerLayer) {
     : scope === 'team' ? teamRuleLink(origin.key) : triggerRuleLink(scope as TriggerRuleScope, origin.key)
   return (
     <>
-      <Text size="sm" fw={600}>{layerName(origin)}{current && ' (this rule)'}</Text>
+      <Text size="sm" fw={600} title={ruleOrigin(origin)}>{layerName(origin)}{current && ' (this rule)'}</Text>
       {to ? <Anchor size="xs" component={Link} to={to}>{name}</Anchor> : <Text size="xs" c="dimmed">{name}</Text>}
       {origin.source === 'configuration' && <Text size="xs" c="dimmed">server configuration</Text>}
     </>
@@ -54,9 +49,15 @@ function LayerHead({ origin, current }: TriggerLayer) {
 }
 
 /** GitHub #397: what each layer says about each setting, from the widest to the narrowest, and which one counts. */
-export function TriggerLayerTable({ layers, rows, hint }: { layers: TriggerLayer[]; rows: TriggerLayerRow[]; hint: string }) {
+export function TriggerLayerTable({ layers, rows, hint, notes = [] }: {
+  layers: TriggerLayer[]
+  rows: TriggerLayerRow[]
+  hint: string
+  /** What the table cannot show. */
+  notes?: string[]
+}) {
   const keys = rows.map((row) => row.key)
-  const shown = layers.map(withoutAlias).filter((layer) => layer.current || keys.some((key) => layer.settings[key] != null))
+  const shown = layers.filter((layer) => layer.current || keys.some((key) => layer.settings[key] != null))
   return (
     <Stack gap={6} component="section" aria-labelledby="rules-by-layer">
       <div>
@@ -94,6 +95,7 @@ export function TriggerLayerTable({ layers, rows, hint }: { layers: TriggerLayer
           </Table>
         </Table.ScrollContainer>
       )}
+      {notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}
     </Stack>
   )
 }

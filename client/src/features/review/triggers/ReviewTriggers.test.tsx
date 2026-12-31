@@ -8,7 +8,7 @@ import type { TriggerRuleSettings } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
-import { ReviewReposPage } from './ReviewReposPage'
+import { ReviewReposPage, TriggerExplanationDetails } from './ReviewReposPage'
 import { MyReviewSettingsPage, ReviewTeamPage } from './ReviewTriggerPages'
 import { matchingPathEntry } from './triggerPaths'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
@@ -327,11 +327,13 @@ test('GH397_request_panel_follows_another_rules_lock_and_start_off', async () =>
   expect(choice(panel, 'All team requests', 'Accept')).toBeDisabled()
   expect(within(panel).getByText('Locked by Team acme/payments (database)')).toBeVisible()
   expect(within(panel).getByText(/No team counts yet/)).toBeVisible()
-  expect(within(panel).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, without a reply')
+  expect(within(panel).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, because no team counts yet')
+  await userEvent.click(within(panel).getByRole('button', { name: 'Clear All team requests' }))
+  expect(choice(panel, 'All team requests', /^Inherit/)).toBeChecked()
 })
 
 test('GH397_request_panel_says_when_start_off_ignores_team_requests', async () => {
-  serveRequestRule('repo', { start: 'Off' }, { effective: { start: 'Auto' } })
+  serveRequestRule('repo', { start: 'Off' }, { effective: { start: 'Auto', reviewRequestTeams: ['acme/payments'] } })
   expect(within(await requestPanel()).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, because Start is Off')
 })
 
@@ -361,6 +363,80 @@ test('GH397_the_layer_table_shows_each_layer_the_lock_and_the_draft', async () =
   expect(layerRow(table, 'Updates')).toEqual(['Updates', 'Commandfrom Organization', 'Command counts', '—', '—', '—'])
   await userEvent.selectOptions(screen.getByLabelText('Updates', { selector: 'select' }), 'Off')
   expect(layerRow(table, 'Updates')).toEqual(['Updates', 'Offfrom Repo', 'Command overridden', '—', 'Off counts', '—'])
+})
+
+const repoFile = { scope: 'Repo', key: 'widget', source: 'repo-file', displayName: 'acme/widget' }
+const orgOrigin = { scope: 'Org', key: 'acme', source: 'database' }
+const layerTable = () => screen.findByRole('table', { name: 'Rules by layer' }, MOUNT)
+
+test('GH397_the_repo_file_decides_in_the_table_and_the_panel_unless_the_setting_is_locked', async () => {
+  serveRequestRule('repo', { updates: 'Off', lockedFields: ['updates'] }, {
+    effective: { start: 'Auto', updates: 'Auto', includeDrafts: false, reviewRequestTeams: ['acme/payments'] },
+    provenance: { start: orgOrigin, updates: orgOrigin, includeDrafts: orgOrigin }, locks: { includeDrafts: orgOrigin },
+    contributions: [
+      { origin: orgOrigin, settings: { start: 'Auto', updates: 'Auto', includeDrafts: false, lockedFields: ['includeDrafts'] } },
+      { origin: repoFile, settings: { requireLabel: 'review-me', reviewRequests: 'off', updates: 'Command', includeDrafts: true } },
+    ],
+  })
+  const table = await layerTable()
+  // The old required label setting is start by label.
+  expect(layerRow(table, 'Start')).toEqual(['Start', 'Labelfrom Repo file', 'Auto overridden', '—', 'Label counts'])
+  expect(layerRow(table, 'Opt-in label')).toEqual(['Opt-in label', 'review-mefrom Repo file', '—', '—', 'review-me counts'])
+  expect(layerRow(table, 'Include drafts')[1]).toBe('Nofrom Organization')
+  expect(layerRow(table, 'Updates')[1]).toBe('Offfrom Repo')
+  const panel = await requestPanel()
+  expect(within(panel).getByRole('status')).toHaveTextContent('A person asks the team: Ignored, without a reply')
+  expect(within(panel).getByText('The repo file decides this')).toBeVisible()
+})
+
+test('GH397_a_database_rule_replaces_the_lock_of_the_configuration_in_its_scope', async () => {
+  const configured = { scope: 'Repo', key: 'widget', source: 'configuration' }
+  serveRequestRule('repo', { start: 'Off' }, {
+    effective: { start: 'Auto' }, provenance: { start: configured }, locks: { start: configured },
+    contributions: [{ origin: configured, settings: { start: 'Auto', lockedFields: ['start'] } }],
+  })
+  expect(layerRow(await layerTable(), 'Start')).toEqual(['Start', 'Offfrom Repo', 'Auto overridden', 'Off counts'])
+})
+
+test('GH397_a_personal_rule_beats_a_lock_only_with_a_reason', async () => {
+  serveRequestRule('user', { start: 'Off' }, {
+    effective: { start: 'Auto' }, provenance: { start: orgOrigin }, locks: { start: orgOrigin },
+    contributions: [{ origin: orgOrigin, settings: { start: 'Auto', lockedFields: ['start'] } }],
+  })
+  const table = await layerTable()
+  expect(layerRow(table, 'Start')[1]).toBe('Autofrom Organization')
+  await userEvent.type(screen.getByRole('textbox', { name: 'Override reason' }), 'Paired')
+  expect(layerRow(table, 'Start')[1]).toBe('Offfrom Person')
+})
+
+test('GH397_a_rule_for_owned_files_counts_only_for_what_files_can_set', async () => {
+  server.use(
+    http.get(`${policy}/rules/:scope/:key`, () => HttpResponse.json({ origin: { scope: 'Team', key: 'acme/payments', source: 'database', revision: 1 },
+      settings: { appliesTo: ['owners'], start: 'Off', includeDrafts: true, paths: [{ match: ['docs/'], start: 'Off' }] } })),
+    http.get(`${policy}/rules/:scope/:key/inherited`, () => HttpResponse.json(
+      { effective: { start: 'Auto', includeDrafts: false }, provenance: { start: instance, includeDrafts: instance }, locks: {}, contributions: [] })),
+    http.get(`${policy}/rules/:scope/:key/revisions`, () => HttpResponse.json([])),
+  )
+  renderWithProviders(<TriggerRuleEditor scope="team" ruleKey="acme/payments" />)
+  const table = await layerTable()
+  expect(layerRow(table, 'Start')[1]).toBe('Offfrom Team')
+  expect(layerRow(table, 'Include drafts')).toEqual(['Include drafts', 'Nobuilt-in default', 'Yes overridden'])
+  expect(screen.getByText(/applies only to files the team owns/)).toBeVisible()
+  expect(screen.getByText(/Files and owners entries can change these/)).toBeVisible()
+})
+
+test('GH397_explain_names_a_pause_and_reads_a_required_label', () => {
+  const winner = { ...team, source: 'database' }
+  renderWithProviders(<TriggerExplanationDetails result={{
+    result: 'UpdateRun', reason: 'Paused', needsChangedPaths: false,
+    effective: { start: 'Label', optInLabel: 'review-me', updates: 'Off' }, provenance: { start: winner, optInLabel: winner, updates: winner },
+    contributions: [{ origin: winner, settings: { requireLabel: 'review-me', updates: 'Auto' }, deleted: false }],
+    files: [{ file: 'a.cs', start: 'Label', updates: 'Auto' }],
+    overrides: [{ ...prOverride, repositoryId: 'widget', id: 'pause', fields: ['updates'], removedAt: null }],
+  }} />)
+  const table = screen.getByRole('table', { name: 'Rules by layer' })
+  expect(layerRow(table, 'Start')).toEqual(['Start', 'Labelfrom Team', 'Label counts'])
+  expect(layerRow(table, 'Updates')).toEqual(['Updates', 'OffPaused on this PR', 'Auto overridden'])
 })
 
 test('GH397_a_persons_rule_has_no_request_panel', async () => {
