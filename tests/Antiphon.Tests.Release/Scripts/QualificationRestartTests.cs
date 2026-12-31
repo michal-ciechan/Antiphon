@@ -1362,7 +1362,8 @@ public sealed class QualificationRestartTests
                 _ => throw new InvalidOperationException("Unexpected planner git request: " + string.Join(' ', argv)),
             }, (_, _, _, _) =>
             {
-                // These exporter fixtures have no release store. Supply the independent prior pass.
+                // These exporter fixtures have no release store. Supply independent proof
+                // for finished groups and the prior pass. C2607 exercises the real store.
                 var golden = oldSha != OldSha;
                 var pass = new RcRestartChunk
                 {
@@ -1370,7 +1371,7 @@ public sealed class QualificationRestartTests
                     Classes = [golden ? "Fixture.CarryTests" : Class],
                     PassedSha = golden ? "c2f2de21ba9a821879fe351324479b4865906bd9" : CarrySha,
                 };
-                return new("rc-earlier", new Dictionary<(string, string), RcRestartChunk> { [(Suite, pass.Cases)] = pass });
+                return new("rc-earlier", new Dictionary<(string, string), RcRestartChunk> { [(Suite, pass.Cases)] = pass }, (_, _, _) => { });
             });
             return new PlanResult(code, stdout.ToString(), stderr.ToString(), directory);
         }
@@ -1387,7 +1388,7 @@ public sealed class QualificationRestartTests
         private readonly DateTime now = DateTime.UtcNow;
 
         private readonly NightlyGit? simulatedGit;
-        private readonly Dictionary<string, QualificationRestart.CarryProof> retained = new();
+        private readonly Dictionary<string, QualificationRestart.PassProof> retained = new();
 
         public World(bool simulated = false)
         {
@@ -1507,13 +1508,14 @@ public sealed class QualificationRestartTests
             var output = new StringWriter();
             var error = new StringWriter();
             var code = QualificationRestart.Run(args, output, error, simulatedGit,
-                (_, _, _, _) => retained.GetValueOrDefault(oldSha)!);
+                (_, _, _, _) => retained.GetValueOrDefault(oldSha)
+                    ?? new("", new Dictionary<(string, string), RcRestartChunk>(), (_, _, _) => { }));
             if (code == 0)
             {
                 // Model the attempt's retained selection separately from the operator's carry copy.
                 var path = Path.Combine(directory, QualificationRestart.SelectionFile);
                 var selected = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
-                retained[newSha] = new(Path.GetFileName(run), selected.Restart.Skip.ToDictionary(c => (c.Suite, c.Cases)));
+                retained[newSha] = new(Path.GetFileName(run), selected.Restart.Skip.ToDictionary(c => (c.Suite, c.Cases)), (_, _, _) => { });
             }
             return new PlanResult(code, output.ToString(), error.ToString(), directory);
         }

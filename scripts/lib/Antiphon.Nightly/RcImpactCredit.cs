@@ -234,10 +234,10 @@ internal sealed class RcImpactCredit
     }
 
     // Planning uses the same retained attempts, ancestry, skips and original terminal evidence as admission.
-    internal static QualificationRestart.CarryProof ProvenCarry(string checkout, string release, string log, object seed) =>
-        ProvenCarry(checkout, release, log, seed, null);
+    internal static QualificationRestart.PassProof ProvenPasses(string checkout, string release, string log, object seed) =>
+        ProvenPasses(checkout, release, log, seed, null);
 
-    internal static QualificationRestart.CarryProof ProvenCarry(string checkout, string release, string log, object seed, ReleaseGateSeams io)
+    internal static QualificationRestart.PassProof ProvenPasses(string checkout, string release, string log, object seed, ReleaseGateSeams io)
     {
         var dir = new DirectoryInfo(log);
         var candidate = Value(seed, "sourceCandidateId");
@@ -252,9 +252,18 @@ internal sealed class RcImpactCredit
         var proof = new RcImpactCredit(release, checkout, ReleasePublishOptions.DefaultRepository,
             new ReleaseGateRemote(io?.Git, null, null), io, DateTime.UtcNow);
         var run = proof.Load(Value(seed, "sourceSha"), Value(seed, "sourceRunId"), false, candidate: candidate);
-        Require(Path.TrimEndingDirectorySeparator(dir.FullName) == run.Log && run.Prior != null, "impact-carry-source");
-        return new(run.Prior.Id, run.Carried);
+        Require(Path.TrimEndingDirectorySeparator(dir.FullName) == run.Log, "impact-carry-source");
+        return proof.Passes(run);
     }
+
+    private QualificationRestart.PassProof Passes(Run run) =>
+        new(run.Prior?.Id, run.Carried, (suite, chunk, digest) =>
+        {
+            var key = new Key(suite, chunk);
+            Require(run.Groups.TryGetValue(key, out var group) && group.Cases == digest, "impact-carry-membership");
+            Require(run.Plan == null || run.Scheduled.Contains(key), "impact-carry-origin");
+            Verdict(run, key, true);
+        });
 
     private Run Load(string sha, string id, bool current, bool legacy = false, string candidate = null)
     {
@@ -447,7 +456,7 @@ internal sealed class RcImpactCredit
         var prior = r.Prior = Load(old, source, false);
         // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
         var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => g.Value.Cases, StringComparer.Ordinal);
-        var rendered = QualificationRestart.Replay(seed, r.Range, prior.Carried, r.Plan.Restart, old, r.Sha, cases);
+        var rendered = QualificationRestart.Replay(seed, r.Range, Passes(prior), r.Plan.Restart, old, r.Sha, cases);
         Check(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Check(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
 
@@ -712,11 +721,7 @@ internal sealed class RcImpactCredit
                     && r.Prior.Groups[origin].Methods.SequenceEqual(pair.Value.Methods), "impact-carry-membership");
                 var passSha = r.Prior.Sha;
                 if (r.Prior.Carried.TryGetValue(key, out var inherited)) passSha = inherited.PassedSha;
-                else
-                {
-                    Require(r.Prior.Plan == null || r.Prior.Scheduled.Contains(origin), "impact-carry-origin");
-                    Verdict(r.Prior, origin, true);
-                }
+                // Restart replay already proved the origin verdict for every fresh skip.
                 Require(carry.TryGetValue(key, out var skip) && skip.Chunk == origin.Chunk && skip.PassedSha == passSha, "impact-carry-identity");
                 r.Carried.Add(key, skip);
             }
