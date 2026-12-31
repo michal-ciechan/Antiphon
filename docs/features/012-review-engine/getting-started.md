@@ -2267,7 +2267,7 @@ The usual pending status acknowledges the request. The round history and summary
 If the head is unchanged, the trigger rule's `reRequest` (`nothing` or `rerun`) controls whether the bot replies or
 reruns, and the instance rule's `reviewRequestTeams` lists the teams whose requests count (`trigger-opt-in.md`).
 To keep a repo out of a listed team's requests, set `reviewRequests: off` on its rule; to ignore only the requests GitHub
-makes from CODEOWNERS, set `reviewRequestSource: manual` (GitHub #397). Ignored requests get no reply.
+makes from CODEOWNERS when a PR opens or is marked ready, set `reviewRequestSource: manual` (GitHub #397). Ignored requests get no reply.
 If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
 including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
 access. The PR author's permissions do not qualify another person to request a review.

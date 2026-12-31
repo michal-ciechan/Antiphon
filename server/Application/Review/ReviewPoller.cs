@@ -744,14 +744,7 @@ public sealed partial class ReviewPoller(
                 return new($"Fix check refused: {ex.Message}", Refused: true);
             }
         }
-        var tracked = latest?.Status switch
-        {
-            null or ReviewRunStatus.Merged => ReviewTrackedState.None,
-            ReviewRunStatus.Closed when policy is not null =>
-                (await policy.GetAsync(ct)).Tracked.GetValueOrDefault((repositoryKey, comment.PrNumber)),
-            ReviewRunStatus.Closed => ReviewTrackedState.None,
-            _ => ReviewTrackedState.Open,
-        };
+        var tracked = await TrackedStateAsync(latest, repositoryKey, comment.PrNumber, ct);
         if (command.IsFindingCommand)
             return await ActOnFindingCommandAsync(store, latest?.Id, pr, comment, command, ct);
         if (command.IsFlowCommand)
@@ -769,15 +762,16 @@ public sealed partial class ReviewPoller(
             var reply = command.Verb == ReviewCommand.Pause ? PauseComment(true, comment.AuthorLogin, command.Steer ?? "") : changed;
             return new(reply, queued, Refused: changed == SkipReasonRequest);
         }
+        var trigger = CommandTrigger(command, tracked);
         ReviewTriggerOutcome? decided = null;
         if (command.Request is { } request)
         {
             // GitHub #397: a request the rules ignore gets no reply, not even about the requester's access: GitHub makes team requests
             // from CODEOWNERS on every PR, so a reply would be a comment on every PR.
-            decided = await DecideCommandAsync();
+            decided = await DecideCommandAsync(decisions, binding, repo, repositoryKey, pr, trigger, tracked, enrolled, fresh, ct);
             if (await IgnoredRequestAsync(binding, request, decided, pr, fresh, ct) is { } ignored)
             {
-                await RecordDecisionAsync(decisions, repo, repositoryKey, pr, CommandTrigger(), ignored, ct);
+                await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, ignored, ct);
                 return new(ignored.Reason, Refused: true, Quiet: true);
             }
         }
@@ -798,8 +792,7 @@ public sealed partial class ReviewPoller(
                 || asked.Kind == ReviewMentionIntentKind.RequestApproval && latest is not null && SameHead(latest.HeadSha, pr.HeadSha)))
             return new(latest is null ? ReviewMentionReplies.NoRun(options.Value.Prefix)
                 : await MentionStateReplyAsync(store, latest.Id, asked, comment.AuthorLogin, ct), latest?.Id);
-        var trigger = CommandTrigger();
-        var outcome = decided ?? await DecideCommandAsync();
+        var outcome = decided ?? await DecideCommandAsync(decisions, binding, repo, repositoryKey, pr, trigger, tracked, enrolled, fresh, ct);
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
@@ -836,18 +829,28 @@ public sealed partial class ReviewPoller(
         {
             return new($"Not queued: {ex.Message}", Refused: true);
         }
+    }
 
-        ReviewTriggerEvent CommandTrigger() =>
-            command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
-                ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
+    private static ReviewTriggerEvent CommandTrigger(ReviewCommand command, ReviewTrackedState tracked) =>
+        command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
+            ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
 
-        async Task<ReviewTriggerOutcome> DecideCommandAsync()
+    private async Task<ReviewTrackedState> TrackedStateAsync(ReviewPollingRunHead? latest, string repositoryKey, int number, CancellationToken ct) =>
+        latest?.Status switch
         {
-            var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
-            var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
-            return Decide(enrolled, tracked, facts, CommandTrigger(), rules,
-                overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
-        }
+            null or ReviewRunStatus.Merged => ReviewTrackedState.None,
+            ReviewRunStatus.Closed when policy is not null => (await policy.GetAsync(ct)).Tracked.GetValueOrDefault((repositoryKey, number)),
+            ReviewRunStatus.Closed => ReviewTrackedState.None,
+            _ => ReviewTrackedState.Open,
+        };
+
+    private async Task<ReviewTriggerOutcome> DecideCommandAsync(IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo,
+        string repositoryKey, CodeHostOpenPullRequest pr, ReviewTriggerEvent trigger, ReviewTrackedState tracked, bool enrolled,
+        CodeHostPullRequest? fresh, CancellationToken ct)
+    {
+        var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
+        return Decide(enrolled, tracked, facts, trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
     }
 
     /// <summary>

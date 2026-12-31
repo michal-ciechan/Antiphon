@@ -112,11 +112,12 @@ file setting, is not read while the repo is unenrolled); not on a user's rule, w
 
 - `reviewRequests`: `on` (the default), or `off` to ignore a listed team's review requests in that scope. No run, no
   reply, no reaction. A request that names the bot itself, a mention and a comment command follow their own settings.
-- `reviewRequestSource`: `any` (the default), or `manual` to ignore the requests GitHub makes from CODEOWNERS, so only one
-  a person adds starts a review. GitHub does not mark its own requests. A request counts as GitHub's when a CODEOWNERS owner
+- `reviewRequestSource`: `any` (the default), or `manual` to ignore the requests GitHub makes from CODEOWNERS when a PR opens
+  or is marked ready, so one a person adds starts the review. GitHub does not mark its own requests. A request counts as GitHub's when a CODEOWNERS owner
   of the changed files is requested within a minute of the PR opening, by its author, or of it being marked ready, by
-  whoever marked it. So a team the author picks by hand while opening the PR is also ignored if it owns the files; asking
-  again later counts.
+  whoever marked it. So a team the author picks by hand while opening the PR is also ignored if it owns the files, or if
+  CODEOWNERS cannot be read; asking again later counts. A code owner GitHub adds after a later push counts too, because
+  nothing tells it from a person's request.
 
 A team request that the rules refuse (`start: off`, a skipped PR) is also ignored without a reply. Someone who asked for the
 bot by name still gets the reason.

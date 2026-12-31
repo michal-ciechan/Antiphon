@@ -263,6 +263,98 @@ public partial class ReviewPollingApiTests
         }
     }
 
+    /// <summary>GitHub #397: polling takes the newest request; one the rules ignore must not hide the person who asked just before.</summary>
+    [Test]
+    [Arguments(25625, false)]
+    [Arguments(25626, true)]
+    public async Task Polling_skips_an_ignored_team_request_and_handles_the_bot_request_before_it(int number, bool onlyTeam)
+    {
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        await using var world = await TeamRequestWorldAsync(enrolled: true,
+            new() { Start = ReviewStartMode.Command, ReviewRequests = ReviewRequestModes.Off }, lockStart: false);
+        var services = factory.Services;
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var poller = new ReviewPoller(services.GetRequiredService<IServiceScopeFactory>(), new ReviewPollingState(),
+            services.GetRequiredService<IOptions<ReviewPollingSettings>>(), clock, NullLogger<ReviewPoller>.Instance,
+            policy: services.GetRequiredService<ReviewTriggerSnapshot>());
+        var at = clock.GetUtcNow().UtcDateTime;
+        var team = new CodeHostReviewTarget(null, TeamName.Split('/')[1]);
+        pr.RequestedReviewers = onlyTeam ? [team] : [new("robot"), team];
+        pr.ReviewRequests = onlyTeam ? [new(team, "dana", at)] : [new(new("robot"), "lee", at), new(team, "dana", at.AddSeconds(2))];
+
+        (await PassAsync(poller)).CommandsHandled.ShouldBe(onlyTeam ? 0 : 1);
+        (await PassAsync(poller)).CommandsHandled.ShouldBe(0);
+        (await RunsByPrAsync(client, number)).Count.ShouldBe(onlyTeam ? 0 : 1);
+        pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+        if (!onlyTeam)
+            await WaitForAsync(client, (await RunsByPrAsync(client, number))[number], "AwaitingFixes", 1);
+    }
+
+    /// <summary>GitHub #397: inside the opening minute, only the author's request for an owner of the files is GitHub's own.</summary>
+    [Test]
+    [Arguments(25627, "someone else asks", false)]
+    [Arguments(25628, "the team owns other files", false)]
+    [Arguments(25629, "no CODEOWNERS", false)]
+    [Arguments(25630, "CODEOWNERS is unreadable", true)]
+    [Arguments(25631, "the author asks for an owner", true)]
+    public async Task A_manual_source_tells_githubs_requests_from_a_persons_at_opening(int number, string when, bool ignored)
+    {
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var opened = DateTime.UtcNow.AddMinutes(-30);
+        pr.CreatedAt = opened;
+        var (capabilities, readFailure, missing) = (factory.Host.Capabilities, factory.Host.ReadFailure, factory.Host.MissingFilesReadAsNull);
+        factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+        factory.Host.MissingFilesReadAsNull = true;
+        pr.BaseSha = pr.BaseTip = pr.MergeBase = number.ToString("x40");
+        if (when != "no CODEOWNERS")
+            factory.Host.FileContents[(pr.BaseSha, ".github/CODEOWNERS")] = when == "the team owns other files" ? $"nowhere/ @{TeamName}" : $"* @{TeamName}";
+        if (when == "CODEOWNERS is unreadable")
+            factory.Host.ReadFailure = path => ReviewCodeOwners.Locations.Contains(path) ? new CodeHostException(CodeHostFailureKind.Unavailable, "503") : null;
+        try
+        {
+            await using var world = await TeamRequestWorldAsync(enrolled: true, new() { ReviewRequestSource = ReviewRequestSources.Manual });
+            var actor = when == "someone else asks" ? "lee" : "dana";
+            (await SendAsync(world.Dispatcher, TeamRequestEvent(number, actor, "opening", opened.AddSeconds(2)))).ShouldBeTrue();
+            // A request that counts gets past the filter: lee's starts a review, and dana hears that write access is missing.
+            (await RunsByPrAsync(client, number)).Count.ShouldBe(!ignored && actor == "lee" ? 1 : 0);
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(!ignored && actor == "dana" ? 1 : 0);
+            if (!ignored && actor == "lee")
+                await WaitForAsync(client, (await RunsByPrAsync(client, number))[number], "AwaitingFixes", 1);
+        }
+        finally
+        {
+            (factory.Host.Capabilities, factory.Host.ReadFailure, factory.Host.MissingFilesReadAsNull) = (capabilities, readFailure, missing);
+        }
+    }
+
+    /// <summary>GitHub #397: explain still answers when the code host refuses the team membership it now also looks up.</summary>
+    [Test]
+    public async Task Explain_answers_when_team_membership_cannot_be_read()
+    {
+        const int number = 25632;
+        using var client = factory.CreateClient();
+        PrepareRequest(number);
+        var (capabilities, membership) = (factory.Host.Capabilities, factory.Host.TeamMembership);
+        await using var world = await TeamRequestWorldAsync(enrolled: true, new(), lockStart: false);
+        await world.Rules.WriteRuleAsync(ReviewTriggerScope.Instance, "default", new() { ReviewRequestTeams = [TeamName] },
+            "ops", DateTimeOffset.UtcNow, default);
+        await world.RepoRuleAsync(new());
+        factory.Host.Capabilities = capabilities with { CanReadTeamMembership = true };
+        factory.Host.TeamMembership = (_, _, _) => throw new CodeHostException(CodeHostFailureKind.Rejected, "403 needs read:org", 403);
+        try
+        {
+            var explained = await ExplainAsync(client, number);
+            explained.GetProperty("result").GetString().ShouldBe("StartRun");
+            explained.GetProperty("requests").GetProperty("teamRequest").GetProperty("reason").GetString()!.ShouldStartWith("Could not check whether");
+        }
+        finally
+        {
+            (factory.Host.Capabilities, factory.Host.TeamMembership) = (capabilities, membership);
+        }
+    }
+
     private static readonly string TeamName = $"{Repo.Split('/')[0]}/reviewers";
 
     private sealed class TeamRequestWorld(AsyncServiceScope scope, ReviewTriggerSnapshot snapshot, ReviewTriggerDispatcher dispatcher,

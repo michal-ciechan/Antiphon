@@ -83,13 +83,36 @@ public sealed partial class ReviewPoller
 
         var since = run?.LastIterationAt ?? run?.StartedAt ?? _startedAt - 2 * options.Value.Interval;
         var requests = await binding.Host.ListReviewRequestsAsync(binding.Target with { PrNumber = listed.Number }, ct);
-        var request = requests.Where(r => r.CreatedAt > since && targets.Any(t => SameTarget(t, r.Reviewer))).MaxBy(r => r.CreatedAt);
-        if (request is null)
+        var waiting = requests.Where(r => r.CreatedAt > since && targets.Any(t => SameTarget(t, r.Reviewer)))
+            .OrderByDescending(r => r.CreatedAt).ToList();
+        if (waiting.Count == 0)
             return false;
 
         var live = await ReadPrAsync(binding, repositoryKey, listed.Number, ct);
-        if (!live.RequestedReviewers.Any(t => SameTarget(t, request.Reviewer))
-            || !await HandleRequestAsync(store, decisions, work, binding, repo, repositoryKey, live, request, enrolled, tally, ct))
+        waiting.RemoveAll(r => !live.RequestedReviewers.Any(t => SameTarget(t, r.Reviewer)));
+        if (waiting.Count == 0)
+            return false;
+
+        // The newest request stands for the older ones, unless the rules ignore it (GitHub #397): a team CODEOWNERS adds must not hide the
+        // person who asked for the bot just before.
+        var open = OpenPr(listed.Number, live);
+        var tracked = await TrackedStateAsync(run, repositoryKey, listed.Number, ct);
+        var decided = await DecideCommandAsync(decisions, binding, repo, repositoryKey, open,
+            CommandTrigger(new(ReviewCommand.Review, null) { Request = waiting[0] }, tracked), tracked, enrolled, live, ct);
+        CodeHostReviewRequest? request = null;
+        foreach (var candidate in waiting)
+            if (await IgnoredRequestAsync(binding, candidate, decided, open, live, ct) is null)
+            {
+                request = candidate;
+                break;
+            }
+        if (request is null)
+        {
+            // Claims and records the decision once. Nothing happened to the run, so the pass goes on to look at its head.
+            await HandleRequestAsync(store, decisions, work, binding, repo, repositoryKey, live, waiting[0], enrolled, tally, ct);
+            return false;
+        }
+        if (!await HandleRequestAsync(store, decisions, work, binding, repo, repositoryKey, live, request, enrolled, tally, ct))
             return false;
         tally.Commands++;
         tally.Observe(listed.Number, ReviewTriggerChange.ReviewRequest, request.ClaimId(listed.Number), request.CreatedAt);
@@ -169,7 +192,18 @@ public sealed partial class ReviewPoller
         if (!(Same(request.Actor, pr.AuthorLogin) && pr.CreatedAt is { } created && Follows(created))
             && !(await binding.Host.ListReadyForReviewAsync(binding.Target, ct)).Any(ready => Same(request.Actor, ready.Actor) && Follows(ready.At)))
             return false;
-        var owners = await policy.CodeOwnersOfAsync(binding, pr, ct);
+        ReviewOwnerResolution? owners;
+        try
+        {
+            owners = await policy.CodeOwnersOfAsync(binding, pr, ct);
+        }
+        catch (CodeHostException ex)
+        {
+            // It came when GitHub's own requests come. A person whose request this was can ask again.
+            logger.LogWarning(ex, "Could not read the code owners of {Repo} #{Pr}; the review request at its opening counts as GitHub's.",
+                binding.Target.Repo, open.Number);
+            return true;
+        }
         return request.Reviewer.Login is { } login
             ? owners?.Users.Contains(login, StringComparer.OrdinalIgnoreCase) == true
             : owners?.Teams.Contains($"@{ReviewTriggerSnapshot.Owner(binding.Target.Repo)}/{request.Reviewer.TeamSlug}", StringComparer.OrdinalIgnoreCase) == true;
@@ -215,9 +249,16 @@ public sealed partial class ReviewPoller
                 return new(ReviewTriggerResult.Ignore, $"reviewRequestTeams lists no team of {owner}", origin);
             if (binding is null)
                 return null;
-            foreach (var name in teams)
-                if (await IsReviewTargetAsync(binding, repo, new(null, name[(name.IndexOf('/') + 1)..]), ct))
-                    return null;
+            try
+            {
+                foreach (var name in teams)
+                    if (await IsReviewTargetAsync(binding, repo, new(null, name[(name.IndexOf('/') + 1)..]), ct))
+                        return null;
+            }
+            catch (CodeHostException ex)
+            {
+                return new(ReviewTriggerResult.Ignore, $"Could not check whether the bot is in a listed team of {owner} ({Describe(ex)})", origin);
+            }
             return new(ReviewTriggerResult.Ignore, $"The bot is in none of the listed teams of {owner}, and reviewRequestTeamsMembership requires it", origin);
         }
 
