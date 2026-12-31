@@ -62956,6 +62956,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/LinuxProcessSignal.cs",
+      "classes": [
+        "IsolatedSessionRunnerTeardownTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/NativeTranscriptRanges.cs",
       "classes": [
         "RunnerTaskConversationTests"
