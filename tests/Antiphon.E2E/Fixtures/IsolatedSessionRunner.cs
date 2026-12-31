@@ -24,8 +24,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 {
     private static readonly TimeSpan ReadinessBudget = TimeSpan.FromSeconds(15);
     private const string PtyHostDirectory = "pty-hosts";
-    private static readonly object CrashedRunSweepGate = new();
-    private static Task? _crashedRunSweep;
+    private static readonly Dictionary<string, Task> CrashedRunSweeps = [];
     private readonly Func<int> _getRandomAvailablePort;
     private Process? _process;
     private Uri? _cleanupAddress;
@@ -57,10 +56,11 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     public async Task StartAsync()
     {
         var directories = RunnerChildDirectories.Create(RunDirectory, "logs", PtyHostDirectory);
-        await SweepCrashedRunsOnceAsync(Path.GetDirectoryName(RunDirectory)!);
+        var root = Path.GetDirectoryName(RunDirectory)!;
+        await SweepCrashedRunsOnceAsync(root);
         // A sweep can first see run-* at the rename. This fixture exclusively owns its
         // files from here on, including across a failed bind. Outside writes are unsupported.
-        var staging = Path.Combine(Path.GetDirectoryName(RunDirectory)!, "." + Path.GetFileName(RunDirectory));
+        var staging = Path.Combine(root, "." + Path.GetFileName(RunDirectory));
         Directory.CreateDirectory(staging);
         using (var owner = Process.GetCurrentProcess())
             ProcessMarker.Capture(owner).Write(Path.Combine(staging, "owner.json"));
@@ -292,8 +292,12 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
     private static Task SweepCrashedRunsOnceAsync(string runnerRoot)
     {
-        lock (CrashedRunSweepGate)
-            return _crashedRunSweep ??= SweepCrashedRunsAsync(runnerRoot, SystemRunProcess.Open);
+        lock (CrashedRunSweeps)
+        {
+            if (!CrashedRunSweeps.TryGetValue(runnerRoot, out var sweep))
+                CrashedRunSweeps[runnerRoot] = sweep = SweepCrashedRunsAsync(runnerRoot, SystemRunProcess.Open);
+            return sweep;
+        }
     }
 
     /// <summary>
@@ -316,7 +320,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                 var runner = ProcessMarker.Read(run, "runner.json") ?? ProcessMarker.Read(run, "starting.json");
                 // Legacy directories have no test-host identity. Never stop a live runner on that evidence.
                 if (owner is null && runner?.IsAlive(open) == true) continue;
-                if (runner is not null)
+                if (owner is not null && runner is not null)
                     await runner.StopAsync(open, "Antiphon.SessionRunner");
 
                 // Stop the launcher before taking the final census of detached hosts.
@@ -473,7 +477,11 @@ internal sealed class SystemRunProcess(Process process) : IRunProcess
             var linux = OperatingSystem.IsLinux()
                 ? LinuxProcessIdentity.TryRead(process.Id) ?? throw new IOException($"Cannot identify pid={process.Id}.")
                 : null;
-            return new(process.ProcessName, process.StartTime.ToUniversalTime(), linux);
+            // Linux comm truncates both Antiphon executable names to 15 characters.
+            var name = linux is null ? process.ProcessName
+                : Path.GetFileName(process.MainModule?.FileName)?.Replace(" (deleted)", "")
+                    ?? throw new IOException($"Cannot read image for pid={process.Id}.");
+            return new(name, process.StartTime.ToUniversalTime(), linux);
         }
         catch (InvalidOperationException) when (process.HasExited) { return null; }
     }
