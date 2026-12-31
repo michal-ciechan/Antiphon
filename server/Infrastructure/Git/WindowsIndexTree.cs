@@ -35,7 +35,6 @@ internal static class WindowsIndexTree
     // and the last close of the SDK lock allow release, under landing.lock.
     internal static bool Joined(Guid id, string path)
     {
-        if (id == Guid.Empty) return false;
         var state = RepositoryChildLock.Read(path);
         if (state == ChildLockState.Held)
             SpinWait.SpinUntil(() => (state = RepositoryChildLock.Read(path)) != ChildLockState.Held,

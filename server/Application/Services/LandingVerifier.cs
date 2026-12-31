@@ -76,6 +76,11 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
                 start.RedirectStandardInput = true;
                 foreach (var arg in args) start.ArgumentList.Add(arg);
                 configure?.Invoke(start);
+                // WindowsApps execution aliases can launch a packaged helper outside
+                // the job. Let the gate and SDK find only unpackaged PATH tools.
+                if (OperatingSystem.IsWindows() && start.Environment["PATH"] is string path)
+                    start.Environment["PATH"] = string.Join(';', path.Split(';').Where(directory =>
+                        !directory.Trim().Trim('"').Split('\\', '/').Contains("WindowsApps", StringComparer.OrdinalIgnoreCase)));
                 start.ArgumentList.Insert(0, IndexChild.Switch);
                 start.ArgumentList.Insert(0, typeof(IndexChild).Assembly.Location);
                 return _gate = Process.Start(start);
