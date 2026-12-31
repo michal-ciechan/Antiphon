@@ -35,3 +35,4 @@ PC-3 removes per-row credit for additional records in C2909_window_splits_ready_
 | CP-6 | Final | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | All nine classes | 9 | 6 |
 | CP-7 | Final | tests/Antiphon.Tests.Invariants | repository | `/*/*.Invariants/*/*` | R-2 | All green | 1 | 4 |
 | CP-8 | Final | tests/Antiphon.Tests.Scripts | derived | `/*/*/DerivedImpactIndexTests/*` | R-2 | All green | 1 | 5 |
+| CP-9 | Final | tests/Antiphon.E2E | contracts | `/*/*/ContractSnapshotTests/*` | R-2 | Endpoint contracts | 5 | 10 |
