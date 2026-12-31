@@ -1954,6 +1954,9 @@ GET    /api/diagnostics/db-rate              CARD-1987 query rate, gaps, call si
 POST   /api/operator/dashboard-sessions      one-time Hangfire dashboard login link; needs X-Antiphon-Operator-Token (CARD-0658)
 GET    /api/operator/dashboard-login?nonce=  redeems the link once; sets the /hangfire session cookie, 302 to /hangfire
 POST   /api/operator/always-on/recover       GitHub #188: resume every AlwaysOn Herdr seat with its prior session, hold NativeSessionMissing seats, report per seat; body `{dryRun, resetHerdrFailureHold}` (defaults false, true); needs X-Antiphon-Operator-Token; no BYOA scope (see herdr-sessions.md)
+GET    /api/operator/task-retention/archives          CARD-2896: archives of deleted task trees, newest first; `?root=<task id>&limit=` (default 100); ids, times, counts, never row content; needs X-Antiphon-Operator-Token
+POST   /api/operator/task-retention/restore           CARD-2896: put a tree back from its archive; body `{rootTaskId, archiveId?, dryRun, again, restoredBy?}` (dryRun defaults true); answers status, steps, droppedColumns, addedColumns, adjustments (see task-retention.md); needs X-Antiphon-Operator-Token
+POST   /api/operator/task-retention/archives/prune    CARD-2896: archives past Retention:TaskRetentionArchiveDays; body `{execute}` (default false lists only; refused while the mode is Off), at most 1,000 per call; needs X-Antiphon-Operator-Token
 ```
 
 `CardPublicationReview` (71) is a Warning keyed by `card-publication:{cardId:D}` with only

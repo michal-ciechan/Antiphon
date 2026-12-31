@@ -73,8 +73,18 @@ public sealed partial class DataRetentionStore
             return Refuse(TaskRetentionRestoreStatus.NewerMigration,
                 $"archive {archive.Id} comes from migration {archive.MigrationId}, newer than this database's {newest}", archive.Id);
 
-        var rows = TaskTreeArchive.Decompress(archive.Payload);
-        var manifest = JsonSerializer.Deserialize<Dictionary<string, TaskTreeArchiveEntry>>(archive.Manifest)!;
+        Dictionary<string, List<string>> rows;
+        Dictionary<string, TaskTreeArchiveEntry> manifest;
+        try
+        {
+            rows = TaskTreeArchive.Decompress(archive.Payload);
+            manifest = JsonSerializer.Deserialize<Dictionary<string, TaskTreeArchiveEntry>>(archive.Manifest)!;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return Refuse(TaskRetentionRestoreStatus.Mismatch,
+                $"archive {archive.Id}: the payload or the manifest cannot be read ({e.GetType().FullName})", archive.Id);
+        }
         var damaged = manifest.Keys.Union(rows.Keys, StringComparer.Ordinal)
             .Where(step => !manifest.TryGetValue(step, out var entry) || !rows.TryGetValue(step, out var stepRows)
                 || TaskTreeArchive.Entry(stepRows) != entry)
@@ -95,6 +105,7 @@ public sealed partial class DataRetentionStore
         // Parents first: the deletes ran dependents first, so they run backwards; the set-null columns go back last.
         var inserts = steps.Where(s => s.Kind == TaskTreeDeleteKind.Delete && s.Name != MarkStep).Reverse().ToList();
         var nulled = steps.Where(s => s.Kind == TaskTreeDeleteKind.SetNull).ToList();
+        var currentTable = "";
         try
         {
             var existing = new List<string>();
@@ -114,15 +125,19 @@ public sealed partial class DataRetentionStore
             var report = new List<TaskRetentionRestoreStep>();
             var adjustments = new List<TaskRetentionRestoreAdjustment>();
             var dropped = new SortedSet<string>(StringComparer.Ordinal);
+            var added = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var step in inserts)
             {
                 var stepRows = rows.GetValueOrDefault(step.Name) ?? [];
                 if (stepRows.Count == 0)
                     continue;
+                currentTable = step.Table;
                 var columns = await ColumnsAsync(step.Table, ct);
                 var keys = RowKeys(stepRows[0]);
                 foreach (var gone in keys.Where(k => !columns.ContainsKey(k)))
                     dropped.Add($"{step.Table}.{gone}");
+                foreach (var plus in columns.Values.Where(c => !c.Generated && !keys.Contains(c.Name)))
+                    added.Add($"{step.Table}.{plus.Name}");
                 var insertable = keys.Where(k => columns.TryGetValue(k, out var c) && !c.Generated).ToList();
                 var overriding = insertable.Any(k => columns[k].IdentityAlways) ? " OVERRIDING SYSTEM VALUE" : "";
                 var list = string.Join(", ", insertable.Select(k => $"\"{k}\""));
@@ -178,6 +193,7 @@ public sealed partial class DataRetentionStore
                     continue;
                 if (step.Key is null || step.NulledColumn is null)
                     throw new InvalidOperationException($"Task retention restore: {step.Name} has no single key to put its column back.");
+                currentTable = step.Table;
                 // Only where the column is still null (a value written since the delete wins), and only where its target is back.
                 var target = (await ForeignKeysAsync(step.Table, ct))
                     .FirstOrDefault(k => k.Columns.Length == 1 && k.Columns[0] == step.NulledColumn);
@@ -195,6 +211,7 @@ public sealed partial class DataRetentionStore
             var restored = new TaskRetentionRestoreResult(TaskRetentionRestoreStatus.WouldRestore, null, archive.Id, archive.RootTaskId, true,
                 report, [.. dropped], null)
             {
+                AddedColumns = [.. added],
                 Adjustments = adjustments,
             };
             if (request.DryRun)
@@ -217,6 +234,14 @@ public sealed partial class DataRetentionStore
         {
             return Refuse(TaskRetentionRestoreStatus.MissingReference,
                 $"a row of archive {archive.Id} names a row that is gone ({Postgres(e)!.ConstraintName}); nothing was restored", archive.Id);
+        }
+        catch (Exception e) when (Postgres(e) is { } postgres && (postgres.SqlState.StartsWith("22", StringComparison.Ordinal)
+            || postgres.SqlState is PostgresErrorCodes.DatatypeMismatch or PostgresErrorCodes.NotNullViolation))
+        {
+            // The message would quote the archived value: only the table and the state are said.
+            return Refuse(TaskRetentionRestoreStatus.IncompatibleColumn,
+                $"rows of archive {archive.Id} do not fit {currentTable} as it is now (SQLSTATE {Postgres(e)!.SqlState}); nothing was restored",
+                archive.Id);
         }
         catch (TaskTreeArchiveMismatchException e)
         {

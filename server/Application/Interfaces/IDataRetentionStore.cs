@@ -131,8 +131,10 @@ public enum TaskRetentionRestoreStatus
     UnknownStep,
     /// <summary>A row of the archive names a row that is gone (a foreign key refused it).</summary>
     MissingReference,
-    /// <summary>The payload does not match its manifest, or a step inserted fewer rows than it held.</summary>
+    /// <summary>The payload or manifest cannot be read or do not match, or a step inserted fewer rows than it held.</summary>
     Mismatch,
+    /// <summary>An archived value does not fit its column as the table is now (a changed type, a new not-null column).</summary>
+    IncompatibleColumn,
 }
 
 /// <summary>
@@ -148,6 +150,9 @@ public sealed record TaskRetentionRestoreStep(string Step, string Table, string 
 public sealed record TaskRetentionRestoreResult(TaskRetentionRestoreStatus Status, string? Detail, Guid? ArchiveId, Guid RootTaskId,
     bool DryRun, IReadOnlyList<TaskRetentionRestoreStep> Steps, IReadOnlyList<string> DroppedColumns, DateTime? RestoredAt)
 {
+    /// <summary>Columns the table has gained since the archive was written (<c>Table.Column</c>): they get their defaults.</summary>
+    public IReadOnlyList<string> AddedColumns { get; init; } = [];
+
     /// <summary>
     /// CARD-2896 S4 review D-1. What the restore did, as the database would have, for rows whose target went away after the delete:
     /// links of a set-null key cleared, rows of any other key left out. The archive itself still holds every row.

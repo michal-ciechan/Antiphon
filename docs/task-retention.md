@@ -15,7 +15,7 @@ Change them under **Settings → Configuration** (`/settings?tab=configuration`)
 |---|---|---|
 | `Retention:TaskRetentionDays` | 0 | How old a tree must be. A tree is as old as its newest task. 0 means never. |
 | `Retention:TaskRetentionMode` | Off | `Off`, `DryRun`, `Mark` or `Delete`. See below. |
-| `Retention:TaskRetentionGraceDays` | 30 | How long a marked tree must stay unchanged before it may be removed. |
+| `Retention:TaskRetentionGraceDays` | 30 | How long a marked tree must stay unchanged before it may be removed. A longer value set later applies to the marks that exist too, counted from when each was marked. |
 | `Retention:TaskRetentionArchiveDays` | 365 | How long archives are kept. 0 keeps them forever. |
 
 The sweep runs every `Retention:SweepHours` (6). Each run writes one log line per step, starting `Task retention`.
@@ -39,6 +39,10 @@ If the numbers look wrong, set the mode back to `Off` and ask. Nothing has chang
 unchanged and still free after `TaskRetentionGraceDays`, it may go. If anything in the tree changes, or something starts
 pointing at it, the mark is removed or restarted. Still nothing is deleted. The log line now also says *marks new / restarted /
 removed / due*. *due* is how many trees have waited long enough.
+
+The clock keeps running while the mode is `Mark`, and also while it is `Off` or `DryRun` (the marks stay). So after weeks in
+`Mark`, the first sweep in `Delete` removes **every** tree that is due at once, which can be many. Before switching to `Delete`,
+read *due* in the last `Mark` line: that is how many trees the first `Delete` sweep will remove.
 
 **3. Delete: remove what has waited.** Set the mode `Delete`. Each sweep marks as in step 2, then removes the due trees in small
 batches, each batch in its own short transaction. Just before removing a tree it checks again that nothing points at it,
@@ -85,7 +89,13 @@ rows were archived and how many came back.
 
 - Values that were cleared when the tree went (another row pointing at one of its tasks) are put back only if they are still
   empty. If something has filled them since, the newer value stays; the answer counts those as *kept*.
-- A column added since the archive gets its default. A column removed since is listed under *droppedColumns*.
+- A column added since the archive gets its default and is listed under *addedColumns*. A column removed since is listed under
+  *droppedColumns*.
+- Rows that point at something removed since the tree went are handled the way the database would have handled them had that
+  thing been removed while the tree was there: a link that would have been cleared (for example to a card or a project) is
+  cleared, and a row that cannot exist without it (for example a decision question or a queued message of a session that is
+  gone) is left out. The dry run and the answer list each under *adjustments*, with the table, the link, the count and
+  *cleared* or *left-out*. Nothing is lost from the archive: it keeps every row.
 - The archive stays, marked with when and by whom it was used (`--by <name>`, default your account name). Using it a second
   time needs `--again`.
 
@@ -94,15 +104,36 @@ It refuses, and changes nothing, when:
 - *AlreadyRestored*: this archive was used before. Add `--again` if that is really what you want.
 - *IdsExist*: one of the rows already exists again. The answer names the tables.
 - *NewerMigration*: the archive was made by a newer version of Antiphon than the database has. Upgrade first.
-- *MissingReference*: a row points at something that no longer exists (for example a session that was removed since).
-- *Mismatch* / *UnknownStep*: the archive does not match what it says it holds, or holds a table this version does not know.
+- *MissingReference*: one of the tree's own tasks points at something that no longer exists. A tree does not come back without
+  its tasks.
+- *Mismatch* / *UnknownStep*: the archive cannot be read, does not match what it says it holds, or holds a table this version
+  does not know.
+- *IncompatibleColumn*: an archived value does not fit its column any more (its type changed since). The answer and the log
+  name the table, never the value.
+
+**How soon things disappear, and what a restore then cannot bring back.** Sessions are removed by their own retention
+(`Retention:SessionRetentionDays`, 90 days after the session was last seen) as soon as no task names them any more, and a
+removed tree names none. So a few hours after a tree goes, the next sweep can remove the ended sessions that only its tasks
+named. A restore after that brings the tasks back, but not the rows that belong to those sessions (decision questions, queued
+messages): they are left out and listed. The same goes for cards and projects deleted since: the links to them are cleared. To
+get a tree back complete, restore it soon after it went.
+
+**Trees that point at each other.** A row archived with one tree can point at a task of another tree. For example, a diagnosis
+is archived with the tree it is about and points at the task that wrote it, which may be in another tree. If that other tree is
+not back yet, the restore clears the link, and it stays cleared. So:
+
+- The tree that was removed last comes back first.
+- If both went in the same sweep, first restore the tree that is pointed at.
+- If the dry run lists a cleared link to a task, restore that task's tree first.
 
 A tree that was put back is not marked again straight away. It counts as `restored` for one whole `TaskRetentionDays` window
-from the restore, and after that it goes through the usual mark and grace again.
+from the restore, and after that it goes through the usual mark and grace again. Its archive is kept at least that long after
+the restore, even when `TaskRetentionArchiveDays` is shorter, because the archive is what says the tree was restored.
 
 ## Archives
 
-Archives are removed after `TaskRetentionArchiveDays`, counted from the restore when there was one. This follows the mode: in
+Archives are removed after `TaskRetentionArchiveDays`, counted from the restore when there was one (and never within a
+`TaskRetentionDays` window of a restore, see above). This follows the mode: in
 `Off` nothing happens, in `DryRun` and `Mark` the sweep only counts them, in `Delete` it removes them. The log line:
 
     Task retention archives Mark: 4 older than 365 day(s), 0 deleted (counted only)
@@ -111,5 +142,7 @@ To look or remove them yourself:
 
     scripts\antiphon.cmd task-retention prune-archives               lists the archives past their days
     scripts\antiphon.cmd task-retention prune-archives --execute     removes them (refused while the mode is Off)
+
+One run (sweep or command) handles at most 1,000 archives, oldest first; the rest wait for the next run.
 
 An archive that is removed cannot be used to bring its tree back.
