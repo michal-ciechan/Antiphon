@@ -76482,6 +76482,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
         "TimeoutProcessContractTests",
+        "WindowsStartPriorityTests",
         "WorktreeLockDiagnosticsWindowsTests"
       ]
     },
