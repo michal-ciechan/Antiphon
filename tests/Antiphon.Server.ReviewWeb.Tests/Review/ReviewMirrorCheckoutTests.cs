@@ -236,7 +236,7 @@ public class ReviewMirrorCheckoutGitTests
             problem.ShouldEndWith("(the PR moved; Refresh the run).");
             var thrown = await Should.ThrowAsync<ReviewAgentRunnerException>(() =>
                 checkout.AddAsync(mirror, remote, 7, gone, Path.Combine(root, "worktrees", "r2"), CancellationToken.None));
-            thrown.Message.ShouldBe(problem);
+            ShouldHaveTheSameLines(thrown.Message, problem);
         }
         finally
         {
@@ -288,6 +288,47 @@ public class ReviewMirrorCheckoutGitTests
         {
             TryDelete(root);
         }
+    }
+
+    /// <summary>
+    /// The two fetches fail with the same text, but git's local and remote processes write their
+    /// <c>fatal:</c> lines in either order and Excerpt joins those lines with a space.
+    /// The wording outside that pair stays exact.
+    /// </summary>
+    private static void ShouldHaveTheSameLines(string actual, string expected)
+    {
+        var left = FetchLines(actual);
+        var right = FetchLines(expected);
+        left.Head.ShouldBe(right.Head);
+        left.Exit.ShouldBe(right.Exit);
+        left.Tail.ShouldBe(right.Tail);
+        left.Lines.ShouldBe(right.Lines, ignoreOrder: true);
+    }
+
+    private readonly record struct FetchLineText(string Head, string Exit, string[] Lines, string Tail);
+
+    private static FetchLineText FetchLines(string text)
+    {
+        const string open = "either (";
+        const string close = ") (the PR moved; Refresh the run).";
+        var start = text.IndexOf(open, StringComparison.Ordinal);
+        var end = text.LastIndexOf(close, StringComparison.Ordinal);
+        if (start < 0 || end < start + open.Length)
+            return new(text, "", [], "");
+        var head = text[..(start + open.Length)];
+        var tail = text[end..];
+        var body = text[(start + open.Length)..end];
+        const string exitMark = ": ";
+        var mark = body.StartsWith("exit ", StringComparison.Ordinal)
+            ? body.IndexOf(exitMark, StringComparison.Ordinal)
+            : -1;
+        if (mark < 0)
+            return new(head, body, [], tail);
+        var exit = body[..(mark + exitMark.Length)];
+        var lines = body[(mark + exitMark.Length)..].ReplaceLineEndings("\n")
+            .Replace(" fatal:", "\nfatal:", StringComparison.Ordinal)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return new(head, exit, lines, tail);
     }
 
     private static async Task<string> GitAsync(string workingDirectory, params string[] arguments)
