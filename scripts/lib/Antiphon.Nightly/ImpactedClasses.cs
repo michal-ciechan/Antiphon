@@ -627,7 +627,7 @@ namespace Antiphon.Nightly
                     var owners = _projects.Where(p => p.Compiles(path)).ToArray();
                     if (index.TestProjects == null || owners.Length == 0 || _supportProjects.Any(p => p.Compiles(path)))
                         incomplete.Add("unmapped:" + path);
-                    else if (!_census.OnlyTests(path) || !owners.All(p => _census.ClassesByFile[path]
+                    else if (!_census.OnlyTests(path, OtherSources(path, owners)) || !owners.All(p => _census.ClassesByFile[path]
                         .All(name => CompilingFiles(name)[p.Directory].Contains(path))))
                     {
                         suites ??= SuitesByProject();
@@ -1137,6 +1137,39 @@ namespace Antiphon.Nightly
                 _host.Error.WriteLine(message);
                 if (_json) ExitJson(RefusalRecord(message), 1);
                 throw new ImpactedClassesStop(1);
+            }
+        }
+
+        private IEnumerable<string> OtherSources(string path, TestProject[] owners)
+        {
+            foreach (var (file, text) in _census.Sources)
+                if (file != path && owners.Any(p => p.Compiles(file))) yield return text;
+
+            // The census and replay inventory walk tests/ only. Also account for explicit
+            // links outside it, reading historical links from the same pin as the project.
+            foreach (var item in owners.SelectMany(p => p.Items))
+            {
+                var file = item.Path;
+                if (!item.Include || file.StartsWith("tests/", StringComparison.Ordinal) || _census.Sources.ContainsKey(file)) continue;
+                if (item.Glob != null || file.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(file))
+                {
+                    yield return null;
+                    yield break;
+                }
+                if (!owners.Any(p => p.Compiles(file))) continue;
+                string text;
+                if (_options.PinnedInputs == null)
+                {
+                    var source = Path.Combine(_repo, file);
+                    text = File.Exists(source) ? File.ReadAllText(source) : null;
+                }
+                else if (!_options.PinnedInputs.TryGetValue(file, out text))
+                {
+                    var shown = Git("show", RangeEnds().New + ":" + file);
+                    text = shown.Exit == 0 ? shown.Stdout : null;
+                }
+                _census.Sources[file] = text;
+                yield return text;
             }
         }
 
