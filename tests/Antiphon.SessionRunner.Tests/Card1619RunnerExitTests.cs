@@ -329,13 +329,11 @@ public class Card1619RunnerExitTests
         var settings = new PhoneHomeSettings { CapacityStatePath = Path.Combine(fixture.Root, "capacity"),
             StoreIdPath = Path.Combine(fixture.Root, "store"), AllowedCwd = fixture.Root };
         var dispatcher = new PhoneHomeCommandDispatcher(surface, settings);
-        using var service = new PhoneHomeConnectionService(Options.Create(settings), new PhoneHomeAdoptionGate(),
-            dispatcher, runtime, new UnusedHttpFactory(), TimeProvider.System, NullLogger<PhoneHomeConnectionService>.Instance);
         fixture.Signal(15);
         var envelope = await ExitEnvelopeAsync(events);
         using var socket = new PhoneHomeTestWebSocket();
         var writer = new PhoneHomeConnectionWriter(socket, 1024 * 1024);
-        await service.SendEventAsync(writer, 7, envelope, default);
+        await writer.SendEventsAsync(7, [envelope], default);
         var exit = socket.Sent.Single().Payload!.Value.Deserialize<RunnerSessionExitedEvent>(PhoneHomeFraming.Json)!;
         AssertExit(runtime.Get(fixture.Id), exit, fixture.Generation, 15);
         // A reconnect obtains the registry through the actual List command dispatcher.
@@ -497,10 +495,6 @@ public class Card1619RunnerExitTests
         }
     }
 
-    private sealed class UnusedHttpFactory : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => throw new InvalidOperationException("No registration in this witness");
-    }
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int Kill(int pid, int signal);
 }
