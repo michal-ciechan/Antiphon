@@ -16,7 +16,7 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 [Category("Slow")]
 [ParallelLimiter<GitProcessSpawnLimit>]
-[Timeout(80_000)] // CARD-0824 provisional restart/claim/save pack; first required samples retained.
+[Timeout(600_000)] // Each mint waits up to 60s for the lease-busy signal and 60s to settle. Absent mints four times.
 public sealed class C0824RefOnlyDebtTests
 {
     [Test]

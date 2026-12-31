@@ -21,7 +21,7 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 [Category("Slow")]
 [ParallelLimiter<GitProcessSpawnLimit>]
-[Timeout(60_000)] // CARD-0824 provisional read/report pack; real Git plus shared DB template.
+[Timeout(480_000)] // Reply_progress mints three debts; each waits up to 60s for the signal and 60s to settle.
 public sealed class C0824RefOnlyReadTests
 {
     [Test]
