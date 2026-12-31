@@ -11,7 +11,9 @@
 //
 // dev-aspire launches a new AppHost but does not stop an old one, so this command tears down first and then starts the
 // "Antiphon AppHost" scheduled task (schtasks /Run; CARD-0427), whose autostart-apphost action runs dev-aspire outside the
-// caller's process tree: a relaunch started by this process would die with an agent session's kill-on-close Job. Before any
+// caller's process tree: a relaunch started by this process would die with an agent session's kill-on-close Job. CARD-2907:
+// a supplied build runner, on a relaunch, builds the AppHost before the old server stops and writes the HEAD to
+// logs/apphost.prebuild. A failed build kills nothing. --stop-only does not build. Before any
 // lock or stop it refuses (exit 3) a task that is missing, disabled (CARD-1744 maintenance), unreadable or already running,
 // and --no-build or --allow-worktree without --stop-only (the task's action is fixed). The session runner on 17204 is preserved
 // (it survives AppHost restarts; the new AppHost adopts it). It is the only actor that kills: it takes
@@ -216,7 +218,7 @@ namespace Antiphon.Nightly
             var state = new RestartState { Output = host.Out };
             try
             {
-                return Restart(options, host, platform, state, new RestartPaths(root, logDir, pidFile, urlFile, logFile, launchLock, restartLock, watchdogLog), restartBegan, taskBefore);
+                return Restart(options, host, platform, state, new RestartPaths(root, logDir, pidFile, urlFile, logFile, launchLock, restartLock, watchdogLog), restartBegan, taskBefore, build);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception
                 || e is PlatformNotSupportedException || e is ArgumentException)
@@ -314,7 +316,7 @@ namespace Antiphon.Nightly
             string RestartLock, string WatchdogLog);
 
         private static int Restart(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, RestartState state, RestartPaths paths, DateTime restartBegan,
-            AppHostTaskRun taskBefore)
+            AppHostTaskRun taskBefore, BuildSlotRunner build)
         {
             var files = platform.Files;
             void Say(string line) => state.Output.WriteLine(line);
@@ -356,6 +358,10 @@ namespace Antiphon.Nightly
                 Say("NOTE: source checkout has tracked edits; SHA equality does not prove uncommitted behavior is loaded. Probe the changed feature directly.");
             var indexLock = AppHostGitIndexLock.Read(platform, host, root);
             if (indexLock != null) Say(indexLock.Note());
+
+            // CARD-2907: build while the old server is still up. A failure returns before any kill.
+            if (build != null && !options.StopOnly && AppHostPrebuild.Build(root, sourceHead, host, files, build, state.Output) != 0)
+                return 1;
 
             // Which process owns the session runner port, so it is never killed.
             var runnerPid = platform.PortOwners(AppHost.SessionRunnerPort).FirstOrDefault();
