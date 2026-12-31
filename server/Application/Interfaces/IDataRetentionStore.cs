@@ -14,8 +14,16 @@ public sealed record DuplicateQueueCopy(Guid Id, Guid FirstId);
 /// <summary>GitHub #394. An ended session the duplicate-queue-row pass looks at, and when its copies were reported, if they were.</summary>
 public sealed record DuplicateQueueCandidate(Guid SessionId, DateTime? ReportedAt);
 
+/// <summary>
+/// CARD-2896 S1. One reason a task tree is kept. With an owner, the owner's tree must go before or with the target's tree.
+/// Without one, the target's tree is held. <see cref="Entry"/> names the inventory field or existence dependency.
+/// </summary>
+public sealed record TaskRetentionReference(string Entry, Guid? OwnerTaskId, Guid TargetTaskId);
+
 public interface IDataRetentionStore
 {
+    /// <summary>CARD-2896 S1. Every reference and existence hold from the task reference inventory; <paramref name="cutoff"/> bounds the existence holds to tasks retention could select.</summary>
+    Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesAsync(DateTime cutoff, CancellationToken ct);
     Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct);
     Task<SessionQueuedMessage?> FindQueueOwnerAsync(Guid ownerId, CancellationToken ct);
     Task<List<TranscriptEntry>> ReadPromptPageAsync(Guid sessionId, long sequence, int pageSize, CancellationToken ct);
