@@ -268,6 +268,7 @@ public static partial class TaskReferenceInventory
         Tolerates("ReviewNodeExecutions", "OutputJson", "A reviewer handle can be a delegate task id; it is shown as recorded."),
         Tolerates("ReviewOutboxEvents", "Data", "A transcript event's taskId is delivered as recorded."),
         Goes("TaskRetentionMarks", "RootTaskId", "The retention mark of the tree itself (CARD-2896 S2); it goes with the tree."),
+        Tolerates("TaskRetentionArchives", "RootTaskId", "The copy of a deleted tree (CARD-2896 S3) names it; only a restore reads it."),
     ];
 
     /// <summary>string.Trim in SQL: every leading and trailing whitespace character, tabs and line breaks included.</summary>
@@ -346,7 +347,7 @@ public static partial class TaskReferenceInventory
                             rank() OVER (PARTITION BY x."AgentSessionId" ORDER BY COALESCE(x."DispatchedAt", x."CreatedAt") DESC, x."CreatedAt" DESC, x."Id" DESC) AS by_dispatched,
                             rank() OVER (PARTITION BY x."AgentSessionId" ORDER BY x."CompletedAt" DESC NULLS LAST) AS by_completed
                         FROM "AgentTasks" x JOIN "AgentSessions" s ON s."Id" = x."AgentSessionId"
-                        WHERE {q.For("AgentSessions", "s").In("Status", SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping)}
+                        WHERE {q.For("AgentSessions", "s").In("Status", SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping)}{SeatScope(q, "AgentSessionId", " AND")}
                     ) r WHERE r.by_created = 1 OR r.by_dispatched = 1 OR r.by_completed = 1
                     UNION
                     SELECT r.id FROM (
@@ -354,7 +355,7 @@ public static partial class TaskReferenceInventory
                             rank() OVER (PARTITION BY x."AgentId" ORDER BY x."CreatedAt" DESC) AS by_created,
                             rank() OVER (PARTITION BY x."AgentId" ORDER BY COALESCE(x."DispatchedAt", x."CreatedAt") DESC, x."CreatedAt" DESC, x."Id" DESC) AS by_dispatched,
                             rank() OVER (PARTITION BY x."AgentId" ORDER BY x."CompletedAt" DESC NULLS LAST) AS by_completed
-                        FROM "AgentTasks" x JOIN "Agents" a ON a."Id" = x."AgentId"
+                        FROM "AgentTasks" x JOIN "Agents" a ON a."Id" = x."AgentId"{SeatScope(q, "AgentId", " WHERE")}
                     ) r WHERE r.by_created = 1 OR r.by_dispatched = 1 OR r.by_completed = 1)
                 """),
         new("pending_land_columns",
@@ -403,13 +404,13 @@ public static partial class TaskReferenceInventory
             q => $"""
                 t."Id" IN (
                     SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedRef("o")} = {NormalizedRef("a")} AND o."RootTaskId" <> a."RootTaskId"
-                    WHERE {Trimmed("a.\"WorktreeBranch\"")} <> '' AND {OpenOrRecent(q)}
+                    WHERE {Trimmed("a.\"WorktreeBranch\"")} <> '' AND {OpenOrRecent(q)}{q.OnlyTargets("a.\"Id\"")}
                     UNION
                     SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedPath("o")} = {NormalizedPath("a")} AND o."RootTaskId" <> a."RootTaskId"
-                    WHERE {Trimmed("a.\"WorktreePath\"")} <> '' AND {OpenOrRecent(q)}
+                    WHERE {Trimmed("a.\"WorktreePath\"")} <> '' AND {OpenOrRecent(q)}{q.OnlyTargets("a.\"Id\"")}
                     UNION
                     SELECT a."Id" FROM "AgentTasks" a
-                    WHERE {Trimmed("a.\"WorktreePath\"")} <> ''
+                    WHERE {Trimmed("a.\"WorktreePath\"")} <> ''{q.OnlyTargets("a.\"Id\"")}
                         AND ({KeepsParentSegment("a")} OR EXISTS (SELECT 1 FROM "AgentTasks" o
                             WHERE {Trimmed("o.\"WorktreePath\"")} <> '' AND {OpenOrRecent(q)} AND {KeepsParentSegment("o")})))
                 """),
@@ -464,6 +465,7 @@ public static partial class TaskReferenceInventory
         "VerificationExecutions.HostIdentityJson", "WorktreeCleanupAttempts.FirstGitFailureJson",
         "WorktreeCleanupAttempts.LastGitOutcomeJson",
         // CARD-2896 S1 review: JSON and array columns chosen by column type, not by name.
+        "TaskRetentionArchives.Manifest",
         "ChangeFixes.FailedChecks", "ReviewContextLookups.Files", "ReviewFindings.Flags",
         "ReviewGates.Reasons", "ReviewLearnProposals.EvalCases", "ReviewLearnProposals.Repos",
         "ReviewLearnProposals.SourceThreads", "ReviewRuns.Categories", "ReviewRuns.DryRunWrites",
@@ -494,6 +496,10 @@ public static partial class TaskReferenceInventory
 
     private static string ActiveOutcome(TaskReferenceSqlScope q) =>
         """NOT EXISTS (SELECT 1 FROM "StageOutcomes" s WHERE s."SupersedesId" = r."Id")""";
+
+    /// <summary>CARD-2896 S3. Scoped: only the sessions or agents of the targets are ranked.</summary>
+    private static string SeatScope(TaskReferenceSqlScope q, string column, string keyword) => !q.Scoped ? ""
+        : $"""{keyword} x."{column}" IN (SELECT m."{column}" FROM "AgentTasks" m WHERE m."Id" = ANY({TaskReferenceSqlScope.TargetsParameter}))""";
 
     private static string RetirementInFlight(TaskReferenceSqlScope q) =>
         $"""(r."Active" AND {q.NotIn("State", WorktreeRetirementState.Complete, WorktreeRetirementState.Revoked)})""";

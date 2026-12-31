@@ -45,6 +45,9 @@ public sealed class DataRetentionPolicyTests
         settings.TaskRetentionMode.ShouldBe(TaskRetentionMode.Off);
         settings.TaskRetentionGraceDays.ShouldBe(30);
         settings.TaskRetentionSweepSeconds.ShouldBe(120);
+        settings.TaskRetentionCommandSeconds.ShouldBe(300);
+        settings.TaskRetentionMaxTreeRows.ShouldBe(20_000);
+        settings.TaskRetentionMaxTreeBytes.ShouldBe(64L * 1024 * 1024);
     }
 
     [Test]
@@ -161,6 +164,11 @@ public sealed class DataRetentionPolicyTests
 
         public Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct) => Task.FromResult(0);
         public Task<int> DeleteTerminalCompactionRecoveriesAsync(DateTime cutoff, CheckCompactionRecoveryState[] unresolved, CancellationToken ct) => Task.FromResult(0);
+        public Task<List<TaskRetentionReference>> ReadTaskRetentionRestrictHoldsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets, DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<Guid>> ReadTaskRetentionMembersAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public IDisposable UseTaskRetentionCommandTimeout(int seconds) => throw new NotSupportedException();
         public Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage?> FindQueueOwnerAsync(Guid ownerId, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TranscriptEntry>> ReadPromptPageAsync(Guid sessionId, long sequence, int pageSize, CancellationToken ct) => throw new NotSupportedException();

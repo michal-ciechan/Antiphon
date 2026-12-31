@@ -190,5 +190,6 @@ public static partial class TaskReferenceInventory
         ["ReviewSubjects.Labels"] = [], // array
         ["ReviewSubjects.OwnerTeams"] = [], // array
         ["ReviewSubjects.OwnerUsers"] = [], // array
+        ["TaskRetentionArchives.Manifest"] = [], // anonymous: step name to count and hash
     };
 }
