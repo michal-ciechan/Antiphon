@@ -127,6 +127,9 @@ public sealed class WorkspaceSlotAttention
 
 public sealed class WorkspaceSlotLedgerState
 {
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal OriginRefreshFailure? LastOriginFailure { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkspaceSlotLedgerOwner? Owner { get; set; }
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
@@ -160,7 +163,11 @@ public sealed class WorkspaceSlotLedgerState
             open++;
             bytes = entry.Bytes >= 0 && entry.Bytes <= long.MaxValue - bytes ? bytes + entry.Bytes : null;
         }
-        return new(open, maximum) { QuarantinedBytes = bytes };
+        return new(open, maximum)
+        {
+            QuarantinedBytes = bytes,
+            OriginFailure = LastOriginFailure is { Degraded: true } failure ? failure.Detail : null,
+        };
     }
 }
 

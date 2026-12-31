@@ -25,7 +25,7 @@ public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Pa
 /// (§3.12), never while leased. The ledger journals every transition before the git work it announces.
 /// Resets, re-homes and overflow creation are git and filesystem work only and take no build slot.
 /// </summary>
-public sealed class RunnerWorkspaceSlotPool : IDisposable
+public sealed partial class RunnerWorkspaceSlotPool : IDisposable
 {
     private const long GiB = 1024L * 1024 * 1024;
     private const int ErrorLimit = 4096;
@@ -236,9 +236,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             && slot.TaskId == request.TaskId && slot.PreparationId == request.PreparationId);
         if (replay is not null && Directory.Exists(replay.Path))
         {
-            if (request.BoundAttempt is not null && (replay.BoundAttempt != request.BoundAttempt
+            if (replay.ReleaseRequested || request.BoundAttempt is not null && (replay.BoundAttempt != request.BoundAttempt
                 || replay.Branch != request.Branch || replay.Sha != request.Sha
-                || replay.Cold != request.Cold || replay.ReleaseRequested || ProveOwnership(replay, requireLease: true).Owned is null))
+                || replay.Cold != request.Cold || ProveOwnership(replay, requireLease: true).Owned is null))
                 throw Refuse("slot_preparation_mismatch");
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
         }
@@ -338,8 +338,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private void RequirePoolAdmission(WorkspaceSlotLedgerState state)
     {
         var summary = WithVolume(state.PoolSummary(Settings.MaxQuarantinedDirectories), _disk, _service.WorktreeRoot);
+        if (summary.FreeBytes >= summary.FloorBytes && summary.FreeBytes < 2 * summary.FloorBytes)
+            _logger?.LogWarning("Workspace slot volume has {FreeBytes} bytes free, below twice the floor of {FloorBytes}",
+                summary.FreeBytes, summary.FloorBytes);
         if (summary.Reason is not { } reason) return;
-        if (reason == "quarantine_count")
+        if (reason == "origin_refresh")
+            _logger?.LogWarning("Workspace slot pool degraded: {Reason}", summary.OriginFailure);
+        else if (reason == "quarantine_count")
             _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
                 summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
         else
@@ -800,7 +805,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<string> VerifyTerminalTreeAsync(WorkspaceSlotRecord slot, Owned owned, CancellationToken ct)
     {
         if (await RefreshOriginAsync(ct) is { } failure)
-            throw Refuse(failure);
+            throw Refuse(failure.Detail);
         var head = await SlotGitAsync(slot.Path, ct, "rev-parse", "--verify", "HEAD");
         var sha = head.Stdout.Trim();
         if (head.ExitCode != 0 || !IsFullSha(sha))
@@ -939,6 +944,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var published = new System.Runtime.CompilerServices.StrongBox<string>();
         if (await PreservationRefusalAsync(owned!, slot.Branch, ct, refreshOrigin: true, publishedTip: published) is { } failure)
         {
+            // A shared repository outage says nothing about this directory. Keep the release
+            // intent and generation, including across recovery. All checks run again on retry.
+            if (failure.Refresh && slot.ReleaseRequested)
+            {
+                await MutateAsync(state =>
+                {
+                    var record = state.Slot(slot.Id)!;
+                    record.State = WorkspaceSlotStates.Leased;
+                    record.NextLingerAt = _clock.GetUtcNow();
+                    record.Detail = failure.Detail;
+                });
+                return Deferred(slot, failure.Detail);
+            }
             // A settled task has a reconciler to retry the same lease. Never defer known unpublished work.
             // History failures have their own budget, so holder deferrals cannot use it up, or the reverse.
             if (failure.Unreadable && allowDefer && slot.SettledRelease && slot.HistoryAttempts < Settings.LingerRetries)
@@ -1698,7 +1716,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    private sealed record HistoryFailure(string Detail, bool Unreadable = true);
+    private sealed record HistoryFailure(string Detail, bool Unreadable = true, bool Refresh = false);
 
     /// <summary>
     /// CARD-2689. The one preservation check before anything destroys a slot's history. Every commit named by
@@ -1716,8 +1734,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         try
         {
-            if (refreshOrigin && await RefreshOriginAsync(ct) is not null)
-                return new("origin refresh failed");
+            if (refreshOrigin && await RefreshOriginAsync(ct) is { } failure)
+                return new(failure.Detail, Refresh: true);
             if (publishedTip is not null)
             {
                 if (await RemoteTipAsync(_service.PublishedBranch, ct) is not { } published)
@@ -2419,30 +2437,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private bool RemovalAuthorized(QuarantinedDirectoryRecord? quarantine) =>
         quarantine is null ? Settings.ScheduledExecute : Settings.AutoReleaseVerifiedQuarantines;
 
-    private async Task<string?> RefreshOriginAsync(CancellationToken ct)
-    {
-        // Refresh the same origin head namespace used by Pushed. A failed fetch or a deleted origin
-        // ref must not let a stale remote-tracking ref supply automatic removal authority.
-        using var refreshBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        refreshBudget.CancelAfter(TimeSpan.FromSeconds(15));
-        try
-        {
-            var fetch = await RepositoryGitAsync(refreshBudget.Token, "fetch", "--atomic", "--prune", "--no-tags", "origin",
-                "+refs/heads/*:refs/remotes/origin/*");
-            if (fetch.ExitCode != 0)
-                return "origin_unavailable";
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return "origin_unavailable";
-        }
-        catch (PhoneHomeAdmissionException)
-        {
-            return "origin_unavailable";
-        }
-        return null;
-    }
-
     private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
         CancellationToken ct, bool terminal = false, HashSet<string>? ignoredBuildOutput = null)
     {
@@ -2504,8 +2498,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (!scan.Complete || scan.Holders.Count > 0)
                 return scan.Complete ? "holders" : "holder_scan_incomplete";
 
-            if (await RefreshOriginAsync(ct) is { } failure)
-                return failure;
+            if (await RefreshOriginAsync(ct) is not null)
+                return "origin_unavailable";
             if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
                 return "unpushed_or_history_unknown";
             // A started removal has already deleted tracked files. Restore only paths that are
@@ -2556,8 +2550,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "registration_changed";
         if (entry.Head is null || entry.SettledLeaseGeneration is not null && string.IsNullOrEmpty(entry.Branch))
             return "unpushed_or_history_unknown";
-        if (await RefreshOriginAsync(ct) is { } failure)
-            return failure;
+        if (await RefreshOriginAsync(ct) is not null)
+            return "origin_unavailable";
 
         await _repository.WaitAsync(ct);
         using var activity = _activity?.EnterLease();
@@ -3109,9 +3103,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             foreach (var slot in _ledger.Read().Slots.Where(IsDirectResetInProgress))
                 await FinishDirectColdResetAsync(slot, ct);
         var now = _clock.GetUtcNow();
+        var retried = false;
         foreach (var slot in PendingSlots(outside, slot => slot.State == WorkspaceSlotStates.Leased
                      && slot.ReleaseRequested && slot.NextLingerAt <= now))
+        {
+            retried = true;
             await SettleAsync(slot.Id, allowDefer: true, ct, outside);
+        }
+        // A quarantine check or terminal inventory can also discover the repository outage.
+        if (!retried && _ledger.Read().LastOriginFailure is not null)
+            await RefreshOriginAsync(ct);
         var mounts = CaptureMounts();
         await RecheckSettledQuarantinesAsync(mounts, ct);
         if (OperatingSystem.IsLinux() && !_fence.Held())

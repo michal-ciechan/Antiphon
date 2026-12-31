@@ -294,8 +294,12 @@ public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuaran
     public long? FloorBytes { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginFailure { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason => OpenQuarantines > MaxQuarantinedDirectories ? "quarantine_count"
-        : OpenQuarantines > 0 && FreeBytes < FloorBytes ? "disk_floor" : null;
+        : OpenQuarantines > 0 && FreeBytes < FloorBytes ? "disk_floor"
+        : OriginFailure is { Length: > 0 } ? "origin_refresh" : null;
 
     public bool Degraded => Reason is not null;
 

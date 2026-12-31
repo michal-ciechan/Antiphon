@@ -14,6 +14,9 @@ public sealed class PhoneHomeWorkspaceSlotSettings
     /// <summary>Lingering-process deferrals before the directory is quarantined (D-11).</summary>
     public int LingerRetries { get; set; } = 3;
 
+    /// <summary>Only older Git locks are eligible for recovery. Non-positive disables removal.</summary>
+    public int StaleGitLockMinutes { get; set; } = 10;
+
     /// <summary>How long a lease waits for a Releasing slot before it grows an overflow slot (D-13).</summary>
     public int OverflowWaitSeconds { get; set; } = 10;
 
