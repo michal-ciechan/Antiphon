@@ -207,6 +207,27 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    public async Task Unrelated_lock_still_allows_fetch_of_a_missing_task_commit(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var pending = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = BlockFetch(scratch, 1);
+        for (var attempt = 0; attempt < 2; attempt++)
+            (await pool.ReleaseAsync(Settled(pending, TaskA), ct)).Outcome.ShouldBe("deferred");
+        Heartbeat(pool).Degraded.ShouldBeTrue();
+        ScratchGit.CheckoutBranch(scratch.Origin, BranchB);
+        var tip = ScratchGit.CommitEmpty(scratch.Origin, "new task commit");
+        scratch.Argv.Clear();
+        var lease = await pool.LeaseAsync(scratch.RequestB() with { Sha = tip }, ct);
+        ScratchGit.Head(lease.Path).ShouldBe(tip);
+        scratch.Argv.Count(args => args.Contains("--atomic")).ShouldBe(1);
+        Heartbeat(pool).Degraded.ShouldBeTrue("a narrow fetch cannot clear the full refresh warning");
+        File.ReadAllText(path).ShouldBe("reserved");
+        pool.Ledger().Slot(pending.SlotId)!.ReleaseRequested.ShouldBeTrue();
+    }
+
+    [Test]
     public async Task Concurrent_worktree_fetch_wins_ref_race_without_degrading_pool(CancellationToken ct)
     {
         using var scratch = Create();
