@@ -19,10 +19,11 @@ public class IsolatedSessionRunnerTeardownTests
     {
         // Each process must run its own once-per-process sweep. Start only the runner part
         // of the E2E fixture, with a private TestOutput shared by these two hosts.
-        var host = Environment.GetEnvironmentVariable(HostVariable);
-        if (host is "first" or "second")
+        if (Environment.GetEnvironmentVariable(HostVariable) is { } signal)
         {
-            var root = Environment.CurrentDirectory;
+            var host = Path.GetFileName(signal);
+            host.ShouldBeOneOf("first", "second");
+            var root = Path.GetDirectoryName(signal)!;
             Path.GetFileName(root).ShouldStartWith("antiphon-c2903-");
             var first = Path.Combine(root, "first");
             var second = Path.Combine(root, "second");
@@ -32,7 +33,7 @@ public class IsolatedSessionRunnerTeardownTests
             // first start here until the second host has swept and reached the same point.
             int SelectPort()
             {
-                File.WriteAllText(Path.Combine(root, host), "");
+                File.WriteAllText(signal, "");
                 if (host == "first") WaitFor(second);
                 return AntiphonAppFixture.GetRandomAvailablePort();
             }
@@ -67,6 +68,8 @@ public class IsolatedSessionRunnerTeardownTests
             WorkingDirectory = workspace,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             ArgumentList =
             {
                 typeof(IsolatedSessionRunnerTeardownTests).Assembly.Location,
@@ -74,12 +77,14 @@ public class IsolatedSessionRunnerTeardownTests
                 "--results-directory", Path.Combine(workspace, host + "-results")
             }
         };
-        start.Environment[HostVariable] = host;
+        start.Environment[HostVariable] = Path.Combine(workspace, host);
         using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
         try
         {
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(90));
-            process.ExitCode.ShouldBe(0, $"{host} E2E host failed");
+            process.ExitCode.ShouldBe(0, $"{host} E2E host: {await output}{await error}");
         }
         finally
         {
