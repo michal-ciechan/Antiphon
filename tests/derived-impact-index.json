@@ -958,7 +958,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 462,
+      "classes": 463,
       "reason": "allowlist"
     },
     {
@@ -27666,9 +27666,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 880,
+      "classes": 881,
       "reason": "cap",
-      "owed": 855,
+      "owed": 856,
       "first": [
         "C2440WorkspacePoolVisibilityTests",
         "DelegationWorktreeTests",
@@ -27785,6 +27785,7 @@
         "BootReplyWatchdogTests",
         "BootWedgeRelaunchParityTests",
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "C0747LandReceiptReplayTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
@@ -29453,9 +29454,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "ScheduleCardActionTests",
         "VolumeRetirementPublicationTests",
@@ -29488,6 +29489,7 @@
         "ComplexityChainScriptTests",
         "D2AdvisoryDocumentationTests",
         "DataProtectionKeyRingStatusTests",
+        "DataRetentionPolicyTests",
         "DelegationAllowedRootsFileTests",
         "DirectoryBuildRspTests",
         "DispatchBaseWarningRosterTests",
@@ -31026,18 +31028,18 @@
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
+        "ClaudeVerifiedDeliveryTests",
         "CodexContractTests",
         "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
         "FakeGrokContractTests",
-        "FakeVsRealClipParityTests",
-        "FileUseCaptureTests"
+        "FakeVsRealClipParityTests"
       ],
       "owedClasses": [
         "Card1277PtyHostFixtureTests",
@@ -31045,6 +31047,7 @@
         "CheckpointRepeatHostTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTerminalReceiptTests",
+        "ClaudeVerifiedDeliveryTests",
         "CodexContractTests",
         "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
@@ -31603,7 +31606,8 @@
     {
       "path": "appsettings.json.example",
       "classes": [
-        "AgentRegistrySettingsTests"
+        "AgentRegistrySettingsTests",
+        "DataRetentionPolicyTests"
       ]
     },
     {
@@ -32473,7 +32477,9 @@
     {
       "path": "scripts/antiphon.cmd",
       "classes": [
+        "BuildSlotEndToEndTests",
         "CustomBuildOutputGuardTests",
+        "ProcessSpawnLimitTests",
         "RepoCommandsFileTests"
       ]
     },
@@ -57200,6 +57206,7 @@
     {
       "path": "server/Infrastructure/Git/OwnedProcessTree.cs",
       "classes": [
+        "LandIndexCustodyTests",
         "LandingGitTests",
         "OwnedProcessTreeTests"
       ]
@@ -58198,6 +58205,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Supervision/DataRetentionHostedService.cs",
+      "classes": [
+        "DataRetentionPolicyTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Supervision/DbRateSampler.cs",
       "classes": [
         "DbRateAvailabilityTests",
@@ -58388,6 +58401,7 @@
     {
       "path": "server/appsettings.json",
       "classes": [
+        "DataRetentionPolicyTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "LiveLaneIsolationInvariantTests",
@@ -61544,12 +61558,20 @@
         "BuildSlotBrokerTests",
         "BuildSlotEndToEndTests",
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests",
         "C1514HostLoadAuthorityTests",
         "LandVerificationBuildSlotTests",
         "LinuxTestsRunTests",
         "RunSchedulerTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner.Contracts/BuildSlotHistoryContracts.cs",
+      "classes": [
+        "BuildSlotEndToEndTests",
+        "BuildSlotHistoryTests"
       ]
     },
     {
@@ -61988,6 +62010,7 @@
       "path": "src/Antiphon.SessionRunner.Contracts/RepositoryChildLock.cs",
       "classes": [
         "AgentTaskLandRemoteSourceRetentionDTests",
+        "LandIndexCustodyTests",
         "LinuxOwnedGitProcessTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryCommandTests",
@@ -62621,6 +62644,7 @@
       "path": "src/Antiphon.SessionRunner/BuildSlotBroker.cs",
       "classes": [
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests",
         "BuildSlotScriptTests",
@@ -62629,6 +62653,12 @@
         "C1514HostLoadAuthorityTests",
         "ClientPageTests",
         "LinuxTestsRunTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/BuildSlotHistory.cs",
+      "classes": [
+        "BuildSlotHistoryTests"
       ]
     },
     {
@@ -62641,6 +62671,7 @@
       "path": "src/Antiphon.SessionRunner/BuildSlotSettings.cs",
       "classes": [
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "BuildSlotSettingsTests",
         "C1514HostLoadApiTests",
         "LinuxTestsRunTests"
@@ -68520,6 +68551,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/BuildSlotBrokerTests.cs",
       "classes": [
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests"
       ]
@@ -68535,6 +68567,7 @@
       "classes": [
         "BuildSlotEndToEndTests",
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMetricsTests"
       ]
     },
@@ -70445,6 +70478,7 @@
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/LoopbackHttpStub.cs",
       "classes": [
         "AntiphonCliLauncherTests",
+        "BuildSlotHistoryCommandTests",
         "CapabilityScriptTests",
         "NightlyHealthTests",
         "NightlyReportTests",
@@ -75676,6 +75710,7 @@
     {
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
+        "AgentRegistrySettingsTests",
         "AgentTaskLandPublicationTests",
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
@@ -75811,6 +75846,7 @@
       "classes": [
         "AntiphonCliLauncherTests",
         "BuildOutputNestingTests",
+        "BuildSlotHistoryCommandTests",
         "BuildSlotLauncherTests",
         "BuildSlotScriptTests",
         "C1022TypedInputTests",
@@ -75823,7 +75859,6 @@
         "CheckpointLauncherTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
-        "ClaudeVerifiedDeliveryTests",
         "FakeClaudeContractTests",
         "GrokDelegateEndToEndTests",
         "HerdrAlwaysOnChannelParityTests",
