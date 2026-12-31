@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -7,31 +8,104 @@ namespace Antiphon.SessionRunner;
 public enum ChildLockState { Held, Free, Missing, Unknown }
 
 /// <summary>A journal entry is replaced on PID save. Its lock must stay on the same inode.</summary>
-public static class RepositoryChildLock
+public sealed class RepositoryChildLock : IDisposable
 {
-    private static string LockPath(string entry) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry)!)!,
-        "child-locks", Path.GetFileNameWithoutExtension(entry) + ".lock");
+    private readonly IDisposable _owner;
+    private readonly string _path;
 
-    public static IDisposable Create(string entry)
+    private RepositoryChildLock(string path, IDisposable owner) => (_path, _owner) = (path, owner);
+
+    public void Dispose() => _owner.Dispose();
+    public SafeFileHandle WindowsHandle => ((FileStream)_owner).SafeFileHandle;
+
+    // An old Linux reader probes with LOCK_SH. It must see Missing (fail closed),
+    // never mistake the new shared holders for a free legacy lock.
+    private static string LockPath(string entry, bool legacy = false) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry)!)!, "child-locks",
+            Path.GetFileNameWithoutExtension(entry) + (OperatingSystem.IsLinux() && !legacy ? ".shared.lock" : ".lock"));
+
+    public static RepositoryChildLock Create(string entry)
     {
         var path = LockPath(entry);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (!OperatingSystem.IsLinux())
-            return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            return new(path, new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None));
 
-        // No O_CLOEXEC and no LOCK_UN. Only the last close, including inherited copies,
-        // releases this open file description. FileStream does both things we must avoid.
-        const int createExclusive = 2 | 0x40 | 0x80; // O_RDWR | O_CREAT | O_EXCL
+        // Never clear CLOEXEC on the server, even briefly. An unrelated spawn can
+        // run concurrently with any part of the journal's lifetime, including Start.
+        const int createExclusive = CloseOnExec | 2 | 0x40 | 0x80; // O_RDWR | O_CREAT | O_EXCL
         var handle = new SafeFileHandle(Open(path, createExclusive, 0x180), ownsHandle: true); // 0600
-        if (!handle.IsInvalid && Flock(handle, LockExclusive | NonBlocking) == 0) return handle;
+        if (!handle.IsInvalid && Flock(handle, LockShared | NonBlocking) == 0) return new(path, handle);
         var error = new Win32Exception(Marshal.GetLastPInvokeError());
         handle.Dispose();
         throw new IOException($"Cannot lock repository child {path}", error);
     }
 
+    // Only the designated child opens an inheritable descriptor. Check for overlap
+    // AFTER locking: if the server died before the handoff, recovery may already
+    // have admitted another writer. Never exec in that case. The command and its
+    // arguments are positional parameters, never shell source. Exec preserves PID.
+    private const string TakeLock = """
+        exec 9<"$1" || exit 125
+        /usr/bin/flock -sn 9 && [ "$2" -ef /proc/self/fd/9 ] || exit 125
+        shift 2
+        command -v "$1" >/dev/null || { printf '\002' >&2; exit 127; }
+        printf '\001' >&2 || exit 125
+        exec "$@"
+        """;
+
+    internal void PrepareLinuxStart(ProcessStartInfo start)
+    {
+        var handle = (SafeFileHandle)_owner;
+        ObjectDisposedException.ThrowIf(handle.IsClosed, this);
+        start.RedirectStandardError = true;
+        var args = start.ArgumentList;
+        args.Insert(0, start.FileName);
+        args.Insert(0, $"/proc/{Environment.ProcessId}/fd/{handle.DangerousGetHandle()}");
+        args.Insert(0, _path);
+        args.Insert(0, "repository-child");
+        args.Insert(0, TakeLock);
+        args.Insert(0, "-c");
+        start.FileName = "/bin/sh";
+    }
+
+    public Process Start(ProcessStartInfo start)
+    {
+        if (!OperatingSystem.IsLinux()) return Process.Start(start)!;
+        PrepareLinuxStart(start);
+        var child = Process.Start(start)!;
+        try
+        {
+            // Consume exactly the gate byte, leaving the command's stderr intact.
+            // Returning only after acquisition also covers an immediate owner close.
+            var reply = new byte[1];
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var read = child.StandardError.BaseStream.ReadAsync(reply, timeout.Token).AsTask().GetAwaiter().GetResult();
+            if (read == 1 && reply[0] == 1) return child;
+            if (read == 1 && reply[0] == 2) throw new Win32Exception(2);
+            throw new IOException("repository_child_lock_handoff_failed");
+        }
+        catch
+        {
+            using (child)
+            {
+                if (!child.HasExited) child.Kill(entireProcessTree: true);
+                child.WaitForExit();
+            }
+            throw;
+        }
+        finally { GC.KeepAlive(_owner); }
+    }
+
     public static ChildLockState Read(string entry)
     {
-        var path = LockPath(entry);
+        var state = ReadPath(LockPath(entry));
+        return state == ChildLockState.Missing && OperatingSystem.IsLinux()
+            ? ReadPath(LockPath(entry, legacy: true)) : state;
+    }
+
+    private static ChildLockState ReadPath(string path)
+    {
         try
         {
             if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
@@ -41,10 +115,9 @@ public static class RepositoryChildLock
                 using var probe = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 return ChildLockState.Free;
             }
-            const int readOnly = 0x80000; // O_RDONLY | O_CLOEXEC
-            using var handle = new SafeFileHandle(Open(path, readOnly, 0), ownsHandle: true);
+            using var handle = new SafeFileHandle(Open(path, CloseOnExec, 0), ownsHandle: true);
             if (handle.IsInvalid) return ChildLockState.Unknown;
-            if (Flock(handle, LockShared | NonBlocking) == 0) return ChildLockState.Free;
+            if (Flock(handle, LockExclusive | NonBlocking) == 0) return ChildLockState.Free;
             return IsHeldCode(Marshal.GetLastPInvokeError()) ? ChildLockState.Held : ChildLockState.Unknown;
         }
         catch (FileNotFoundException) { return ChildLockState.Missing; }
@@ -62,11 +135,15 @@ public static class RepositoryChildLock
     // Called only after removing the entry. A leftover empty lock file has no effect.
     public static void Delete(string entry)
     {
-        try { File.Delete(LockPath(entry)); }
+        try
+        {
+            File.Delete(LockPath(entry));
+            if (OperatingSystem.IsLinux()) File.Delete(LockPath(entry, legacy: true));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private const int LockShared = 1, LockExclusive = 2, NonBlocking = 4;
+    private const int CloseOnExec = 0x80000, LockShared = 1, LockExclusive = 2, NonBlocking = 4;
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int Open(string path, int flags, int mode);

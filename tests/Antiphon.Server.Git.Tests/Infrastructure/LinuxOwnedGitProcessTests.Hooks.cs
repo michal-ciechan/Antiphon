@@ -25,7 +25,6 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("worktree", "closed")]
     [Arguments("worktree", "stranger")]
     [Arguments("worktree", "hidden")]
-    [NotInParallel] // Other concurrent spawns inherit the lock whose last close we assert.
     [Timeout(30_000)]
     [NativeLinuxOnly("Linux Git hooks can leave a reparented process with or without redirected output.")]
     public async Task Cancelled_git_joins_the_double_forked_hook(string caller, string mode, CancellationToken ct)
@@ -149,10 +148,11 @@ public sealed partial class LinuxOwnedGitProcessTests
         var root = new TaskCompletionSource<Process>(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance)
         {
-            StartProcess = start =>
+            StartProcess = (start, launch) =>
             {
-                var process = Process.Start(start);
-                if (process is not null && start.ArgumentList.Take(2).SequenceEqual(["worktree", "add"])) root.TrySetResult(process);
+                var adding = start.ArgumentList.Take(2).SequenceEqual(["worktree", "add"]);
+                var process = launch(start);
+                if (process is not null && adding) root.TrySetResult(process);
                 return process;
             },
         };

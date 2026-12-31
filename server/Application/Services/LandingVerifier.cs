@@ -83,7 +83,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
                         !directory.Trim().Trim('"').Split('\\', '/').Contains("WindowsApps", StringComparer.OrdinalIgnoreCase)));
                 start.ArgumentList.Insert(0, IndexChild.Switch);
                 start.ArgumentList.Insert(0, typeof(IndexChild).Assembly.Location);
-                return _gate = Process.Start(start);
+                return _gate = _journal!.Start(start);
             }
 
             var result = await AgentTaskLandService.RunProcessAsync(repository, this, ct, Start, file);
@@ -136,6 +136,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         private long? _startTicks;
         public async Task BeforeStartAsync(CancellationToken ct) => _journal = await RepositoryChildJournal.BeginAsync(repository,
             correlation?.WindowId is Guid window ? new(correlation.TaskId, "land-verifier", window) : null, ct);
+        public Process Start(ProcessStartInfo start) => _journal!.Start(start);
         public void StartFailed(Exception error) => _journal!.StartFailed(error);
         public async Task StartedAsync(Process child, CancellationToken ct)
         {

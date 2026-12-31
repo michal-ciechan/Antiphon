@@ -76,7 +76,7 @@ public sealed class RepositoryChildRecoveryTests
     {
         using var repo = new ScratchGitRepo("antiphon-c452-hidden");
         using var journal = await RepositoryChildJournal.BeginAsync(repo.Path, ct);
-        using var child = StartSleeper();
+        using var child = StartSleeper(journal);
         try
         {
             await journal.StartedAsync(999999, DateTime.UtcNow.Ticks, ct);
@@ -602,11 +602,11 @@ public sealed class RepositoryChildRecoveryTests
         result.Exit.ShouldBe(expectedExit, result.Error + result.Output);
     }
 
-    private static Process StartSleeper()
+    private static Process StartSleeper(RepositoryChildJournal? journal = null)
     {
         var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var arg in new[] { "-NoProfile", "-Command", "Start-Sleep -Seconds 90" }) start.ArgumentList.Add(arg);
-        return Process.Start(start)!;
+        return journal is null ? Process.Start(start)! : journal.Start(start);
     }
 
     private static async Task<string> CrashBeforeReplaceAsync(string repository, string cut, string readyRoot)

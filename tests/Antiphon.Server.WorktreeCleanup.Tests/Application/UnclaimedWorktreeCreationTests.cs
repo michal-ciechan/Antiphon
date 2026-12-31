@@ -356,7 +356,7 @@ public sealed class UnclaimedWorktreeCreationTests
         foreach (var argument in new[] { "worktree", "add", "--quiet", task.Path, task.Branch }) start.ArgumentList.Add(argument);
         // The server wrote this entry and stopped: its lease is free, its git goes on.
         var journal = await RepositoryChildJournal.BeginGitAsync(world.Repository, null, start, null, default);
-        using var git = System.Diagnostics.Process.Start(start)!;
+        using var git = journal.Start(start);
         try
         {
             await journal!.StartedAsync(git, default);

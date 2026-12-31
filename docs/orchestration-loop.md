@@ -3370,11 +3370,16 @@ the key is fixed; it never falls back to the shipped-on defaults. A runner liste
 
 Repository mutation exclusion uses the canonical Git common directory. Before publishing
 `antiphon/children/<id>.json`, each mutating Git, worktree or verifier invocation takes
-`antiphon/child-locks/<id>.lock` under that directory. Updating the PID replaces only
+`antiphon/child-locks/<id>.lock` under that directory (`<id>.shared.lock` on Linux). Updating the PID replaces only
 the JSON. Normal completion removes the journal after exit and stream drain, closes
 the owner's handle and removes the lock file. A leftover lock file alone is harmless.
 
-On Linux the child and its helpers inherit the open file description. After a crash,
+On Linux the server holds a shared lock with close-on-exec. Only the nominated
+child takes its own shared lock via `/bin/sh` and `/usr/bin/flock`. Before executing
+the command it checks the server's open descriptor through procfs while holding
+the lock. Its helpers inherit that descriptor. Recovery probes exclusively, also
+recognising the old exclusive `.lock` format. An older server sees a missing lock
+for new entries and leaves them fenced. After a crash,
 startup and mutation admission take `landing.lock` and remove valid entries whose
 locks are free, including start intents without PIDs, completed roots, verifiers and
 `remote-prep-push`. A busy repository defers this work. A held lock keeps the entry
@@ -3386,8 +3391,7 @@ The inspector can still display old PID information for diagnostics.
 Use one server per repository and a local disk or a Docker volume on the same host
 with working `flock`. A helper that closes inherited descriptors and outlives all
 holders can escape the fence. The production container's init exits with the server,
-ending its remaining processes. An unrelated long-lived process that inherits a
-descriptor can delay recovery until it exits. Outside writes to these files are
+ending its remaining processes. Outside writes to these files are
 unsupported and can invalidate the ownership proof.
 
 On Windows, index regeneration is the exception to manual recovery. Each SDK
