@@ -1363,13 +1363,14 @@ public class DataRetentionServiceTests
         var passes = (result.Passes ?? []).ToDictionary(p => p.Pass);
         passes["TaskMarks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
         passes["TaskDeletes"].Status.ShouldBe(DataRetentionPassStatus.Completed);
+        passes["TaskArchives"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["TaskMarks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
         passes["SubscriptionUsageSamples"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["SubscriptionQuotaObservations"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["WorktreeResidueHeldRows"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["AuditArchive"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes.Keys.ShouldBe(["CheckCompactionRecoveries", "ConfirmedPublicationIdentities", "ChannelInboundPayloads",
-            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "TaskMarks", "TaskDeletes",
+            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "TaskMarks", "TaskDeletes", "TaskArchives",
             "SubscriptionUsageSamples", "SubscriptionQuotaObservations", "WorktreeResidueHeldRows", "AuditArchive"], ignoreOrder: false);
         passes["DuplicateQueueRows"].Status.ShouldBe(DataRetentionPassStatus.Completed, "GitHub #394: on by default, after Transcripts");
         passes.Values.Count(p => p.Status == DataRetentionPassStatus.Failed).ShouldBe(1);

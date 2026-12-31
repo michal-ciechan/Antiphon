@@ -67,6 +67,12 @@ public sealed partial class DataRetentionService
         var reasons = old.Keys.ToDictionary(root => root, _ => new HashSet<string>(StringComparer.Ordinal));
         foreach (var tree in old.Values.Where(t => t.Live))
             reasons[tree.RootTaskId].Add(TaskRetentionLiveMember);
+        // S4: a tree put back from its archive waits one whole window from the restore, then the grace, before it can go again.
+        foreach (var root in await _store.ReadTaskRetentionRestoredRootsAsync(cutoff, ct))
+        {
+            if (reasons.TryGetValue(root, out var held))
+                held.Add(TaskRetentionRestored);
+        }
 
         var references = await _store.ReadTaskRetentionReferencesAsync(cutoff, ct);
         var outbound = await LoadOutboundTaskIdsAsync(ct);
