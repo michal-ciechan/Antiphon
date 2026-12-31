@@ -236,6 +236,7 @@ public sealed class C2912WorkspaceRefreshTests
 
     [Test]
     [Arguments("lease")]
+    [Arguments("lease timeout")]
     [Arguments("degraded lease")]
     [Arguments("release")]
     [Arguments("release timeout")]
@@ -267,7 +268,8 @@ public sealed class C2912WorkspaceRefreshTests
         }
         var tip = ScratchGit.CommitPath(scratch.Origin, "*", "large blobs", "c2912");
         var request = scratch.RequestB() with { Sha = tip };
-        Plant(scratch.Origin, ".git/cut.sh", "\"$@\" | head -c 60000\n" + (cut == "release timeout" ? "exec sleep 45\n" : ""));
+        var pause = cut is "release timeout" or "lease timeout" ? "exec sleep 30\n" : "";
+        Plant(scratch.Origin, ".git/cut.sh", "\"$@\" | head -c 60000\n" + pause);
         Git(scratch.Clone, "config", "remote.origin.uploadpack", "git -c 'uploadpack.packObjectsHook=sh ./cut.sh' upload-pack");
 
         if (cut is "release" or "release timeout")
@@ -279,7 +281,7 @@ public sealed class C2912WorkspaceRefreshTests
         else
         {
             var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct));
-            refusal.Message.ShouldContain("Mirror fetch failed");
+            refusal.Message.ShouldContain(cut == "lease timeout" ? "Mirror fetch timed out" : "Mirror fetch failed");
         }
         Git(scratch.Clone, "rev-parse", "--verify", tip + "^{commit}").Trim().ShouldBe(tip);
         files.Any(file => GitExit(scratch.Clone, "cat-file", "-e", tip + ":" + file).Exit != 0).ShouldBeTrue();
