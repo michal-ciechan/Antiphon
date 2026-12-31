@@ -99,7 +99,8 @@ internal sealed class PhoneHomeTestWebSocket : WebSocket
     {
         get { lock (_sync) return _closeDescription; }
     }
-    public override string? SubProtocol => null;
+    public string? NegotiatedProtocol { get; init; }
+    public override string? SubProtocol => NegotiatedProtocol;
     public override WebSocketState State
     {
         get { lock (_sync) return _state; }
