@@ -27,6 +27,14 @@ public sealed class Card2906HotProbeTests
 {
     private const int FillerRows = 400;
     private static readonly DateTime At = new(2026, 12, 31, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly object NoteLock = new();
+
+    private static void Note(string line)
+    {
+        Console.WriteLine(line);
+        lock (NoteLock)
+            File.AppendAllText("/tmp/card-2906-blocks.txt", line + "\n");
+    }
 
     [Test]
     [Timeout(180_000)]
@@ -57,7 +65,7 @@ public sealed class Card2906HotProbeTests
             WHERE "AgentSessionId" = @s AND "Status" = 1 AND "DeliveryVerdict" = 0
               AND "RemoteSpillBody" IS NOT NULL AND "DeliveryAttempts" > 0
             """, [("s", sessionId)]));
-        Console.WriteLine($"CARD-2906 spill shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
+        Note($"CARD-2906 spill shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
         after.SharedBlocks.ShouldBeLessThan(before.SharedBlocks);
 
         capture.Commands.Clear();
@@ -114,7 +122,7 @@ public sealed class Card2906HotProbeTests
               AND "LastDeliveryStartedAt" <= @age AND "LastDeliveryStartedAt" >= @window
             ORDER BY "Sequence"
             """, [("s", sessionId), ("age", ageFloor), ("window", windowFloor)]));
-        Console.WriteLine($"CARD-2906 interrupted shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
+        Note($"CARD-2906 interrupted shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
         after.SharedBlocks.ShouldBeLessThan(before.SharedBlocks);
     }
 
@@ -161,7 +169,7 @@ public sealed class Card2906HotProbeTests
             "SET enable_indexscan = off; SET enable_bitmapscan = off; SET enable_indexonlyscan = off", legacy))
             await settings.ExecuteNonQueryAsync();
         var seq = await ExplainOnAsync(legacy, before.Sql, before.Parameters);
-        Console.WriteLine($"CARD-2906 released-seat shared_blocks before={seq.SharedBlocks} after={after.SharedBlocks}");
+        Note($"CARD-2906 released-seat shared_blocks before={seq.SharedBlocks} after={after.SharedBlocks}");
         after.SharedBlocks.ShouldBeLessThan(seq.SharedBlocks);
         seq.NodeTypes.ShouldContain("Seq Scan");
     }
@@ -214,13 +222,13 @@ public sealed class Card2906HotProbeTests
         notFound.Sql.ShouldNotContain("LIKE");
         notFound.Sql.ShouldNotContain("::text");
         var after = await ExplainAsync(schema.ConnectionString, notFound);
-        after.IndexNames.ShouldContain("AgentTasks_pkey");
+        after.IndexNames.ShouldContain("PK_AgentTasks");
         after.NodeTypes.ShouldNotContain("Seq Scan");
 
         var before = await ExplainAsync(schema.ConnectionString, new CapturedCommand("""
             SELECT "Id" FROM "AgentTasks" WHERE "Id"::text LIKE @p LIMIT 2
             """, [("p", "9abcdef2%")]));
-        Console.WriteLine($"CARD-2906 short-id shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
+        Note($"CARD-2906 short-id shared_blocks before={before.SharedBlocks} after={after.SharedBlocks}");
         after.SharedBlocks.ShouldBeLessThan(before.SharedBlocks);
         _ = (first, last, probe);
     }
@@ -261,8 +269,10 @@ public sealed class Card2906HotProbeTests
         probe.Sql.ShouldContain("\"RemoteWorkspaceSlotReleasedAt\" IS NULL");
         var after = await ExplainAsync(schema.ConnectionString, probe);
         after.IndexNames.ShouldContain("IX_AgentTasks_UnreleasedWorkspaceSlot");
-        after.NodeTypes.ShouldNotContain("Seq Scan");
-        Console.WriteLine($"CARD-2906 owed id-probe shared_blocks={after.SharedBlocks} commands={capture.Commands.Count}");
+        // The id probe joins lease and binding rows. Those small tables may be scanned.
+        // AgentTasks itself has to come from the partial index.
+        after.SequentialRelations.ShouldNotContain("AgentTasks");
+        Note($"CARD-2906 owed id-probe shared_blocks={after.SharedBlocks} commands={capture.Commands.Count}");
         probes.Count.ShouldBeGreaterThan(1);
     }
 
@@ -516,7 +526,14 @@ public sealed class Card2906HotProbeTests
         {
             case JsonValueKind.Object:
                 if (element.TryGetProperty("Node Type", out var node))
-                    plan.NodeTypes.Add(node.GetString()!);
+                {
+                    var type = node.GetString()!;
+                    plan.NodeTypes.Add(type);
+                    if (type == "Seq Scan"
+                        && element.TryGetProperty("Relation Name", out var relation)
+                        && relation.ValueKind == JsonValueKind.String)
+                        plan.SequentialRelations.Add(relation.GetString()!);
+                }
                 if (element.TryGetProperty("Index Name", out var index) && index.ValueKind == JsonValueKind.String)
                     plan.IndexNames.Add(index.GetString()!);
                 if (element.TryGetProperty("Shared Hit Blocks", out var hits))
@@ -538,6 +555,7 @@ public sealed class Card2906HotProbeTests
         public string Sql { get; set; } = "";
         public IReadOnlyList<(string Name, object? Value)> Parameters { get; set; } = [];
         public List<string> NodeTypes { get; } = [];
+        public List<string> SequentialRelations { get; } = [];
         public List<string> IndexNames { get; } = [];
         public long SharedBlocks { get; set; }
     }
