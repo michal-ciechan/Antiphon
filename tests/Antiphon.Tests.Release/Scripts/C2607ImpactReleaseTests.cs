@@ -100,6 +100,32 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     private static string Id(string sha) => "rc-2026-12-17.2-" + sha[..12];
 
     [Test]
+    public void C2607_TrxPreservesSupplementaryCharactersInCaseNames()
+    {
+        // The eleven passed cases refused when replaying the 2026-12-30 Windows restart.
+        const string candidate = "Candidate_pattern_lowers_ascii_and_wildcards_unfoldable_code_points";
+        const string prefilter = "Prefilter_stays_bounded_to_spellings_of_equal_length_and_ascii_text";
+        string[] names =
+        [
+            "GH289_an_alias_is_one_to_three_characters_without_spaces(🤖, True)",
+            candidate + "(C:/𐐀x, c:/_x)",
+            candidate + "(C:/𠀀x/é组, c:/𠀀x/_组)",
+            prefilter + "(C:/𐐀, c:/é, True)",
+            prefilter + "(C:/𐐀, c:/ab, False)",
+            prefilter + @"(c:/𠀀x/, C:\𠀀x, True)",
+            prefilter + "(C:/𠀀x, c:/𠀀X/, True)",
+            prefilter + "(C:/𠀀x, c:/𠀁x, False)",
+            prefilter + "(C:/𠀁x, c:/𠀀x, False)",
+            prefilter + "(C:/𠀀𐐀, c:/𠀀𐐨, True)",
+            prefilter + "(C:/𐐀𠀀, c:/𐐨𠀁, False)",
+            "🤖start", "end🤖"
+        ];
+        names.Select(RcImpactCredit.TrxText).ToArray().ShouldBe(names);
+        RcImpactCredit.TrxText("\ud83eA\udd16").ShouldBe(@"\ud83eA\udd16");
+        RcImpactCredit.TrxText("\u0007🤖\ud83e").ShouldBe(@"\u0007🤖\ud83e");
+    }
+
+    [Test]
     public void C2607_RestartAttemptMatchesExecutor()
     {
         using var w = new World(history);
@@ -1271,7 +1297,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private static object ReadJsonObject(JsonObject value) => NightlyJson.ParseText(value.ToJsonString(), 1024, true)!;
 
         // XML cannot hold a control character or a lone surrogate: the platform's TRX writer spells each as \uXXXX.
-        private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007\ud83e\udd16)";
+        private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007🤖)";
 
         private static string TrxRow(string id, string display, string outcome) =>
             $"<UnitTestResult executionId=\"{Guid.NewGuid()}\" testId=\"{id}\" testName=\"{display}\" outcome=\"{outcome}\">" +
