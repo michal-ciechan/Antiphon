@@ -21,6 +21,20 @@ public sealed class RetentionSettings
     public int TaskRetentionDays { get; set; } = 0;
 
     /// <summary>
+    /// CARD-2896 S2. What the task retention pass does with trees past <see cref="TaskRetentionDays"/>: nothing (Off), count
+    /// and give reasons without writing (DryRun), or record marks that start <see cref="TaskRetentionGraceDays"/> (Mark).
+    /// Delete is refused until archive restore exists and its round trip is tested (S4); <see cref="RetentionSettingsValidator"/>
+    /// rejects it. Read live: the pass checks it again between its write transactions.
+    /// </summary>
+    public TaskRetentionMode TaskRetentionMode { get; set; } = TaskRetentionMode.Off;
+
+    /// <summary>CARD-2896 S2. Days a marked tree must stay unchanged before it may go. A changed fingerprint restarts the wait.</summary>
+    public int TaskRetentionGraceDays { get; set; } = 30;
+
+    /// <summary>CARD-2896 S2. Wall-clock budget of one mark pass; it stops writing marks when spent. Nonpositive uses 120.</summary>
+    public int TaskRetentionSweepSeconds { get; set; } = 120;
+
+    /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —
     /// the quota fact outlives the session that collected it.
     /// </summary>
@@ -105,4 +119,30 @@ public sealed class RetentionSettings
     /// without a uuid of one session, millions in the worst case. Nonpositive uses 300.
     /// </summary>
     public int DuplicateQueueRowCommandTimeoutSeconds { get; set; } = 300;
+}
+
+/// <summary>CARD-2896 S2. See <see cref="RetentionSettings.TaskRetentionMode"/>.</summary>
+public enum TaskRetentionMode
+{
+    Off,
+    DryRun,
+    Mark,
+    Delete,
+}
+
+/// <summary>
+/// CARD-2896. Refuses <see cref="TaskRetentionMode.Delete"/> until restore exists and its round trip is tested, so neither a
+/// settings file nor a database override can turn task deletion on. A negative grace period is refused too.
+/// </summary>
+public sealed class RetentionSettingsValidator : Microsoft.Extensions.Options.IValidateOptions<RetentionSettings>
+{
+    public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, RetentionSettings options)
+    {
+        if (options.TaskRetentionMode == TaskRetentionMode.Delete)
+            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
+                "Retention:TaskRetentionMode=Delete is refused until task archive restore exists (CARD-2896 S4). Use Off, DryRun or Mark.");
+        if (options.TaskRetentionGraceDays < 0)
+            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail("Retention:TaskRetentionGraceDays cannot be negative.");
+        return Microsoft.Extensions.Options.ValidateOptionsResult.Success;
+    }
 }

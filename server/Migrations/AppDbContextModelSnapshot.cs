@@ -15590,6 +15590,41 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("TaskRefWorkspaceBindings");
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskRetentionMark", b =>
+                {
+                    b.Property<Guid>("RootTaskId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DeleteAfter")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EstimatedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("InventoryVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("MarkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Members")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RootTaskId");
+
+                    b.HasIndex("DeleteAfter");
+
+                    b.ToTable("TaskRetentionMarks", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskSupervisionNotice", b =>
                 {
                     b.Property<Guid>("Id")

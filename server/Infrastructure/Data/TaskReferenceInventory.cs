@@ -267,6 +267,7 @@ public static partial class TaskReferenceInventory
         Tolerates("DispatchConcurrencyRevisions", "SnapshotJson", "callerTaskId in a settings revision is audit history."),
         Tolerates("ReviewNodeExecutions", "OutputJson", "A reviewer handle can be a delegate task id; it is shown as recorded."),
         Tolerates("ReviewOutboxEvents", "Data", "A transcript event's taskId is delivered as recorded."),
+        Goes("TaskRetentionMarks", "RootTaskId", "The retention mark of the tree itself (CARD-2896 S2); it goes with the tree."),
     ];
 
     /// <summary>WorkspaceReservationKey.NormalizeRef in SQL: trimmed, and a bare branch becomes refs/heads/....</summary>
@@ -482,4 +483,22 @@ public static partial class TaskReferenceInventory
                 AND r."ReportWatchClosedAt" IS NULL AND r."SessionStartedAt" IS NOT NULL
                 AND {q.NotIn("State", TaskSupervisionNoticeState.Superseded)} AND r."ReasonCode" IS DISTINCT FROM 'report_attribution_superseded'))
         """;
+
+    /// <summary>
+    /// CARD-2896 S2. Changes whenever an entry, decision, form, path or existence dependency changes, so a mark checked against an
+    /// older list is checked again. Open conditions are code; a change to one alone does not move the version.
+    /// </summary>
+    public static string Version { get; } = ComputeVersion();
+
+    private static string ComputeVersion()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var reference in References.OrderBy(r => r.Name, StringComparer.Ordinal))
+            text.Append(reference.Name).Append('|').Append(reference.Decision).Append('|').Append(reference.Form).Append('|')
+                .Append(reference.OwnerColumn).Append('|').Append(reference.ClosedRowsGoWithTree).Append('\n');
+        foreach (var dependency in ExistenceDependencies.OrderBy(d => d.Name, StringComparer.Ordinal))
+            text.Append(dependency.Name).Append('\n');
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..16]
+            .ToLowerInvariant();
+    }
 }

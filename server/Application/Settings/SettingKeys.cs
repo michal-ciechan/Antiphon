@@ -54,6 +54,8 @@ public static class SettingKeys
         "Delegation", "Supervision",
         // GitHub #290: the avatar style, upload limits and approval, read per request.
         "People:Avatars",
+        // CARD-2896 S2: the retention service is built per sweep scope and reads the task mode again between its mark writes.
+        "Retention",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -72,6 +74,8 @@ public static class SettingKeys
         "ExpectationWatchdog:Enabled",
         // CARD-2495: the scan loop returns at startup while the watchdog is off, and builds its timer once.
         "Watchdog:Enabled", "Watchdog:ScanIntervalMs",
+        // CARD-2896 S2: the retention sweep builds its timer once.
+        "Retention:SweepHours",
         // CARD-2495: the branch deletion job is registered at startup only while deletion is on, under this id and schedule.
         "Landing:DeleteSourceBranchAfterPublication", "Landing:SourceBranchDeletionJobId", "Landing:SourceBranchDeletionCron",
         // CARD-2494: the artifact storage is composed once: which store, its path or bucket and client, whether the sweeper and the
