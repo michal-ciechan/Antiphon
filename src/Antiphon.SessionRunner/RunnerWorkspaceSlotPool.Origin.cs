@@ -18,32 +18,39 @@ public sealed partial class RunnerWorkspaceSlotPool
         // One deadline and one repository lease cover fetch, custody and the single retry.
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(15));
-        OriginRefreshFailure? failure = null;
         try
         {
-            await RunUnderRepositoryLockAsync(async () =>
-            {
-                failure = await FetchOriginAsync(budget.Token);
-                ct.ThrowIfCancellationRequested();
-                var previous = _ledger.Read().LastOriginFailure;
-                if (failure is null && previous is null) return;
-                if (failure is not null)
-                {
-                    failure = failure with
-                    {
-                        Degraded = failure.Kind == "lock" || previous?.Kind == failure.Kind || previous?.Degraded == true,
-                    };
-                    _logger?.LogWarning("Workspace origin refresh failed, degraded={Degraded}: {Detail}",
-                        failure.Degraded, failure.Detail);
-                }
-                await MutateAsync(state => state.LastOriginFailure = failure);
-            }, budget.Token);
+            await _repository.WaitAsync(budget.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new("timeout", "origin refresh failed (timeout) waiting for the repository lock");
+            return await RecordOriginResultAsync(new("timeout", "origin refresh failed (timeout) waiting for the repository lock"));
         }
-        return failure;
+        using var lease = _activity?.EnterLease();
+        try
+        {
+            var result = await FetchOriginAsync(budget.Token);
+            ct.ThrowIfCancellationRequested();
+            return await RecordOriginResultAsync(result);
+        }
+        finally { _repository.Release(); }
+    }
+
+    private async Task<OriginRefreshFailure?> RecordOriginResultAsync(OriginRefreshFailure? failure)
+    {
+        if (failure is null && _ledger.Read().LastOriginFailure is null) return null;
+        return await MutateAsync(state =>
+        {
+            if (failure is not null)
+            {
+                var previous = state.LastOriginFailure;
+                var degraded = failure.Kind == "lock" || previous?.Kind == failure.Kind || previous?.Degraded == true;
+                failure = failure with { Degraded = degraded };
+                _logger?.LogWarning("Workspace origin refresh failed, degraded={Degraded}: {Detail}", degraded, failure.Detail);
+            }
+            state.LastOriginFailure = failure;
+            return failure;
+        });
     }
 
     private async Task<OriginRefreshFailure?> FetchOriginAsync(CancellationToken ct)
@@ -71,21 +78,17 @@ public sealed partial class RunnerWorkspaceSlotPool
                 return Failure(kind, error);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
-            return Failure("timeout", "git fetch timed out");
+            return Failure("timeout", "git fetch timed out. " + ex.Message);
         }
         catch (PhoneHomeAdmissionException ex)
         {
-            return Failure(ex.Message.EndsWith("timed out.", StringComparison.Ordinal) ? "timeout" : "git", ex.Message);
+            return Failure(ex.Message.Contains("timed out.", StringComparison.Ordinal) ? "timeout" : "git", ex.Message);
         }
 
-        static OriginRefreshFailure Failure(string kind, string message)
-        {
-            // Neither credential-bearing remote URLs nor remote progress belong in the ledger/heartbeat.
-            var detail = Regex.Replace(message, @"://[^\s'""<>]+", "://[redacted]", RegexOptions.NonBacktracking);
-            return new(kind, Bound($"origin refresh failed ({kind}) " + detail.ReplaceLineEndings(" ")));
-        }
+        static OriginRefreshFailure Failure(string kind, string message) =>
+            new(kind, $"origin refresh failed ({kind}) " + RunnerGitProcess.FetchDiagnostic(message));
     }
 
     // Called only under _repository. Outside writers after admission are unsupported (CARD-2590).
@@ -132,6 +135,10 @@ public sealed partial class RunnerWorkspaceSlotPool
             RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(path, leaf, ReadMountId);
             _logger?.LogWarning("Removed stale Git lock {LockPath} before retrying origin refresh", path);
             return null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return "timeout during lock custody checks";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
