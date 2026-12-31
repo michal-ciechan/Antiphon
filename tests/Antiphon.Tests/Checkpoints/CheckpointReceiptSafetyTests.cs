@@ -489,9 +489,17 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         var nonce = Path.GetFileName(root);
         var probe = new ProcessIdentityProbe();
         var owner = probe.Current();
+        // The harness renames each file into place, and the name is visible a moment before the rename's own handle is
+        // closed. File.ReadAllText does not share deletion, so it is refused in that moment.
+        string ReadPublished(string name)
+        {
+            using var stream = new FileStream(Path.Combine(root, name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
         ProcessIdentity Identity(string role)
         {
-            var fields = File.ReadAllText(Path.Combine(root, role)).Split(' ');
+            var fields = ReadPublished(role).Split(' ');
             if (OperatingSystem.IsWindows()) fields[0].ShouldBe(nonce);
             return owner with { Pid = int.Parse(fields[^3]), StartUtcTicks = long.Parse(OperatingSystem.IsLinux() ? fields[^1] : fields[^2]) };
         }
@@ -531,7 +539,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         {
             var ready = Path.Combine(root, "ready");
             while (!File.Exists(ready) && !call.IsCompleted) await Task.Delay(20, watchdog.Token);
-            File.ReadAllText(ready).ShouldBe(OperatingSystem.IsWindows() ? nonce + " " + scenario : scenario);
+            ReadPublished("ready").ShouldBe(OperatingSystem.IsWindows() ? nonce + " " + scenario : scenario);
             var readyMs = clock.ElapsedMilliseconds;
             tree = roles.Select(Identity).ToArray();
             File.Move(Path.Combine(root, "nonce"), Path.Combine(root, "observed"));
