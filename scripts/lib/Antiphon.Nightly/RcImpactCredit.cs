@@ -354,7 +354,7 @@ internal sealed class RcImpactCredit
         var paths = new List<string> { "tests/expected-platform-skips.json" };
         if (impact)
         {
-            paths.AddRange(new[] { "tests/impacted-classes.json", "tests/derived-impact-index.json", "tests/test-selection-policy.json" });
+            paths.AddRange(new[] { "tests/impacted-classes.json", "tests/derived-impact-index.json", "tests/test-selection-policy.json", TestSelection.PolicyPath });
             var tree = TestSelectionGit.Run(checkout, new[] { "ls-tree", "-r", "-z", "--name-only", sha, "--", "tests" });
             paths.AddRange(tree.Stdout.Split('\0').Where(p => p.EndsWith(".cs", StringComparison.Ordinal) || p.EndsWith(".csproj", StringComparison.Ordinal)));
         }

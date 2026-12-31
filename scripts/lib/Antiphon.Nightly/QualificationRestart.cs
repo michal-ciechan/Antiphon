@@ -138,7 +138,6 @@ namespace Antiphon.Nightly
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
-            bool Hit(string[] classes) => impact.Whole || classes.Length == 0 || RcImpactSelectedClass.Holds(impacted, classes);
             var rows = new List<Row>();
             foreach (var chunk in PsValue.AsArray(PsValue.Prop(seed, "chunks")))
             {
@@ -148,6 +147,8 @@ namespace Antiphon.Nightly
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
                 var key = row.Suite + "/" + row.Chunk;
+                bool Hit(string[] classes) => impact.Whole || impact.WholeSuites.Contains(row.Suite)
+                    || classes.Length == 0 || RcImpactSelectedClass.Holds(impacted, classes);
                 row.Cases = cases != null && cases.TryGetValue(key, out var digest) ? digest : "";
                 var evidence = PsValue.Prop(chunk, "verdict");
                 var state = PsValue.Str(PsValue.Prop(evidence, "state"));
@@ -241,6 +242,7 @@ namespace Antiphon.Nightly
                 ["sourceRunId"] = runId, ["classes"] = new JsonArray(), ["filters"] = new JsonArray(), ["owed"] = new JsonArray(),
                 ["restart"] = new JsonObject { ["run"] = Rows(run, false), ["skip"] = Rows(skip, true) },
             };
+            if (impact.WholeSuites.Length > 0) selection["wholeSuites"] = new JsonArray(impact.WholeSuites.Select(s => (JsonNode)s).ToArray());
             // Bind current obligations as well as old case identities. A regrouped class must run even if its UIDs match a skip.
             if (impact.DeclaredOwners)
             {

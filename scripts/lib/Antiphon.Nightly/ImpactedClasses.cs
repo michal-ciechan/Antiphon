@@ -234,7 +234,16 @@ namespace Antiphon.Nightly
             public bool Matches(string file) => Glob?.IsMatch(file) ?? file == Path;
         }
 
-        private sealed record TestProject(string Directory, bool DefaultItems, List<CompileItem> Items);
+        private sealed record TestProject(string Directory, bool DefaultItems, List<CompileItem> Items)
+        {
+            public bool Compiles(string file)
+            {
+                var compiled = DefaultItems && file.StartsWith(Directory + "/", StringComparison.Ordinal);
+                foreach (var item in Items)
+                    if (item.Matches(file)) compiled = item.Include;
+                return compiled;
+            }
+        }
 
         private readonly ImpactedClassesOptions _options;
         private readonly NightlyHost _host;
@@ -253,6 +262,7 @@ namespace Antiphon.Nightly
         private ImpactedClassesCensus _census;
         private HashSet<string> _censusNames;
         private readonly List<TestProject> _projects = new();
+        private readonly List<TestProject> _supportProjects = new();
         private readonly HashSet<string> _linkedFiles = new(StringComparer.Ordinal);
         private readonly List<Regex> _linkedGlobs = new();
         private List<string> _legacyReleaseDirectories;
@@ -354,7 +364,7 @@ namespace Antiphon.Nightly
             var walkClock = Stopwatch.StartNew();
             _census = ImpactedClassesCensus.Scan(_repo, derive, _options.MergeSubset || _options.RepositoryInvariants,
                 _options.PinnedInputs, file => _linkedFiles.Contains(file) || _linkedGlobs.Any(glob => glob.IsMatch(file)),
-                legacyRelease: _legacyReleaseDirectories != null, keepSources: ConsumeMerge != null);
+                legacyRelease: _legacyReleaseDirectories != null, keepSources: ConsumeMerge != null || _options.ReleaseUncapped);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -384,7 +394,10 @@ namespace Antiphon.Nightly
             if (!string.IsNullOrWhiteSpace(_options.Range))
             {
                 useAdded = true;
-                var ran = Git("diff", "--name-only", _options.Range);
+                // A rename changes the compilation inputs at both paths. Keep the ordinary lookup unchanged.
+                var ran = _options.ReleaseUncapped
+                    ? Git("diff", "--name-only", _options.Range, "--no-renames", "-z")
+                    : Git("diff", "--name-only", _options.Range);
                 if (ran.Exit != 0)
                 {
                     _host.Error.WriteLine("git diff failed: " + ran.Stderr.Trim());
@@ -395,7 +408,8 @@ namespace Antiphon.Nightly
                     }
                     throw new ImpactedClassesStop(2);
                 }
-                changed.AddRange(SplitLines(ran.Stdout).Select(line => line.Replace('\\', '/')));
+                if (ran.Stdout.Contains('\0')) changed.AddRange(ran.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries));
+                else changed.AddRange(SplitLines(ran.Stdout).Select(line => line.Replace('\\', '/')));
             }
             else if (_options.MergeSubset && string.IsNullOrWhiteSpace(_options.FileList) && (_options.Paths == null || _options.Paths.Count == 0))
             {
@@ -506,10 +520,8 @@ namespace Antiphon.Nightly
         {
             var index = Index();
             var reasons = new Dictionary<string, HashSet<ImpactedReason>>(StringComparer.Ordinal);
-            var placed = new HashSet<string>(StringComparer.Ordinal);
             void Reason(string className, string why, string path, string kind)
             {
-                placed.Add(path);
                 if (!reasons.TryGetValue(className, out var set)) reasons[className] = set = new HashSet<ImpactedReason>();
                 set.Add(new ImpactedReason(why, path, kind));
             }
@@ -598,7 +610,9 @@ namespace Antiphon.Nightly
 
             // A guard reading a build file does not describe the suites it can change. Imports,
             // project references and generated tests can all escape the declaration census.
-            placed.UnionWith(derived.Skipped);
+            var named = reasons.Values.SelectMany(rows => rows).Select(row => row.Path).Concat(derived.Skipped).ToHashSet(StringComparer.Ordinal);
+            var wholeSuites = new SortedSet<string>(StringComparer.Ordinal);
+            ILookup<string, string> suites = null;
             foreach (var path in distinct)
             {
                 if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
@@ -606,7 +620,25 @@ namespace Antiphon.Nightly
                     || path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
                     || Path.GetFileName(path).Equals("global.json", StringComparison.OrdinalIgnoreCase))
                     incomplete.Add("build-input:" + path);
-                else if (!placed.Contains(path)) incomplete.Add("unmapped:" + path);
+                else if (path.StartsWith("tests/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A cleanup guard or a reverse edge is a reader, never proof of who compiles a helper.
+                    // A removed path still matches the default items and links if the build inputs are unchanged.
+                    var owners = _projects.Where(p => p.Compiles(path)).ToArray();
+                    if (index.TestProjects == null || owners.Length == 0 || _supportProjects.Any(p => p.Compiles(path)))
+                        incomplete.Add("unmapped:" + path);
+                    else if (!_census.OnlyTests(path) || !owners.All(p => _census.ClassesByFile[path]
+                        .All(name => CompilingFiles(name)[p.Directory].Contains(path))))
+                    {
+                        suites ??= SuitesByProject();
+                        foreach (var owner in owners)
+                        {
+                            if (!suites.Contains(owner.Directory)) incomplete.Add("unmapped:" + path);
+                            wholeSuites.UnionWith(suites[owner.Directory]);
+                        }
+                    }
+                }
+                else if (!named.Contains(path)) incomplete.Add("unmapped:" + path);
             }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
@@ -649,6 +681,7 @@ namespace Antiphon.Nightly
                     .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
                 .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
             if (index.TestProjects != null) payload.Add("ownership", RcImpactSelection.Ownership);
+            if (wholeSuites.Count > 0) payload.Add("wholeSuites", wholeSuites.ToList());
             if (solution != null)
                 payload.Add("solution", new ImpactedRecord().Add("path", SolutionImpact.SolutionPath).Add("whole", solution.Whole).Add("rule", solution.Rule)
                     .Add("added", solution.Added.Select(p => new ImpactedRecord().Add("name", p.Name).Add("path", p.Path.Replace('\\', '/'))).ToList()));
@@ -1107,6 +1140,15 @@ namespace Antiphon.Nightly
             }
         }
 
+        private ILookup<string, string> SuitesByProject()
+        {
+            var path = Path.Combine(_repo, TestSelection.PolicyPath);
+            var text = _options.PinnedInputs == null ? (File.Exists(path) ? File.ReadAllText(path) : null)
+                : _options.PinnedInputs.GetValueOrDefault(TestSelection.PolicyPath);
+            var policy = text == null ? new ExecutionPolicy() : ExecutionPolicy.Parse(text);
+            return policy.Suites.ToLookup(pair => RcImpactSelection.ProjectDirectory(pair.Value.Project), pair => pair.Key, StringComparer.Ordinal);
+        }
+
         private IEnumerable<string> TestProjectPaths()
         {
             if (_options.PinnedInputs != null)
@@ -1128,8 +1170,9 @@ namespace Antiphon.Nightly
             {
                 var project = RcImpactSelection.ProjectDirectory(file);
                 var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
-                if (!catalogProjects.Contains(project)
-                    && !xml.Descendants("IsTestProject").Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "true"))) continue;
+                var test = catalogProjects.Contains(project)
+                    || xml.Descendants("IsTestProject").Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "true"));
+                if (!test && !_options.ReleaseUncapped) continue;
                 var defaultItems = !xml.Descendants("EnableDefaultCompileItems")
                     .Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "false"));
                 var items = new List<CompileItem>();
@@ -1142,12 +1185,13 @@ namespace Antiphon.Nightly
                         var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, operand.Replace('\\', '/'))).Replace('\\', '/');
                         var glob = path.Contains('*') ? ImpactedGlob.Regex(path) : null;
                         items.Add(new CompileItem(path, glob, include != null));
-                        if (include == null || path.StartsWith(project + "/", StringComparison.Ordinal)) continue;
+                        if (!test || include == null || path.StartsWith(project + "/", StringComparison.Ordinal)) continue;
                         if (glob == null) _linkedFiles.Add(path);
                         else _linkedGlobs.Add(glob);
                     }
                 }
-                _projects.Add(new TestProject(project, defaultItems, items));
+                (test ? _projects : _supportProjects).Add(new TestProject(project, defaultItems, items));
+                if (!test) continue;
                 if (_legacyReleaseDirectories != null && !_legacyReleaseDirectories.Contains(project))
                     _legacyReleaseDirectories.Add(project);
             }
@@ -1173,10 +1217,7 @@ namespace Antiphon.Nightly
                 {
                     var local = file.StartsWith(project.Directory + "/", StringComparison.Ordinal);
                     if (!local && !linkedTests) continue;
-                    var compiled = project.DefaultItems && local;
-                    foreach (var item in project.Items)
-                        if (item.Matches(file)) compiled = item.Include;
-                    if (compiled) yield return project.Directory;
+                    if (project.Compiles(file)) yield return project.Directory;
                 }
             }
             _census.FilesByClass.TryGetValue(className, out var files);

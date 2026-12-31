@@ -48,6 +48,7 @@ namespace Antiphon.Nightly
         public IReadOnlyList<RcImpactClass> Entries { get; set; } = Array.Empty<RcImpactClass>();
         /// <summary>The selector could not name the complete set (complete false): every selected suite runs whole.</summary>
         public bool Whole { get; set; }
+        internal string[] WholeSuites { get; set; } = Array.Empty<string>();
         public string[] IncompleteReasons { get; set; } = Array.Empty<string>();
         /// <summary>Task 90a1d815: the Antiphon.sln rule that fired (the selector's solution.rule); "" when the range left the solution alone.</summary>
         public string SolutionRule { get; set; } = "";
@@ -168,6 +169,9 @@ namespace Antiphon.Nightly
                 Classes = entries.Select(entry => entry.Class).Distinct(StringComparer.Ordinal).ToArray(),
                 Entries = entries,
                 Whole = whole,
+                WholeSuites = document["wholeSuites"] == null ? Array.Empty<string>() :
+                    (document["wholeSuites"] as JsonArray ?? throw new NightlyRefusal(SelectionInvalid))
+                    .Select(s => Text(s).Length > 0 ? Text(s) : throw new NightlyRefusal(SelectionInvalid)).ToArray(),
                 IncompleteReasons = whole ? reasons.Distinct(StringComparer.Ordinal).ToArray() : Array.Empty<string>(),
                 SolutionRule = document["solution"] is JsonObject solution ? Text(solution["rule"]) : "",
                 Rows = Batch(Rows(document["filters"]), limit),
@@ -230,7 +234,7 @@ namespace Antiphon.Nightly
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
             if (suiteId is "client" or "scripts") return chunks;
-            if (plan.Whole) return chunks;
+            if (plan.Whole || plan.WholeSuites.Contains(suiteId)) return chunks;
             var project = ProjectDirectory(suiteProject);
             var names = RcImpactSelectedClass.Required(plan, project);
             bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
