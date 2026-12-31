@@ -63,9 +63,15 @@ public sealed class RetentionSettings
 
     /// <summary>
     /// CARD-2896 S3. Bytes of row text one tree's archive may hold in memory before compression; a bigger tree stays and is reported.
-    /// Nonpositive uses 67108864 (64 MiB).
+    /// Nonpositive uses 16777216 (16 MiB). Measured (S3a review): row text costs about 15 times its size in memory while archived.
     /// </summary>
-    public long TaskRetentionMaxTreeBytes { get; set; } = 64L * 1024 * 1024;
+    public long TaskRetentionMaxTreeBytes { get; set; } = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// CARD-2896 S3. Bytes of row text one delete transaction may archive; the trees past it wait for the next transaction (a single
+    /// tree is held to <see cref="TaskRetentionMaxTreeBytes"/> alone). Sized in SQL before any row is read. Nonpositive uses 8388608 (8 MiB).
+    /// </summary>
+    public long TaskRetentionMaxBatchBytes { get; set; } = 8L * 1024 * 1024;
 
     /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —

@@ -46,8 +46,15 @@ public sealed partial class DataRetentionStore
     /// CARD-2896 S3. What <see cref="ReadTaskRetentionReferencesAsync"/> gives for <paramref name="targets"/>, read for them alone: the
     /// fresh check inside the delete transaction must not scan whole tables for a batch of a few dozen tasks.
     /// </summary>
-    public async Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets,
-        DateTime cutoff, CancellationToken ct)
+    public Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets,
+        DateTime cutoff, CancellationToken ct) => ReadTaskRetentionReferencesForAsync(targets, cutoff, null, ct);
+
+    /// <summary>
+    /// <paramref name="changedAge"/>: only the reference rows written within that many transactions (see
+    /// <see cref="TaskReferenceQuery.BuildReferences"/>); existence holds and stored review reports are read whole.
+    /// </summary>
+    private async Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets,
+        DateTime cutoff, int? changedAge, CancellationToken ct)
     {
         var ids = targets.Distinct().ToArray();
         if (ids.Length == 0)
@@ -61,10 +68,11 @@ public sealed partial class DataRetentionStore
         [
             new(TaskReferenceSqlScope.TargetsParameter.TrimStart('@'), ids),
             new(TaskReferenceSqlScope.CutoffParameter.TrimStart('@'), cutoff),
+            new(TaskReferenceSqlScope.ChangedAgeParameter.TrimStart('@'), changedAge ?? int.MaxValue),
         ];
 
-        var rows = await db.Database.SqlQueryRaw<TaskReferenceRow>(TaskReferenceQuery.BuildReferences(db.Model, references, scoped: true),
-                Parameters())
+        var rows = await db.Database.SqlQueryRaw<TaskReferenceRow>(
+                TaskReferenceQuery.BuildReferences(db.Model, references, scoped: true, changedOnly: changedAge is not null), Parameters())
             .ToListAsync(ct);
         foreach (var row in rows)
         {

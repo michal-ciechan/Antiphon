@@ -11,18 +11,52 @@ public sealed partial class DataRetentionStore
     private sealed record LockedMember(Guid Id, Guid RootTaskId);
     private sealed record ChangedRow(Guid? Member, string Row);
 
+    private sealed record TreeSize(Guid? Member, int Rows, long Bytes);
+
     public async Task<TaskRetentionDeleteBatchResult> DeleteTaskRetentionBatchAsync(TaskRetentionDeleteBatch batch,
         Func<TaskRetentionFreshBatch, CancellationToken, Task<IReadOnlyDictionary<Guid, TaskRetentionRefusal>>> check, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
         long Elapsed() => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        TaskRetentionDeleteBatchResult Failed(TaskRetentionBatchStatus status, string? detail) =>
-            new(status, detail, [], 0, 0, 0, new Dictionary<Guid, TaskRetentionRefusal>(), Elapsed());
+        var roots = batch.Roots.Distinct().Order().ToArray();
+        var refused = new Dictionary<Guid, TaskRetentionRefusal>();
+        var (steps, _) = Plan();
+
+        // The wide check, before any lock: the scoped reads can take a while on a big table, and a writer must not wait for them.
+        // Rows written after this snapshot's oldest open transaction are read again inside the locks.
+        var since = await db.Database.SqlQueryRaw<long>(
+            """SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint AS "Value" """).SingleAsync(ct);
+        var wideMembers = await db.AgentTasks.AsNoTracking().Where(t => roots.Contains(t.RootTaskId))
+            .Select(t => new { t.Id, t.RootTaskId }).ToDictionaryAsync(t => t.Id, t => t.RootTaskId, ct);
+        var wideReferences = await ReadTaskRetentionReferencesForAsync(wideMembers.Keys, batch.Cutoff, ct);
+        var wideRestrict = await ReadTaskRetentionRestrictHoldsAsync(roots, ct);
+        var wideFacts = await ReadTaskRetentionTreeFactsAsync(roots, ct);
+        foreach (var (root, refusal) in await check(new(wideMembers, wideFacts, [.. wideReferences, .. wideRestrict]), ct))
+            refused[root] = refusal;
+        foreach (var root in roots.Where(r => !refused.ContainsKey(r) && !wideMembers.ContainsValue(r)))
+            refused[root] = new(TaskRetentionRefusal.Gone, true);
+        var checkMs = Elapsed();
+        var candidates = roots.Where(r => !refused.ContainsKey(r)).ToArray();
+
+        long lockedAt = 0;
+        long Locked() => lockedAt == 0 ? 0 : (long)Stopwatch.GetElapsedTime(lockedAt).TotalMilliseconds;
+        TaskRetentionDeleteBatchResult Result(TaskRetentionBatchStatus status, string? detail, List<TaskTreeArchiveContent>? trees = null,
+            int tasks = 0) =>
+            new(status, detail, trees?.Select(t => t.RootTaskId).ToList() ?? [], tasks, trees?.Sum(t => t.RowCount) ?? 0,
+                trees?.Sum(t => t.Bytes) ?? 0, status == TaskRetentionBatchStatus.Committed ? refused : new Dictionary<Guid, TaskRetentionRefusal>(),
+                Elapsed())
+            { CheckMilliseconds = checkMs, LockedMilliseconds = Locked() };
+
+        if (candidates.Length == 0)
+        {
+            await RemoveMarksAsync(ct);
+            return Result(TaskRetentionBatchStatus.Committed, null);
+        }
+
         // The whole transaction has one time limit: the token cancels the running statement when it is spent.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(batch.TransactionLimit);
         var token = limit.Token;
-        var roots = batch.Roots.Distinct().Order().ToArray();
         try
         {
             await using var tx = await work.BeginAsync(token, joinExisting: false);
@@ -37,58 +71,118 @@ public sealed partial class DataRetentionStore
             // FOR UPDATE, not FOR NO KEY UPDATE: a new child row (its foreign key takes KEY SHARE) must wait too.
             var locked = await db.Database.SqlQueryRaw<LockedMember>(
                     """SELECT "Id", "RootTaskId" FROM "AgentTasks" WHERE "RootTaskId" = ANY(@roots) ORDER BY "Id" FOR UPDATE""",
-                    new NpgsqlParameter("roots", roots))
+                    new NpgsqlParameter("roots", candidates))
                 .ToListAsync(token);
+            lockedAt = Stopwatch.GetTimestamp();
             var memberRoots = locked.ToDictionary(m => m.Id, m => m.RootTaskId);
-
-            // Every planned row of the batch, locked before the check: a row the check sees as closed cannot reopen before the delete,
-            // and a new row naming a locked one waits. Rows of a tree the check keeps stay locked only until this transaction ends.
-            var (steps, _) = Plan();
-            var read = memberRoots.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, memberRoots, token);
-
-            // The fresh check: new statements, so they see every commit before them.
-            var facts = await ReadTaskRetentionTreeFactsAsync(roots, token);
-            var references = await ReadTaskRetentionReferencesForAsync(memberRoots.Keys, batch.Cutoff, token);
-            references.AddRange(await ReadTaskRetentionRestrictHoldsAsync(roots, token));
-            var refused = new Dictionary<Guid, TaskRetentionRefusal>(await check(new(memberRoots, facts, references), token));
-            foreach (var root in roots.Where(r => !refused.ContainsKey(r) && !memberRoots.ContainsValue(r)))
+            foreach (var root in candidates.Where(r => !memberRoots.ContainsValue(r)))
                 refused[root] = new(TaskRetentionRefusal.Gone, true);
 
-            var trees = read.Where(t => !refused.ContainsKey(t.RootTaskId)).ToList();
-            foreach (var tree in trees.Where(t => t.RowCount > batch.MaxTreeRows || t.Bytes > batch.MaxTreeBytes))
-                refused[tree.RootTaskId] = new(TaskRetentionRefusal.OverLimit, false);
-            trees = trees.Where(t => !refused.ContainsKey(t.RootTaskId)).ToList();
-            var going = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            // Every planned row locked and sized in SQL before any row text is read: a row the check sees as closed cannot reopen
+            // before the delete, a new row naming a locked one waits, and no tree past the limits is loaded.
+            var sizes = await TreeSizesAsync(steps, memberRoots, token);
+            long batchBytes = 0;
+            foreach (var root in candidates.Where(r => !refused.ContainsKey(r)))
+            {
+                var (rows, bytes) = sizes.GetValueOrDefault(root);
+                if (rows > batch.MaxTreeRows || bytes > batch.MaxTreeBytes)
+                    refused[root] = new(TaskRetentionRefusal.OverLimit, false);
+                else if (batchBytes > 0 && batchBytes + bytes > batch.MaxBatchBytes)
+                    refused[root] = new(TaskRetentionRefusal.BatchFull, false);
+                else
+                    batchBytes += bytes;
+            }
 
+            // The short check: facts, and the references written since the wide check added to what it found.
+            var considered = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            if (considered.Count > 0)
+            {
+                var consideredRoots = considered.Values.Distinct().Order().ToArray();
+                var age = await db.Database.SqlQueryRaw<long>(
+                    """SELECT pg_current_xact_id()::text::bigint - @since + 1 AS "Value" """, new NpgsqlParameter("since", since)).SingleAsync(token);
+                var changed = await ReadTaskRetentionReferencesForAsync(considered.Keys, batch.Cutoff,
+                    (int)Math.Clamp(age, 1, int.MaxValue), token);
+                var known = wideReferences.ToHashSet();
+                var references = wideReferences.Where(r => considered.ContainsKey(r.TargetTaskId))
+                    .Concat(changed.Where(r => !known.Contains(r)).Distinct())
+                    .Concat(await ReadTaskRetentionRestrictHoldsAsync(consideredRoots, token))
+                    .ToList();
+                var facts = await ReadTaskRetentionTreeFactsAsync(consideredRoots, token);
+                foreach (var (root, refusal) in await check(new(considered, facts, references), token))
+                    refused.TryAdd(root, refusal);
+            }
+
+            // Restrict holds depend on the batch: a row of a tree that leaves stays and may name a row of one that goes.
+            while (true)
+            {
+                var stay = memberRoots.Values.Where(r => !refused.ContainsKey(r)).Distinct().Order().ToArray();
+                if (stay.Length == 0)
+                    break;
+                var held = (await ReadTaskRetentionRestrictHoldsAsync(stay, token))
+                    .Where(h => memberRoots.TryGetValue(h.TargetTaskId, out var r) && !refused.ContainsKey(r))
+                    .GroupBy(h => memberRoots[h.TargetTaskId]).ToList();
+                if (held.Count == 0)
+                    break;
+                foreach (var group in held)
+                    refused[group.Key] = new(string.Join(",", group.Select(h => h.Entry).Distinct().Order(StringComparer.Ordinal)), false);
+            }
+
+            var going = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            var trees = going.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, going, token);
             if (trees.Count > 0)
             {
                 await TaskTreeArchive.WriteAsync(db, trees, batch.InventoryVersion, batch.Now, token);
                 await DeleteArchivedAsync(steps, trees, going, token);
             }
-            var removed = refused.Where(p => p.Value.RemoveMark).Select(p => p.Key).ToArray();
-            if (removed.Length > 0)
-                await db.TaskRetentionMarks.Where(m => removed.Contains(m.RootTaskId)).ExecuteDeleteAsync(token);
+            await RemoveMarksAsync(token);
             await tx.CommitAsync(token);
-            return new(TaskRetentionBatchStatus.Committed, null, trees.Select(t => t.RootTaskId).ToList(), going.Count,
-                trees.Sum(t => t.RowCount), trees.Sum(t => t.Bytes), refused, Elapsed());
+            return Result(TaskRetentionBatchStatus.Committed, null, trees, going.Count);
         }
         catch (Exception e) when (Postgres(e)?.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected)
         {
-            return Failed(TaskRetentionBatchStatus.GaveWay, Postgres(e)!.SqlState);
+            return Result(TaskRetentionBatchStatus.GaveWay, Postgres(e)!.SqlState);
         }
         catch (Exception e) when (Postgres(e)?.SqlState == PostgresErrorCodes.QueryCanceled
             || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return Failed(TaskRetentionBatchStatus.TimedOut, Postgres(e)?.SqlState ?? "transaction time limit");
+            return Result(TaskRetentionBatchStatus.TimedOut, Postgres(e)?.SqlState ?? "transaction time limit");
         }
         catch (Exception e) when (Postgres(e)?.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
-            return Failed(TaskRetentionBatchStatus.ConstraintRefused, Postgres(e)!.ConstraintName);
+            return Result(TaskRetentionBatchStatus.ConstraintRefused, Postgres(e)!.ConstraintName);
         }
         catch (TaskTreeArchiveMismatchException e)
         {
-            return Failed(TaskRetentionBatchStatus.Mismatch, e.Message);
+            return Result(TaskRetentionBatchStatus.Mismatch, e.Message);
         }
+
+        async Task RemoveMarksAsync(CancellationToken token)
+        {
+            var removed = refused.Where(p => p.Value.RemoveMark).Select(p => p.Key).ToArray();
+            if (removed.Length > 0)
+                await db.TaskRetentionMarks.Where(m => removed.Contains(m.RootTaskId)).ExecuteDeleteAsync(token);
+        }
+    }
+
+    /// <summary>Rows and bytes of row text each tree's archive would hold, every planned row locked.</summary>
+    private async Task<Dictionary<Guid, (int Rows, long Bytes)>> TreeSizesAsync(IReadOnlyList<TaskTreeDeleteStep> steps,
+        Dictionary<Guid, Guid> memberRoots, CancellationToken ct)
+    {
+        var sizes = new Dictionary<Guid, (int Rows, long Bytes)>();
+        var roots = memberRoots.Values.Distinct().ToArray();
+        foreach (var step in steps)
+        {
+            var rows = await db.Database.SqlQueryRaw<TreeSize>(step.SizeSql, TaskTreeArchive.Parameters(memberRoots.Keys, roots))
+                .ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                if (row.Member is not Guid member || !memberRoots.TryGetValue(member, out var root))
+                    continue;
+                var (count, bytes) = sizes.GetValueOrDefault(root);
+                sizes[root] = (count + row.Rows, bytes + row.Bytes);
+            }
+        }
+        return sizes;
     }
 
     /// <summary>The PostgreSQL error under an exception; EF's execution strategy wraps it.</summary>

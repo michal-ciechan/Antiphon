@@ -50,11 +50,17 @@ public sealed record TaskRetentionRefusal(string Reason, bool RemoveMark)
     public const string Gone = "gone";
     /// <summary>The tree's archive would hold more rows or bytes than the settings allow.</summary>
     public const string OverLimit = "over_limit";
+    /// <summary>The transaction's byte limit was reached before this tree: it waits for the next transaction.</summary>
+    public const string BatchFull = "batch_full";
 }
 
 /// <summary>CARD-2896 S3. One delete transaction: the trees, the settings it runs under and the time it starts.</summary>
 public sealed record TaskRetentionDeleteBatch(IReadOnlyList<Guid> Roots, DateTime Cutoff, DateTime Now, TimeSpan LockTimeout,
-    TimeSpan TransactionLimit, int MaxTreeRows, long MaxTreeBytes, string InventoryVersion);
+    TimeSpan TransactionLimit, int MaxTreeRows, long MaxTreeBytes, string InventoryVersion)
+{
+    /// <summary>Bytes of row text the transaction may archive (a single tree only its tree limit).</summary>
+    public long MaxBatchBytes { get; init; } = long.MaxValue;
+}
 
 /// <summary>
 /// CARD-2896 S3. What the delete transaction read after locking the members, for the fresh check: member to root, the facts of the
@@ -81,15 +87,25 @@ public enum TaskRetentionBatchStatus
 /// CARD-2896 S3. The outcome of one delete transaction. <see cref="Detail"/> names the constraint or the steps, never row content.
 /// </summary>
 public sealed record TaskRetentionDeleteBatchResult(TaskRetentionBatchStatus Status, string? Detail, IReadOnlyList<Guid> DeletedRoots,
-    int DeletedTasks, int Rows, long ArchiveBytes, IReadOnlyDictionary<Guid, TaskRetentionRefusal> Refused, long Milliseconds);
+    int DeletedTasks, int Rows, long ArchiveBytes, IReadOnlyDictionary<Guid, TaskRetentionRefusal> Refused, long Milliseconds)
+{
+    /// <summary>The wide check before any lock, in milliseconds.</summary>
+    public long CheckMilliseconds { get; init; }
+
+    /// <summary>From the member locks to the commit or rollback: the longest a writer touching the batch waits.</summary>
+    public long LockedMilliseconds { get; init; }
+}
 
 public interface IDataRetentionStore
 {
     /// <summary>
-    /// CARD-2896 S3. One delete transaction: locks the members of <paramref name="batch"/>' trees in Id order (FOR UPDATE, under the
-    /// lock timeout), reads the fresh facts and references for them alone, asks <paramref name="check"/> which trees must stay, then
-    /// archives the others (read back and checked), deletes them step by step comparing what each step returns with the archive,
-    /// checks that nothing is left, removes the marks of changed trees and commits. Any failure rolls everything back.
+    /// CARD-2896 S3. One delete transaction for <paramref name="batch"/>' trees. First, without locks, the wide check: facts, the
+    /// scoped references, restrict holds, asked of <paramref name="check"/>. Then the transaction: locks the members in Id order
+    /// (FOR UPDATE, under the lock timeout), locks and sizes every planned row in SQL (tree and batch byte limits), the short check
+    /// (facts, the references written since the wide check, existence and restrict holds, <paramref name="check"/> again), restrict
+    /// holds again until a tree leaving the batch frees or holds no other, then archives the rest (read back and checked), deletes
+    /// step by step comparing what each step returns with the archive, removes the marks of changed trees and commits. Any failure
+    /// rolls everything back.
     /// </summary>
     Task<TaskRetentionDeleteBatchResult> DeleteTaskRetentionBatchAsync(TaskRetentionDeleteBatch batch,
         Func<TaskRetentionFreshBatch, CancellationToken, Task<IReadOnlyDictionary<Guid, TaskRetentionRefusal>>> check, CancellationToken ct);

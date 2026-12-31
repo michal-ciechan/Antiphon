@@ -50,7 +50,8 @@ public sealed class DataRetentionPolicyTests
         settings.TaskRetentionTransactionSeconds.ShouldBe(10);
         settings.TaskRetentionDeleteBatchTasks.ShouldBe(50);
         settings.TaskRetentionMaxTreeRows.ShouldBe(20_000);
-        settings.TaskRetentionMaxTreeBytes.ShouldBe(64L * 1024 * 1024);
+        settings.TaskRetentionMaxTreeBytes.ShouldBe(16L * 1024 * 1024);
+        settings.TaskRetentionMaxBatchBytes.ShouldBe(8L * 1024 * 1024);
     }
 
     [Test]
