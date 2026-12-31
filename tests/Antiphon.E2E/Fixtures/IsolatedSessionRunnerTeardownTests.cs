@@ -5,7 +5,6 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -152,7 +151,7 @@ public class IsolatedSessionRunnerTeardownTests
             File.Exists(Path.Combine(runner.RunDirectory, "runner.json")).ShouldBe(published);
             await WriteMarkerAsync(runner.RunDirectory, "owner.json", int.MaxValue, DateTime.UtcNow);
             await IsolatedSessionRunner.SweepCrashedRunsAsync(
-                Path.GetDirectoryName(runner.RunDirectory)!, new SystemProcessInspector());
+                Path.GetDirectoryName(runner.RunDirectory)!, SystemRunProcess.Open);
             child.HasExited.ShouldBeTrue();
             Directory.Exists(runner.RunDirectory).ShouldBeFalse();
         }
@@ -257,7 +256,7 @@ public class IsolatedSessionRunnerTeardownTests
             await WriteMarkerAsync(crashed, "runner.json", 201, now);
             WriteManifest(crashed, 302, now);
 
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes, delete: path =>
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open, delete: path =>
             {
                 processes.KilledPids.ShouldBe([302]);
                 ReadOnlyDirectory.Delete(path);
@@ -296,14 +295,14 @@ public class IsolatedSessionRunnerTeardownTests
             File.WriteAllText(Path.Combine(writing, "starting.json.tmp"), "{");
             Directory.SetLastWriteTimeUtc(starting, now.AddDays(-1));
             Directory.SetLastWriteTimeUtc(writing, now.AddDays(-1));
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open);
 
             processes.KilledPids.ShouldBeEmpty();
             Directory.Exists(starting).ShouldBeTrue();
             Directory.Exists(writing).ShouldBeTrue();
 
             processes[100] = new ProcessIdentity("test-host", now.AddSeconds(1));
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open);
 
             processes.KilledPids.Order().ShouldBe([301, 302]);
             Directory.Exists(starting).ShouldBeFalse();
@@ -332,7 +331,7 @@ public class IsolatedSessionRunnerTeardownTests
             // Include the old default location so the old tolerant sweep sees the same stale PID.
             WriteManifest(Path.Combine(run, "logs"), 302, now);
             Directory.SetLastWriteTimeUtc(run, now.AddDays(-1));
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes.Open);
             processes.KilledPids.ShouldBeEmpty();
             Directory.Exists(run).ShouldBeFalse();
         }
@@ -357,7 +356,7 @@ public class IsolatedSessionRunnerTeardownTests
             Directory.SetLastWriteTimeUtc(stuck, DateTime.UtcNow.AddHours(-1));
             Directory.SetLastWriteTimeUtc(gone, DateTime.UtcNow.AddHours(-1));
 
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, new FakeProcessInspector(),
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, new FakeProcessInspector().Open,
                 delete: path =>
                 {
                     if (path == stuck) throw new IOException("access denied");
@@ -424,9 +423,7 @@ public class IsolatedSessionRunnerTeardownTests
         }
     }
 
-    private readonly record struct ProcessIdentity(string Name, DateTime StartTimeUtc);
-
-    private sealed class FakeProcessInspector : IProcessInspector
+    private sealed class FakeProcessInspector
     {
         private readonly Dictionary<int, ProcessIdentity> _processes = [];
 
@@ -437,23 +434,18 @@ public class IsolatedSessionRunnerTeardownTests
             set => _processes[pid] = value;
         }
 
-        public OwnedFixtureProcess? Open(int pid, out string name)
-        {
-            var found = _processes.TryGetValue(pid, out var process);
-            name = process.Name;
-            return found ? new Handle(new(pid, process.StartTimeUtc.ToFileTimeUtc()), KilledPids) : null;
-        }
+        public IRunProcess? Open(int pid) => _processes.TryGetValue(pid, out var process)
+            ? new Handle(pid, process, KilledPids) : null;
 
-        private sealed class Handle(FixtureProcessIdentity identity, List<int> killed)
-            : OwnedFixtureProcess(identity, "fake")
+        private sealed class Handle(int pid, ProcessIdentity identity, List<int> killed) : IRunProcess
         {
-            public override bool HasExited => killed.Contains(Identity.Pid);
-            public override Task RequestStopAsync(CancellationToken ct)
+            public ProcessIdentity? Identify() => identity;
+            public Task StopAsync(CancellationToken cancellationToken)
             {
-                killed.Add(Identity.Pid);
+                killed.Add(pid);
                 return Task.CompletedTask;
             }
-            public override void Dispose() { }
+            public void Dispose() { }
         }
     }
 }

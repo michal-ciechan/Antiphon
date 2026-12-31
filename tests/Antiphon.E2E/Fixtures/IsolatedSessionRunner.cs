@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -289,14 +290,14 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     private static Task SweepCrashedRunsOnceAsync(string runnerRoot)
     {
         lock (CrashedRunSweepGate)
-            return _crashedRunSweep ??= SweepCrashedRunsAsync(runnerRoot, new SystemProcessInspector());
+            return _crashedRunSweep ??= SweepCrashedRunsAsync(runnerRoot, SystemRunProcess.Open);
     }
 
     /// <summary>
     /// Reaps detached hosts left by a previously crashed E2E process. This intentionally examines
     /// only the fixed E2E TestOutput/runner root; no production manifest directory is ever swept.
     /// </summary>
-    internal static async Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes,
+    internal static async Task SweepCrashedRunsAsync(string runnerRoot, Func<int, IRunProcess?> open,
         Action<string>? delete = null, TextWriter? log = null)
     {
         if (!Directory.Exists(runnerRoot)) return;
@@ -307,13 +308,13 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             try
             {
                 var owner = ProcessMarker.Read(run, "owner.json");
-                if (owner?.IsAlive(processes) == true) continue;
+                if (owner?.IsAlive(open) == true) continue;
 
                 var runner = ProcessMarker.Read(run, "runner.json") ?? ProcessMarker.Read(run, "starting.json");
                 // Legacy directories have no test-host identity. Never stop a live runner on that evidence.
-                if (owner is null && runner?.IsAlive(processes) == true) continue;
+                if (owner is null && runner?.IsAlive(open) == true) continue;
                 if (runner is not null)
-                    await runner.StopAsync(processes, "Antiphon.SessionRunner");
+                    await runner.StopAsync(open, "Antiphon.SessionRunner");
 
                 // Stop the launcher before taking the final census of detached hosts.
                 var settings = new SessionRunnerSettings { PtyHostDir = Path.Combine(run, PtyHostDirectory) };
@@ -326,7 +327,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                         var linux = manifest.HostIdentity is { LinuxStartTicks: long ticks } identity
                             ? new LinuxProcessIdentity(identity.BootId, ticks) : null;
                         var host = new ProcessMarker(manifest.HostPid, manifest.HostStartTimeUtc, linux);
-                        await host.StopAsync(processes, "Antiphon.PtyHost");
+                        await host.StopAsync(open, "Antiphon.PtyHost");
                     }
                 }
 
@@ -365,30 +366,28 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             catch (FileNotFoundException) { return null; }
         }
 
-        public bool IsAlive(IProcessInspector processes)
+        public bool IsAlive(Func<int, IRunProcess?> open)
         {
-            using var process = processes.Open(Pid, out _);
-            return Matches(process);
+            using var process = open(Pid);
+            return process?.Identify() is { } identity && Matches(identity);
         }
 
-        public async Task StopAsync(IProcessInspector processes, string expectedName)
+        public async Task StopAsync(Func<int, IRunProcess?> open, string expectedName)
         {
-            using var process = processes.Open(Pid, out var name);
-            if (process is null || !Matches(process)) return;
-            if (!string.Equals(name, expectedName, StringComparison.OrdinalIgnoreCase)
-                && !(expectedName == "Antiphon.SessionRunner" && name == "dotnet")) return;
+            using var process = open(Pid);
+            if (process?.Identify() is not { } identity || !Matches(identity)) return;
+            if (!string.Equals(identity.Name, expectedName, StringComparison.OrdinalIgnoreCase)
+                && !(expectedName == "Antiphon.SessionRunner" && identity.Name == "dotnet")) return;
 
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.RequestStopAsync(budget.Token);
-            await process.WaitForExitAsync(budget.Token);
+            await process.StopAsync(budget.Token);
         }
 
-        // Linux UTC conversions vary between readers. Compare kernel boot and start ticks;
-        // Windows creation FILETIME is exact on the retained process handle.
-        private bool Matches(OwnedFixtureProcess? process) =>
-            process is not null && !process.HasExited && process.Identity == (Linux is null
-                ? new FixtureProcessIdentity(Pid, ProcessStartTimeUtc.ToFileTimeUtc())
-                : new FixtureProcessIdentity(Pid, Linux.StartTicks, Linux.BootId));
+        // Linux UTC conversions vary between readers. The kernel boot and start ticks
+        // identify that generation exactly. Windows records the handle's UTC creation time.
+        private bool Matches(ProcessIdentity identity) => Linux is not null
+            ? Linux == identity.Linux
+            : ProcessStartTimeUtc == identity.StartTimeUtc;
     }
 }
 
@@ -439,27 +438,59 @@ internal interface IIsolatedSessionRunnerClient
 
 internal readonly record struct SessionHostSnapshot(Guid SessionId, int HostPid);
 
-internal interface IProcessInspector
+internal readonly record struct ProcessIdentity(string Name, DateTime StartTimeUtc, LinuxProcessIdentity? Linux = null);
+
+internal interface IRunProcess : IDisposable
 {
-    OwnedFixtureProcess? Open(int pid, out string name);
+    ProcessIdentity? Identify();
+    Task StopAsync(CancellationToken cancellationToken);
 }
 
-internal sealed class SystemProcessInspector : IProcessInspector
+internal sealed class SystemRunProcess(Process process) : IRunProcess
 {
-    public OwnedFixtureProcess? Open(int pid, out string name)
+    private AnonymousPipeServerStream? _signal;
+
+    public static IRunProcess? Open(int pid)
     {
-        name = string.Empty;
+        try { return new SystemRunProcess(Process.GetProcessById(pid)); }
+        catch (ArgumentException) { return null; }
+    }
+
+    public ProcessIdentity? Identify()
+    {
         try
         {
-            using var process = Process.GetProcessById(pid);
-            name = process.ProcessName;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            return null;
-        }
+            // Pin the termination target before reading the generation. On Windows
+            // Process.StartTime and Kill both use the retained SafeHandle.
+            if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
+            else if (OperatingSystem.IsLinux()) _signal = AdoptedHostStop.BindSignal(process.Id);
+            else throw new PlatformNotSupportedException("No generation-bound process stop.");
 
-        return FixtureProcessHandles.Open(pid, _ =>
-            throw new IOException($"No generation-bound signal available for pid={pid}."));
+            if (process.HasExited) return null;
+            var linux = OperatingSystem.IsLinux()
+                ? LinuxProcessIdentity.TryRead(process.Id) ?? throw new IOException($"Cannot identify pid={process.Id}.")
+                : null;
+            return new(process.ProcessName, process.StartTime.ToUniversalTime(), linux);
+        }
+        catch (InvalidOperationException) when (process.HasExited) { return null; }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try { process.Kill(); }
+            catch (InvalidOperationException) when (process.HasExited) { return; }
+        }
+        else if (_signal is null || !AdoptedHostStop.SendSignal(_signal))
+            throw new IOException($"Cannot stop isolated pid={process.Id}.");
+
+        await process.WaitForExitAsync(cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        _signal?.Dispose();
+        process.Dispose();
     }
 }
