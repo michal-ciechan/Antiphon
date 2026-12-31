@@ -363,7 +363,7 @@ public class AntiphonAppFixture
     private string GetIsolatedRunnerOutputTail() =>
         _isolatedSessionRunner?.GetOutputTail() ?? "(isolated runner was not started)";
 
-    private static int GetRandomAvailablePort()
+    internal static int GetRandomAvailablePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
