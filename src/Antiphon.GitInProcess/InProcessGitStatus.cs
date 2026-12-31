@@ -45,7 +45,14 @@ internal static class InProcessGitStatus
     /// child's environment (null: this process's), with which the status config must agree.
     /// </summary>
     public static LandingGitResult? TryAnswer(string checkout, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?>? childEnvironment)
+        IReadOnlyDictionary<string, string?>? childEnvironment) => TryAnswer(checkout, arguments, childEnvironment, null);
+
+    /// <summary>
+    /// As above, from <paramref name="open"/> when the caller already holds <paramref name="checkout"/> open for the length
+    /// of one reading (<see cref="WorkTreeHeadState"/>, which proves the index unchanged across it); null opens it here.
+    /// </summary>
+    internal static LandingGitResult? TryAnswer(string checkout, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string?>? childEnvironment, Repository? open)
     {
         if (!InProcessGitReads.Enabled) return null;
         // A child pointed at another repository, work tree or index reads something else than this: git's to answer.
@@ -68,7 +75,7 @@ internal static class InProcessGitStatus
         var a = arguments.Skip(at).ToArray();
         if (a is ["ls-files", "-v", "-z"])
         {
-            if (overrides.Count != 0 || IndexTags(checkout) is not { } tags) return null;
+            if (overrides.Count != 0 || IndexTags(checkout, open) is not { } tags) return null;
             var output = new StringBuilder();
             foreach (var (tag, path) in tags) output.Append(tag).Append(' ').Append(path).Append('\0');
             return Ok(output.ToString());
@@ -89,7 +96,7 @@ internal static class InProcessGitStatus
         {
             Func<Configuration, bool> listable = config => agrees(config) && !CopyDetection(config, childEnvironment, overrides)
                 && GitStatusConfigAgreement.ChildValue(config, childEnvironment, overrides, "attr.tree") is (true, null);
-            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment, form.Matching) is not { } entries) return null;
+            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment, form.Matching, open) is not { } entries) return null;
             if (entries.Count == 0) return Ok("");
             // A tree with changes is libgit2's listing in git's porcelain v1 layout (operator, 2026-11-25): the
             // same path set git lists (pinned by LibGit2VsGitWorkingTreeVerdictTests), each row's code from
@@ -217,8 +224,8 @@ internal static class InProcessGitStatus
     /// null: this processs).
     /// </summary>
     private static List<(string Path, FileStatus State)>? StatusEntries(string checkout, bool untracked, bool ignored,
-        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null, bool matching = false)
-        => Read(checkout, agrees, workTreeContent: true, childEnvironment: childEnvironment, answer: repo =>
+        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null, bool matching = false, Repository? open = null)
+        => Read(checkout, agrees, workTreeContent: true, childEnvironment: childEnvironment, open: open, answer: repo =>
         {
             var options = new StatusOptions
             {
@@ -361,14 +368,14 @@ internal static class InProcessGitStatus
     /// <c>git ls-files -v -z</c> as (tag, path) in index order: 'H' cached, 'M' unmerged, lowercase when
     /// assume-unchanged. 'S' (skip-worktree) never appears: such an index is version 3 and falls back.
     /// </summary>
-    public static IReadOnlyList<(char Tag, string Path)>? IndexTags(string checkout)
+    public static IReadOnlyList<(char Tag, string Path)>? IndexTags(string checkout, Repository? open = null)
         => Read(checkout, null, repo => (IReadOnlyList<(char, string)>)repo.Index
             .Select(e =>
             {
                 var tag = e.StageLevel == StageLevel.Staged ? 'H' : 'M';
                 return (e.AssumeUnchanged ? char.ToLowerInvariant(tag) : tag, Slashes(e.Path));
             })
-            .ToList());
+            .ToList(), open: open);
 
     /// <summary>Whether <c>git ls-files --unmerged -z</c> lists anything.</summary>
     public static bool? HasUnmerged(string checkout)
@@ -478,7 +485,7 @@ internal static class InProcessGitStatus
 
     private static T? Read<T>(string checkout, Func<Configuration, bool>? agrees, Func<Repository, T?> answer,
         bool indexOnly = false, bool workTreeContent = false, IReadOnlyDictionary<string, string?>? childEnvironment = null,
-        Action<Exception>? failed = null)
+        Action<Exception>? failed = null, Repository? open = null)
         where T : class
     {
         if (!InProcessGitReads.Enabled) return null;
@@ -493,7 +500,8 @@ internal static class InProcessGitStatus
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name))) return null;
         try
         {
-            using var repo = new Repository(checkout);
+            using var owned = open is null ? new Repository(checkout) : null;
+            var repo = open ?? owned!;
             if (repo.Info.IsBare || repo.Info.WorkingDirectory is null || InProcessGitReads.Unusual(repo)) return null;
             if (!GitText.PathsEqual(repo.Info.WorkingDirectory.TrimEnd('\\', '/'), checkout.TrimEnd('\\', '/'))
                 && !(indexOnly && MovedLinkedWorktree(repo, checkout))) return null;

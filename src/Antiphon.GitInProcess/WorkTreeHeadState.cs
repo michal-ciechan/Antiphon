@@ -77,11 +77,10 @@ internal static class WorkTreeHeadState
                 throw new WorkTreeIdentityDeclinedException("environment " + name);
         try
         {
-            var topLevel = Answer(InProcessGitReads.TryAnswer(repository, ["rev-parse", "--show-toplevel"]), "toplevel");
-            if (!topLevel.EndsWith('\n')) throw new WorkTreeIdentityDeclinedException("toplevel");
-            var root = topLevel[..^1];
-            var commit = Head(root);
-            var flags = Flags(root, childEnvironment);
+            using var session = new Session(repository);
+            var root = session.Root;
+            var commit = Head(root, session.Repository);
+            var flags = Flags(root, childEnvironment, session.Repository);
             var tags = flags.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(record => record[0]).ToList();
             // A lower-case (assume-unchanged) or S (skip-worktree) tag hides a path: the caller refuses on the flags.
             if (tags.Any(tag => tag == 'S' || tag is >= 'a' and <= 'z'))
@@ -89,9 +88,14 @@ internal static class WorkTreeHeadState
             if (tags.FirstOrDefault(tag => tag != 'H') is var other and not '\0')
                 throw new WorkTreeIdentityDeclinedException("index-tag " + other);
             Probe.Value?.Invoke("head-read");
-            var status = TrackedStatus(root, commandConfig, childEnvironment);
-            if (Head(root) != commit) throw new WorkTreeIdentityDeclinedException("head-moved");
-            if (Flags(root, childEnvironment) != flags) throw new WorkTreeIdentityDeclinedException("flags-moved");
+            var status = TrackedStatus(session, commandConfig, childEnvironment);
+            Probe.Value?.Invoke("status-read");
+            // Not through the session: a handle opened now shares nothing libgit2 kept from the reading above.
+            using var after = new Repository(root);
+            if (Head(root, after) != commit) throw new WorkTreeIdentityDeclinedException("head-moved");
+            if (!session.IndexHolds()) throw new WorkTreeIdentityDeclinedException("index-changed");
+            if (Flags(root, childEnvironment, after) != flags) throw new WorkTreeIdentityDeclinedException("flags-moved");
+            CheckRacyEntries(session, status);
             return new Reading(root, commit, flags, status);
         }
         catch (WorkTreeIdentityDeclinedException) { throw; }
@@ -101,14 +105,63 @@ internal static class WorkTreeHeadState
         }
     }
 
-    private static string Head(string root)
+    /// <summary>
+    /// The checkout held open for one reading, where each question used to open it again (seven opens a reading, a
+    /// third of its cost). libgit2 keeps the index and config it loaded, so the index file's stamp and bytes are taken
+    /// before the first question loads it, and the reading declines unless they still hold after the last one
+    /// (<see cref="IndexHolds"/>): every answer in between read that one index. HEAD and its ref are read from disk at
+    /// each question.
+    /// </summary>
+    private sealed class Session : IDisposable
     {
-        var commit = Answer(InProcessGitReads.TryAnswer(root, ["rev-parse", "--verify", "HEAD^{commit}"]), "head");
+        public Repository Repository { get; }
+        public string Root { get; }
+        public string IndexFile { get; }
+        public (long Length, DateTime Written)? IndexStamp { get; }
+        public byte[] IndexBytes { get; } = [];
+
+        public Session(string repository)
+        {
+            // Not a checkout root (a subdirectory: git's discovery), or nothing libgit2 opens.
+            try { Repository = new Repository(repository); }
+            catch (LibGit2SharpException) { throw new WorkTreeIdentityDeclinedException("toplevel"); }
+            try
+            {
+                var topLevel = Answer(InProcessGitReads.TryAnswer(repository, ["rev-parse", "--show-toplevel"], Repository), "toplevel");
+                if (!topLevel.EndsWith('\n')) throw new WorkTreeIdentityDeclinedException("toplevel");
+                Root = topLevel[..^1];
+                // Named through a link or a subst drive: the questions are asked of the real root, opened as itself.
+                if (!GitText.PathsEqual(Root, repository.TrimEnd('\\', '/')))
+                {
+                    Repository.Dispose();
+                    Repository = new Repository(Root);
+                }
+                IndexFile = Path.Combine(Repository.Info.Path, "index");
+                IndexStamp = Stamp(IndexFile);
+                if (IndexStamp is not null) IndexBytes = File.ReadAllBytes(IndexFile);
+            }
+            catch
+            {
+                Repository.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Whether the index file is the one the session started with, by length, mtime and bytes.</summary>
+        public bool IndexHolds() =>
+            IndexStamp is { } before && Stamp(IndexFile) == before && File.ReadAllBytes(IndexFile).AsSpan().SequenceEqual(IndexBytes);
+
+        public void Dispose() => Repository.Dispose();
+    }
+
+    private static string Head(string root, Repository open)
+    {
+        var commit = Answer(InProcessGitReads.TryAnswer(root, ["rev-parse", "--verify", "HEAD^{commit}"], open), "head");
         return commit.EndsWith('\n') ? commit[..^1] : throw new WorkTreeIdentityDeclinedException("head");
     }
 
-    private static string Flags(string root, IReadOnlyDictionary<string, string?> childEnvironment) =>
-        Answer(InProcessGitStatus.TryAnswer(root, ["ls-files", "-v", "-z"], childEnvironment), "index-flags");
+    private static string Flags(string root, IReadOnlyDictionary<string, string?> childEnvironment, Repository open) =>
+        Answer(InProcessGitStatus.TryAnswer(root, ["ls-files", "-v", "-z"], childEnvironment, open), "index-flags");
 
     /// <summary>An exact answer's stdout; declined for no answer, a failure, or a path libgit2 named lossily.</summary>
     private static string Answer(Antiphon.Server.Application.Dtos.LandingGitResult? result, string what) =>
@@ -117,56 +170,54 @@ internal static class WorkTreeHeadState
             : throw new WorkTreeIdentityDeclinedException(what);
 
     /// <summary>
-    /// git's stdout for the tracked status at <paramref name="root"/>: <see cref="InProcessGitStatus"/>'s listing, with
-    /// racy entries checked as git checks them (see the class summary); declined (with the reason) otherwise.
+    /// git's stdout for the tracked status of the session's checkout: <see cref="InProcessGitStatus"/>'s listing, with
+    /// racy entries still to check (<see cref="CheckRacyEntries"/>); declined (with the reason) otherwise.
     /// </summary>
-    internal static string TrackedStatus(string root, IReadOnlyList<string> commandConfig,
+    private static string TrackedStatus(Session session, IReadOnlyList<string> commandConfig,
         IReadOnlyDictionary<string, string?> childEnvironment)
     {
         var overrides = CommandPairs(commandConfig);
-        string gitDir;
-        using (var repo = new Repository(root))
+        var (repo, root) = (session.Repository, session.Root);
+        if (repo.Info.IsBare) throw new WorkTreeIdentityDeclinedException("bare");
+        if (InProcessGitReads.ConfigOf(repo) is not { } view) throw new WorkTreeIdentityDeclinedException("worktree-config");
+        try
         {
-            if (repo.Info.IsBare) throw new WorkTreeIdentityDeclinedException("bare");
-            gitDir = repo.Info.Path;
-            if (InProcessGitReads.ConfigOf(repo) is not { } view) throw new WorkTreeIdentityDeclinedException("worktree-config");
-            try
-            {
-                // diff.autoRefreshIndex=false: git diff --quiet calls a stat-only change different, which no status shows.
-                if (!AutoRefreshIndex(view.Config, overrides)) throw new WorkTreeIdentityDeclinedException("diff.autoRefreshIndex");
-            }
-            finally
-            {
-                if (view.Owned) view.Config.Dispose();
-            }
+            // diff.autoRefreshIndex=false: git diff --quiet calls a stat-only change different, which no status shows.
+            if (!AutoRefreshIndex(view.Config, overrides)) throw new WorkTreeIdentityDeclinedException("diff.autoRefreshIndex");
         }
-        var indexFile = Path.Combine(gitDir, "index");
-        if (Stamp(indexFile) is not { } before) throw new WorkTreeIdentityDeclinedException("index-missing");
-        var bytes = File.ReadAllBytes(indexFile);
-        if (Entries(bytes) is not { } entries) throw new WorkTreeIdentityDeclinedException("index-unreadable");
-        var answer = InProcessGitStatus.TryAnswer(root, [.. commandConfig, .. Form], childEnvironment);
+        finally
+        {
+            if (view.Owned) view.Config.Dispose();
+        }
+        if (session.IndexStamp is null) throw new WorkTreeIdentityDeclinedException("index-missing");
+        var answer = InProcessGitStatus.TryAnswer(root, [.. commandConfig, .. Form], childEnvironment, repo);
         if (answer is not { ExitCode: 0 } || answer.Output.Contains((char)0xFFFD))
             throw new WorkTreeIdentityDeclinedException("status " + StatusDecline(root, overrides, childEnvironment));
-        Probe.Value?.Invoke("status-read");
-        if (Stamp(indexFile) != before || !File.ReadAllBytes(indexFile).AsSpan().SequenceEqual(bytes))
-            throw new WorkTreeIdentityDeclinedException("index-changed");
+        return answer.Output;
+    }
 
+    /// <summary>
+    /// Declines unless every racy entry (see the class summary) whose work-tree column <paramref name="status"/> leaves
+    /// blank holds the blob the session's index records.
+    /// </summary>
+    private static void CheckRacyEntries(Session session, string status)
+    {
+        if (Entries(session.IndexBytes) is not { } entries) throw new WorkTreeIdentityDeclinedException("index-unreadable");
         // The work-tree column of each row: libgit2 marks a work-tree change only once it found the content (or the
         // kind of file) different, which git finds too. A row with a blank column (a staged change only) is still
         // checked: git re-reading the racy entry could fill that column.
         var workTreeChanged = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var record in answer.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var record in status.Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {
             if (record.Length < 4 || record[2] != ' ') throw new WorkTreeIdentityDeclinedException("status-record");
             if (record[1] != ' ') workTreeChanged.Add(record[3..]);
         }
-        var indexSecond = UnixSeconds(before.Written);
+        var indexSecond = UnixSeconds(session.IndexStamp!.Value.Written);
         foreach (var entry in entries)
         {
             if (entry.MtimeSeconds < indexSecond || workTreeChanged.Contains(entry.Path)) continue;
-            if (!SameBlob(root, entry)) throw new WorkTreeIdentityDeclinedException("racy " + entry.Path);
+            if (!SameBlob(session.Root, entry)) throw new WorkTreeIdentityDeclinedException("racy " + entry.Path);
         }
-        return answer.Output;
     }
 
     /// <summary>The <c>-c key=value</c> pairs of a command's leading config.</summary>

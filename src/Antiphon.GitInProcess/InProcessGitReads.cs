@@ -40,7 +40,13 @@ internal static partial class InProcessGitReads
         !string.Equals(Environment.GetEnvironmentVariable(EnvVar)?.Trim(), "off", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>git's own result for <paramref name="arguments"/> run in <paramref name="repository"/>, or null to run git.</summary>
-    public static LandingGitResult? TryAnswer(string repository, IReadOnlyList<string> arguments)
+    public static LandingGitResult? TryAnswer(string repository, IReadOnlyList<string> arguments) => TryAnswer(repository, arguments, null);
+
+    /// <summary>
+    /// As above, from <paramref name="open"/> when the caller already holds <paramref name="repository"/> open for the
+    /// length of one reading (<see cref="WorkTreeHeadState"/>); null opens it for this call.
+    /// </summary>
+    internal static LandingGitResult? TryAnswer(string repository, IReadOnlyList<string> arguments, Repository? open)
     {
         // --no-optional-locks stops git refreshing (writing) the index during a read. Nothing answered
         // here writes anything, so the read is the same with or without it.
@@ -67,7 +73,8 @@ internal static partial class InProcessGitReads
             // checkout root or a .git directory opens (git_repository_open does not search upward);
             // anything else throws RepositoryNotFoundException, caught below, and git answers. One
             // open per call: a separate Repository.IsValid probe would open the repository twice.
-            using var repo = new Repository(repository);
+            using var owned = open is null ? new Repository(repository) : null;
+            var repo = open ?? owned!;
             if (Unusual(repo)) return null;
             return Answer(repo, repository, arguments);
         }
@@ -713,9 +720,14 @@ internal static partial class InProcessGitReads
     /// A ref another of git's <c>ref_rev_parse_rules</c> reads as <c>HEAD</c> (refs/HEAD, refs/tags/HEAD,
     /// refs/heads/HEAD, refs/remotes/HEAD, refs/remotes/HEAD/HEAD), packed or loose, even broken.
     /// </summary>
-    private static bool HeadReadOtherwise(Repository repo) =>
-        new[] { "refs/HEAD", "refs/tags/HEAD", "refs/heads/HEAD", "refs/remotes/HEAD", "refs/remotes/HEAD/HEAD" }
-            .Any(name => Ref(repo, name) is not null || HasLooseRef(repo, name));
+    private static bool HeadReadOtherwise(Repository repo)
+    {
+        // A ref is a loose file or a packed-refs line (reftable is git's, see Unusual): with neither file, libgit2 has
+        // nothing to look up.
+        var packed = CommonOf(repo) is not { } common || File.Exists(Path.Combine(common, "packed-refs"));
+        return new[] { "refs/HEAD", "refs/tags/HEAD", "refs/heads/HEAD", "refs/remotes/HEAD", "refs/remotes/HEAD/HEAD" }
+            .Any(name => HasLooseRef(repo, name) || packed && Ref(repo, name) is not null);
+    }
 
     /// <summary>
     /// A ref file that is a link (core.preferSymlinkRefs, older repositories), in the git directory or the common

@@ -64,8 +64,8 @@ public sealed class SourceEvidence
 
 
 /// <summary>
-/// Source identity: HEAD, the tracked-file status and the hidden index flags, read twice; any difference is
-/// <c>capture_changed</c>. Head and strict modes read the same facts: untracked and ignored files are never listed
+/// Source identity: HEAD, the tracked-file status and the hidden index flags, in one in-process reading that checks
+/// itself for movement, or read twice through git; any difference is <c>capture_changed</c>. Head and strict modes read the same facts: untracked and ignored files are never listed
 /// or read (operator, 2026-12-21: tracked files only; no hashing of files outside git).
 /// </summary>
 public static class SourceSnapshot
