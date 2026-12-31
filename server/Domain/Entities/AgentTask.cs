@@ -10,6 +10,9 @@ namespace Antiphon.Server.Domain.Entities;
 ///
 /// Two shapes only (<see cref="Kind"/>): a Worker does a piece of work and reports; an Orchestrator
 /// owns a chunk and runs its own agents. Nothing decomposes work automatically.
+///
+/// CARD-2896: retention deletes old finished task trees. A new field naming a task, or a new query that depends on an old task
+/// merely existing, must be added to TaskReferenceInventory (Infrastructure); only the field case has a guard test.
 /// </summary>
 public class AgentTask
 {

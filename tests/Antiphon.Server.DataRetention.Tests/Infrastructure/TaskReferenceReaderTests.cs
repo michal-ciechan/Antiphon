@@ -98,7 +98,7 @@ public sealed class TaskReferenceReaderTests
     }
 
     [Test]
-    public async Task A_succeeded_code_sibling_of_an_open_card_is_kept()
+    public async Task A_succeeded_code_sibling_is_kept_until_its_card_is_done()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -114,10 +114,16 @@ public sealed class TaskReferenceReaderTests
         var recent = TaskRow(db, 10);
         recent.CardId = open.Id;
         recent.Role = AgentTaskRole.Code;
+        var canceled = OpenCard(db);
+        canceled.Status = CardStatus.Canceled;
+        var reopenable = TaskRow(db, 181);
+        reopenable.CardId = canceled.Id;
+        reopenable.Role = AgentTaskRole.Code;
         await db.SaveChangesAsync();
 
         var held = (await Read(db)).Where(r => r.Entry == "unlanded_sibling").Select(r => r.TargetTaskId).ToList();
-        held.ShouldBe([sibling.Id], "only old terminal tasks are candidates; a done card's siblings no longer decide");
+        held.ShouldBe([sibling.Id, reopenable.Id], ignoreOrder: true,
+            "only old terminal tasks are candidates; a done card's siblings no longer decide, a canceled card can be reopened");
     }
 
     [Test]

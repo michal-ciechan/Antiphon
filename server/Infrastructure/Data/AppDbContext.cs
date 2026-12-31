@@ -90,6 +90,8 @@ public partial class AppDbContext : DbContext
     public DbSet<ReviewComment> ReviewComments => Set<ReviewComment>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WorkspaceDiskAlertState> WorkspaceDiskAlertStates => Set<WorkspaceDiskAlertState>();
+    /// <summary>CARD-2896: retention deletes old finished task trees. A new query whose decision depends on an old task merely existing
+    /// (counted, listed or "any" by card, agent, branch...) must get an entry in <see cref="TaskReferenceInventory.ExistenceDependencies"/>; no test finds it.</summary>
     public DbSet<AgentTask> AgentTasks => Set<AgentTask>();
     public DbSet<AgentTaskLanding> AgentTaskLandings => Set<AgentTaskLanding>();
     public DbSet<VerificationExecution> VerificationExecutions => Set<VerificationExecution>();
