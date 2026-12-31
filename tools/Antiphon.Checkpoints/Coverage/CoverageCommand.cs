@@ -21,6 +21,7 @@ public sealed class CoverageCommand
             if (format is not ("text" or "json")) throw new InvalidDataException("unsupported format");
             root = CanonicalRoot(root);
             var contents = new Dictionary<string, (string Text, int Bytes)>(PathComparer());
+            var folders = new Dictionary<string, string>(PathComparer());
             var planPath = SelectPath(plan); var planText = Read(planPath, ConfinedFileReader.DocumentLimit);
             report.Plan = Relative(root, planPath); report.PlanSha256 = PlanCoverageReport.Hash(planText);
             var imported = PlanTableImporter.ImportMarkdown(planText, planPath);
@@ -59,6 +60,8 @@ public sealed class CoverageCommand
             foreach (var row in imported.Manifest.Checkpoints)
             {
                 beforeCheckpoint?.Invoke(row);
+                // Folders can change between rows, as files and project links can.
+                folders.Clear();
                 var supported = ClassCensusSelection.Supports(row, out _);
                 if (census is not null && !supported) census.Add(row, planText, null);
                 if (row.IsCommand)
@@ -85,7 +88,7 @@ public sealed class CoverageCommand
                 var project = SelectPath(build.Project, true);
                 var directory = Directory.Exists(project) ? project : Path.GetDirectoryName(project)!;
                 // Local files and project links can change between rows. Refresh membership but reuse cached C# text.
-                var (localPaths, linkedPaths) = ReadProjectSourcePaths(root, directory, ReadProjectXml);
+                var (localPaths, linkedPaths) = ReadProjectSourcePaths(root, directory, ReadProjectXml, folders);
                 if (!projects.TryGetValue(directory, out var projectIndex))
                 {
                     projectIndex = new ProjectSourceIndex();
@@ -150,7 +153,7 @@ public sealed class CoverageCommand
             {
                 var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
                 inputPath = full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? Relative(root, full) : SafeDisplay(path);
-                return Confined(root, path, directoryAllowed);
+                return Confined(root, path, folders, directoryAllowed);
             }
             void Add(string path)
             {
@@ -213,7 +216,8 @@ public sealed class CoverageCommand
         }
     }
 
-    private static (HashSet<string> LocalPaths, List<string> LinkedPaths) ReadProjectSourcePaths(string root, string directory, Func<string, string> read)
+    private static (HashSet<string> LocalPaths, List<string> LinkedPaths) ReadProjectSourcePaths(string root, string directory, Func<string, string> read,
+        Dictionary<string, string> folders)
     {
         var paths = new HashSet<string>(PathComparer());
         var links = new List<string>();
@@ -221,23 +225,23 @@ public sealed class CoverageCommand
         void Walk(string dir)
         {
             if (!visited.Add(dir)) return;
-            foreach (var file in Directory.EnumerateFiles(dir, "*.cs")) paths.Add(Confined(root, file));
+            foreach (var file in Directory.EnumerateFiles(dir, "*.cs")) paths.Add(Confined(root, file, folders));
             foreach (var child in Directory.EnumerateDirectories(dir))
             {
                 var name = Path.GetFileName(child);
                 if (name is "bin" or "obj" or "workspace" || name.StartsWith("bin-", StringComparison.Ordinal)) continue;
-                Walk(Confined(root, child, true));
+                Walk(Confined(root, child, folders, true));
             }
         }
         Walk(directory);
         foreach (var project in Directory.EnumerateFiles(directory, "*.csproj"))
         {
-            foreach (var include in SecureXml.Parse(read(Confined(root, project))).Descendants("Compile").Attributes("Include"))
+            foreach (var include in SecureXml.Parse(read(Confined(root, project, folders))).Descendants("Compile").Attributes("Include"))
             {
                 var value = include.Value.Replace('\\', Path.DirectorySeparatorChar);
                 if (value.Contains('*') || value.Contains('$')) throw new InvalidDataException("unsupported linked source requires literal scope");
                 // In-root linked files may declare a filter-selected class. External links are never admitted.
-                links.Add(Confined(root, Path.Combine(directory, value)));
+                links.Add(Confined(root, Path.Combine(directory, value), folders));
             }
         }
         return (paths, links);
@@ -265,27 +269,37 @@ public sealed class CoverageCommand
     private static string CanonicalRoot(string root)
     {
         var full = Path.GetFullPath(root);
-        return ResolveComponents(full);
+        return ResolveComponents(full, []);
     }
-    private static string Confined(string root, string path, bool directoryAllowed = false)
+    private static string Confined(string root, string path, Dictionary<string, string> folders, bool directoryAllowed = false)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('*') || path.Contains('?')) throw new InvalidDataException("literal path required");
         var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
-        var canonical = ResolveComponents(full);
+        var canonical = ResolveComponents(full, folders);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!canonical.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison)
             || !File.Exists(canonical) && !(directoryAllowed && Directory.Exists(canonical))) throw new InvalidDataException("missing or unconfined selected path");
         return canonical;
     }
-    private static string ResolveComponents(string path)
+    // Resolves every link in a full path. folders holds the resolved form of each folder met so far, so the files of one
+    // folder check that folder's components once; the last component is always read.
+    private static string ResolveComponents(string path, Dictionary<string, string> folders)
     {
-        var current = Path.GetPathRoot(path)!;
-        foreach (var part in path[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var full = Path.TrimEndingDirectorySeparator(path);
+        var parent = Path.GetDirectoryName(full);
+        if (parent is null) return full;
+        if (!folders.TryGetValue(parent, out var folder))
         {
-            current = Path.Combine(current, part);
+            folder = ResolveComponents(parent, folders);
+            folders.Add(parent, folder);
+        }
+        var current = Path.Combine(folder, Path.GetFileName(full));
+        // One read answers an ordinary entry and a missing name (-1): a link always carries the reparse point attribute.
+        var attributes = new FileInfo(current).Attributes;
+        if ((int)attributes != -1 && (attributes & FileAttributes.ReparsePoint) != 0)
+        {
             FileSystemInfo entry = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (entry.LinkTarget is not null || (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0))
-                current = entry.ResolveLinkTarget(true)?.FullName ?? throw new InvalidDataException("unresolvable link");
+            current = entry.ResolveLinkTarget(true)?.FullName ?? throw new InvalidDataException("unresolvable link");
         }
         return Path.GetFullPath(current);
     }
