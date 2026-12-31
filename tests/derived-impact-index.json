@@ -2451,7 +2451,7 @@
     },
     {
       "path": "global.json",
-      "classes": 59,
+      "classes": 60,
       "reason": "allowlist"
     },
     {
@@ -65420,6 +65420,7 @@
       "classes": [
         "C2607ImpactReleaseTests",
         "IncrementalSelectionSoundnessInvariantTests",
+        "QualificationRestartTests",
         "RcInputOwnersMapTests",
         "ReleasePublishTests",
         "TestSelectionCatalogTests"
