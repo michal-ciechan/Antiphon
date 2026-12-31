@@ -1054,7 +1054,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
             services.TryAddScoped<IRemoteWorkspaceReadinessStore, RemoteWorkspaceReadinessStore>();
             services.TryAddScoped<RemoteWorkspaceReadiness>();
             services.AddScoped<IRemoteWorkspacePreparationStore, RemoteWorkspacePreparationPersistence>();
-            services.AddSingleton<DelegationWorkspaceResolver>();
+            services.AddSingleton(new DelegationWorkspaceResolver(
+                NullLogger<DelegationWorkspaceResolver>.Instance, (_, _) => Task.FromResult<string?>(root)));
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
             services.AddScoped<RunnerDefaultSettingsService>();
