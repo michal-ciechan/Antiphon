@@ -55,6 +55,8 @@ public sealed class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpointReadHo
     public Stream Open(string path, FileMode mode, FileAccess access, FileShare share) => new FileStream(path, mode, access, share);
     public void WriteBytes(string path, ReadOnlySpan<byte> bytes) => File.WriteAllBytes(path, bytes.ToArray());
     public FilesystemIdentity WriteBytesAndIdentity(string path, ReadOnlySpan<byte> bytes) => Native.WriteBytesAndIdentity(this, path, bytes);
+    public WrittenFile WriteBytesStamped(string path, ReadOnlySpan<byte> bytes) => Native.WriteBytesStamped(this, path, bytes);
+    public bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity) => Native.HoldsWritten(path, file, out identity);
     public void AppendText(string path, string text) => File.AppendAllText(path, text);
     public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
     public void Move(string source, string destination, bool overwrite) => Native.Move(source, destination, overwrite);

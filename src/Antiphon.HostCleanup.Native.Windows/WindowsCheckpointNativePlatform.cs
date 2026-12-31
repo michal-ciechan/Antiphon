@@ -194,7 +194,10 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
     // meanwhile. The separate custody open after the write was the first read of new content and cost ~15 ms per
     // temporary under real-time scanning (measured, group-110 round 24). Any failure to create a new entry takes the
     // interface default (WriteBytes, then a read of the path), as before.
-    public override FilesystemIdentity WriteBytesAndIdentity(ICheckpointCleanupIo io, string path, ReadOnlySpan<byte> bytes)
+    public override FilesystemIdentity WriteBytesAndIdentity(ICheckpointCleanupIo io, string path, ReadOnlySpan<byte> bytes) =>
+        WriteBytesStamped(io, path, bytes).Identity;
+
+    public override WrittenFile WriteBytesStamped(ICheckpointCleanupIo io, string path, ReadOnlySpan<byte> bytes)
     {
         FileStream? stream = null;
         try { stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read); }
@@ -202,7 +205,7 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
         if (stream is null)
         {
             io.WriteBytes(path, bytes);
-            return FilesystemIdentityReader.Read(io, path);
+            return new(FilesystemIdentityReader.Read(io, path), bytes.Length, 0);
         }
 
         CheckpointStat stat;
@@ -214,8 +217,32 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
         }
         // An unreadable handle answer takes the old read of the path, with its sharing-violation retries.
         return stat.Kind == "file" && stat.Inode != 0
-            ? new FilesystemIdentity(stat.Device, stat.Inode, stat.Created)
-            : FilesystemIdentityReader.Read(io, path);
+            ? new(new FilesystemIdentity(stat.Device, stat.Inode, stat.Created), stat.Size, stat.Modified)
+            : new(FilesystemIdentityReader.Read(io, path), bytes.Length, 0);
+    }
+
+    // FILE_READ_ATTRIBUTES on the entry itself. The creation time is not compared: ReplaceFile gives the new file the
+    // replaced one's, while the file id stays the new file's own.
+    public override bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity)
+    {
+        identity = default;
+        if (file.Written == 0 || !file.Identity.IsBound) return false;
+        using var opened = CreateFile(path, 0x80u, 7, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        if (opened.IsInvalid || !GetFileInformationByHandle(opened, out var info)
+            || !GetFileInformationByHandleEx(opened, FileBasicInformation, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>()))
+            return false;
+        var id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
+        if (info.Volume != file.Identity.Volume || id != file.Identity.FileId || info.Links != 1
+            || (long)(((ulong)info.SizeHigh << 32) | info.SizeLow) != file.Size || FileTimeToUnixNs(info.Write) != file.Written)
+            return false;
+        try
+        {
+            var seen = new NativeHandle(opened).Inspect();
+            if (!seen.Regular || !string.Equals(seen.Path, path, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        catch (IOException) { return false; }
+        identity = new FilesystemIdentity(info.Volume, id, FileTimeToUnixNs(basic.CreationTime));
+        return true;
     }
 
     public override void Move(string source, string destination, bool overwrite)

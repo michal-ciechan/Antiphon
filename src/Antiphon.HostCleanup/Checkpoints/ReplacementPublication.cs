@@ -7,7 +7,11 @@ namespace Antiphon.Checkpoints;
 // refusal that leaves the destination in place still removes the unused temporary.
 internal static class ReplacementPublication
 {
-    public static void Publish(ICheckpointCleanupIo io, string source, string destination, ReadOnlySpan<byte> expected)
+    // written: the temporary as WriteBytesStamped left it with the expected bytes. When the destination is provably that
+    // file, unchanged, its content is not read back and its identity is returned; otherwise, and after any failure, the
+    // bytes decide and the answer is null.
+    public static FilesystemIdentity? Publish(ICheckpointCleanupIo io, string source, string destination, ReadOnlySpan<byte> expected,
+        WrittenFile written = default)
     {
         var backup = io.FileExists(destination) ? destination + "." + Guid.NewGuid().ToString("N") + ".bak" : null;
         Exception? failure = null;
@@ -18,12 +22,14 @@ internal static class ReplacementPublication
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = ex; }
 
-        if (Matches(io, destination, expected))
+        FilesystemIdentity held = default;
+        var recognised = failure is null && written.Size == expected.Length && io.HoldsWritten(destination, written, out held);
+        if (recognised || Matches(io, destination, expected))
         {
             // A replacement that reported no failure has moved the source away.
             if (failure is not null) TryUnlink(io, source);
             TryUnlink(io, backup);
-            return;
+            return recognised ? held : null;
         }
 
         var missing = !io.FileExists(destination);

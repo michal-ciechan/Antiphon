@@ -90,14 +90,20 @@ public sealed class CheckpointTempRootSweep
         var armed = false;
         try
         {
-            _io.CreateDirectory(IndexDirectory);
-            if ((_io.Attributes(IndexDirectory) & FileAttributes.ReparsePoint) != 0)
+            FileAttributes index;
+            try { index = _io.Attributes(IndexDirectory); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                _io.CreateDirectory(IndexDirectory);
+                index = _io.Attributes(IndexDirectory);
+            }
+            if ((index & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("checkpoint index directory is linked");
             pending = IndexFile(root) + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            var text = JsonSerializer.Serialize(Path.GetFullPath(root));
-            WriteText(pending, text);
+            var text = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Path.GetFullPath(root)));
+            var written = _io.WriteBytesStamped(pending, text);
             armed = true;
-            ReplacementPublication.Publish(_io, pending, IndexFile(root), Encoding.UTF8.GetBytes(text));
+            ReplacementPublication.Publish(_io, pending, IndexFile(root), text, written);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
