@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0247 S3 — hosted sweep: one incident per run, idempotent on a second pass.
-/// Every assertion is scoped to the session this test seeded (shared-Postgres rule).
+/// Each test clones its own database, so a global sweep sees only the sessions that test seeded.
 /// </summary>
 [Category("Integration")]
 public class OrchestratorInvestigationSweepTests
@@ -25,11 +25,12 @@ public class OrchestratorInvestigationSweepTests
     [Test]
     public async Task A_cold_run_raises_one_warning_incident()
     {
-        await using var scenario = new Scenario();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(schema.ConnectionString);
         await scenario.SeedColdRunAsync();
 
-        var sweep = CreateSweep();
-        var raised = await SweepSessionAsync(sweep, scenario.SessionId);
+        var sweep = CreateSweep(schema.ConnectionString);
+        var raised = await SweepSessionAsync(sweep, schema.ConnectionString, scenario.SessionId);
         raised.ShouldBe(1);
 
         var rows = await scenario.IncidentsAsync();
@@ -46,14 +47,15 @@ public class OrchestratorInvestigationSweepTests
     [Test]
     public async Task Running_the_sweep_twice_does_not_duplicate_the_incident()
     {
-        await using var scenario = new Scenario();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(schema.ConnectionString);
         await scenario.SeedColdRunAsync();
 
-        var first = CreateSweep();
-        (await SweepSessionAsync(first, scenario.SessionId))
+        var first = CreateSweep(schema.ConnectionString);
+        (await SweepSessionAsync(first, schema.ConnectionString, scenario.SessionId))
             .ShouldBe(1);
-        var second = CreateSweep();
-        (await SweepSessionAsync(second, scenario.SessionId))
+        var second = CreateSweep(schema.ConnectionString);
+        (await SweepSessionAsync(second, schema.ConnectionString, scenario.SessionId))
             .ShouldBe(0, "a fresh sweep instance must not re-raise the same run");
 
         (await scenario.IncidentsAsync()).Count.ShouldBe(1);
@@ -62,11 +64,12 @@ public class OrchestratorInvestigationSweepTests
     [Test]
     public async Task An_unclaimed_session_still_gets_an_incident_hung_on_the_session()
     {
-        await using var scenario = new Scenario();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(schema.ConnectionString);
         await scenario.SeedColdRunAsync(claimAgent: false);
 
-        var sweep = CreateSweep();
-        (await SweepSessionAsync(sweep, scenario.SessionId))
+        var sweep = CreateSweep(schema.ConnectionString);
+        (await SweepSessionAsync(sweep, schema.ConnectionString, scenario.SessionId))
             .ShouldBe(1);
 
         var row = (await scenario.IncidentsAsync()).ShouldHaveSingleItem();
@@ -77,13 +80,14 @@ public class OrchestratorInvestigationSweepTests
     [Test]
     public async Task SweepAsync_picks_up_a_session_that_is_an_orchestrator_by_behaviour()
     {
-        await using var scenario = new Scenario();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(schema.ConnectionString);
         await scenario.SeedColdRunAsync();
         await scenario.SeedDispatchAsync();
-        await using var direct = new Scenario();
+        await using var direct = new Scenario(schema.ConnectionString);
         await direct.SeedColdRunAsync(claimAgent: false);
 
-        var raised = await CreateSweep().SweepAsync(CancellationToken.None);
+        var raised = await CreateSweep(schema.ConnectionString).SweepAsync(CancellationToken.None);
         raised.ShouldBeGreaterThanOrEqualTo(1);
 
         (await scenario.IncidentsAsync()).ShouldHaveSingleItem()
@@ -97,8 +101,9 @@ public class OrchestratorInvestigationSweepTests
     [Test]
     public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_session()
     {
-        await using var one = new Scenario();
-        await using var two = new Scenario();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var one = new Scenario(schema.ConnectionString);
+        await using var two = new Scenario(schema.ConnectionString);
         foreach (var scenario in new[] { one, two })
         {
             await scenario.SeedColdRunAsync();
@@ -106,7 +111,7 @@ public class OrchestratorInvestigationSweepTests
         }
 
         Guid[] sessions = [one.SessionId, two.SessionId];
-        var sweep = CreateSweep(new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<AgentIncident>()
+        var sweep = CreateSweep(schema.ConnectionString, new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<AgentIncident>()
             .Any(e => e.State == EntityState.Added && sessions.Contains(e.Entity.SessionId ?? Guid.Empty))));
 
         await sweep.SweepAsync(CancellationToken.None);
@@ -117,11 +122,12 @@ public class OrchestratorInvestigationSweepTests
         (await two.IncidentsAsync()).ShouldHaveSingleItem();
     }
 
-    private static OrchestratorInvestigationSweepService CreateSweep(ThrowOnceSaveInterceptor? saveFault = null)
+    private static OrchestratorInvestigationSweepService CreateSweep(
+        string connectionString, ThrowOnceSaveInterceptor? saveFault = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString)
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString)
             .AddInterceptors(saveFault is null ? [] : [saveFault]));
         services.AddScoped<IOrchestratorInvestigationSweepStore, OrchestratorInvestigationSweepStore>();
         services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
@@ -134,26 +140,31 @@ public class OrchestratorInvestigationSweepTests
             NullLogger<OrchestratorInvestigationSweepService>.Instance);
     }
 
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+    private static AppDbContext CreateContext(string connectionString) =>
+        new(TestDbFixture.CreateDbContextOptions(connectionString));
 
-    private static async Task<int> SweepSessionAsync(OrchestratorInvestigationSweepService sweep, Guid sessionId)
+    private static async Task<int> SweepSessionAsync(
+        OrchestratorInvestigationSweepService sweep, string connectionString, Guid sessionId)
     {
-        await using var db = CreateContext();
+        await using var db = CreateContext(connectionString);
         return await sweep.SweepSessionAsync(new OrchestratorInvestigationSweepStore(db), new SessionOwnerLookupStore(db),
             new EfUnitOfWork(db), sessionId, CancellationToken.None);
     }
 
     private sealed class Scenario : IAsyncDisposable
     {
+        private readonly string _connectionString;
         public Guid SessionId { get; } = Guid.NewGuid();
         public Guid AgentId { get; } = Guid.NewGuid();
         private readonly List<Guid> _tasks = [];
         private long _seq;
 
+        public Scenario(string connectionString) => _connectionString = connectionString;
+
         public async Task SeedColdRunAsync(bool claimAgent = true)
         {
             var now = DateTime.UtcNow;
-            await using var db = CreateContext();
+            await using var db = CreateContext(_connectionString);
             db.AgentSessions.Add(new AgentSession
             {
                 Id = SessionId,
@@ -207,7 +218,7 @@ public class OrchestratorInvestigationSweepTests
         public async Task SeedDispatchAsync()
         {
             var now = DateTime.UtcNow;
-            await using var db = CreateContext();
+            await using var db = CreateContext(_connectionString);
             var taskId = Guid.NewGuid();
             db.AgentTasks.Add(new AgentTask
             {
@@ -233,7 +244,7 @@ public class OrchestratorInvestigationSweepTests
 
         public async Task<List<AgentIncident>> IncidentsAsync()
         {
-            await using var db = CreateContext();
+            await using var db = CreateContext(_connectionString);
             return await db.AgentIncidents
                 .Where(i => i.SessionId == SessionId && i.Kind == AgentIncidentKind.OrchestratorInvestigation)
                 .OrderBy(i => i.CreatedAt)
@@ -242,7 +253,7 @@ public class OrchestratorInvestigationSweepTests
 
         public async ValueTask DisposeAsync()
         {
-            await using var db = CreateContext();
+            await using var db = CreateContext(_connectionString);
             await db.AgentIncidents.Where(i => i.SessionId == SessionId).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => e.AgentSessionId == SessionId).ExecuteDeleteAsync();
             await db.AgentTasks.Where(t => _tasks.Contains(t.Id)).ExecuteDeleteAsync();
@@ -254,7 +265,7 @@ public class OrchestratorInvestigationSweepTests
             string kind, string? toolName, string? toolInput, string? text, int minutesAgo)
         {
             var at = DateTime.UtcNow.AddMinutes(-minutesAgo);
-            await using var db = CreateContext();
+            await using var db = CreateContext(_connectionString);
             db.TranscriptEntries.Add(new TranscriptEntry
             {
                 Id = Guid.NewGuid(),
