@@ -15076,9 +15076,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 185,
+      "classes": 186,
       "reason": "cap",
-      "owed": 160,
+      "owed": 161,
       "first": [
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
@@ -15174,6 +15174,7 @@
         "Phase9DiagnosticsBundleStoreTests",
         "Phase9HerdrStatusCorroborationStoreTests",
         "Phase9LateFailedReportStoreTests",
+        "Phase9OrchestratorInstructionsStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "Phase9QueuedInputWatchdogStoreTests",
@@ -24907,9 +24908,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 604,
+      "classes": 605,
       "reason": "cap",
-      "owed": 579,
+      "owed": 580,
       "first": [
         "TranscriptSinceReadTests",
         "HerdrNamedTabPlacementTests",
@@ -25256,6 +25257,7 @@
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9HerdrStatusCorroborationStoreTests",
         "Phase9LateFailedReportStoreTests",
+        "Phase9OrchestratorInstructionsStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "Phase9QueuedInputWatchdogStoreTests",
