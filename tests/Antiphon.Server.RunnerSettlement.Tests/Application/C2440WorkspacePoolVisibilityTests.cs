@@ -970,6 +970,18 @@ public sealed class C2440WorkspacePoolVisibilityTests
         await west.ReportAsync(new { capacity = 2 }, ct);
         await AssertFeedAsync(0);
 
+        await east.ReportAsync(new
+        {
+            capacity = 2,
+            workspaceSlotPool = new
+            {
+                openQuarantines = 0, maxQuarantinedDirectories = 100,
+                originFailure = "origin refresh failed (lock) refs/remotes/origin/feat/task.lock",
+            },
+        }, ct);
+        var origin = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
+        origin.Items.Single(i => i.Kind.ToString() == Kind).Headline.ShouldContain("feat/task.lock");
+
         await east.ReportAsync(DiskFrame(recovered: false), ct);
         var alerts = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
         var warnings = alerts.Items.Where(i => i.Kind.ToString() == Kind).ToList();
