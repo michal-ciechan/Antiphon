@@ -52,12 +52,12 @@ public static class Program
             if (args.Length != 3 || !Guid.TryParseExact(args[2], "N", out var id)) return Refused;
             try
             {
-                LandGraphCanaryRemoval.Recover(args[1], id);
+                new LandGraphCanaryRemoval.Run(args[1], id).Recover();
                 return 0;
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine("canary recovery refused: " + ex.Message);
+                Console.Error.WriteLine("canary recovery refused: " + OneLine(ex.Message));
                 return Refused;
             }
         }

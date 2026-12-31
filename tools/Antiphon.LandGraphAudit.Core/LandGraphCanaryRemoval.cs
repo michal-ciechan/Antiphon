@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Antiphon.LandGraphAudit;
@@ -12,32 +14,98 @@ namespace Antiphon.LandGraphAudit;
 /// </summary>
 internal static class LandGraphCanaryRemoval
 {
-    // A bounded audit uses the same unique leaf for its temp record and its sibling copy.
-    // The run owns both paths. Outside writers replacing either path are unsupported.
-    internal static string RecordPath(Guid id) => Path.Combine(Path.GetTempPath(), $"antiphon-landgraph-canary-{id:N}.txt");
-
-    internal static void Recover(string repositoryRoot, Guid id)
+    // Keep all three siblings together so different temp directories cannot split ownership of one copy.
+    // Outside writes to these paths are unsupported. A new gate cannot reuse the id until cleanup
+    // removes the lock file. The launch token prevents a delayed evaluator or gate joining a later run.
+    internal sealed class Run
     {
-        var record = new FileInfo(RecordPath(id));
-        if (!record.Exists) return; // Killed before publication, or the gate finished cleanup.
-        var repo = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot)));
-        if (!repo.Exists || repo.Parent is null || record.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException("invalid repository or canary record");
+        internal const string OwnerVariable = "ANTIPHON_LANDGRAPH_CANARY_OWNER";
+        private readonly string _contents;
+        internal string Copy { get; }
+        internal string Record => Copy + ".txt";
+        private string LockPath => Copy + ".lock";
 
-        var expected = Path.Combine(repo.Parent.FullName, Path.GetFileNameWithoutExtension(record.Name));
-        if (string.Equals(expected, repo.FullName, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(File.ReadAllText(record.FullName), expected, StringComparison.Ordinal))
-            throw new IOException("record does not name this audit's copy");
-
-        // Publication precedes directory creation. The evaluator can also have removed the copy already.
-        if (Path.Exists(expected))
+        internal Run(string repositoryRoot, Guid id)
         {
-            var attributes = File.GetAttributes(expected);
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
-                throw new IOException("canary is not an ordinary directory");
-            DeleteTree(expected, attributes);
+            var repo = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot)));
+            if (!repo.Exists || repo.Parent is null) throw new IOException("invalid canary repository");
+            Copy = Path.Combine(repo.Parent.FullName, $"antiphon-landgraph-canary-{id:N}");
+            if (string.Equals(Copy, repo.FullName, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("canary is the repository");
+            _contents = $"{repo.FullName}\n{id:N}\n{Copy}";
         }
-        record.Delete();
+
+        internal string Reserve()
+        {
+            if (Path.Exists(Copy) || Path.Exists(Record)) throw new IOException("canary directory or record already exists");
+            using var held = new FileStream(LockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var owner = Guid.NewGuid().ToString("N");
+            held.Write(Encoding.ASCII.GetBytes(owner));
+            using var record = new FileStream(Record, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            record.Write(Encoding.UTF8.GetBytes(_contents + "\n" + owner));
+            record.Flush(true);
+            return owner;
+        }
+
+        internal FileStream TakeForEvaluation()
+        {
+            var owner = Environment.GetEnvironmentVariable(OwnerVariable)
+                ?? throw new IOException("missing canary reservation");
+            return Open(owner);
+        }
+
+        private FileStream Open(string? owner)
+        {
+            if (File.GetAttributes(LockPath).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("invalid canary lock");
+            var held = new FileStream(LockPath, FileMode.Open, FileAccess.Read, FileShare.None);
+            try
+            {
+                using var reader = new StreamReader(held, leaveOpen: true);
+                var launch = reader.ReadToEnd();
+                if (!Guid.TryParseExact(launch, "N", out _) || (owner != null && launch != owner))
+                    throw new IOException("canary reservation changed");
+                if (File.GetAttributes(Record).HasFlag(FileAttributes.ReparsePoint)
+                    || File.ReadAllText(Record) != _contents + "\n" + launch)
+                    throw new IOException("record does not name this audit's copy");
+                return held;
+            }
+            catch { held.Dispose(); throw; }
+        }
+
+        private FileStream WaitForWriter(string? owner)
+        {
+            var wait = Stopwatch.StartNew();
+            while (true)
+            {
+                try { return Open(owner); }
+                // EAGAIN on Linux, sharing/lock violations on Windows.
+                catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33)
+                {
+                    if (wait.ElapsedMilliseconds >= 1000)
+                        throw new IOException($"canary in use, copy and record retained: {Copy}, {Record}", ex);
+                    Thread.Sleep(25);
+                }
+            }
+        }
+
+        internal void Recover(string? owner = null)
+        {
+            if (!File.Exists(Record)) return; // Killed before reservation, or already cleaned.
+            using (WaitForWriter(owner))
+            {
+                if (Path.Exists(Copy))
+                {
+                    var attributes = File.GetAttributes(Copy);
+                    if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                        throw new IOException("canary is not an ordinary directory");
+                    DeleteTree(Copy, attributes);
+                }
+                File.Delete(Record);
+            }
+            // Only the process that removed the record retires the reservation.
+            File.Delete(LockPath);
+        }
     }
 
     /// <summary>Guard names, as the script marked them (# guard:name), for <see cref="Remove"/>'s test seam.</summary>
