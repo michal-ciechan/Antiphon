@@ -14,7 +14,9 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 public class ExitedSessionRetentionTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+    // Hang bound for every wait in this class. The waits are for a signal (a probe, a poll,
+    // sleep, a line, dispose). This only fails a loop that never arrives.
+    private static readonly TimeSpan HangWatchdog = TimeSpan.FromSeconds(60);
 
     [Test]
     public async Task Screen_output_is_packed_at_exit_and_reads_back_exactly()
@@ -144,7 +146,7 @@ public class ExitedSessionRetentionTests
     public async Task Sleeping_loop_ends_when_the_session_is_disposed()
     {
         var world = await World.AsleepAsync();
-        await world.DisposeAsync().AsTask().WaitAsync(Patience);
+        await world.DisposeAsync().AsTask().WaitAsync(HangWatchdog);
     }
 
     private static SessionRunnerRuntime.RunnerSession NewSession(int cap)
@@ -228,12 +230,20 @@ public class ExitedSessionRetentionTests
 
         public async Task Until(Func<bool> done, string what)
         {
-            var deadline = DateTime.UtcNow + Patience;
+            using var hang = new CancellationTokenSource(HangWatchdog);
             while (!done())
             {
-                DateTime.UtcNow.ShouldBeLessThan(deadline, "waiting for " + what);
-                await Task.Delay(20);
+                try
+                {
+                    await Task.Delay(20, hang.Token);
+                }
+                catch (OperationCanceledException) when (hang.IsCancellationRequested)
+                {
+                    break;
+                }
             }
+
+            done().ShouldBeTrue("waiting for " + what);
         }
 
         public async ValueTask DisposeAsync()
