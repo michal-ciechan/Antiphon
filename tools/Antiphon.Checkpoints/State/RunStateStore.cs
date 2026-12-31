@@ -17,6 +17,9 @@ public sealed class RunStateStore
         WriteIndented = true,
     };
 
+    // One instance: options made per save are looked up or built again at each one.
+    private static readonly JsonSerializerOptions HistoryLine = new(Json) { WriteIndented = false };
+
     public string? Write(string path, RunState state)
     {
         // Scheduler and row continuations share this store. Keep serialization,
@@ -53,7 +56,7 @@ public sealed class RunStateStore
         }
         try
         {
-            var line = JsonSerializer.Serialize(state, new JsonSerializerOptions(Json) { WriteIndented = false }) + "\n";
+            var line = JsonSerializer.Serialize(state, HistoryLine) + "\n";
             write.Append(history, line, ownership);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -53,18 +53,27 @@ public static class CheckpointFileReader
         ReadBytes(CheckpointCleanupDefaults.Context, root, path, limit, afterVerification, cancellationToken);
 
     public static byte[] ReadBytes(CheckpointCleanupContext context, string root, string path, int limit,
-        Action? afterVerification = null, CancellationToken cancellationToken = default)
+        Action? afterVerification = null, CancellationToken cancellationToken = default) =>
+        ReadBytes(context, root, path, limit, null, afterVerification, cancellationToken);
+
+    internal static byte[] ReadBytes(CheckpointCleanupContext context, string root, string path, int limit,
+        FileAttributes? seen, Action? afterVerification, CancellationToken cancellationToken)
     {
         return ReadBudget.Run(context.Time, limit, cancellationToken, budget =>
         {
             using var content = new MemoryStream();
-            Consume(context, root, path, limit, afterVerification, cancellationToken, budget, span => content.Write(span));
+            Consume(context, root, path, limit, afterVerification, cancellationToken, budget, span => content.Write(span), seen: seen);
             return content.ToArray();
         });
     }
 
     public static (long Length, string Sha256) Digest(CheckpointCleanupContext context, string root, string path,
-        long limit, CancellationToken cancellationToken = default)
+        long limit, CancellationToken cancellationToken = default) => Digest(context, root, path, limit, null, cancellationToken);
+
+    // seen: the Windows attributes the caller has just read for this path (ReceiptFile), so they are not read twice
+    // before the open. The opened handle's own metadata decides as before.
+    internal static (long Length, string Sha256) Digest(CheckpointCleanupContext context, string root, string path,
+        long limit, FileAttributes? seen, CancellationToken cancellationToken)
     {
         return ReadBudget.Run(context.Time, limit, cancellationToken, budget =>
         {
@@ -74,7 +83,7 @@ public static class CheckpointFileReader
             {
                 hash.AppendData(span);
                 total += span.Length;
-            });
+            }, seen: seen);
             return (total, Convert.ToHexString(hash.GetHashAndReset()));
         });
     }
@@ -83,11 +92,14 @@ public static class CheckpointFileReader
     // path strictly inside root) and size bound, then stop. The open asks for no data access (MetadataOnly) where the
     // implementation can; the refusals are Consume's own.
     public static void Verify(CheckpointCleanupContext context, string root, string path, long limit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => Verify(context, root, path, limit, null, cancellationToken);
+
+    internal static void Verify(CheckpointCleanupContext context, string root, string path, long limit,
+        FileAttributes? seen, CancellationToken cancellationToken)
     {
         ReadBudget.Run<object?>(context.Time, limit, cancellationToken, budget =>
         {
-            Consume(context, root, path, limit, null, cancellationToken, budget, _ => { }, metadataOnly: true);
+            Consume(context, root, path, limit, null, cancellationToken, budget, _ => { }, metadataOnly: true, seen);
             return null;
         });
     }
@@ -96,7 +108,7 @@ public static class CheckpointFileReader
 
     private static void Consume(CheckpointCleanupContext context, string root, string path, long limit,
         Action? afterVerification, CancellationToken cancellationToken, ReadBudget budget, ContentSink sink,
-        bool metadataOnly = false)
+        bool metadataOnly = false, FileAttributes? seen = null)
     {
         budget.Check();
         CheckpointReadOpen request;
@@ -110,7 +122,7 @@ public static class CheckpointFileReader
         }
         else if (context.Io.Platform == CheckpointPlatform.Windows)
         {
-            if ((context.Io.Attributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            if (((seen ?? context.Io.Attributes(path)) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
                 throw new InvalidDataException("selected file is not regular");
             // The handle is opened overlapped. WindowsReadStream issues ReadFile with its own
             // OVERLAPPED and must not bind that handle to the thread-pool completion port.
@@ -161,7 +173,7 @@ public static class CheckpointFileReader
                         buffer = new byte[ReadChunk];
                     continue;
                 }
-                var observed = handle.Inspect().Size;
+                var observed = handle.Size();
                 if (total == (long)metadata.Size && observed == metadata.Size) break;
                 throw new InvalidDataException($"read-truncated: {total} of {metadata.Size} bytes; retained size {observed}");
             }
@@ -172,7 +184,7 @@ public static class CheckpointFileReader
             // A stall at the old EOF is complete only if the retained handle still has the inspected size.
             // A zero-byte stall was already retried once above; an EOF stall is not retried.
             budget.CheckOverall();
-            if (total == (long)metadata.Size && handle.Inspect().Size == metadata.Size)
+            if (total == (long)metadata.Size && handle.Size() == metadata.Size)
             {
                 budget.CheckOverall();
                 return;

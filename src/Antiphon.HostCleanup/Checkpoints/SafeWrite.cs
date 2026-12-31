@@ -206,7 +206,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         if (link is not null)
             return link;
         var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked,
-            tracked ? MissingAncestors(full) : null);
+            tracked ? () => MissingAncestors(full) : null);
         if (git is not null)
             return git;
         if (!Io.Exists(full))
@@ -291,11 +291,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         if (reason is not null)
             return reason;
         var full = Canonical(path)!;
-        if (Io.DirectoryExists(full))
-            return "unrecorded-existing";
-        // AllowExisting and the two reads above are Text's first check for a missing destination.
+        // AllowExisting and these two reads are Text's first check for a missing destination.
         if (!Io.FileExists(full))
-            return Text(path, content, ownership, firstCheckMade: true);
+            return Io.DirectoryExists(full) ? "unrecorded-existing" : Text(path, content, ownership, firstCheckMade: true);
         Io.AppendText(full, content);
         Remember(full);
         RecordContent(full);
@@ -351,7 +349,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var full = Canonical(path);
         if (full is null)
             return "path-unsafe";
-        if (Io.DirectoryExists(full) && LinkRefusal(full) is null && !Io.FileExists(full))
+        if (Io.DirectoryExists(full) && LinkRefusal(full) is null)
         {
             if (!InsideRoots(full, ownership.Roots) && !ContainsRoot(full, ownership.Roots))
                 return "outside-root";
@@ -538,7 +536,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         if (link is not null)
             return link;
         return SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked: true,
-            MissingAncestors(full));
+            () => MissingAncestors(full));
     }
 
     // Each ancestor the write's parent walk would create: every one up to (not including) the first that exists as any

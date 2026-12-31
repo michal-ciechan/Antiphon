@@ -395,9 +395,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         => PreflightRoots(repository, roots, gitExecutable, timeoutMs, commandLineBudget, tracked: true);
 
     // exact: paths tracked only when an index entry is equal to one (a write's missing ancestors), asked in the same
-    // query as the roots.
+    // query as the roots. Listed only when a repository owns the path, for only then is anything asked.
     internal string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable, int? timeoutMs, int? commandLineBudget, bool tracked,
-        IReadOnlyCollection<string>? exact = null)
+        Func<IReadOnlyCollection<string>>? exact = null)
     {
         if (roots.Count == 0)
             return "git-failed";
@@ -423,7 +423,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         if (!tracked)
             return null;
         var exactPaths = new List<string>();
-        foreach (var path in exact ?? [])
+        foreach (var path in exact?.Invoke() ?? [])
         {
             var full = Canonical(path);
             if (full is null)

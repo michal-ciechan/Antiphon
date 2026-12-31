@@ -706,14 +706,26 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
         public CheckpointHandleStat Inspect()
         {
             if (!GetFileInformationByHandle(handle, out var info)) throw NativeFailure();
-            var path = new StringBuilder(32768);
-            var length = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
-            if (length == 0 || length >= path.Capacity) throw NativeFailure();
-            var final = path.ToString();
+            // The longest path needs 32768 characters; nearly every one fits the small buffer, and one that does not
+            // is answered with the length it needs.
+            Span<char> path = stackalloc char[512];
+            var length = GetFinalPathNameByHandle(handle, ref MemoryMarshal.GetReference(path), (uint)path.Length, 0);
+            if (length >= path.Length)
+            {
+                path = new char[32768];
+                length = GetFinalPathNameByHandle(handle, ref MemoryMarshal.GetReference(path), (uint)path.Length, 0);
+            }
+            if (length == 0 || length >= path.Length) throw NativeFailure();
+            var final = path[..(int)length].ToString();
             if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) final = @"\\" + final[8..];
             else if (final.StartsWith(@"\\?\", StringComparison.Ordinal)) final = final[4..];
             return new(GetFileType(handle) == 1 && (info.Attributes & (0x10u | 0x400u)) == 0, info.Links,
                 ((ulong)info.SizeHigh << 32) | info.SizeLow, final);
+        }
+        public ulong Size()
+        {
+            if (!GetFileInformationByHandle(handle, out var info)) throw NativeFailure();
+            return ((ulong)info.SizeHigh << 32) | info.SizeLow;
         }
     }
 
@@ -780,6 +792,7 @@ public sealed partial class WindowsCheckpointNativePlatform(Func<string, string?
     [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool MakeWindows(string path, IntPtr security);
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WindowsInfo info);
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)] private static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, ref char path, uint length, uint flags);
     [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)] private static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint capacity, uint flags);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint GetFileType(SafeFileHandle handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateEvent(IntPtr attributes, bool manualReset, bool initialState, string? name);
