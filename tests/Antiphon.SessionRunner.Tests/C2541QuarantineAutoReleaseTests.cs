@@ -1256,11 +1256,12 @@ public sealed class C2541QuarantineAutoReleaseTests
         Plant(lease.Path, "bin/partial.txt", "build");
         File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeFalse();
         File.Exists(Path.Combine(lease.Path, ".gitignore")).ShouldBeFalse();
+        var registration = GitDir(lease.Path);
 
         using var restarted = scratch.Pool();
         await restarted.MaintainAsync(ct);
         Directory.Exists(lease.Path).ShouldBeFalse();
-        Directory.Exists(GitDir(lease.Path)).ShouldBeFalse();
+        Directory.Exists(registration).ShouldBeFalse();
         AssertClosedOnce(restarted, id);
         var restore = scratch.Argv.Where(args => args.Contains("checkout-index")).ToArray();
         restore.ShouldNotBeEmpty();

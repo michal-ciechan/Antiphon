@@ -2508,6 +2508,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return failure;
             if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
                 return "unpushed_or_history_unknown";
+            // A started removal has already deleted tracked files. Restore only paths that are
+            // absent: -f would overwrite a file a person wrote back. The exit code is not a
+            // decision. core.hooksPath keeps a repository hook from running; checkout-index has
+            // no switch that skips a smudge filter named by the index.
+            if (entry.AutoRemovalStarted)
+                _ = await SlotGitAsync(owned.Path, ct, "-c", "core.hooksPath=/dev/null", "checkout-index", "--all");
             var output = new HashSet<string>(StringComparer.Ordinal);
             if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
                 return refusal;
