@@ -122,13 +122,14 @@ public sealed class AutostartInstallTests
                 + @" --supervisor-pid $PID; if ($null -eq $LASTEXITCODE) { exit 9 }; exit $LASTEXITCODE""");
         runner.Triggers.ShouldBe([new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user)]);
         (runner.UserId, runner.Enabled).ShouldBe((user, true));
-        runner.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M"));
+        WindowsStartPriority.ProductionTaskPriority.ShouldBe(5);
+        runner.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M", Priority: 5));
         runner.Description.ShouldBe("Starts the Antiphon session-runner daemon (port 17204) at logon so agents can run.");
 
         var appHost = world.Task("Antiphon AppHost");
         appHost.Action.ShouldBe(new ScheduledTaskAction(Pwsh7, Entry("autostart-apphost.ps1"), Root));
         appHost.Triggers.ShouldBe([new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Logon, UserId: user, Delay: "PT1M")]);
-        appHost.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M"));
+        appHost.Settings.ShouldBe(new ScheduledTaskSettings(true, true, true, "PT1H", 2, "PT5M", Priority: 5));
 
         // The watchdog and the observer: logon + 15 min repeating every 2 min, and a repeating once trigger 2 min after the install.
         ScheduledTaskTrigger[] repeating =

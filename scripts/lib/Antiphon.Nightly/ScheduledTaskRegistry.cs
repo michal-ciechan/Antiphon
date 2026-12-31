@@ -42,11 +42,12 @@ namespace Antiphon.Nightly
 
     /// <summary>
     /// The settings the installers set (New-ScheduledTaskSettingsSet): batteries, start when available, the execution time limit
-    /// (PT0S: none), the restart count and interval (null: unset). Everything else keeps the cmdlet's defaults: IgnoreNew,
-    /// Win7 compatibility, the unified scheduling engine.
+    /// (PT0S: none), the restart count and interval (null: unset), and the task priority (null: omitted, so the scheduler's
+    /// default 7, BelowNormal). Everything else keeps the cmdlet's defaults: IgnoreNew, Win7 compatibility, the unified
+    /// scheduling engine.
     /// </summary>
     public sealed record ScheduledTaskSettings(bool AllowStartIfOnBatteries, bool DontStopIfGoingOnBatteries, bool StartWhenAvailable, string ExecutionTimeLimit,
-        int RestartCount = 0, string RestartInterval = null);
+        int RestartCount = 0, string RestartInterval = null, int? Priority = null);
 
     /// <summary>
     /// One per-user task: its name (root folder), description, action and triggers, the user it runs as (Interactive, Limited:

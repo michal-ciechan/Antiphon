@@ -399,6 +399,7 @@ public sealed class DevAspireTests
         var run = world.Launches.ShouldHaveSingleItem();
         (run.FileName, run.WorkingDirectory).ShouldBe(("dotnet", appHost));
         run.Arguments.ShouldBe(["run", "--no-build"]);
+        run.NormalPriority.ShouldBeTrue();
         var log = File.ReadAllText(world.LogPath("apphost.log"));
         log.ShouldNotContain("an earlier launch");
         log.IndexOf("Build succeeded.", StringComparison.Ordinal).ShouldBeLessThan(log.IndexOf("LIVE_TIMING ", StringComparison.Ordinal));

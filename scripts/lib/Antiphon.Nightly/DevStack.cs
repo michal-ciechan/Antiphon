@@ -38,9 +38,9 @@ namespace Antiphon.Nightly
 {
     /// <summary>
     /// One child of a dev stack command: the program, its argv, where it runs, and optionally its stdin from a file and its
-    /// stdout into a file (created; the raw bytes).
+    /// stdout into a file (created; the raw bytes). NormalPriority is set on the long-lived AppHost launch.
     /// </summary>
-    public sealed record DevStackLaunch(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory, string InputFile = null, string OutputFile = null)
+    public sealed record DevStackLaunch(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory, string InputFile = null, string OutputFile = null, bool NormalPriority = false)
     {
         /// <summary>The program and the arguments, space separated.</summary>
         public string CommandText => FileName + " " + string.Join(" ", Arguments ?? Array.Empty<string>());
