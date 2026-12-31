@@ -27,7 +27,9 @@ public sealed class EphemeralHttpListenerTests
                 ? new EphemeralHttpListener.PortReservation(stolen, () => { })
                 : EphemeralHttpListener.ReserveLoopbackPort());
 
-            attempts.ShouldBe(2, "the stolen port must fail the first Start and the second attempt must bind");
+            // A busy host can steal the next reserved port too. The first Start must fail, and a
+            // later attempt must bind, never past the helper's own eight tries.
+            attempts.ShouldBeInRange(2, 8, "a stolen port fails the first Start and a later attempt binds, within the helper's own limit");
             listener.IsListening.ShouldBeTrue();
             new Uri(baseUrl).Port.ShouldNotBe(stolen);
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
