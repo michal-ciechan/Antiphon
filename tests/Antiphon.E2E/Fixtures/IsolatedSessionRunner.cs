@@ -44,6 +44,8 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
     public bool DisableBuildSlotMemoryFloor { get; init; }
 
+    internal Action<Process>? BeforeReadiness { get; init; }
+
     public string BaseUrl { get; private set; } = null!;
 
     public async Task StartAsync()
@@ -61,6 +63,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
             // A failed bind can leave a dead pid while this directory is still needed for the retry.
             var marker = new RunnerMarker(process.Id, process.StartTime.ToUniversalTime());
+            BeforeReadiness?.Invoke(process);
             if (await WaitUntilHealthyAsync(process))
             {
                 await File.WriteAllTextAsync(Path.Combine(RunDirectory, "runner.json"), JsonSerializer.Serialize(marker));
