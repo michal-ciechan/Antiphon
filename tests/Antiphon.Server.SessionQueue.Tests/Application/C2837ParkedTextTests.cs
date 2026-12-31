@@ -273,24 +273,40 @@ public class C2837ParkedTextTests
         looks.ShouldBe(0, "the queue publishes this under its lock, and the notifiers read no headline");
     }
 
-    /// <summary>Twelve parked messages on runners that never answer: one short wait, few questions, and none at the next read.</summary>
+    /// <summary>Twelve silent runners: one short wait per read, eight at once, and no repeat within a minute.</summary>
     [Test]
     public async Task C2837_Runners_that_are_away_do_not_hold_the_list_up()
     {
         await using var h = await CreateAsync(AgentKind.Codex);
-        var asked = new ConcurrentBag<Guid>();
+        // Warm the look on the harness session. Otherwise cold queries can use up its deadline before the runner call.
+        var warm = await h.SeedPendingMessageAsync("warm up", deliveryAttempts: 3, deliveryVerdict: DeliveryVerdict.NoTranscriptRecord);
+        await AttentionAsync(h, look: true, warm);
+
+        var asked = new List<(Guid Id, CancellationToken Until)>();
+        var most = 0;
         h.Runner.SnapshotPull = async (id, ct) =>
         {
-            asked.Add(id);
+            // A place can reopen before the reader's timer fires. Count overlapping requests at entry,
+            // even when the cancelled delay's continuation has yet to run.
+            lock (asked)
+            {
+                asked.Add((id, ct));
+                most = Math.Max(most, asked.Count(a => !a.Until.IsCancellationRequested));
+            }
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             throw new InvalidOperationException("never");
         };
         var lost = new List<Guid>();
+        var running = new List<Guid>();
         for (var i = 0; i < 20; i++) // Nobody asks the first eight, whose sessions are over.
-            lost.Add(await h.SeedPendingMessageAsync("lost " + i,
-                await AddSessionAsync(i, i < 8 ? SessionStatus.Stopped : SessionStatus.Running), deliveryAttempts: 3,
+        {
+            var status = i < 8 ? SessionStatus.Stopped : SessionStatus.Running;
+            var session = await AddSessionAsync(i, status);
+            if (status == SessionStatus.Running)
+                running.Add(session);
+            lost.Add(await h.SeedPendingMessageAsync("lost " + i, session, deliveryAttempts: 3,
                 deliveryVerdict: DeliveryVerdict.NoTranscriptRecord));
-        await AttentionAsync(h, look: false, [.. lost]); // The first read of the process is slow for other reasons.
+        }
 
         var clock = Stopwatch.StartNew();
         var rows = await AttentionAsync(h, look: true, [.. lost]);
@@ -298,16 +314,23 @@ public class C2837ParkedTextTests
 
         rows.Count(r => r.Headline == NoAdvice).ShouldBe(12);
         rows.Count(r => r.Headline.Contains("The session is not running")).ShouldBe(8);
-        asked.Count.ShouldBe(SessionMessageQueueService.ParkedLooksAtOnce);
+        int firstCount;
+        lock (asked)
+        {
+            firstCount = asked.Count;
+            most.ShouldBe(SessionMessageQueueService.ParkedLooksAtOnce);
+        }
         first.ShouldBeLessThan(SessionMessageQueueService.ParkedLookLimit + TimeSpan.FromSeconds(3));
 
         await AttentionAsync(h, look: true, [.. lost]);
-        asked.Count.ShouldBe(12, "the first eight are not asked again within a minute");
+        lock (asked)
+            asked.Select(a => a.Id).ShouldBe(running, ignoreOrder: true);
         clock.Restart();
         await AttentionAsync(h, look: true, [.. lost]);
-        asked.Count.ShouldBe(12);
-        Console.WriteLine($"C2837 attention list, 20 parked rows, 12 with a runner that is away: first read {first.TotalMilliseconds:0} ms, "
-            + $"later {clock.ElapsedMilliseconds} ms");
+        lock (asked)
+            asked.Count.ShouldBe(12, "silent runners are not asked again within a minute");
+        Console.WriteLine($"C2837 attention list, 20 parked rows, 12 with a runner that is away: first read {first.TotalMilliseconds:0} ms "
+            + $"({firstCount} calls), later {clock.ElapsedMilliseconds} ms");
     }
 
     /// <summary>Every parked message of one session gets its advice from the same two screens.</summary>
