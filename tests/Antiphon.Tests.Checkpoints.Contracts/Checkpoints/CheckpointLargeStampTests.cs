@@ -122,6 +122,8 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
     // drive root. Wherever it says true, the full check it skips (LinkTarget, then the ReparsePoint attribute, with any
     // failure meaning "not a link") must say "not a link"; every link shape, live or dangling, must get false. The
     // missing names and the drive root must take the one read (true) on Windows: that is the cost it removes.
+    // PlainlyNoLinkInPath answers the same for a path and all its ancestors from one open: true only where the walk finds
+    // no link at any level, and on Windows it must be true for every ordinary or missing name.
     [Test]
     public void one_read_link_check_answers_what_the_link_reads_answer()
     {
@@ -162,7 +164,20 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
                 if (one) full.ShouldBeFalse(path);
                 if (windows && taken is { } expected) one.ShouldBe(expected, path);
                 if (!windows) one.ShouldBeFalse(path);
+
+                var whole = seam.PlainlyNoLinkInPath(path, out var exists);
+                if (whole)
+                {
+                    for (var at = path; !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at))
+                        FullCheckSaysLink(seam, at).ShouldBeFalse(path + " through " + at);
+                    exists.ShouldBe(File.Exists(path) || Directory.Exists(path), path);
+                }
+                if (windows && taken == true && path != Path.GetPathRoot(root)) whole.ShouldBeTrue(path);
+                if (!windows) whole.ShouldBeFalse(path);
             }
+            // Spellings only Win32 normalizes are never opened as they are.
+            foreach (var spelled in new[] { @"missing\..\dir", "dir/file.txt", @".\dir", @"dir\\file.txt", "dir.", "dir ", "dir:stream" })
+                seam.PlainlyNoLinkInPath(root + Path.DirectorySeparatorChar + spelled, out _).ShouldBeFalse(spelled);
         }
         finally
         {

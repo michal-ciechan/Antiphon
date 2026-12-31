@@ -136,6 +136,17 @@ public interface ICheckpointCleanupIo
     void AppendText(string path, string text);
     void Copy(string source, string destination, bool overwrite);
     void Move(string source, string destination, bool overwrite);
+
+    /// <summary>
+    /// Replaces an existing <paramref name="destination"/> with <paramref name="source"/> and leaves the previous file at
+    /// <paramref name="backup"/> (a sibling name that does not exist yet) for the caller to restore or delete. On a
+    /// failure the previous file is at one of the two names.
+    /// </summary>
+    void ReplaceKeeping(string source, string destination, string backup)
+    {
+        Copy(destination, backup, overwrite: false);
+        Move(source, destination, overwrite: true);
+    }
     void Unlink(string path);
     void RemoveDirectory(string path, bool recursive);
     // Open the parent without following reparse points, require expectedEntry, then delete
@@ -166,6 +177,14 @@ public interface ICheckpointCleanupIo
     // found): LinkTarget and Attributes would then both fail, which a link check answers as "not a link". The same
     // security rule applies: only a real, direct read may return true; fakes and wrappers keep this default.
     bool PlainlyNotLinkOrAbsent(string path) => PlainlyNotReparsePoint(path);
+    // PlainlyNotLinkOrAbsent for the path and every ancestor of it at once, from one open that the system refuses when it
+    // meets a link at any component; exists says whether something is at the name. False (the default, and any doubt)
+    // leaves the caller to walk the ancestors. The same security rule applies: fakes and wrappers keep this default.
+    bool PlainlyNoLinkInPath(string path, out bool exists)
+    {
+        exists = false;
+        return false;
+    }
     // True only for a link the operating system owns and protects, which no user process can retarget (macOS: /var,
     // /tmp and /etc, root-owned, SIP-restricted links into /private). An ancestor walk may pass over it as if it were
     // the directory it names; nothing else may. Security: fakes and wrappers keep the default, and every implementation

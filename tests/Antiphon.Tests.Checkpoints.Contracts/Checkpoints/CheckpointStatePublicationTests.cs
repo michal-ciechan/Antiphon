@@ -65,6 +65,34 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         Directory.GetFiles(Path.GetDirectoryName(path)!, "*.bak").ShouldBeEmpty();
     }
 
+    [Test]
+    public void native_replacement_leaves_the_previous_file_at_the_callers_backup()
+    {
+        var directory = TempDir();
+        var (source, destination, backup) = (Path.Combine(directory, "new.tmp"), Path.Combine(directory, "state.json"),
+            Path.Combine(directory, "state.json.bak"));
+        ICheckpointCleanupIo io = new CheckpointNativeIo();
+        var previous = io.WriteBytesAndIdentity(destination, "previous"u8);
+        io.WriteBytes(source, "next"u8);
+        io.ReplaceKeeping(source, destination, backup);
+        File.ReadAllText(destination).ShouldBe("next");
+        File.ReadAllText(backup).ShouldBe("previous");
+        // Windows renames the previous file itself; elsewhere the backup is a copy of it.
+        if (OperatingSystem.IsWindows())
+            FilesystemIdentityReader.Read(io, backup).FileId.ShouldBe(previous.FileId, "the backup is the previous file, not a copy");
+        Directory.GetFiles(directory).Select(Path.GetFileName).ShouldNotContain("new.tmp");
+
+        // A replacement refused because the destination is held leaves it in place and keeps no backup.
+        File.Delete(backup);
+        io.WriteBytes(source, "later"u8);
+        if (!OperatingSystem.IsWindows()) return;
+        using (new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Should.Throw<IOException>(() => io.ReplaceKeeping(source, destination, backup));
+        File.ReadAllText(destination).ShouldBe("next");
+        File.Exists(backup).ShouldBeFalse();
+        File.ReadAllText(source).ShouldBe("later");
+    }
+
     private sealed class InterleavedPublicationIo(string path, ManualResetEventSlim firstPublished,
         ManualResetEventSlim releaseFirst, ManualResetEventSlim secondPublished) : ForwardingNativeIo
     {
