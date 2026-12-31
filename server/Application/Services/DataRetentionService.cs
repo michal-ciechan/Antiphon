@@ -98,6 +98,13 @@ public sealed partial class DataRetentionService
             taskDeletes = await RunTaskDeletePassAsync(ct);
             return taskDeletes.DeletedTasks;
         }, ct);
+        // S4: the archives' own retention; it deletes in mode Delete only.
+        TaskRetentionArchiveReport? taskArchives = null;
+        await RunPassAsync(passes, "TaskArchives", TaskArchivePassEnabled, async () =>
+        {
+            taskArchives = await RunTaskArchivePassAsync(null, ct);
+            return taskArchives.Deleted;
+        }, ct);
         // CARD-1658: the passes after the task passes run as bounded batches and report their progress.
         var usageTally = new RowBatchTally();
         await RunPassAsync(passes, "SubscriptionUsageSamples", _settings.SubscriptionUsageRetentionDays > 0,
@@ -115,7 +122,7 @@ public sealed partial class DataRetentionService
 
         // A failed row pass still reports the batches it committed before the failure.
         return new DataRetentionSweepResult(transcripts, queued, sessions, taskDeletes?.DeletedTasks ?? 0, auditTally.Rows,
-            usageTally.Rows, residueTally.Rows, passes, taskDeletes, duplicateTally.Rows, taskMarks);
+            usageTally.Rows, residueTally.Rows, passes, taskDeletes, duplicateTally.Rows, taskMarks) { TaskArchives = taskArchives };
     }
 
     /// <summary>
@@ -711,7 +718,11 @@ public sealed record DataRetentionSweepResult(
     IReadOnlyList<DataRetentionPassOutcome>? Passes = null,
     TaskRetentionDeleteReport? TaskDeletes = null,
     int DuplicateQueueRows = 0,
-    TaskRetentionMarkReport? TaskMarks = null);
+    TaskRetentionMarkReport? TaskMarks = null)
+{
+    /// <summary>CARD-2896 S4. The archive retention pass; null when it did not run.</summary>
+    public TaskRetentionArchiveReport? TaskArchives { get; init; }
+}
 
 public enum DataRetentionPassStatus { Completed, Failed, Skipped }
 

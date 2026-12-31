@@ -78,6 +78,12 @@ public sealed class RetentionSettings
     public long TaskRetentionMaxBatchBytes { get; set; } = 8L * 1024 * 1024;
 
     /// <summary>
+    /// CARD-2896 S4. Days a task tree archive is kept, counted from its archiving, or from its restore once it has been restored.
+    /// The sweep deletes older archives only in mode Delete; DryRun and Mark count them; Off does nothing. Nonpositive keeps them.
+    /// </summary>
+    public int TaskRetentionArchiveDays { get; set; } = 365;
+
+    /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —
     /// the quota fact outlives the session that collected it.
     /// </summary>

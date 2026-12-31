@@ -482,6 +482,7 @@ try
     app.MapHostLoadEndpoints();
     app.MapHostEndpoints();
     app.MapOperatorEndpoints();
+    app.MapTaskRetentionEndpoints();
     app.MapOrchestratorEndpoints();
     app.MapAgentTaskEndpoints();
     app.MapReviewEvidenceCorrectionEndpoints();

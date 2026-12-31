@@ -401,6 +401,7 @@ public partial class AppDbContext : DbContext
             entity.Property(a => a.InventoryVersion).IsRequired().HasMaxLength(64);
             entity.Property(a => a.Manifest).IsRequired().HasColumnType("jsonb");
             entity.Property(a => a.Payload).IsRequired();
+            entity.Property(a => a.RestoredBy).HasMaxLength(200);
             entity.HasIndex(a => a.RootTaskId);
             entity.HasIndex(a => a.ArchivedAt);
         });

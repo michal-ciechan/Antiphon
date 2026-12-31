@@ -98,8 +98,68 @@ public sealed record TaskRetentionDeleteBatchResult(TaskRetentionBatchStatus Sta
     public long LockedMilliseconds { get; init; }
 }
 
+/// <summary>CARD-2896 S4. One task tree archive, without its rows: ids, times, counts and sizes only.</summary>
+public sealed record TaskRetentionArchiveSummary(Guid Id, Guid RootTaskId, DateTime ArchivedAt, string MigrationId, string ProductVersion,
+    int Members, int Rows, int PayloadBytes, DateTime? RestoredAt, string? RestoredBy);
+
+/// <summary>
+/// CARD-2896 S4. Put tree <see cref="RootTaskId"/> back: from <see cref="ArchiveId"/>, or the newest archive of the tree not yet
+/// restored. <see cref="DryRun"/> does everything and rolls back. <see cref="Again"/> allows an archive that was restored before.
+/// </summary>
+public sealed record TaskRetentionRestoreRequest(Guid RootTaskId, Guid? ArchiveId, bool DryRun, bool Again, string RestoredBy, DateTime Now);
+
+public enum TaskRetentionRestoreStatus
+{
+    /// <summary>The tree is back and the archive says when and by whom.</summary>
+    Restored,
+    /// <summary>A dry run: everything worked and was rolled back.</summary>
+    WouldRestore,
+    NotFound,
+    /// <summary>The archive was restored before and the request did not say again.</summary>
+    AlreadyRestored,
+    /// <summary>A row of the archive exists already (the same id): nothing is restored.</summary>
+    IdsExist,
+    /// <summary>The archive comes from a migration this database does not have yet.</summary>
+    NewerMigration,
+    /// <summary>The archive holds rows of a step the current plan does not know.</summary>
+    UnknownStep,
+    /// <summary>A row of the archive names a row that is gone (a foreign key refused it).</summary>
+    MissingReference,
+    /// <summary>The payload does not match its manifest, or a step inserted fewer rows than it held.</summary>
+    Mismatch,
+}
+
+/// <summary>
+/// CARD-2896 S4. One step of a restore. <see cref="Kind"/> "insert": <see cref="Restored"/> rows inserted. "set-back": the archived
+/// value put back into <see cref="Restored"/> rows; <see cref="Kept"/> rows keep what they hold now (written since, or gone).
+/// </summary>
+public sealed record TaskRetentionRestoreStep(string Step, string Table, string Kind, int Archived, int Restored, int Kept);
+
+/// <summary>
+/// CARD-2896 S4. The outcome of a restore. <see cref="DroppedColumns"/>: archived columns the table no longer has, left out.
+/// <see cref="Detail"/> names ids, steps and constraints, never row content.
+/// </summary>
+public sealed record TaskRetentionRestoreResult(TaskRetentionRestoreStatus Status, string? Detail, Guid? ArchiveId, Guid RootTaskId,
+    bool DryRun, IReadOnlyList<TaskRetentionRestoreStep> Steps, IReadOnlyList<string> DroppedColumns, DateTime? RestoredAt);
+
 public interface IDataRetentionStore
 {
+    /// <summary>
+    /// CARD-2896 S4. In one transaction, with the archive row locked: checks the archive (not restored before unless asked again, not
+    /// from a newer migration, payload equal to its manifest, every step known), refuses if any archived row exists already, then
+    /// inserts the deleted rows parents first with their original ids (columns added since get their defaults, columns dropped since
+    /// are listed), puts set-null values back where the column is still null, and records when and by whom. The mark does not come
+    /// back. A dry run rolls back at the end.
+    /// </summary>
+    Task<TaskRetentionRestoreResult> RestoreTaskRetentionArchiveAsync(TaskRetentionRestoreRequest request, CancellationToken ct);
+    /// <summary>CARD-2896 S4. The archives, newest first, of one tree or of all.</summary>
+    Task<List<TaskRetentionArchiveSummary>> ListTaskRetentionArchivesAsync(Guid? root, int limit, CancellationToken ct);
+    /// <summary>CARD-2896 S4. Trees restored after <paramref name="since"/>: the mark pass leaves them alone.</summary>
+    Task<List<Guid>> ReadTaskRetentionRestoredRootsAsync(DateTime since, CancellationToken ct);
+    /// <summary>CARD-2896 S4. Archives older than <paramref name="before"/>, counted from their restore when restored, oldest first.</summary>
+    Task<List<TaskRetentionArchiveSummary>> ReadExpiredTaskRetentionArchivesAsync(DateTime before, int limit, CancellationToken ct);
+    /// <summary>CARD-2896 S4. Deletes those of <paramref name="ids"/> still older than <paramref name="before"/>.</summary>
+    Task<int> DeleteTaskRetentionArchivesAsync(IReadOnlyCollection<Guid> ids, DateTime before, CancellationToken ct);
     /// <summary>
     /// CARD-2896 S3. One delete transaction for <paramref name="batch"/>' trees. First, without locks, the wide check: facts, the
     /// scoped references, restrict holds, asked of <paramref name="check"/>. Then the transaction: locks the members in Id order

@@ -26,4 +26,13 @@ public sealed class TaskRetentionArchive
     public string Manifest { get; set; } = string.Empty;
 
     public byte[] Payload { get; set; } = [];
+
+    /// <summary>
+    /// CARD-2896 S4. When the tree was put back from this archive; null while it has not been. The archive stays after a restore,
+    /// and the mark pass leaves the tree alone for one whole <c>TaskRetentionDays</c> counted from this time.
+    /// </summary>
+    public DateTime? RestoredAt { get; set; }
+
+    /// <summary>CARD-2896 S4. Who asked for the restore (the operator name the command sent).</summary>
+    public string? RestoredBy { get; set; }
 }
