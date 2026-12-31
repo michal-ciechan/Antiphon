@@ -14,10 +14,12 @@
 // up the dev compose services (runbook G-1: ANTIPHON_SKIP_DEV_POSTGRES=1 leaves the desktop Postgres stopped; DevCompose),
 // runs the advisory daemon build check, removes aspire.* directories older than two hours from %TEMP%, creates logs/,
 // server/logs/, server/logs/sessions/, backups/ and C:\Antiphon\worktrees, and (without --no-build) restores the AppHost under a
-// build slot and runs npm install in client/. It empties logs/apphost.log and starts run-apphost detached (this CLI in place
+// build slot and runs npm install in client/ unless a verified install of this package.json, package-lock.json and node
+// version is already there (ClientInstallReuse, CARD-2907). It empties logs/apphost.log and starts run-apphost detached (this CLI in place
 // when it is a published build, else from a run copy under bin-launcher, so the long-lived wrapper never holds output a build
 // writes; AppHostCli.RunCopy): the wrapper builds the AppHost under a
-// build slot stamped with HEAD (-p:SourceRevisionId; HEAD unreadable refuses), then runs it (dotnet run --no-build), both
+// build slot stamped with HEAD (-p:SourceRevisionId; HEAD unreadable refuses), unless logs/apphost.prebuild already names
+// that HEAD and the dll is present (CARD-2907), then runs it (dotnet run --no-build), both
 // outputs and the build's LIVE_TIMING line in logs/apphost.log. Its pid goes to logs/apphost.pid. dev-aspire waits up to 90 s
 // for the dashboard URL (the log's "Login to the dashboard at" line, else the Aspire.Dashboard process's listener), writes it
 // to logs/apphost-dashboard-url.txt and opens it (not with --no-browser), checks the antiphon-postgres container for 45 s and
@@ -260,7 +262,26 @@ namespace Antiphon.Nightly
                 var dependencyTiming = new LiveStartupPhase(host, "dependencies");
                 try
                 {
-                    npm = DevStack.Npm(host, seams, files.Path.Combine(root, "client"), Say, "install");
+                    var clientDir = files.Path.Combine(root, "client");
+                    var key = ClientInstallReuse.Key(clientDir, () => host.Probe.ToolVersion("node"));
+                    var refusal = ClientInstallReuse.ReuseRefusal(clientDir, key);
+                    if (refusal.Length == 0)
+                    {
+                        Say("client packages match package-lock.json and node; npm install skipped");
+                        npm = 0;
+                    }
+                    else
+                    {
+                        Say(refusal);
+                        ClientInstallReuse.ClearStamp(clientDir);
+                        npm = DevStack.Npm(host, seams, clientDir, Say, "install");
+                        if (npm == 0 && key != null)
+                        {
+                            var differences = ClientInstallReuse.TreeDifferences(clientDir, 1);
+                            if (differences.Count == 0) ClientInstallReuse.WriteStamp(clientDir, key);
+                            else Say("client install was not recorded: " + differences[0]);
+                        }
+                    }
                 }
                 finally
                 {
@@ -416,8 +437,9 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The detached wrapper (run-apphost): logs/apphost.log is created; the AppHost's build under a build slot, stamped, and
-        /// the build's LIVE_TIMING line go to it, then (when the build passed) `dotnet run --no-build`'s output until the AppHost
-        /// exits. Returns the build's code when it failed, else the AppHost's.
+        /// the build's LIVE_TIMING line go to it, unless restart-apphost already built this HEAD (CARD-2907), then (when the
+        /// build passed or was skipped) `dotnet run --no-build`'s output until the AppHost exits. Returns the build's code when
+        /// it failed, else the AppHost's.
         /// </summary>
         public static int RunAppHost(AppHostRunOptions options, NightlyHost host, IFileSystem files, IDevStackSeams seams)
         {
@@ -430,6 +452,11 @@ namespace Antiphon.Nightly
             using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
             var log = TextWriter.Synchronized(writer);
             var logHost = DevStack.WithOutput(host, log);
+            if (AppHostPrebuild.Matches(files, root, options.SourceRevision))
+            {
+                log.WriteLine("build skipped: already built for " + options.SourceRevision + " before the server stopped");
+                return DevStack.Run(seams, new DevStackLaunch("dotnet", new[] { "run", "--no-build" }, appHostDir), log.WriteLine);
+            }
             var built = 1;
             var timing = new LiveStartupPhase(logHost, "build");
             try

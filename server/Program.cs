@@ -581,6 +581,7 @@ try
     startupGateHeld = false;
 
     using var hostTiming = liveTiming.ObserveHostStartup(app.Lifetime);
+    HostedServiceStartTiming.Arm(app, liveTiming);
     app.Run();
 }
 catch (Exception ex) when (ex is not HostAbortedException)
