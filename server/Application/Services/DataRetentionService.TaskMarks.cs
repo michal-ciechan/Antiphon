@@ -73,26 +73,7 @@ public sealed partial class DataRetentionService
             .Concat(references.Where(r => r.OwnerTaskId is not null).Select(r => r.OwnerTaskId!.Value))
             .Concat(outbound).ToHashSet();
         var roots = await _store.ReadTaskRootsAsync(ids, ct);
-        var incoming = new Dictionary<Guid, List<TaskRetentionReference>>();
-        foreach (var reference in references)
-        {
-            // A reference to a task that does not exist keeps nothing.
-            if (!roots.TryGetValue(reference.TargetTaskId, out var targetRoot))
-                continue;
-            if (!incoming.TryGetValue(targetRoot, out var list))
-                incoming[targetRoot] = list = [];
-            list.Add(reference);
-            if (!reasons.TryGetValue(targetRoot, out var held))
-                continue;
-            // An owner in the same tree goes with it. An owner elsewhere, or one that cannot be found, keeps the target.
-            if (reference.OwnerTaskId is not Guid owner || !roots.TryGetValue(owner, out var ownerRoot) || ownerRoot != targetRoot)
-                held.Add(reference.Entry);
-        }
-        foreach (var id in outbound)
-        {
-            if (roots.TryGetValue(id, out var root) && reasons.TryGetValue(root, out var held))
-                held.Add(TaskRetentionOutbound);
-        }
+        var incoming = AddReferenceReasons(references, outbound, roots, reasons);
 
         // S3: a row the delete would leave behind still references a row it deletes (a foreign key the database does not resolve).
         foreach (var chunk in reasons.Where(p => p.Value.Count == 0).Select(p => p.Key).Order().Chunk(batchSize))
@@ -202,6 +183,37 @@ public sealed partial class DataRetentionService
             report.ReadMilliseconds, string.Join(",", statistics.Analyzed), report.BudgetSpent, report.StoppedByMode,
             string.Join(", ", counts.Take(5).Select(c => $"{c.Reason}={c.Trees}/{c.AloneTrees}")));
         return report;
+    }
+
+    /// <summary>
+    /// Adds the reasons <paramref name="references"/> and <paramref name="outbound"/> give to the trees in <paramref name="reasons"/>,
+    /// and returns every reference by the root of its target (the fingerprint's incoming edges). <paramref name="roots"/> maps task to
+    /// root for every target, owner and outbound id that exists.
+    /// </summary>
+    private static Dictionary<Guid, List<TaskRetentionReference>> AddReferenceReasons(IEnumerable<TaskRetentionReference> references,
+        IEnumerable<Guid> outbound, IReadOnlyDictionary<Guid, Guid> roots, Dictionary<Guid, HashSet<string>> reasons)
+    {
+        var incoming = new Dictionary<Guid, List<TaskRetentionReference>>();
+        foreach (var reference in references)
+        {
+            // A reference to a task that does not exist keeps nothing.
+            if (!roots.TryGetValue(reference.TargetTaskId, out var targetRoot))
+                continue;
+            if (!incoming.TryGetValue(targetRoot, out var list))
+                incoming[targetRoot] = list = [];
+            list.Add(reference);
+            if (!reasons.TryGetValue(targetRoot, out var held))
+                continue;
+            // An owner in the same tree goes with it. An owner elsewhere, or one that cannot be found, keeps the target.
+            if (reference.OwnerTaskId is not Guid owner || !roots.TryGetValue(owner, out var ownerRoot) || ownerRoot != targetRoot)
+                held.Add(reference.Entry);
+        }
+        foreach (var id in outbound)
+        {
+            if (roots.TryGetValue(id, out var root) && reasons.TryGetValue(root, out var held))
+                held.Add(TaskRetentionOutbound);
+        }
+        return incoming;
     }
 
     private static string TaskTreeFingerprint(TaskRetentionTreeFacts facts, List<TaskRetentionReference>? incoming)

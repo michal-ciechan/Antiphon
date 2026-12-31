@@ -46,6 +46,9 @@ public sealed class DataRetentionPolicyTests
         settings.TaskRetentionGraceDays.ShouldBe(30);
         settings.TaskRetentionSweepSeconds.ShouldBe(120);
         settings.TaskRetentionCommandSeconds.ShouldBe(300);
+        settings.TaskRetentionLockTimeoutMilliseconds.ShouldBe(500);
+        settings.TaskRetentionTransactionSeconds.ShouldBe(10);
+        settings.TaskRetentionDeleteBatchTasks.ShouldBe(50);
         settings.TaskRetentionMaxTreeRows.ShouldBe(20_000);
         settings.TaskRetentionMaxTreeBytes.ShouldBe(64L * 1024 * 1024);
     }
@@ -166,6 +169,8 @@ public sealed class DataRetentionPolicyTests
         public Task<int> DeleteTerminalCompactionRecoveriesAsync(DateTime cutoff, CheckCompactionRecoveryState[] unresolved, CancellationToken ct) => Task.FromResult(0);
         public Task<List<TaskRetentionReference>> ReadTaskRetentionRestrictHoldsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets, DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TaskRetentionDeleteBatchResult> DeleteTaskRetentionBatchAsync(TaskRetentionDeleteBatch batch, Func<TaskRetentionFreshBatch, CancellationToken, Task<IReadOnlyDictionary<Guid, TaskRetentionRefusal>>> check, CancellationToken ct) => throw new NotSupportedException();
+        public Task SetTaskRetentionDeleteRefusalAsync(Guid root, string refusal, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTaskRetentionMembersAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
         public Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct) => throw new NotSupportedException();
         public IDisposable UseTaskRetentionCommandTimeout(int seconds) => throw new NotSupportedException();
