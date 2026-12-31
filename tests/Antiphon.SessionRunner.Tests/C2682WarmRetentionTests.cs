@@ -278,6 +278,124 @@ public sealed class C2682WarmRetentionTests
     }
     private static string DiskBudget => WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.DiskBudget);
 
+    private const string TestBin = "tests/area/P/bin/Debug/result.dll";
+    private const string TestObj = "tests/P/obj/assets";
+
+    private static void Sparse(string root, string relative, long bytes)
+    {
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var file = File.Create(path);
+        file.SetLength(bytes);
+    }
+
+    [Test]
+    [Arguments(19_239_604_224L, 17_170_489_344L)]
+    [Arguments(22L * FakeDisk.GiB, 21L * FakeDisk.GiB)]
+    public async Task C2908_Over_estimate_under_pool_share_trims_only_test_output(long total, long output, CancellationToken ct)
+    {
+        using var w = new World(capacity: 1);
+        var lease = await w.Pool.LeaseAsync(w.A, ct);
+        var path = lease.Path;
+        Sparse(path, TestBin, output - 1);
+        Plant(path, TestObj);
+        Sparse(path, Bin, total - output);
+        Plant(path, "testsuite/P/bin/keep");
+        Plant(path, "tests/P/bin/node_modules/keep");
+        Plant(path, "tests/linked/obj/keep");
+        NativeHardLink.Create(path + "/tests/linked/obj/alias", path + "/tests/linked/obj/keep");
+
+        (await w.Settle(lease, ct)).ShouldBe("released");
+
+        w.Free(lease, "trim").LastColdReset.ShouldBeNull();
+        Directory.Exists(path + "/tests/area/P/bin").ShouldBeFalse();
+        Directory.Exists(path + "/tests/P/obj").ShouldBeFalse();
+        new FileInfo(path + "/" + Bin).Length.ShouldBe(total - output);
+        Present(path, "testsuite/P/bin/keep");
+        Present(path, "tests/P/bin/node_modules/keep");
+        Present(path, "tests/linked/obj/keep");
+        Present(path, "tests/linked/obj/alias");
+        w.Disk.Measured.ShouldBe(new[] { path });
+    }
+
+    [Test]
+    [Arguments(0, "warm")]
+    [Arguments(1, "trim")]
+    public async Task C2908_Test_trim_uses_the_configured_estimate(int extra, string kind, CancellationToken ct)
+    {
+        using var w = new World(capacity: 1);
+        w.Pool.Settings.SlotBytesEstimateGiB = 4;
+        var lease = await w.Lease(ct, 8 * FakeDisk.GiB + extra);
+        Plant(lease.Path, TestBin);
+        (await w.Settle(lease, ct)).ShouldBe("released");
+        w.Free(lease, kind);
+        Present(lease.Path, Bin);
+        Exists(lease.Path, TestBin).ShouldBe(extra == 0);
+    }
+
+    [Test]
+    [Arguments("dirty")]
+    [Arguments("unpushed")]
+    [Arguments("nested_unpushed")]
+    public async Task C2908_Test_trim_keeps_unpublished_work(string reason, CancellationToken ct)
+    {
+        using var w = new World(capacity: 1);
+        var lease = await w.Lease(ct, 18 * FakeDisk.GiB);
+        Plant(lease.Path, TestObj);
+        var repo = lease.Path;
+        if (reason == "nested_unpushed")
+        {
+            repo += "/tests/area/P/bin/repo";
+            Directory.CreateDirectory(repo);
+            ScratchGit.InitOnMain(repo, "slot");
+        }
+        Plant(repo, "only-copy");
+        if (reason != "dirty") ScratchGit.CommitPath(repo, "only-copy", "private", "slot");
+
+        (await w.Settle(lease, ct)).ShouldBe("quarantined");
+        w.Pool.Ledger().QuarantinedDirectories.Single().Reason.ShouldBe(reason);
+        Present(repo, "only-copy");
+        Present(lease.Path, TestObj);
+        Present(lease.Path, Bin);
+    }
+
+    [Test]
+    [Arguments(TestBin, "removed")]
+    [Arguments(TestObj, "removed")]
+    [Arguments("nested/bin/only-copy", "unproven_content")]
+    [Arguments("only-copy", "dirty_or_status_unknown")]
+    public async Task C2908_Quarantine_exempts_only_exact_ignored_output(string file, string expected, CancellationToken ct)
+    {
+        using var w = new World();
+        w.Pool.Settings.LingerRetries = 0;
+        w.Pool.Settings.AutoReleaseVerifiedQuarantines = true;
+        var lease = await w.Pool.LeaseAsync(w.A, ct);
+        var registration = GitDir(lease.Path);
+        w.Scratch.Processes.Holders = _ => [new(1234, "fixture", "cwd")];
+        (await w.Settle(lease, ct)).ShouldBe("quarantined");
+        w.Scratch.Processes.Holders = _ => [];
+        const long bytes = (20L << 30) + 1;
+        Sparse(lease.Path, file, bytes);
+        new FileInfo(lease.Path + "/" + file).Length.ShouldBe(bytes);
+
+        await w.Pool.MaintainAsync(ct);
+
+        var row = w.Pool.Ledger().QuarantinedDirectories.Single();
+        if (expected == "removed")
+        {
+            row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+            row.Disposition.ShouldBe("Pushed");
+            Directory.Exists(lease.Path).ShouldBeFalse();
+            Directory.Exists(registration).ShouldBeFalse();
+            return;
+        }
+        row.IsOpen.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        row.Outcome.ShouldBe("automatic: " + expected);
+        new FileInfo(lease.Path + "/" + file).Length.ShouldBe(bytes);
+        File.Exists(registration + "/locked").ShouldBeTrue();
+    }
+
     [Test]
     public async Task Allowance(CancellationToken ct)
     {
