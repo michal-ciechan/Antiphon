@@ -475,6 +475,12 @@ is true, new slot leases are blocked even with spare seats. Read `reason` in thi
   `freeBytes` on the worktree volume is below `floorBytes`. The floor is the larger of 20 GiB
   and one tenth of total bytes rounded down. `shortfallBytes` is the difference. With 8 open
   out of 100, 89,638,514,688 B free and a 96,801,251,737 B floor, the pool is 7,162,737,049 B short.
+  Admission also logs a warning when this check finds less than twice the floor still free.
+- `origin_refresh` means the runner could not safely resolve a Git lock or the
+  same kind of origin refresh failure recurred (CARD-2912). Read `originFailure`
+  for the diagnostic and reported lock path. This hold skips the volume probe.
+  Check repository access or the named lock's holder. Pending releases retry
+  automatically on the next sweep and a successful refresh clears the hold.
 
 `quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
 absent and does not predict how much a release would free. A negative entry or overflowing
@@ -484,7 +490,8 @@ the configured cadence and 500 ms for delivery, skipping the read if no time rem
 While a read is stuck, heartbeats continue
 without the pool, even across reconnects. On Windows the observation follows directory
 mounts. Lease admission retains its previous drive-root check, so consult the refusal log
-if the two volumes differ. At or above the floor the new readings remain, `degraded` is false and
+if the two volumes differ. With healthy origin refreshes and the count within its limit,
+at or above the floor the new readings remain, `degraded` is false and
 `reason` and `shortfallBytes` disappear even if the count stays the same. A sample reserves
 no space. The runner checks current conditions again for each new lease.
 

@@ -801,10 +801,28 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   An empty or missing HEAD log is valid; operator terminal intent still requires a
   nonempty primary log ending at HEAD. On a settled release a failed read defers the
   same lease on its own budget (`LingerRetries`, counted apart from lingering holders),
-  then quarantines. Confirmed unpublished work quarantines at once. An autostash
+  then quarantines. Origin refresh failures have the separate rule below.
+  Confirmed unpublished work quarantines at once. An autostash
   quarantine names the file and its commit; to keep that work, push the commit to a
   rescue branch on origin (`git push origin <sha>:refs/heads/rescue/<name>`), then use
   `Pushed`. `AcceptLoss` keeps `git show` of it in `autostash.patch`.
+- CARD-2912. A failed origin refresh keeps the requested release Leased with
+  `ReleaseRequested` set, even on the first failure. This costs one slot and its
+  current bytes per pending release. A launch, publication or lease replay cannot
+  use that slot. The next release attempt or maintenance pass retries the ordinary
+  custody and clean checks. A lock refusal or a second consecutive refresh failure
+  of the same kind holds new leases pool-wide until a successful refresh.
+  The ledger carries the cause across restarts. See [pool observations](ops-http.md#runner-workspace-slots-card-0824-s1).
+- A Linux runner first sends SIGTERM to a cancelled Git fetch and gives Git two
+  seconds to remove its locks before the hard stop. During a failed atomic refresh
+  the pool can unlink **one** exact path reported by local Git under the primary
+  `.git`. Only origin tracking locks and `index.lock`, `packed-refs.lock`, `config.lock`
+  and `HEAD.lock` qualify. The regular file must be older than
+  `PhoneHome:WorkspaceSlots:StaleGitLockMinutes` (10 by default, nonpositive disables
+  unlink). Links, mounts, a missing or incomplete privileged probe, a holder or Git
+  activity in the repository or runner worktrees keep the lock. The repository
+  lease and 15-second deadline span inspection and one retry. Outside writes after
+  admission are unsupported. A hard kill can still leave a lock for a later refresh.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (the CARD-2689 preservation check), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
