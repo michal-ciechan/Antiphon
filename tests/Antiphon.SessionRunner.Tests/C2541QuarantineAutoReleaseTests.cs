@@ -1233,6 +1233,106 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertClosedOnce(pool, id);
     }
 
+    // CARD-2910. A removal that already deleted tracked files, including .gitignore, is finished
+    // on the next sweep. Build output left behind is not untracked work once .gitignore is back.
+    [Test]
+    public async Task C2910_Half_deleted_tracked_files_finish_on_the_next_sweep(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        var id = await InterruptBeforeUnlinkAsync(scratch, pool, lease.Path, ct);
+        foreach (var relative in Git(lease.Path, "ls-files", "-z").Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            File.Delete(Path.Combine(lease.Path, relative));
+        Plant(lease.Path, "bin/partial.txt", "build");
+        File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeFalse();
+        File.Exists(Path.Combine(lease.Path, ".gitignore")).ShouldBeFalse();
+
+        using var restarted = scratch.Pool();
+        await restarted.MaintainAsync(ct);
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        Directory.Exists(GitDir(lease.Path)).ShouldBeFalse();
+        AssertClosedOnce(restarted, id);
+        var restore = scratch.Argv.Where(args => args.Contains("checkout-index")).ToArray();
+        restore.ShouldNotBeEmpty();
+        restore.ShouldAllBe(args => args.Contains("--all") && args.Contains("core.hooksPath=/dev/null")
+            && !args.Contains("-f") && !args.Contains("--force"));
+    }
+
+    // CARD-2910. A file the removal deleted and a person wrote again is not overwritten.
+    [Test]
+    public async Task C2910_Rewritten_deleted_file_stays_dirty(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        await InterruptBeforeUnlinkAsync(scratch, pool, lease.Path, ct);
+        var rewritten = Path.Combine(lease.Path, "a.txt");
+        File.Delete(rewritten);
+        File.WriteAllText(rewritten, "rewritten by a person");
+
+        using var restarted = scratch.Pool();
+        await restarted.MaintainAsync(ct);
+        var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        row.Outcome.ShouldBe("automatic: dirty_or_status_unknown");
+        File.ReadAllText(rewritten).ShouldBe("rewritten by a person");
+        Directory.Exists(GitDir(lease.Path)).ShouldBeTrue();
+    }
+
+    // CARD-2910. checkout-index must not write a missing tracked file through a parent that is now a link.
+    [Test]
+    public async Task C2910_Linked_parent_is_not_written_through(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+
+        await InterruptBeforeUnlinkAsync(scratch, pool, lease.Path, ct);
+        var parent = Path.Combine(lease.Path, "src", "P");
+        var outside = Path.Combine(scratch.Root, "outside-c2910");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "keep.txt"), "sentinel");
+        File.Delete(Path.Combine(parent, "P.csproj"));
+        Directory.Delete(parent);
+        Directory.CreateSymbolicLink(parent, outside);
+
+        using var restarted = scratch.Pool();
+        await restarted.MaintainAsync(ct);
+        File.Exists(Path.Combine(outside, "P.csproj")).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(outside, "keep.txt")).ShouldBe("sentinel");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
+    }
+
     private static async Task<string> InterruptBeforeUnlinkAsync(
         C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, string path, CancellationToken ct)
     {
