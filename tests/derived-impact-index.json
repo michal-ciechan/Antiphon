@@ -4472,11 +4472,12 @@
     },
     {
       "path": "server/Application/Review/ReviewDtos.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewEndToEndApiTests",
         "ReviewReactionsTests",
         "TeamHomeUnitTests",
         "TaskReferenceInventoryGuardTests",
@@ -4485,6 +4486,7 @@
       ],
       "owedClasses": [
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewEndToEndApiTests",
         "ReviewReactionsTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
@@ -27489,14 +27491,14 @@
       "reason": "cap",
       "owed": 89,
       "first": [
-        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
         "DispatcherSweepLifetimeRegistrationTests",
         "DistillationEndpointTests",
-        "FileSystemBrowseApiTests"
+        "FileSystemBrowseApiTests",
+        "HangfireStartupSafetyTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -27504,11 +27506,11 @@
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskRoleBindingTests",
         "AgentTuiSecretMigratorTests",
+        "AntiphonWebAppFactoryClientTests",
         "ByoaGuideTests",
         "ByoaKeyApiTests",
         "CallerWakeTests",
         "CardGrillApiTests",
-        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ChangeApiTests",
         "ChannelOutboundEndpointTests",
@@ -58593,6 +58595,7 @@
       "path": "server/Infrastructure/Realtime/EventBus.cs",
       "classes": [
         "CardFileBoardLookupTests",
+        "ReviewEndToEndApiTests",
         "ReviewSignInApiTests"
       ]
     },
@@ -71807,7 +71810,6 @@
         "AgentTaskDispatcherWiringTests",
         "AgentTaskListEndpointTests",
         "AgentTaskScopedListEndpointTests",
-        "AntiphonWebAppFactoryClientTests",
         "AttentionApiTests",
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
@@ -71818,6 +71820,7 @@
         "CardIdentifierResolutionTests",
         "CardRelationshipApiTests",
         "CardReorderApiTests",
+        "CardReorderIntegrationTests",
         "CardWorktreeMirrorCleanupTests",
         "ExpectationStatusTests",
         "HomeTaskServiceIntegrationTests",
