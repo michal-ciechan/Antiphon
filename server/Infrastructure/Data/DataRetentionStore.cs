@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDataRetentionStore
+public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDataRetentionStore
 {
     public Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct)
     {
