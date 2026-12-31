@@ -165,9 +165,10 @@ public sealed partial class DataRetentionService
             Reasons: counts, ElapsedMilliseconds: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             BudgetSpent: budgetSpent, StoppedByMode: stoppedByMode);
         _logger.LogInformation(
-            "Task retention {Mode}: {OldTrees} tree(s) with {OldTasks} task(s) past the window, {MarkableTrees} free ({EstimatedBytes} bytes), marks new {NewMarks} restarted {RestartedMarks} removed {RemovedMarks} due {DueMarks}, {Written} row(s) written, {ElapsedMilliseconds} ms; kept most for {TopReasons}",
+            "Task retention {Mode}: {OldTrees} tree(s) with {OldTasks} task(s) past the window, {MarkableTrees} free ({EstimatedBytes} bytes), marks new {NewMarks} restarted {RestartedMarks} removed {RemovedMarks} due {DueMarks}, {Written} row(s) written, {ElapsedMilliseconds} ms, budget spent {BudgetSpent}, stopped by mode {StoppedByMode}; kept most for {TopReasons}",
             report.Mode, report.OldTrees, report.OldTasks, report.MarkableTrees, report.EstimatedBytes, report.NewMarks,
             report.RestartedMarks, report.RemovedMarks, report.DueMarks, report.Written, report.ElapsedMilliseconds,
+            report.BudgetSpent, report.StoppedByMode,
             string.Join(", ", counts.Take(5).Select(c => $"{c.Reason}={c.Trees}/{c.AloneTrees}")));
         return report;
     }

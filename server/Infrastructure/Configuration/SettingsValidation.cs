@@ -10,6 +10,10 @@ namespace Antiphon.Server.Infrastructure.Configuration;
 /// only by this call), and the write is refused for the failures the candidate adds; a setting that was already failing does not block
 /// an unrelated key. The factories build fresh instances, so no options cache or monitor sees the candidate. A type whose factory
 /// fails for another reason (it needs a scoped service, say) is skipped.
+/// CARD-2896 S2 review: a value the binder cannot read ("dry-run" for an enum) makes the factory throw before validation runs; that is
+/// reported as a failure when the candidate causes it (a type that cannot be built either way still adds nothing). An enum property
+/// left at a number that names no member ("7") binds without error, so the built options are checked for those too. Before this, both
+/// were stored, the live options kept the old value, and the next start refused.
 /// </summary>
 public sealed class SettingsValidation(IServiceProvider services, DatabaseSettingsSource source, Func<IReadOnlyList<Type>> optionTypes,
     ILogger<SettingsValidation> logger)
@@ -54,7 +58,9 @@ public sealed class SettingsValidation(IServiceProvider services, DatabaseSettin
             try
             {
                 var factory = services.GetService(factoryType);
-                factoryType.GetMethod(nameof(IOptionsFactory<object>.Create))!.Invoke(factory, [Options.DefaultName]);
+                var built = factoryType.GetMethod(nameof(IOptionsFactory<object>.Create))!.Invoke(factory, [Options.DefaultName]);
+                foreach (var failure in UndefinedEnumValues(built))
+                    failures.Add($"{type.Name}: {failure}");
             }
             catch (TargetInvocationException e) when (e.InnerException is OptionsValidationException validation)
             {
@@ -63,10 +69,26 @@ public sealed class SettingsValidation(IServiceProvider services, DatabaseSettin
             }
             catch (Exception e) when (e is TargetInvocationException or InvalidOperationException)
             {
-                logger.LogDebug(e.InnerException ?? e, "Options type {Type} could not be built to check a setting override; skipped", type.Name);
+                // Compared with the run without the candidate: only a failure the candidate adds refuses the write.
+                logger.LogDebug(e.InnerException ?? e, "Options type {Type} could not be built to check a setting override", type.Name);
+                failures.Add($"{type.Name}: cannot be read: {(e.InnerException ?? e).Message}");
             }
         }
 
         return failures;
+    }
+
+    private static IEnumerable<string> UndefinedEnumValues(object? options)
+    {
+        if (options is null)
+            yield break;
+        foreach (var property in options.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (!type.IsEnum || type.IsDefined(typeof(FlagsAttribute), false) || property.GetIndexParameters().Length > 0)
+                continue;
+            if (property.GetValue(options) is { } value && !Enum.IsDefined(type, value))
+                yield return $"{property.Name} = {value} is not one of {string.Join(", ", Enum.GetNames(type))}.";
+        }
     }
 }
