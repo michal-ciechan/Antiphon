@@ -740,7 +740,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
             var storeB = Guid.NewGuid();
             var workspaceCapabilities = new RunnerCapabilitiesDto(
                 "ModernConPty", "modern", "test", false,
-                Features: [RunnerCapabilityFeatures.WorkspaceRepositoryV1,
+                Features: [RunnerPlatformWire.Feature, RunnerCapabilityFeatures.WorkspaceRepositoryV1,
                     RunnerCapabilityFeatures.WorkspacePublishV1, ProviderDialogObservation.Capability], Platform: "linux");
             var peerA = await host.ConnectPeerAsync(
                 runnerId: RollingRunnerSettings.Server2, storeId: storeA, secret: secretA,

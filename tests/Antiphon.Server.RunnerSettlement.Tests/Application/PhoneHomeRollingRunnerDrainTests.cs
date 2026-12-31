@@ -161,6 +161,68 @@ public sealed partial class PhoneHomeRollingRunnerTests
 
     [Test]
     [Timeout(120_000)]
+    public async Task C2904_Platform_default_redirects_before_dispatch_and_can_launch_on_the_return_trip()
+    {
+        const string standing = RollingRunnerSettings.Server2;
+        const string temp = RollingRunnerSettings.Server2Temp;
+        await using var world = await RollingWorld.StartAsync();
+        await world.SetDefaultsAsync(standing);
+        (await PostDrainAsync(world, standing, new DrainBody("upgrade", temp), token: true))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var created = await world.CreateTaskAsync("during drain", platform: RequiredPlatform.Linux);
+        var saved = await world.ReadTaskAsync(created.Id);
+        saved.Task.RunnerId.ShouldBe(temp);
+        created.RunnerId.ShouldBe(temp);
+        saved.Task.Status.ShouldBe(AgentTaskStatus.Queued);
+        saved.Task.RunnerSelectionSource.ShouldBe(RunnerSelectionSource.GlobalDefault);
+        saved.Task.ObservedPlatform.ShouldBe(RunnerPlatformWire.Linux);
+        saved.Created.ShouldContain("default=server2 selected=server2-temp reason=drain_redirect:server2");
+        saved.Warnings.ShouldBeEmpty();
+
+        (await PostClearAsync(world, standing, token: true)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PostDrainAsync(world, temp, new DrainBody("return", standing), token: true))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        await world.StampDesktopWorktreeAsync(created.Id);
+        for (var tick = 0; tick < 5 && !world.PeerA.FirstLaunch.IsCompleted; tick++)
+        {
+            await world.TickAsync();
+            await world.WaitPrepAsync();
+        }
+
+        var launch = await world.PeerA.FirstLaunch.WaitAsync(TimeSpan.FromSeconds(60));
+        launch.Operation.ShouldBe(PhoneHomeOperation.LaunchPlatformConstrained);
+        world.PeerB.Launches.ShouldBeEmpty();
+        (await world.ReadTaskAsync(created.Id)).Task.RunnerId.ShouldBe(standing);
+
+        await world.SetDefaultsAsync(standing, new PutRunnerKindDefault(AgentKind.ClaudeCode, temp));
+        var kind = await world.ReadTaskAsync((await world.CreateTaskAsync("kind", platform: RequiredPlatform.Linux)).Id);
+        kind.Task.RunnerId.ShouldBe(standing);
+        kind.Task.RunnerSelectionSource.ShouldBe(RunnerSelectionSource.KindDefault);
+        kind.Task.PlacementReason.ShouldBe("drain_redirect:server2-temp");
+        var pinned = await world.ReadTaskAsync((await world.CreateTaskAsync("pin", temp, RequiredPlatform.Linux)).Id);
+        pinned.Task.RunnerId.ShouldBe(temp);
+        pinned.Task.RunnerSelectionSource.ShouldBe(RunnerSelectionSource.Explicit);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2904_Platform_fallback_cannot_reselect_a_draining_runner_when_the_redirect_lacks_platform_support()
+    {
+        // The older temp peer advertises only workspace-repository support.
+        await using var world = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
+        await world.SetDefaultsAsync(RollingRunnerSettings.Server2);
+        world.RunnerDirectory.ApplyState(RollingRunnerSettings.Server2, Draining(RollingRunnerSettings.Server2Temp));
+
+        var refusal = await Should.ThrowAsync<ConflictException>(() =>
+            world.CreateTaskAsync("no eligible Linux host", platform: RequiredPlatform.Linux));
+        refusal.Code.ShouldBe(RunnerPlatformProblems.Unavailable);
+        await using var db = world.NewDb();
+        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    [Timeout(120_000)]
     public async Task Default_placement_follows_a_retired_runners_redirect_and_falls_back_without_one()
     {
         await using var world = await RollingWorld.StartAsync();
@@ -1039,13 +1101,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
                 current.Revision, globalRunner, kinds, "drain placement", "Human"), null, CancellationToken.None);
         }
 
-        public async Task<AgentTaskCreatedDto> CreateTaskAsync(string goal, string? runnerId = null)
+        public async Task<AgentTaskCreatedDto> CreateTaskAsync(
+            string goal, string? runnerId = null, RequiredPlatform? platform = null)
         {
             using var scope = Harness.Provider.CreateScope();
             _scopes.Add(scope);
             return await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CreateAsync(
                 new CreateAgentTaskRequest(goal, Role: AgentTaskRole.Code, AgentKind: AgentKind.ClaudeCode,
-                    Workspace: WorkspaceMode.Worktree, RunnerId: runnerId),
+                    Workspace: WorkspaceMode.Worktree, RunnerId: runnerId, RequiredPlatform: platform),
                 new AgentTaskService.Caller(null, null, _root),
                 CancellationToken.None);
         }
