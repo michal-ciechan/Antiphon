@@ -101,6 +101,19 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     private static string Id(string sha) => "rc-2026-12-17.2-" + sha[..12];
 
     [Test]
+    [Arguments((string?)null)]
+    [Arguments("null")]
+    [Arguments("A\u0007🤖")]
+    [Arguments(@"A\u0007🤖")]
+    public void C2901_Real_argument_slots_match_the_installed_writer(string? argument)
+    {
+        var uid = TestContext.Current!.Metadata.TestDetails.TestId;
+        RcImpactCredit.TrxId(uid).ShouldBe(World.WriterId(uid));
+        RcImpactCredit.TrxText($"Run({argument ?? "null"})").ShouldBe(
+            argument is null or "null" ? "Run(null)" : @"Run(A\u0007🤖)");
+    }
+
+    [Test]
     public void C2901_A_literal_escape_cannot_supply_the_bell_cases_result()
     {
         using var crossed = new World(history, direct: true) { Crossed = true };
@@ -113,6 +126,25 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     {
         using var genuine = new World(history, direct: true) { NullPair = true };
         genuine.StageGreen("two distinct UIDs displaying Run(null)");
+    }
+
+    [Test]
+    public void C2902_Three_runs_replay_and_credit_a_conservative_restart()
+    {
+        using var w = new World(history, live: true);
+        w.StageGreen("first restart");
+        // Corrupt just the supplied copy. The retained attempt still proves the other skips.
+        Vary(w.Carry, doc =>
+        {
+            var rows = doc["chunks"]!.AsArray();
+            rows.Add(rows.Single(r => r!["suite"]!.ToString() == "messaging")!.DeepClone());
+        }, w.Next);
+        var selection = Doc(w.Selection)["restart"]!;
+        selection["run"]!.AsArray().Select(r => r!["suite"]!.ToString()).ShouldContain("messaging");
+        selection["skip"]!.AsArray().Any(r => r!["passedSha"]!.ToString() == history.B).ShouldBeTrue();
+        w.Replay().ShouldBe((0, "ACCEPTED"));
+        w.StageGreen("second restart");
+        Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["suite"]!.ToString()).ShouldContain("messaging");
     }
 
     [Test]
@@ -1334,7 +1366,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007🤖)";
 
         // Use the installed reporter as the oracle, including for two cases with identical XML names.
-        private static readonly Func<string, Guid> WriterId = System.Reflection.Assembly.Load("Microsoft.Testing.Extensions.TrxReport")
+        internal static readonly Func<string, Guid> WriterId = System.Reflection.Assembly.Load("Microsoft.Testing.Extensions.TrxReport")
             .GetType("Microsoft.Testing.Extensions.TrxReport.Abstractions.TrxReportEngine", throwOnError: true)!
             .GetMethod("GuidFromString", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
             .CreateDelegate<Func<string, Guid>>();
