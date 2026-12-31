@@ -10,6 +10,8 @@ import { RoutingSettingsTab } from './RoutingSettingsTab'
 import { ConcurrencySettingsTab } from './ConcurrencySettingsTab'
 import { ConfigurationSettingsTab } from './ConfigurationSettingsTab'
 import { GuideLink } from '../guides/GuideLink'
+import { useTaskRetentionVersion } from './taskRetentionModel'
+import { TaskRetentionTab } from './TaskRetentionTab'
 
 const SETTINGS_TABS = [
   'templates',
@@ -26,7 +28,10 @@ const SETTINGS_TABS = [
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('tab') ?? 'templates'
-  const tab = (SETTINGS_TABS as readonly string[]).includes(requested) ? requested : 'templates'
+  // CARD-2896: the task retention tab is a suggestion waiting for a choice; the app has no such tab until one is chosen.
+  const retention = useTaskRetentionVersion()
+  const tabs: readonly string[] = retention ? [...SETTINGS_TABS, 'task-retention'] : SETTINGS_TABS
+  const tab = tabs.includes(requested) ? requested : 'templates'
   return (
     <Container size="lg" py="xl">
       <Group justify="space-between" align="center" mb="lg">
@@ -57,6 +62,7 @@ export function SettingsPage() {
             <Tabs.Tab value="routing">Routing</Tabs.Tab>
             <Tabs.Tab value="concurrency">Concurrency</Tabs.Tab>
             <Tabs.Tab value="configuration">Configuration</Tabs.Tab>
+            {retention && <Tabs.Tab value="task-retention">Task retention</Tabs.Tab>}
             <Tabs.Tab value="status">Status</Tabs.Tab>
           </Tabs.List>
 
@@ -91,6 +97,12 @@ export function SettingsPage() {
           <Tabs.Panel value="configuration" pt="md">
             <ConfigurationSettingsTab />
           </Tabs.Panel>
+
+          {retention && (
+            <Tabs.Panel value="task-retention" pt="md">
+              <TaskRetentionTab version={retention} />
+            </Tabs.Panel>
+          )}
 
           <Tabs.Panel value="status" pt="md">
             <StatusTab />

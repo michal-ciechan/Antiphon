@@ -11,6 +11,7 @@ import {
   RUNNER_DEFAULT_REVISIONS, RUNNER_DEFAULTS, RUNNER_SETTINGS, RUNNERS, TEMPLATE_GROUPS, TEMPLATES, USAGE,
 } from './settingsSeed'
 import { SettingsPage } from './SettingsPage'
+import { RETENTION_ROUTES } from './taskRetentionSeed'
 
 /** Settings (`/settings?tab=`): one story per tab, then the states where a person has something to fix. */
 const meta: Meta<typeof SettingsPage> = {
@@ -104,6 +105,12 @@ export const ConfigurationOverride: Story = {
     await within(document.body).findByTestId('configuration-override-save')
   },
 }
+
+/**
+ * CARD-2896: task retention, a tab waiting for a choice between three versions (Suggestions / Task retention). With no suggestion on,
+ * Settings has no such tab and opens Templates, as the app does today.
+ */
+export const TaskRetention: Story = tab('task-retention', RETENTION_ROUTES)
 
 /** GitHub answers and the list of repos is fresh. */
 export const Status: Story = tab('status')
