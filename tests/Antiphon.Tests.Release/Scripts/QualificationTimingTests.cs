@@ -226,8 +226,8 @@ public sealed partial class QualificationTimingTests
         finally { Cleanup(root); }
     }
 
-    // A terminal read on another execution must not add its TRX to this counter. Task.Run with flow
-    // suppressed is that neighbour: the same process, a different call.
+    // A terminal read on another execution must not add its TRX to this counter. A new thread with
+    // flow suppressed is that neighbour. Waiting on a task can run the work on this same call.
     [Test]
     public void A_parallel_tests_trx_read_stays_off_this_counter()
     {
@@ -241,18 +241,30 @@ public sealed partial class QualificationTimingTests
             File.WriteAllBytes(trx, Encoding.UTF8.GetBytes(TrxText(("Neighbor", "00:00:01"))));
             SetBudget(200);
             var reads = QualificationTiming.StartReadLog();
+            Exception? blown = null;
             using (ExecutionContext.SuppressFlow())
             {
-                Task.Run(() => Publish(new ChunkTimingUpdate
+                var neighbor = new Thread(() =>
                 {
-                    LogRoot = log, TimingRoot = timing, Suite = "antiphon", Chunk = "g6",
-                    TrxPath = trx, LastPhase = "complete", StartedAt = Run, RunId = "run-neighbor",
-                    Attempt = "1", Terminal = true
-                })).GetAwaiter().GetResult();
+                    try
+                    {
+                        Publish(new ChunkTimingUpdate
+                        {
+                            LogRoot = log, TimingRoot = timing, Suite = "antiphon", Chunk = "g6",
+                            TrxPath = trx, LastPhase = "complete", StartedAt = Run, RunId = "run-neighbor",
+                            Attempt = "1", Terminal = true
+                        });
+                    }
+                    catch (Exception ex) { blown = ex; }
+                });
+                neighbor.Start();
+                neighbor.Join();
             }
-            reads.TrxBytes.ShouldBe(0, "neighbor-trx-bytes-stay-on-the-callers-counter");
-            reads.SidecarReads.ShouldBe(0, "neighbor-sidecar-reads-stay-on-the-callers-counter");
-            reads.Opens.Count.ShouldBe(0, "neighbor-opens-stay-on-the-callers-counter");
+            if (blown != null) throw blown;
+            var opens = string.Join(" | ", reads.Opens);
+            reads.TrxBytes.ShouldBe(0, "neighbor-trx-bytes-stay-on-the-callers-counter " + opens);
+            reads.SidecarReads.ShouldBe(0, "neighbor-sidecar-reads-stay-on-the-callers-counter " + opens);
+            reads.Opens.Count.ShouldBe(0, "neighbor-opens-stay-on-the-callers-counter " + opens);
         }
         finally { Cleanup(root); }
     }
