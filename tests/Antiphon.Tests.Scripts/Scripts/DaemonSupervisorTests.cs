@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -422,8 +423,11 @@ public sealed class DaemonSupervisorTests
             + "echo service-ran\r\n"
             + "echo stopped> \"" + w.State + "\"\r\n");
         var before = Environment.GetEnvironmentVariable("ANTIPHON_STARTUP_ATTEMPT");
-        w.Starter = DaemonSupervisor.StartService;
-        w.Run("session-runner", true).ShouldBe(0);
+        using (WindowsStartPriority.Borrow(ProcessPriorityClass.BelowNormal))
+        {
+            w.Starter = DaemonSupervisor.StartService;
+            w.Run("session-runner", true).ShouldBe(0);
+        }
 
         Environment.GetEnvironmentVariable("ANTIPHON_STARTUP_ATTEMPT").ShouldBe(before, "the parent environment is unchanged");
         var launch = w.Records.Single(r => Event(r) == "wrapper-started");
