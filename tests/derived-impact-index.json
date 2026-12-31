@@ -29580,14 +29580,14 @@
       "reason": "cap",
       "owed": 74,
       "first": [
+        "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
         "CheckpointRepeatBuildIsolationTests",
         "CheckpointRepeatConfigurationTests",
         "CheckpointRepeatDocumentationTests",
         "CheckpointRunOwnershipTests",
-        "CheckpointScriptedBuildFidelityTests",
-        "CheckpointShapeConflictTests"
+        "CheckpointScriptedBuildFidelityTests"
       ],
       "owedClasses": [
         "C1981LeaseTempDriverTests",
@@ -29597,6 +29597,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointLargeStampTests",
         "CheckpointOwnedOutputTests",
+        "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
         "CheckpointRecoveryFixtureTests",
@@ -29646,7 +29647,6 @@
         "ProjectReportTests",
         "RerunFilterHostTests",
         "RerunPolicyTests",
-        "RowRedirectTests",
         "RowRunnerTests",
         "RowStreamingTests",
         "RowVerbTests",
@@ -60512,6 +60512,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "HostCleanupCheckpointAuthorityTests",
         "HostCleanupCheckpointCompatibilityTests",
+        "RowRedirectTests",
         "RunSchedulerTests"
       ]
     },
@@ -74702,11 +74703,11 @@
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointOrFilterTests",
-        "CheckpointProcessIdentityTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointTempScopeTests",
         "HostCleanupCheckpointCompatibilityTests",
-        "ReapedProcStatIdentityTests"
+        "ReapedProcStatIdentityTests",
+        "RowRedirectTests"
       ]
     },
     {
