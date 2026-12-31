@@ -182,6 +182,34 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    public void Chained_restart_uses_the_matched_pass_classes_when_the_middle_run_skipped_the_group()
+    {
+        using var world = new World();
+        var origin = world.StoppedRun("origin", world.A,
+            ("cold", "Fx.ColdTests", "Passed"), ("hit", "Fx.HitTests", "Passed"),
+            ("unknown", "Fx.UnknownTests", "Passed"), ("changed", "Fx.ChangedTests", "Passed"));
+        var first = world.Plan(origin, world.A, world.B, world.Impacted());
+        first.Code.ShouldBe(0, first.Err);
+        var carry = first.Carry();
+        var passed = carry["chunks"]!.AsArray().ToDictionary(Id);
+        passed["unknown"]!["classes"] = new JsonArray();
+        passed["changed"]!["cases"] = RcImpactSelection.CaseDigest(["different"]);
+        var path = Path.Combine(world.Root, "incoming.json");
+        File.WriteAllText(path, carry.ToJsonString());
+
+        // The skipped whole-suite group has UIDs but no TRX to supply its classes.
+        var middle = world.StoppedRun("middle", world.B,
+            ("cold", "", null), ("hit", "Fx.OtherTests", null),
+            ("unknown", "Fx.UnknownTests", null), ("changed", "Fx.ChangedTests", null));
+        var next = world.Plan(middle, world.B, world.D, world.Impacted("Fx.HitTests"), path);
+        next.Code.ShouldBe(0, next.Err);
+        next.Restart("run").Select(Id).Order().ShouldBe(["changed", "hit", "unknown"]);
+        var kept = next.Restart("skip").Single();
+        JsonNode.DeepEquals(kept, passed["cold"]).ShouldBeTrue();
+        JsonNode.DeepEquals(next.Carry()["chunks"]!.AsArray().Single(), kept).ShouldBeTrue();
+    }
+
+    [Test]
     public void C6EA_A_new_sha_that_does_not_descend_from_the_old_sha_refuses()
     {
         using var world = new World();
@@ -1214,7 +1242,8 @@ public sealed class QualificationRestartTests
             var started = now.AddHours(-2);
             var groups = new JsonArray(chunks.Select(c => (JsonNode)new JsonObject
             {
-                ["chunk"] = c.Chunk, ["classes"] = new JsonArray(c.Class), ["plannedTestIds"] = new JsonArray(c.Chunk),
+                ["chunk"] = c.Chunk, ["classes"] = c.Class.Length == 0 ? new JsonArray() : new JsonArray(c.Class),
+                ["plannedTestIds"] = new JsonArray(c.Chunk),
             }).ToArray());
             File.WriteAllText(Path.Combine(dir, "groups-planned-antiphon.json"),
                 new JsonObject { ["version"] = 1, ["runId"] = name, ["attempt"] = "1", ["suite"] = "antiphon", ["sourceDigest"] = sha, ["groups"] = groups }.ToJsonString());
