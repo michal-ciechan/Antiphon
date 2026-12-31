@@ -26984,9 +26984,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyPlanCases.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "ExpectedPlatformSkipRosterTests",
         "NightlyPrerequisiteTests",
@@ -27012,6 +27012,7 @@
         "NightlyScriptsTests",
         "NightlyTestsPlanTests",
         "OsWitnessCheckTests",
+        "QualificationRestartTests",
         "QualificationStopTests",
         "QualificationTimingCaptureTests",
         "RcCoverageAdmissionTests",
@@ -69305,6 +69306,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Checkpoints/AssemblyHooks.cs",
+      "classes": [
+        "QualificationRestartTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Invariants/AgentContextContractTests.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests"
@@ -69700,6 +69707,7 @@
       "classes": [
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "QualificationRestartTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseSelectionAttemptTests"
       ]
@@ -75167,6 +75175,12 @@
         "SmokeTests",
         "TestDbFixtureLazyInitializationTests",
         "WindowsUnitPlatformAdmissionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs",
+      "classes": [
+        "QualificationRestartTests"
       ]
     },
     {
