@@ -52,6 +52,8 @@ public partial class PhoneHomeBackpressureTests
     [Test]
     public async Task Held_catchup_admits_the_byte_window_when_subscribe_is_late()
     {
+        // Expose the store to assembly warm-up. The split runner helper is outside its call walk.
+        await TestDbFixture.Lifecycle.EnsureReadyAsync();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reached = new TaskCompletionSource<PhoneHomeLiveConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = ByteWindowDuringCatchupAsync(reached, gate.Task);
