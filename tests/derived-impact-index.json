@@ -30464,7 +30464,7 @@
       "reason": "cap",
       "owed": 850,
       "first": [
-        "TaskRetentionDeletePassTests",
+        "RunnerSlotEndpointTests",
         "PhoneHomeReconciliationTests",
         "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
@@ -31221,6 +31221,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerRetireJobTests",
         "RunnerSettlementSyncTests",
+        "RunnerSlotEndpointTests",
         "RunnerStateAlarmExclusionTests",
         "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
@@ -31288,7 +31289,6 @@
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
-        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionVisibilityTests",
@@ -76371,9 +76371,9 @@
         "PostgresStartupSafetyTests",
         "ProjectReadinessCollationTests",
         "ReviewDeckSlideTests",
-        "RunnerSlotEndpointTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests"
       ]
