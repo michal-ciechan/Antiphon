@@ -11,7 +11,7 @@ public sealed partial class DataRetentionStore
 {
     private sealed record TaskRetentionTreeRow(Guid RootTaskId, int Members, bool Live, DateTime NewestAt, long EstimatedBytes);
     private sealed record TaskRetentionFactsRow(Guid RootTaskId, int Members, DateTime NewestAt, string Statuses, int Events,
-        DateTime? NewestEventAt, int Notes, string NoteStates);
+        DateTime? NewestEventAt, int Notes, string NoteStates, Guid? NewestEventId);
 
     public string TaskReferenceInventoryVersion => TaskReferenceInventory.Version;
 
@@ -60,8 +60,10 @@ public sealed partial class DataRetentionStore
         const string sql = """
             SELECT t."RootTaskId" AS "RootTaskId", count(*)::int AS "Members",
                 max(COALESCE(t."CompletedAt", t."CreatedAt")) AS "NewestAt",
-                string_agg(t."Id"::text || ':' || t."Status"::text || ':' || COALESCE(t."ParentTaskId"::text, ''), ',' ORDER BY t."Id") AS "Statuses",
+                string_agg(t."Id"::text || ':' || t."Status"::text || ':' || COALESCE(t."ParentTaskId"::text, '') || ':' || t."Attempt"::text, ',' ORDER BY t."Id") AS "Statuses",
                 COALESCE(sum(ev.n), 0)::int AS "Events", max(ev.newest) AS "NewestEventAt",
+                (SELECT e."Id" FROM "AgentTaskEvents" e JOIN "AgentTasks" m ON m."Id" = e."AgentTaskId"
+                    WHERE m."RootTaskId" = t."RootTaskId" ORDER BY e."At" DESC, e."Id" DESC LIMIT 1) AS "NewestEventId",
                 COALESCE(sum(nt.n), 0)::int AS "Notes", COALESCE(string_agg(nt.states, ',' ORDER BY t."Id"), '') AS "NoteStates"
             FROM "AgentTasks" t
             LEFT JOIN LATERAL (SELECT count(*) AS n, max(e."At") AS newest FROM "AgentTaskEvents" e WHERE e."AgentTaskId" = t."Id") ev ON TRUE
@@ -73,7 +75,7 @@ public sealed partial class DataRetentionStore
         var rows = await db.Database.SqlQueryRaw<TaskRetentionFactsRow>(sql, new NpgsqlParameter("roots", roots.Distinct().ToArray()))
             .ToListAsync(ct);
         return rows.Select(r => new TaskRetentionTreeFacts(r.RootTaskId, r.Members, r.NewestAt, r.Statuses, r.Events, r.NewestEventAt,
-            r.Notes, r.NoteStates)).ToList();
+            r.Notes, r.NoteStates, r.NewestEventId)).ToList();
     }
 
     public Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct) =>
@@ -90,7 +92,7 @@ public sealed partial class DataRetentionStore
         var added = marks.Select(m => new TaskRetentionMark
         {
             RootTaskId = m.RootTaskId, MarkedAt = m.MarkedAt, DeleteAfter = m.DeleteAfter, Fingerprint = m.Fingerprint,
-            InventoryVersion = m.InventoryVersion, Members = m.Members, EstimatedBytes = m.EstimatedBytes,
+            InventoryVersion = m.InventoryVersion, Members = m.Members, EstimatedBytes = m.EstimatedBytes, DeleteRefusal = m.DeleteRefusal,
         }).ToList();
         db.TaskRetentionMarks.AddRange(added);
         await db.SaveChangesAsync(ct);

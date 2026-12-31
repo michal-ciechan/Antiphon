@@ -162,6 +162,7 @@ public partial class AppDbContext : DbContext
     public DbSet<HostOccupancySample> HostOccupancySamples => Set<HostOccupancySample>();
     public DbSet<AgentTaskSyncDebt> AgentTaskSyncDebts => Set<AgentTaskSyncDebt>();
     public DbSet<TaskRetentionMark> TaskRetentionMarks => Set<TaskRetentionMark>();
+    public DbSet<TaskRetentionArchive> TaskRetentionArchives => Set<TaskRetentionArchive>();
     public DbSet<ReviewEvidenceCorrection> ReviewEvidenceCorrections => Set<ReviewEvidenceCorrection>();
     public DbSet<PipelineHandoffAction> PipelineHandoffActions => Set<PipelineHandoffAction>();
     public DbSet<PipelineHandoffObservation> PipelineHandoffObservations => Set<PipelineHandoffObservation>();
@@ -387,7 +388,22 @@ public partial class AppDbContext : DbContext
             entity.HasKey(m => m.RootTaskId);
             entity.Property(m => m.Fingerprint).IsRequired().HasMaxLength(64);
             entity.Property(m => m.InventoryVersion).IsRequired().HasMaxLength(64);
+            entity.Property(m => m.DeleteRefusal).HasMaxLength(200);
             entity.HasIndex(m => m.DeleteAfter);
+        });
+
+        modelBuilder.Entity<TaskRetentionArchive>(entity =>
+        {
+            entity.ToTable("TaskRetentionArchives");
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.MigrationId).IsRequired().HasMaxLength(150);
+            entity.Property(a => a.ProductVersion).IsRequired().HasMaxLength(100);
+            entity.Property(a => a.InventoryVersion).IsRequired().HasMaxLength(64);
+            entity.Property(a => a.Manifest).IsRequired().HasColumnType("jsonb");
+            entity.Property(a => a.Payload).IsRequired();
+            entity.Property(a => a.RestoredBy).HasMaxLength(200);
+            entity.HasIndex(a => a.RootTaskId);
+            entity.HasIndex(a => a.ArchivedAt);
         });
 
         modelBuilder.Entity<AgentTaskSyncDebt>(entity =>

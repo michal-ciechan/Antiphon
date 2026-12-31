@@ -24,9 +24,9 @@ public sealed class RetentionSettings
 
     /// <summary>
     /// CARD-2896 S2. What the task retention pass does with trees past <see cref="TaskRetentionDays"/>: nothing (Off), count
-    /// and give reasons without writing (DryRun), or record marks that start <see cref="TaskRetentionGraceDays"/> (Mark).
-    /// Delete is refused until archive restore exists and its round trip is tested (S4); <see cref="RetentionSettingsValidator"/>
-    /// rejects it. Read live: the pass checks it again between its write transactions.
+    /// and give reasons without writing (DryRun), record marks that start <see cref="TaskRetentionGraceDays"/> (Mark), or mark
+    /// and then archive and delete the trees whose marks are due (Delete; S4: <c>task-retention restore</c> puts a tree back from
+    /// its archive). Read live: the passes check it again between their write transactions, so Off stops them.
     /// </summary>
     public TaskRetentionMode TaskRetentionMode { get; set; } = TaskRetentionMode.Off;
 
@@ -35,6 +35,53 @@ public sealed class RetentionSettings
 
     /// <summary>CARD-2896 S2. Wall-clock budget of one mark pass; it stops writing marks when spent. Nonpositive uses 120.</summary>
     public int TaskRetentionSweepSeconds { get; set; } = 120;
+
+    /// <summary>
+    /// CARD-2896 S3. Command timeout of each read statement of the task retention passes (the whole-table reads of the mark pass, the
+    /// statistics check). The default 30 s is too short on a slow disk. Nonpositive uses 300.
+    /// </summary>
+    public int TaskRetentionCommandSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// CARD-2896 S3. How long a delete transaction waits for a member row lock before it gives way to the writer holding it. It is
+    /// kept below half the server's deadlock_timeout whatever is set here. Nonpositive uses 500.
+    /// </summary>
+    public int TaskRetentionLockTimeoutMilliseconds { get; set; } = 500;
+
+    /// <summary>
+    /// CARD-2896 S3. Time limit of one delete transaction, from its first lock to its commit: each statement gets what is left as its
+    /// statement_timeout, and the transaction rolls back when it runs out. Writers that touch a locked tree wait at most this long.
+    /// Nonpositive uses 10.
+    /// </summary>
+    public int TaskRetentionTransactionSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// CARD-2896 S3. Task rows per delete transaction (whole trees; a bigger tree goes alone). Nonpositive uses 50. At 50, the row
+    /// locks were held about 0.4 s on an idle machine and up to 2.4 s measured under load (CARD-2896 S3b review), well inside
+    /// <see cref="TaskRetentionTransactionSeconds"/>.
+    /// </summary>
+    public int TaskRetentionDeleteBatchTasks { get; set; } = 50;
+
+    /// <summary>CARD-2896 S3. Rows one tree's archive may hold; a bigger tree stays and is reported. Nonpositive uses 20000.</summary>
+    public int TaskRetentionMaxTreeRows { get; set; } = 20_000;
+
+    /// <summary>
+    /// CARD-2896 S3. Bytes of row text one tree's archive may hold in memory before compression; a bigger tree stays and is reported.
+    /// Nonpositive uses 16777216 (16 MiB). Measured (S3a review): row text costs about 15 times its size in memory while archived.
+    /// </summary>
+    public long TaskRetentionMaxTreeBytes { get; set; } = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// CARD-2896 S3. Bytes of row text one delete transaction may archive; the trees past it wait for the next transaction (a single
+    /// tree is held to <see cref="TaskRetentionMaxTreeBytes"/> alone). Sized in SQL before any row is read. Nonpositive uses 8388608 (8 MiB).
+    /// </summary>
+    public long TaskRetentionMaxBatchBytes { get; set; } = 8L * 1024 * 1024;
+
+    /// <summary>
+    /// CARD-2896 S4. Days a task tree archive is kept, counted from its archiving, or from its restore once it has been restored.
+    /// The sweep deletes older archives only in mode Delete; DryRun and Mark count them; Off does nothing. Nonpositive keeps them.
+    /// </summary>
+    public int TaskRetentionArchiveDays { get; set; } = 365;
 
     /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —
@@ -54,34 +101,13 @@ public sealed class RetentionSettings
     public int SweepHours { get; set; } = 6;
 
     /// <summary>
-    /// CARD-1654. Candidate task-tree roots examined per prune batch, in RootTaskId order. Each
-    /// batch is its own eligibility query and delete transaction. Nonpositive uses 100.
+    /// CARD-1654, CARD-2896. Trees per chunk of the task retention mark pass's per-tree reads (restrict holds, the legacy floor).
+    /// Nonpositive uses 100.
     /// </summary>
     public int TaskPruneBatchSize { get; set; } = 100;
 
     /// <summary>
-    /// CARD-1654. Command timeout for each task-prune batch statement. Sized for
-    /// <see cref="TaskPruneBatchSize"/> roots, not the whole table. Nonpositive uses 60.
-    /// </summary>
-    public int TaskPruneBatchCommandTimeoutSeconds { get; set; } = 60;
-
-    /// <summary>
-    /// CARD-1654. Batches one sweep may run before it stops. The scan cursor carries to the next
-    /// sweep, so a backlog is pruned across sweeps. Nonpositive uses 50.
-    /// </summary>
-    public int TaskPruneMaxBatchesPerSweep { get; set; } = 50;
-
-    /// <summary>
-    /// CARD-1662. Failed task-prune batch attempts one sweep may spend. When a root range ends with
-    /// the sweep at or past this many failed attempts, the Tasks pass stops for this sweep, reports
-    /// Failed and the later passes run; the scan resumes after that range next sweep. The budget is read
-    /// only when a range ends and a range gets its three attempts, so one sweep can spend up to this
-    /// value plus two failed attempts (CARD-1670: 1 allows 3, 6 allows 8). Nonpositive uses 6.
-    /// </summary>
-    public int TaskPruneMaxFailedAttemptsPerSweep { get; set; } = 6;
-
-    /// <summary>
-    /// CARD-1658. Rows per batch for the row passes after Tasks (subscription-usage samples,
+    /// CARD-1658. Rows per batch for the row passes after the task passes (subscription-usage samples,
     /// worktree-residue Held/Preview rows, the audit FullContent archive). Each batch is one bounded
     /// statement. Nonpositive uses 1000.
     /// </summary>
@@ -133,8 +159,8 @@ public enum TaskRetentionMode
 }
 
 /// <summary>
-/// CARD-2896. Refuses <see cref="TaskRetentionMode.Delete"/> until restore exists and its round trip is tested, so neither a
-/// settings file nor a database override can turn task deletion on. A negative grace period is refused too.
+/// CARD-2896. Refuses a mode number that names no mode and a negative grace period. Delete is accepted since S4 (archive
+/// restore exists and its round trip is tested); deletion still needs a positive <see cref="RetentionSettings.TaskRetentionDays"/>.
 /// </summary>
 public sealed class RetentionSettingsValidator : Microsoft.Extensions.Options.IValidateOptions<RetentionSettings>
 {
@@ -142,10 +168,7 @@ public sealed class RetentionSettingsValidator : Microsoft.Extensions.Options.IV
     {
         if (!Enum.IsDefined(options.TaskRetentionMode))
             return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
-                $"Retention:TaskRetentionMode={(int)options.TaskRetentionMode} is not a mode. Use Off, DryRun or Mark.");
-        if (options.TaskRetentionMode == TaskRetentionMode.Delete)
-            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
-                "Retention:TaskRetentionMode=Delete is refused until task archive restore exists (CARD-2896 S4). Use Off, DryRun or Mark.");
+                $"Retention:TaskRetentionMode={(int)options.TaskRetentionMode} is not a mode. Use Off, DryRun, Mark or Delete.");
         if (options.TaskRetentionGraceDays < 0)
             return Microsoft.Extensions.Options.ValidateOptionsResult.Fail("Retention:TaskRetentionGraceDays cannot be negative.");
         return Microsoft.Extensions.Options.ValidateOptionsResult.Success;

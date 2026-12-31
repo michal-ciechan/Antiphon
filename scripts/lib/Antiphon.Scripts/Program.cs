@@ -164,7 +164,7 @@ namespace Antiphon.Scripts
             // herdr-pane: 0 answered or dry run, 1 the request failed. worktree-residue: 0 done, 1 a request or batch item failed.
             // runner-slots (unit 23): 0 answered, 1 failed or no token file. keep-six (unit 23): 0 answered, 1 a refused value, no
             // task token or a failed request. prune-test-data (unit 35): 0 reported or archived, 1 a read or an archive failed.
-            // Usage is 2 for each.
+            // task-retention (CARD-2896 S4): 0 answered, 1 no token file, a failed request or a refused restore. Usage is 2 for each.
             [OperatorCommands.HostLoad] = OperatorCommands.RunHostLoad,
             [OperatorCommands.RunnerDrain] = OperatorCommands.RunRunnerDrain,
             [OperatorCommands.WorkspaceSlots] = OperatorCommands.RunWorkspaceSlots,
@@ -173,6 +173,7 @@ namespace Antiphon.Scripts
             [OperatorCommands.RunnerSlots] = OperatorCommands.RunRunnerSlots,
             [OperatorCommands.KeepSix] = OperatorCommands.RunKeepSix,
             [OperatorCommands.PruneTestData] = OperatorCommands.RunPruneTestData,
+            [OperatorCommands.TaskRetention] = OperatorCommands.RunTaskRetention,
             // The board API commands answer every input themselves (unit 24): exit 0 done, 1 a refused value or a failed request
             // (one stderr line; capability: also an unknown or ambiguous name, an answer without a token, or issue/rotate off
             // Windows; schedule: also an unacknowledged spend; card (unit 27): also a missing file), 2 usage. delegate (unit 28):

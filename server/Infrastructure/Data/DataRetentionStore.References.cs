@@ -43,6 +43,60 @@ public sealed partial class DataRetentionStore
     }
 
     /// <summary>
+    /// CARD-2896 S3. What <see cref="ReadTaskRetentionReferencesAsync"/> gives for <paramref name="targets"/>, read for them alone: the
+    /// fresh check inside the delete transaction must not scan whole tables for a batch of a few dozen tasks.
+    /// </summary>
+    public Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets,
+        DateTime cutoff, CancellationToken ct) => ReadTaskRetentionReferencesForAsync(targets, cutoff, null, ct);
+
+    /// <summary>
+    /// <paramref name="changedAge"/>: only the reference rows written within that many transactions (see
+    /// <see cref="TaskReferenceQuery.BuildReferences"/>); existence holds and stored review reports are read whole.
+    /// </summary>
+    private async Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesForAsync(IReadOnlyCollection<Guid> targets,
+        DateTime cutoff, int? changedAge, CancellationToken ct)
+    {
+        var ids = targets.Distinct().ToArray();
+        if (ids.Length == 0)
+            return [];
+        var wanted = ids.ToHashSet();
+        var references = TaskReferenceInventory.References;
+        var dependencies = TaskReferenceInventory.ExistenceDependencies;
+        var result = new List<TaskRetentionReference>();
+        var shortIds = new List<(string Entry, string Prefix)>();
+        NpgsqlParameter[] Parameters() =>
+        [
+            new(TaskReferenceSqlScope.TargetsParameter.TrimStart('@'), ids),
+            new(TaskReferenceSqlScope.CutoffParameter.TrimStart('@'), cutoff),
+            new(TaskReferenceSqlScope.ChangedAgeParameter.TrimStart('@'), changedAge ?? int.MaxValue),
+        ];
+
+        var rows = await db.Database.SqlQueryRaw<TaskReferenceRow>(
+                TaskReferenceQuery.BuildReferences(db.Model, references, scoped: true, changedOnly: changedAge is not null), Parameters())
+            .ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            var reference = references[row.Entry];
+            var text = row.Target?.Trim();
+            if (Guid.TryParse(text, out var id))
+                result.Add(new(reference.Name, row.OwnerTaskId, id));
+            else if (reference.Form == TaskReferenceForm.JsonIdOrShortId && text is { Length: 8 } && text.All(Uri.IsHexDigit))
+                shortIds.Add((reference.Name, text.ToLowerInvariant()));
+        }
+        // Only a prefix of a wanted task can resolve to one.
+        var prefixes = ids.Select(id => id.ToString("N")[..8]).ToHashSet(StringComparer.Ordinal);
+        result.AddRange(await ResolveShortIdsAsync(shortIds.Where(s => prefixes.Contains(s.Prefix)).ToList(), ct));
+
+        var holds = await db.Database.SqlQueryRaw<TaskReferenceRow>(
+                TaskReferenceQuery.BuildExistenceHolds(db.Model, dependencies, scoped: true), Parameters())
+            .ToListAsync(ct);
+        result.AddRange(holds.Select(hold => new TaskRetentionReference(dependencies[hold.Entry].Name, null, Guid.Parse(hold.Target!))));
+
+        result.AddRange(await ReadStoredReviewReferencesAsync(ct));
+        return result.Where(r => wanted.Contains(r.TargetTaskId)).ToList();
+    }
+
+    /// <summary>
     /// A short id resolves to every task it can name, so an ambiguous one keeps them all. Each prefix reads a primary-key range.
     /// </summary>
     private async Task<List<TaskRetentionReference>> ResolveShortIdsAsync(List<(string Entry, string Prefix)> shortIds, CancellationToken ct)

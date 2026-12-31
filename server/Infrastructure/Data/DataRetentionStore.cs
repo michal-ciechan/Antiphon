@@ -216,22 +216,7 @@ public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work
         return new TimeoutScope(db, previous);
     }
 
-    public Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct)
-    {
-        var candidates = db.AgentTasks.Where(t => (t.CompletedAt ?? t.CreatedAt) < cutoff);
-        if (cursor is Guid after)
-            candidates = candidates.Where(t => t.RootTaskId.CompareTo(after) > 0);
-        return candidates.Select(t => t.RootTaskId).Distinct()
-            .OrderBy(r => r).Take(batchSize).ToListAsync(ct);
-    }
-
-    public async Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff,
-        HashSet<Guid> outboundTaskIds, CancellationToken ct)
-    {
-        var selection = await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
-        return (selection.Roots.Count, selection.Rows);
-    }
-
+    /// <summary>The trees the existing prune rules let go (CARD-2896: the delete passes' legacy floor).</summary>
     private sealed record TaskBatch(List<Guid> Roots, int Rows, Guid[] Notes);
 
     private static readonly LandNotificationState[] FinishedNotes =
@@ -311,75 +296,6 @@ public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work
 
         return new(roots.ToList(), trees.Where(t => roots.Contains(t.Root)).Sum(t => t.Rows),
             notes.Where(n => roots.Contains(n.RootTaskId)).Select(n => n.Id).ToArray());
-    }
-
-    public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
-        HashSet<Guid> outboundTaskIds, CancellationToken ct)
-    {
-        var selection = await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
-        var eligibleRootIds = selection.Roots;
-        if (eligibleRootIds.Count == 0)
-            return (0, 0);
-
-        // Children-first so Restrict on ParentTaskId never fires. One transaction so a
-        // mid-loop failure cannot leave a half-deleted tree.
-        var members = await db.AgentTasks
-            .Where(t => eligibleRootIds.Contains(t.RootTaskId))
-            .Select(t => new { t.Id, t.Depth })
-            .ToListAsync(ct);
-        var eligibleTaskIds = members.Select(t => t.Id).ToList();
-        var depths = members.Select(t => t.Depth).Distinct().OrderDescending().ToList();
-        var retirementIds = await db.TaskWorktreeRetirements
-            .Where(r => eligibleTaskIds.Contains(r.TaskId))
-            .Select(r => r.Id)
-            .ToListAsync(ct);
-
-        await using var tx = await work.BeginAsync(ct, joinExisting: false);
-        await db.AgentTaskAdmissionAlerts.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
-        await db.AgentTaskAdmissionRetries.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
-        if (retirementIds.Count > 0)
-        {
-            await db.TaskWorktreeRetirementAttempts
-                .Where(a => retirementIds.Contains(a.RetirementId))
-                .ExecuteDeleteAsync(ct);
-            await db.TaskWorktreeRetirements
-                .Where(r => retirementIds.Contains(r.Id))
-                .ExecuteDeleteAsync(ct);
-        }
-
-        if (selection.Notes.Length > 0)
-        {
-            // One round trip under the write locks. Only the selected ids go, and only while they are still
-            // finished, so a new or reopened obligation restricts the event cascade and rolls the batch back.
-            // Either side can hold the only message link.
-            // Spill bytes in the row go too. Shared files stay with their workspace.
-            var finished = FinishedNotes.Select(s => (int)s).ToArray();
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                WITH finished AS (
-                    DELETE FROM "AgentTaskLandNotifications" WHERE "Id" = ANY({selection.Notes}) AND "State" = ANY({finished})
-                    RETURNING "Id", "QueueMessageId", "TaskId"
-                )
-                DELETE FROM "SessionQueuedMessages" m USING finished n
-                WHERE m."SourceLandNotificationId" = n."Id"
-                    OR (m."SourceLandNotificationId" IS NULL
-                        AND m."Id" = n."QueueMessageId" AND m."SourceTaskId" = n."TaskId")
-                """, ct);
-        }
-
-        var removed = 0;
-        foreach (var depth in depths)
-        {
-            removed += await db.AgentTasks
-                .Where(t => eligibleTaskIds.Contains(t.Id) && t.Depth == depth
-                    && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled))
-                .ExecuteDeleteAsync(ct);
-        }
-        // A task that reopened after the choice keeps its whole tree. The next attempt chooses again.
-        if (removed != eligibleTaskIds.Count)
-            throw new InvalidOperationException("A task tree reopened during its deletion.");
-
-        await tx.CommitAsync(ct);
-        return (eligibleRootIds.Count, removed);
     }
 
     public Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct)

@@ -4,7 +4,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
 using System.Diagnostics;
-using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -26,7 +25,6 @@ public sealed partial class DataRetentionService
     private readonly AuditService _auditService;
     private readonly SessionStateStore? _states;
     private readonly DeliveryVerificationSettings _verification;
-    private readonly DataRetentionTaskCursor _taskCursor;
 
     public DataRetentionService(
         IDataRetentionStore store,
@@ -37,10 +35,8 @@ public sealed partial class DataRetentionService
         ILogger<DataRetentionService> logger,
         AuditService auditService,
         SessionStateStore? states = null,
-        IOptions<DeliveryVerificationSettings>? verification = null,
-        DataRetentionTaskCursor? taskCursor = null)
+        IOptions<DeliveryVerificationSettings>? verification = null)
     {
-        _taskCursor = taskCursor ?? new DataRetentionTaskCursor();
         _states = states;
         _store = store;
         _work = work;
@@ -88,17 +84,28 @@ public sealed partial class DataRetentionService
             () => PruneQueuedMessagesAsync(ct), ct);
         await RunPassAsync(passes, "ResolvedModalEpisodes", _settings.QueuedMessageRetentionDays > 0,
             () => PruneResolvedModalEpisodesAsync(ct), ct);
-        // CARD-2896 S2: the mark pass counts (DryRun) or marks (Mark) trees past the window; it never deletes.
+        // CARD-2896: the mark pass counts (DryRun) or marks (Mark, Delete) trees past the window; it never deletes. S3: in mode
+        // Delete the delete pass follows and archives and deletes the trees whose mark is due. There is no other task delete.
         TaskRetentionMarkReport? taskMarks = null;
         await RunPassAsync(passes, "TaskMarks", TaskMarkPassEnabled, async () =>
         {
             taskMarks = await RunTaskMarkPassAsync(ct);
             return taskMarks.NewMarks;
         }, ct);
-        var taskTally = new TaskPruneTally();
-        await RunPassAsync(passes, "Tasks", LegacyTaskDeleteEnabled,
-            () => PruneTaskBatchesAsync(taskTally, _taskCursor, preview: false, ct), ct);
-        // CARD-1658: the passes after Tasks run as bounded batches and report their progress.
+        TaskRetentionDeleteReport? taskDeletes = null;
+        await RunPassAsync(passes, "TaskDeletes", TaskDeletePassEnabled, async () =>
+        {
+            taskDeletes = await RunTaskDeletePassAsync(ct);
+            return taskDeletes.DeletedTasks;
+        }, ct);
+        // S4: the archives' own retention; it deletes in mode Delete only.
+        TaskRetentionArchiveReport? taskArchives = null;
+        await RunPassAsync(passes, "TaskArchives", TaskArchivePassEnabled, async () =>
+        {
+            taskArchives = await RunTaskArchivePassAsync(null, ct);
+            return taskArchives.Deleted;
+        }, ct);
+        // CARD-1658: the passes after the task passes run as bounded batches and report their progress.
         var usageTally = new RowBatchTally();
         await RunPassAsync(passes, "SubscriptionUsageSamples", _settings.SubscriptionUsageRetentionDays > 0,
             () => PruneSubscriptionUsageSamplesAsync(usageTally, ct), ct, usageTally);
@@ -113,10 +120,9 @@ public sealed partial class DataRetentionService
         await RunPassAsync(passes, "AuditArchive", _auditSettings.RetentionDays > 0,
             () => ArchiveAuditFullContentAsync(auditTally, ct), ct, auditTally);
 
-        // A failed Tasks or row pass still reports the batches it committed before the failure.
-        var taskPrune = LegacyTaskDeleteEnabled ? taskTally.Snapshot(_taskCursor.After) : null;
-        return new DataRetentionSweepResult(transcripts, queued, sessions, taskTally.Rows, auditTally.Rows, usageTally.Rows,
-            residueTally.Rows, passes, taskPrune, duplicateTally.Rows, taskMarks);
+        // A failed row pass still reports the batches it committed before the failure.
+        return new DataRetentionSweepResult(transcripts, queued, sessions, taskDeletes?.DeletedTasks ?? 0, auditTally.Rows,
+            usageTally.Rows, residueTally.Rows, passes, taskDeletes, duplicateTally.Rows, taskMarks) { TaskArchives = taskArchives };
     }
 
     /// <summary>
@@ -499,152 +505,6 @@ public sealed partial class DataRetentionService
     }
 
     /// <summary>
-    /// Deletes a whole AgentTask tree past <see cref="RetentionSettings.TaskRetentionDays"/>
-    /// when every row sharing that <c>RootTaskId</c> is terminal
-    /// (<see cref="AgentTaskStatus.Succeeded"/> / <see cref="AgentTaskStatus.Failed"/> /
-    /// <see cref="AgentTaskStatus.Canceled"/>) and the tree's newest
-    /// <c>COALESCE(CompletedAt, CreatedAt)</c> is older than the cutoff. Never a partial tree:
-    /// <c>ParentTaskId</c> is Restrict on purpose, so deletes go children-first (Depth
-    /// descending) inside one transaction. <c>AgentTaskEvents</c> cascade.
-    /// CARD-1654: the scan is batched. See <see cref="PruneTaskBatchesAsync"/>.
-    /// CARD-2896 S2: only in mode <see cref="TaskRetentionMode.Delete"/>, which <see cref="RetentionSettingsValidator"/> refuses
-    /// until S4, so no configured host runs it. S3 replaces it with the marked, archived delete.
-    /// </summary>
-    public async Task<int> PruneTasksAsync(CancellationToken ct) =>
-        await PruneTaskBatchesAsync(new TaskPruneTally(), _taskCursor, preview: false, ct);
-
-    /// <summary>Count the next task sweep without advancing its shared cursor or reserving any trees.</summary>
-    public async Task<DataRetentionTaskPruneProgress> PreviewTasksAsync(CancellationToken ct)
-    {
-        var cursor = new DataRetentionTaskCursor { After = _taskCursor.After };
-        var tally = new TaskPruneTally();
-        await PruneTaskBatchesAsync(tally, cursor, preview: true, ct);
-        return tally.Snapshot(cursor.After);
-    }
-
-    /// <summary>
-    /// CARD-1654. The whole-table eligibility query outgrew the 30 s Npgsql default command
-    /// timeout on the desktop, and its failure aborted the sweep. Candidate roots are now taken
-    /// <see cref="RetentionSettings.TaskPruneBatchSize"/> at a time in RootTaskId order, and each
-    /// batch runs the unchanged eligibility rules restricted to its roots, then deletes the eligible
-    /// trees in its own transaction with the batch command timeout. A candidate needs one row older
-    /// than the cutoff, which every row of an eligible tree is, so no eligible tree is skipped and
-    /// no kept tree becomes eligible. At most <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/>
-    /// batches run per sweep; the shared cursor resumes there next sweep.
-    /// CARD-1658: the outbound-task-id protection is loaded for every batch attempt, so a task that
-    /// became referenced after an earlier batch is never deleted by a later one. A batch that fails
-    /// <see cref="TaskBatchAttempts"/> times in a row is skipped (logged by exception type only) and
-    /// the scan continues; the skipped trees are revisited when the scan wraps, and the pass still
-    /// reports the last failure after it has moved on.
-    /// CARD-1662: the failed attempts are budgeted per sweep. When a range ends with
-    /// <see cref="RetentionSettings.TaskPruneMaxFailedAttemptsPerSweep"/> or more failed attempts
-    /// spent, the pass stops for this sweep and reports Failed (the last failure), the later passes
-    /// run, and the cursor resumes after that range (CARD-1670: a short final range completes the scan and
-    /// still reports the spent budget). The budget is read when a range ends and a range gets all
-    /// <see cref="TaskBatchAttempts"/> attempts, so one sweep spends at most the budget plus two.
-    /// Without it a sweep in which every batch times out ran every batch up to the cap three times
-    /// (about 2.5 hours at the defaults).
-    /// </summary>
-    private async Task<int> PruneTaskBatchesAsync(TaskPruneTally tally, DataRetentionTaskCursor cursor,
-        bool preview, CancellationToken ct)
-    {
-        if (!LegacyTaskDeleteEnabled)
-            return 0;
-
-        var cutoff = UtcNow().AddDays(-_settings.TaskRetentionDays);
-        var batchSize = _settings.TaskPruneBatchSize > 0 ? _settings.TaskPruneBatchSize : 100;
-        var maxBatches = _settings.TaskPruneMaxBatchesPerSweep > 0 ? _settings.TaskPruneMaxBatchesPerSweep : 50;
-        var failureBudget = _settings.TaskPruneMaxFailedAttemptsPerSweep > 0 ? _settings.TaskPruneMaxFailedAttemptsPerSweep : 6;
-        var batchTimeout = TimeSpan.FromSeconds(
-            _settings.TaskPruneBatchCommandTimeoutSeconds > 0 ? _settings.TaskPruneBatchCommandTimeoutSeconds : 60);
-
-        Exception? skipped = null;
-        Exception? lastFailure = null;
-        using (_store.UseCommandTimeout(batchTimeout))
-        {
-            while (tally.Batches < maxBatches)
-            {
-                var batch = await _store.ReadTaskRootsAsync(cutoff, cursor.After, batchSize, ct);
-                if (batch.Count == 0)
-                {
-                    cursor.After = null;
-                    tally.ScanComplete = true;
-                    break;
-                }
-
-                tally.Batches++;
-                tally.CandidateRoots += batch.Count;
-                var started = Stopwatch.GetTimestamp();
-                for (var attempt = 1; ; attempt++)
-                {
-                    // Not a range fault: a protection load failure (a malformed descriptor) ends the pass.
-                    var outboundTaskIds = await LoadOutboundTaskIdsAsync(ct);
-                    try
-                    {
-                        var (trees, rows) = preview
-                            ? await _store.PreviewTaskTreesAsync(batch, cutoff, outboundTaskIds, ct)
-                            : await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
-                        tally.Trees += trees;
-                        tally.Rows += rows;
-                        break;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                    {
-                        _work.Discard();
-                        tally.FailedAttempts++;
-                        lastFailure = ex;
-                        if (attempt < TaskBatchAttempts)
-                            continue;
-                        tally.SkippedRanges++;
-                        skipped = ex;
-                        _logger.LogWarning(
-                            "Data retention task prune skipped a failing root range after {Attempts} attempt(s): {ExceptionType}",
-                            attempt, ExceptionTypeChain(ex));
-                        break;
-                    }
-                }
-                tally.BatchMilliseconds.Add((long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                // CARD-1670 (f). The budget is read at every range end, the short final range included, so a budget
-                // spent there reports FailureBudgetSpent (and Failed) the same as one spent on a full range.
-                var budgetSpent = tally.FailedAttempts >= failureBudget;
-                if (budgetSpent)
-                {
-                    tally.FailureBudgetSpent = true;
-                    skipped ??= lastFailure;
-                    _logger.LogWarning(
-                        "Data retention task prune stopped for this sweep after {FailedAttempts} failed attempt(s) (budget {Budget}); the scan resumes next sweep",
-                        tally.FailedAttempts, failureBudget);
-                }
-
-                if (batch.Count < batchSize)
-                {
-                    cursor.After = null;
-                    tally.ScanComplete = true;
-                    break;
-                }
-
-                cursor.After = batch[^1];
-                if (budgetSpent)
-                    break;
-            }
-        }
-
-        if (!preview && (tally.Rows > 0 || !tally.ScanComplete))
-        {
-            _logger.LogInformation(
-                "Pruned {Count} task row(s) in {Trees} tree(s) past retention over {Batches} batch(es); scan complete {ScanComplete}; skipped range(s) {SkippedRanges}; batch ms {BatchMilliseconds}",
-                tally.Rows, tally.Trees, tally.Batches, tally.ScanComplete, tally.SkippedRanges,
-                string.Join(",", tally.BatchMilliseconds));
-        }
-
-        if (skipped is not null)
-            ExceptionDispatchInfo.Capture(skipped).Throw();
-        return tally.Rows;
-    }
-
-    private const int TaskBatchAttempts = 3;
-
-    /// <summary>
     /// CARD-0079. A confirmed legacy Check publication keeps its logical identity.
     /// Captured facts and render context age out. The produced body, digest, and
     /// ProducedAt stay, because a Produced row without them violates the completeness check.
@@ -823,23 +683,6 @@ public sealed partial class DataRetentionService
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 
-    private sealed class TaskPruneTally
-    {
-        public int Batches;
-        public int CandidateRoots;
-        public int Trees;
-        public int Rows;
-        public bool ScanComplete;
-        public int FailedAttempts;
-        public int SkippedRanges;
-        public bool FailureBudgetSpent;
-        public List<long> BatchMilliseconds { get; } = [];
-
-        public DataRetentionTaskPruneProgress Snapshot(Guid? cursor) =>
-            new(Batches, CandidateRoots, Trees, Rows, ScanComplete, cursor, FailedAttempts, SkippedRanges,
-                BatchMilliseconds.ToList(), FailureBudgetSpent);
-    }
-
     /// <summary>CARD-1658. Progress of one batched row pass.</summary>
     private sealed class RowBatchTally
     {
@@ -873,31 +716,19 @@ public sealed record DataRetentionSweepResult(
     int Transcripts, int QueuedMessages, int Sessions, int Tasks, int AuditRecords,
     int SubscriptionUsageSamples = 0, int WorktreeResidueHeldRows = 0,
     IReadOnlyList<DataRetentionPassOutcome>? Passes = null,
-    DataRetentionTaskPruneProgress? TaskPrune = null,
+    TaskRetentionDeleteReport? TaskDeletes = null,
     int DuplicateQueueRows = 0,
-    TaskRetentionMarkReport? TaskMarks = null);
-
-/// <summary>
-/// CARD-1654. Where the task-prune scan stopped. A singleton, so a sweep that hits
-/// <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/> resumes there next sweep.
-/// </summary>
-public sealed class DataRetentionTaskCursor
+    TaskRetentionMarkReport? TaskMarks = null)
 {
-    private readonly object _gate = new();
-    private Guid? _after;
-
-    public Guid? After
-    {
-        get { lock (_gate) return _after; }
-        set { lock (_gate) _after = value; }
-    }
+    /// <summary>CARD-2896 S4. The archive retention pass; null when it did not run.</summary>
+    public TaskRetentionArchiveReport? TaskArchives { get; init; }
 }
 
 public enum DataRetentionPassStatus { Completed, Failed, Skipped }
 
 /// <summary>
 /// CARD-1654. One sweep pass. <c>ExceptionType</c> names types only, never row data.
-/// CARD-1658: <c>Progress</c> is set for the batched row passes after Tasks.
+/// CARD-1658: <c>Progress</c> is set for the batched row passes after the task passes.
 /// </summary>
 public sealed record DataRetentionPassOutcome(string Pass, DataRetentionPassStatus Status, string? ExceptionType = null,
     DataRetentionBatchProgress? Progress = null);
@@ -907,16 +738,3 @@ public sealed record DataRetentionPassOutcome(string Pass, DataRetentionPassStat
 /// batch cap stopped the pass; <c>BatchMilliseconds</c> is each batch statement's wall time.
 /// </summary>
 public sealed record DataRetentionBatchProgress(int Batches, int Rows, bool Complete, IReadOnlyList<long> BatchMilliseconds);
-
-/// <summary>
-/// CARD-1654. Task-prune progress for one sweep. <c>ScanComplete</c> is false when the per-sweep
-/// batch cap stopped the scan; the next sweep resumes after <c>Cursor</c>.
-/// CARD-1658: <c>FailedAttempts</c> counts failed batch attempts, <c>SkippedRanges</c> the root ranges
-/// skipped after three consecutive failures, <c>BatchMilliseconds</c> each batch's wall time.
-/// CARD-1662: <c>FailureBudgetSpent</c> is true when <see cref="RetentionSettings.TaskPruneMaxFailedAttemptsPerSweep"/>
-/// stopped the scan for this sweep.
-/// </summary>
-public sealed record DataRetentionTaskPruneProgress(
-    int Batches, int CandidateRoots, int Trees, int Rows, bool ScanComplete, Guid? Cursor,
-    int FailedAttempts = 0, int SkippedRanges = 0, IReadOnlyList<long>? BatchMilliseconds = null,
-    bool FailureBudgetSpent = false);
