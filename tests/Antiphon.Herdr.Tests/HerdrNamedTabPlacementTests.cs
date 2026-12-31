@@ -4,6 +4,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -227,6 +228,57 @@ public class HerdrNamedTabPlacementTests
         LoadSidecar(fx).ChildPid.ShouldBe(99);
         LoadSidecar(fx).TabLabel.ShouldBe("Orch");
         await fx.CleanupAsync();
+    }
+
+    [Test]
+    [Arguments("pane.rename", 0)]
+    [Arguments("pane.rename", 32)]
+    [Arguments("pane.report_metadata", 0)]
+    public async Task Unpinned_adoption_failure_keeps_the_running_agent_for_retry(string method, int replySeconds)
+    {
+        var clock = new FakeTimeProvider();
+        await using var fx = await Fixture.CreateAsync(clock: clock);
+        var pane = fx.Fake.Workspaces.Single().Tabs.Single().Panes.Single();
+        fx.Fake.SeedDetectedAgent(pane.PaneId, HerdrAgentKinds.Claude);
+        fx.Fake.SetPaneProcessInfo(pane.PaneId, 4242,
+            [(99, "claude.exe", new[] { "claude", "--session-id", fx.SessionId.ToString("D") }, fx.Cwd)]);
+        WriteLastPane(fx, pane.PaneId, pane.TabId, HerdrPaneOrigins.Launched);
+        var snapshot = SnapshotLastPane(fx.Settings.SessionLogPath);
+        var request = Request(fx.SessionId, fx.Cwd, tabLabel: null);
+
+        try
+        {
+            if (replySeconds == 0)
+            {
+                fx.Fake.FailMethod(method, "refused");
+                var error = await Should.ThrowAsync<HerdrApiException>(() => fx.Runtime.StartAsync(request, default));
+                error.Code.ShouldBe("refused");
+            }
+            else
+            {
+                // Herdr applies the change but answers after the runner's 30-second deadline.
+                fx.Fake.TransformResult = (name, result) =>
+                {
+                    if (name == method) clock.Advance(TimeSpan.FromSeconds(replySeconds));
+                    return result;
+                };
+                await Should.ThrowAsync<HerdrResultUnknownException>(() => fx.Runtime.StartAsync(request, default));
+                fx.Fake.TransformResult = null;
+            }
+
+            CountMethod(fx.Fake, method).ShouldBe(1);
+            CountMethod(fx.Fake, "pane.close").ShouldBe(0);
+            fx.Fake.RequireAgentPaneId().ShouldBe(pane.PaneId);
+            AssertLastPaneUnchanged(snapshot, fx.Settings.SessionLogPath);
+            File.Exists(HerdrPaneSidecar.PathFor(fx.Settings.SessionLogPath, fx.SessionId)).ShouldBeFalse();
+
+            var retry = await fx.Runtime.StartAsync(request, default);
+            retry.Status.ShouldBe("Running");
+            LoadSidecar(fx).ChildPid.ShouldBe(99);
+            CountMethod(fx.Fake, "pane.send_text").ShouldBe(0);
+        }
+        finally { await fx.CleanupAsync(); }
+        CountMethod(fx.Fake, "pane.close").ShouldBe(1, "an explicit stop after adoption still owns the pane");
     }
 
     [Test]
@@ -569,7 +621,8 @@ public class HerdrNamedTabPlacementTests
         SessionRunnerSettings settings,
         FakeHerdrServer fake,
         IProcessLivenessProbe? probe = null,
-        int launchDetectTimeoutMs = 5_000) =>
+        int launchDetectTimeoutMs = 5_000,
+        TimeProvider? clock = null) =>
         new(
             Options.Create(settings),
             NullLogger<SessionRunnerRuntime>.Instance,
@@ -578,7 +631,7 @@ public class HerdrNamedTabPlacementTests
                 Enabled = true,
                 Session = fake.Session, SocketPath = fake.EndpointPath,
                 LaunchDetectTimeoutMs = launchDetectTimeoutMs,
-            }),
+            }, clock: clock),
             probe ?? new PowershellProcessProbe());
 
     private static SessionRunnerSettings BuildSettings() => new()
@@ -677,7 +730,7 @@ public class HerdrNamedTabPlacementTests
         public string? SpecialistPaneId { get; init; }
 
         public static async Task<Fixture> CreateAsync(
-            bool seedOrch = false, bool seedSpecialist = false, string? orchCwd = null)
+            bool seedOrch = false, bool seedSpecialist = false, string? orchCwd = null, TimeProvider? clock = null)
         {
             var fake = new FakeHerdrServer();
             fake.Start();
@@ -702,7 +755,7 @@ public class HerdrNamedTabPlacementTests
             return new Fixture
             {
                 Fake = fake,
-                Runtime = BuildRuntime(settings, fake),
+                Runtime = BuildRuntime(settings, fake, clock: clock),
                 Settings = settings,
                 WorkspaceId = ws.WorkspaceId,
                 OrchTabId = orchTab,
