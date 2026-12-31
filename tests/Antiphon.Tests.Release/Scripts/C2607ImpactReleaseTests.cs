@@ -129,6 +129,43 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     }
 
     [Test]
+    [Arguments("crossed-id", true)]
+    [Arguments("missing-diagnostic", true)]
+    [Arguments("unlisted-skip", true)]
+    [Arguments("crossed-id", false)]
+    [Arguments("missing-diagnostic", false)]
+    [Arguments("unlisted-skip", false)]
+    public void C2901_First_restart_dispatches_the_unproved_group(string defect, bool stopped)
+    {
+        // Damage H before the journal and seed bind the TRX. Keep its class, method,
+        // display and count intact. K is impacted and messaging is a valid cold pass.
+        using var w = new World(history, live: true, stopped: stopped,
+            skipOnlyOutcome: defect == "unlisted-skip" ? "Completed" : null, beforeStop: log =>
+            {
+                var stem = Path.Combine(log, "antiphon-H");
+                if (defect == "missing-diagnostic")
+                {
+                    File.Delete(Path.Combine(stem + "-execution", "run.diag"));
+                    return;
+                }
+                var path = stem + ".trx";
+                var text = File.ReadAllText(path);
+                var changed = defect == "crossed-id"
+                    ? text.Replace(World.WriterId("H").ToString(), World.WriterId("other").ToString())
+                    : text.Replace("Linux only.", "Unlisted.");
+                changed.ShouldNotBe(text);
+                File.WriteAllText(path, changed);
+            });
+        w.SkipOnlyOutcome = null;
+        var result = w.Settle();
+        var dispatched = Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["suite"] + "/" + e["chunk"]).ToArray();
+        dispatched.ShouldContain("antiphon/H");
+        dispatched.ShouldNotContain("messaging/messaging");
+        Doc(w.Carry)["chunks"]!.AsArray().Select(e => e!["chunk"]!.ToString()).ShouldNotContain("H");
+        result.CreditKind.ShouldBe("rc-release", w.Reason);
+    }
+
+    [Test]
     public void C2902_Three_runs_replay_and_credit_a_conservative_restart()
     {
         using var w = new World(history, live: true);
@@ -1201,7 +1238,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
             bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false, bool elsewhere = false, bool text = false, bool live = false,
-            string? skipOnlyOutcome = null)
+            string? skipOnlyOutcome = null, Action<string>? beforeStop = null)
         {
             _history = h;
             SkipOnlyOutcome = skipOnlyOutcome;
@@ -1266,6 +1303,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Bind(request);
             Write(Path.Combine(OldLog, "owner.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, startedAt = Now });
             Plans(OldLog, timing, Source, h.B, request.SelectionMode, substituteBeforeExport);
+            beforeStop?.Invoke(OldLog);
             if (stopped)
             {
                 var path = Path.Combine(OldLog, "summary.json");
@@ -1349,8 +1387,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 filters = Array.Empty<string>(), owed = Array.Empty<string>() });
             var error = new StringWriter();
             string[] args = ["--stopped-run-directory", log, "--old-sha", old, "--new-sha", Sha, "--repo", _history.Repo.Root,
-                "--impacted", hits, "--output-directory", Path.GetDirectoryName(Selection)!];
-            if (incoming != null) args = [.. args, "--carry", incoming, "--release-root", Root];
+                "--impacted", hits, "--output-directory", Path.GetDirectoryName(Selection)!, "--release-root", Root];
+            if (incoming != null) args = [.. args, "--carry", incoming];
             QualificationRestart.Run(args, TextWriter.Null, error, (_, argv) =>
                 new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : ""),
                 (repo, release, dir, seed) => RcImpactCredit.ProvenCarry(repo, release, dir, seed, Host().Seams)).ShouldBe(0, error.ToString());
