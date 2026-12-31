@@ -6,6 +6,12 @@ internal static class StartupHook
     {
         var args = Environment.GetCommandLineArgs();
         if (!args.Contains("--solution") || !args.Contains("--canary-record")) return;
+        if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_PIPE") is { } name)
+        {
+            using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", name);
+            pipe.Connect(10_000);
+            pipe.ReadByte();
+        }
         if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_HOLD_PASS2") == "1")
             Console.SetOut(new Pass2Writer(Console.Out));
         if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is not { } gate) return;
@@ -42,6 +48,7 @@ internal static class StartupHook
                 var args = Environment.GetCommandLineArgs();
                 using var writer = new StreamWriter(pipe) { AutoFlush = true };
                 writer.WriteLine(args[Array.IndexOf(args, "--canary-record") + 1]);
+                writer.WriteLine(Environment.ProcessId);
                 pipe.ReadByte();
                 return;
             }
