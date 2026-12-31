@@ -39439,6 +39439,7 @@
         "GitHubCodeHostTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
+        "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests"
       ]
     },
@@ -40266,7 +40267,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40284,7 +40286,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40302,7 +40305,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40320,7 +40324,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40338,7 +40343,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40356,7 +40362,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40374,7 +40381,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -40397,7 +40405,8 @@
         "ReviewPollingPathMatchTests",
         "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
-        "ReviewTriggerPolicyApiTests"
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
