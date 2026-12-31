@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.TestSupport;
@@ -395,13 +397,17 @@ public sealed class CheckpointTempRootSweepTests : CheckpointTestBase
 
     private static CheckpointTempRootSweep Sweep(string sandbox, Func<DateTimeOffset>? clock = null,
         TimeSpan? grace = null, TimeSpan? interval = null, int maxRoots = 16, long maxBytes = 256L * 1024 * 1024,
-        int maxDirect = 512, int maxDescendants = 10000, ProcessIdentityProbe? probe = null) => new(sandbox, probe,
+        int maxDirect = 512, int maxDescendants = 10000, ProcessIdentityProbe? probe = null) => new(StoppedTime, sandbox, probe,
         options: new CheckpointSweepOptions
         {
             Grace = grace ?? TimeSpan.Zero, Interval = interval ?? TimeSpan.Zero,
             MaxRoots = maxRoots, MaxBytes = maxBytes, MaxDirectEntries = maxDirect,
             MaxDescendantEntries = maxDescendants, MaxDuration = TimeSpan.FromSeconds(5),
-        }, clock: clock);
+        }, clock: clock ?? (() => DateTimeOffset.UtcNow));
+
+    // The time budget has its own test (MaxDuration zero). Everywhere else no time passes, so a busy host cannot use it up.
+    private static readonly CheckpointCleanupContext StoppedTime =
+        new(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), new FakeTimeProvider());
 
     private static string Candidate(string sandbox, int payloadBytes = 0, DateTimeOffset? createdAt = null,
         bool alive = false)

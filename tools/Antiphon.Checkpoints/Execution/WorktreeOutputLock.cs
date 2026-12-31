@@ -85,16 +85,17 @@ internal sealed class WorktreeOutputLock : IDisposable
             }
             catch (IOException) when (Directory.Exists(directory))
             {
-                if (waiting.Elapsed >= wait)
-                {
-                    log("BUILD OUTPUT timeout: another checkpoint run or row still uses this worktree's output (" + file + ")");
-                    return null;
-                }
+                // Said before the limit is looked at: one slow try can use up a short wait by itself.
                 var minute = (int)waiting.Elapsed.TotalMinutes;
                 if (minute != said)
                 {
                     said = minute;
                     log("BUILD OUTPUT waiting: another checkpoint run or row uses this worktree's output (" + file + ")");
+                }
+                if (waiting.Elapsed >= wait)
+                {
+                    log("BUILD OUTPUT timeout: another checkpoint run or row still uses this worktree's output (" + file + ")");
+                    return null;
                 }
             }
             await Task.Delay(Poll, cancellationToken).ConfigureAwait(false);
