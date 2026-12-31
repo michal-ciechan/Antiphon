@@ -847,10 +847,15 @@ rename fails) → `pane.process_info` for the child pid → write the sidecar �
 | No tab label, matching live last-pane occupant | Existing exact-argv-ID/kind adoption. |
 | No tab label, occupied last-pane | Existing 409 `pane_occupied`, record retained, no allocator fallback. |
 | Typed launch detect timeout, target still only its verified shell | Preserve pane and write last-pane as CARD-0383 does; name pin survives regardless of pane loss. |
+
+When adopting a running agent, the runner takes ownership of the pane only after saving the
+sidecar. If `pane.rename` or `pane.report_metadata` fails or times out, the start returns the
+error and leaves the agent, pane and any last-pane record in place for retry (CARD-2873).
+
 A wrong detected kind or a non-PowerShell shell fails the launch
 (existing catch kills then disposes); the script is left in place for diagnosis **with every
 env value rewritten as `<redacted>`** and the `$env:` tokens unresolved (CARD-0341) — a secret
-never outlives a failed launch on disk. A rename
+never outlives a failed launch on disk. An `agent.rename`
 failure never fails the launch. **Never `agent.start`.** Target the rename by pane id, never
 by name — a name target could resolve to another live agent.
 

@@ -540,8 +540,7 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                         occupant.PaneId,
                         Occupant: occupant.Occupant,
                         ShellPid: occupant.ShellPid),
-                    ct,
-                    delayPaneIdAssignment: true);
+                    ct);
                 if (claim is not null)
                 {
                     await claim.DisposeAsync();
@@ -962,14 +961,10 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         HerdrLaunchOptions opts,
         string expectedKind,
         TargetPane target,
-        CancellationToken ct,
-        bool delayPaneIdAssignment = false)
+        CancellationToken ct)
     {
         var occupant = target.Occupant
             ?? throw new InvalidOperationException("AdoptInPlace requires an occupant.");
-
-        if (!delayPaneIdAssignment)
-            _paneId = target.PaneId;
 
         await _client.ChangeAsync(ct, token => _client.PaneRenameAsync(target.PaneId, opts.PaneTitle, token));
         await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(
@@ -984,8 +979,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         WriteSidecar(
             request, opts, expectedKind, target.WorkspaceId, target.TabId, target.PaneId,
             occupant.Pid, target.ShellPid, startUtc, HerdrPaneOrigins.Launched);
-        if (delayPaneIdAssignment)
-            _paneId = target.PaneId;
+        // Rollback calls KillAsync. The existing agent stays outside its reach until adoption is durable.
+        _paneId = target.PaneId;
         HerdrLastPane.TryDelete(_settings.SessionLogPath, request.SessionId);
         if (target.LastPaneSessionId is Guid last && last != request.SessionId)
             HerdrLastPane.TryDelete(_settings.SessionLogPath, last);
