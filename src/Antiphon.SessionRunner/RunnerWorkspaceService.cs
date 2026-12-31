@@ -1347,20 +1347,27 @@ public sealed partial class RunnerWorkspaceService
         {
             // A fetch may be mid-transaction. Let Git's signal handler unlink its own locks.
             // Bind before checking the child so a recycled pid cannot receive our signal.
+            List<(int Pid, LinuxProcessIdentity Identity)>? helpers = null;
             if (OperatingSystem.IsLinux() && isFetch)
             {
                 try
                 {
                     using var signal = LinuxProcessSignal.Bind(process.Id);
-                    if (!process.HasExited && signal?.Terminate() == true)
-                        await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                    var snapshot = RunnerGitProcess.CaptureFetchHelpers(process.Id);
+                    if (!process.HasExited)
+                    {
+                        helpers = snapshot;
+                        if (signal?.Terminate() == true)
+                            await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or Win32Exception)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException or Win32Exception)
                 {
                     // Fall through to the hard stop.
                 }
             }
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            if (helpers is not null) RunnerGitProcess.StopFetchHelpers(helpers);
             try { await process.WaitForExitAsync(CancellationToken.None); } catch { /* reaped or gone */ }
             try { await Task.WhenAll(stdout, stderr); } catch { /* cancelled with the operation */ }
             var diagnostic = isFetch && stderr.IsCompletedSuccessfully && stderr.Result.Length > 0
