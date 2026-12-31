@@ -316,7 +316,7 @@ public sealed class RepositoryMutationLeaseTests
         var journal = await RepositoryChildJournal.BeginAsync(fixture.Repository, CancellationToken.None);
         var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var arg in new[] { "-NoProfile", "-Command", "Start-Sleep -Seconds 90" }) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start)!;
+        using var child = journal.Start(start);
         try
         {
             if (state != "unknown")
@@ -663,7 +663,6 @@ public sealed class RepositoryMutationLeaseTests
     }
 
     [Test]
-    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
     [Arguments("io-after-create")]
     [Arguments("win32-unclassified")]
     public async Task C666_AmbiguousGitStartFailureKeepsTheStandingFence(string failure)
@@ -723,7 +722,7 @@ public sealed class RepositoryMutationLeaseTests
             if (failure == "io-after-create")
             {
                 start.RedirectStandardInput = true;
-                Child = Process.Start(start);
+                Child = base.StartProcess(start);
                 throw new IOException("fixture: redirected stream setup failed after the child was created");
             }
             // A Win32 error that is not a known pre-creation CreateProcess/exec failure code.
@@ -732,7 +731,6 @@ public sealed class RepositoryMutationLeaseTests
     }
 
     [Test]
-    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
     [Arguments(false)]
     [Arguments(true)]
     public async Task C2856_WorktreeGitStartFailureReleasesJournal(bool ambiguous, CancellationToken ct)
@@ -743,9 +741,9 @@ public sealed class RepositoryMutationLeaseTests
         var manager = new WorktreeManager(Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
             TimeProvider.System, NullLogger<WorktreeManager>.Instance)
         {
-            StartProcess = start => start.ArgumentList is ["worktree", "add", ..]
+            StartProcess = (start, launch) => start.ArgumentList is ["worktree", "add", ..]
                 ? failure.Start(start)
-                : Process.Start(start)
+                : launch(start)
         };
 
         var error = await Should.ThrowAsync<Win32Exception>(() => manager.CreateAsync(repo.Path, "2856", "HEAD", ct));
@@ -754,7 +752,6 @@ public sealed class RepositoryMutationLeaseTests
     }
 
     [Test]
-    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
     [Arguments(false)]
     [Arguments(true)]
     public async Task C2856_LandVerifierStartFailureReleasesJournal(bool ambiguous, CancellationToken ct)
@@ -847,7 +844,7 @@ public sealed class RepositoryMutationLeaseTests
             new RepositoryChildTag(taskId, RepositoryChildPurposes.RemotePrepPush), CancellationToken.None);
         var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var arg in new[] { "-NoProfile", "-Command", "Start-Sleep -Seconds 90" }) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start)!;
+        using var child = journal.Start(start);
         try
         {
             if (state != "unknown")

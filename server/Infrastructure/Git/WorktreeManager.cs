@@ -36,7 +36,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorktreeManager> _logger;
     private readonly ICardFileBoardLookup? _cardFiles;
-    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
+    internal Func<ProcessStartInfo, Func<ProcessStartInfo, Process?>, Process?> StartProcess { get; init; }
+        = static (start, launch) => launch(start);
     // Worktree metadata can use a frozen clock. Git must still time out against wall time.
     internal TimeProvider GitDeadlineClock { get; init; } = TimeProvider.System;
 
@@ -1532,7 +1533,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
         Process process;
         try
         {
-            process = StartProcess(psi) ?? throw new InvalidOperationException("Failed to start git process.");
+            process = StartProcess(psi, journal is null ? Process.Start : journal.Start)
+                ?? throw new InvalidOperationException("Failed to start git process.");
         }
         catch (Exception ex) when (journal is not null)
         {
