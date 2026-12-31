@@ -71,12 +71,13 @@ public sealed class HostedServiceStartTimingTests
         HostedServiceStartTiming.Arm(host, host.Services.GetRequiredService<LiveTiming>());
 
         await host.StartAsync();
-        worker.Started.ShouldBeTrue();
+        // .NET 10 runs ExecuteAsync on the thread pool, so the start can land after StartAsync returns.
+        await worker.Running.WaitAsync(TimeSpan.FromSeconds(30));
         host.Services.GetServices<IHostedService>().OfType<IdleWorker>().ShouldHaveSingleItem().ShouldBeSameAs(worker);
         log.Rows.Select(row => row.Text).ShouldContain(text => text.Contains("IdleWorker", StringComparison.Ordinal) && text.Contains("completed", StringComparison.Ordinal));
 
         await host.StopAsync();
-        worker.Stopped.ShouldBeTrue();
+        await worker.Stopped.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Test]
@@ -129,18 +130,21 @@ public sealed class HostedServiceStartTimingTests
 
     private sealed class IdleWorker : BackgroundService
     {
-        public bool Started { get; private set; }
-        public bool Stopped { get; private set; }
+        private readonly TaskCompletionSource _running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Running => _running.Task;
+        public Task Stopped => _stopped.Task;
 
         protected override Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            Started = true;
+            _running.TrySetResult();
             return Task.Delay(Timeout.Infinite, stoppingToken);
         }
 
         public override Task StopAsync(CancellationToken cancellationToken)
         {
-            Stopped = true;
+            _stopped.TrySetResult();
             return base.StopAsync(cancellationToken);
         }
     }
