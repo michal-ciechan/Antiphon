@@ -113,7 +113,8 @@ namespace Antiphon.Nightly
         private static readonly Regex Url = new Regex("^https?://", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         /// <summary>Restarts the stack; the exit code (see the file comment). An unexpected failure is one ERROR line and exit 1.</summary>
-        public static int Run(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform)
+        /// <param name="build">When set, and this is a relaunch, the AppHost is built before the old server stops (CARD-2907). Null keeps the previous order.</param>
+        public static int Run(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, BuildSlotRunner build = null)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             var files = platform.Files;
