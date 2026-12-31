@@ -55,7 +55,11 @@ public sealed class RetentionSettings
     /// </summary>
     public int TaskRetentionTransactionSeconds { get; set; } = 10;
 
-    /// <summary>CARD-2896 S3. Task rows per delete transaction (whole trees; a bigger tree goes alone). Nonpositive uses 50.</summary>
+    /// <summary>
+    /// CARD-2896 S3. Task rows per delete transaction (whole trees; a bigger tree goes alone). Nonpositive uses 50. At 50, the row
+    /// locks were held about 0.4 s on an idle machine and up to 2.4 s measured under load (CARD-2896 S3b review), well inside
+    /// <see cref="TaskRetentionTransactionSeconds"/>.
+    /// </summary>
     public int TaskRetentionDeleteBatchTasks { get; set; } = 50;
 
     /// <summary>CARD-2896 S3. Rows one tree's archive may hold; a bigger tree stays and is reported. Nonpositive uses 20000.</summary>

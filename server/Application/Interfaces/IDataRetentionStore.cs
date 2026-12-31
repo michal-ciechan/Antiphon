@@ -81,6 +81,8 @@ public enum TaskRetentionBatchStatus
     ConstraintRefused,
     /// <summary>What was deleted differs from what was archived, or something is left: rolled back.</summary>
     Mismatch,
+    /// <summary>Any other error: rolled back; the detail is the exception's type chain only. Set by the service, not the store.</summary>
+    Failed,
 }
 
 /// <summary>

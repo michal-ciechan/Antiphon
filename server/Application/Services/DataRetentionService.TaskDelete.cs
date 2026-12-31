@@ -11,8 +11,10 @@ namespace Antiphon.Server.Application.Services;
 /// Each transaction locks its members, checks every hold again (a hold that came and went between two mark passes left the mark
 /// unchanged), compares the fingerprint, archives and deletes. A tree that changed loses its mark; a held one keeps it. A foreign key
 /// that refuses a delete although nothing held the tree sends the batch's trees through one by one, and the tree it refuses keeps
-/// its mark with the constraint name and is left out until the mark restarts. The live mode and window are checked before every
-/// transaction.
+/// its mark with the constraint name and is left out until the mark restarts. A batch that gave way, or failed with any other
+/// error, goes through one by one as well; a single tree that gives way is named, one that fails is refused for this pass with the
+/// error's type, and three such failures in a row end the pass. Every transaction, a retry of a single tree included, first checks
+/// the live mode and window and the time budget.
 /// </summary>
 public sealed partial class DataRetentionService
 {
@@ -55,6 +57,7 @@ public sealed partial class DataRetentionService
         }
 
         var tally = new DeleteTally();
+        var failedInRow = 0;
         var waiting = new Queue<List<Guid>>(batches);
         while (waiting.TryDequeue(out var batch))
         {
@@ -70,33 +73,40 @@ public sealed partial class DataRetentionService
                 break;
             }
             var result = await DeleteBatchAsync(batch, marks, cutoff, now, version, tally, ct);
+            failedInRow = result.Status == TaskRetentionBatchStatus.Failed && batch.Count == 1 ? failedInRow + 1 : 0;
             // Trees past the transaction's byte limit go in a transaction of their own later in this pass.
             var full = result.Refused.Where(p => p.Value.Reason == TaskRetentionRefusal.BatchFull).Select(p => p.Key).ToList();
             if (full.Count > 0)
                 waiting.Enqueue(full);
-            if (result.Status is not (TaskRetentionBatchStatus.ConstraintRefused or TaskRetentionBatchStatus.Mismatch))
+            if (result.Status is not (TaskRetentionBatchStatus.ConstraintRefused or TaskRetentionBatchStatus.Mismatch
+                or TaskRetentionBatchStatus.Failed or TaskRetentionBatchStatus.GaveWay))
                 continue;
-            if (batch.Count == 1)
+            if (batch.Count > 1)
             {
-                await RefuseAloneAsync(batch[0], result, tally, ct);
+                // One bad or held tree must not hold the others back: each goes alone, through the same checks as any batch.
+                foreach (var root in batch)
+                    waiting.Enqueue([root]);
                 continue;
             }
-            // One bad tree must not hold the others back: try each alone.
-            foreach (var root in batch)
+            if (result.Status == TaskRetentionBatchStatus.GaveWay)
+                tally.GaveWayRoots.Add(batch[0]);
+            else
+                await RefuseAloneAsync(batch[0], result, tally, ct);
+            if (failedInRow >= 3)
             {
-                var alone = await DeleteBatchAsync([root], marks, cutoff, now, version, tally, ct);
-                if (alone.Status is TaskRetentionBatchStatus.ConstraintRefused or TaskRetentionBatchStatus.Mismatch)
-                    await RefuseAloneAsync(root, alone, tally, ct);
+                // The database itself is likely the problem: the next sweep tries again.
+                tally.StoppedByErrors = true;
+                break;
             }
         }
 
         var report = tally.Report(_settings.TaskRetentionMode, marks.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         _logger.LogInformation(
-            "Task retention delete: {DueMarks} due mark(s), {Batches} transaction(s), deleted {DeletedTrees} tree(s) with {DeletedTasks} task(s) and {Rows} row(s) ({ArchiveBytes} archived bytes), kept {Kept}, marks removed {RemovedMarks}, gave way {GaveWay}, timed out {TimedOut}, refused {Refusals}, {ElapsedMilliseconds} ms, longest lock {LockedMilliseconds} ms, budget spent {BudgetSpent}, stopped by mode {StoppedByMode}",
+            "Task retention delete: {DueMarks} due mark(s), {Batches} transaction(s), deleted {DeletedTrees} tree(s) with {DeletedTasks} task(s) and {Rows} row(s) ({ArchiveBytes} archived bytes), kept {Kept}, marks removed {RemovedMarks}, gave way {GaveWay} (trees {GaveWayRoots}), timed out {TimedOut}, refused {Refusals}, {ElapsedMilliseconds} ms, longest lock {LockedMilliseconds} ms, budget spent {BudgetSpent}, stopped by mode {StoppedByMode}, stopped by errors {StoppedByErrors}",
             report.DueMarks, report.Batches, report.DeletedTrees, report.DeletedTasks, report.Rows, report.ArchiveBytes,
-            string.Join(", ", report.Kept.Select(k => $"{k.Reason}={k.Trees}")), report.RemovedMarks, report.GaveWay, report.TimedOut,
-            report.Refusals.Count, report.ElapsedMilliseconds, report.LockedMilliseconds.DefaultIfEmpty().Max(), report.BudgetSpent,
-            report.StoppedByMode);
+            string.Join(", ", report.Kept.Select(k => $"{k.Reason}={k.Trees}")), report.RemovedMarks, report.GaveWay,
+            string.Join(", ", report.GaveWayRoots), report.TimedOut, report.Refusals.Count, report.ElapsedMilliseconds,
+            report.LockedMilliseconds.DefaultIfEmpty().Max(), report.BudgetSpent, report.StoppedByMode, report.StoppedByErrors);
         return report;
     }
 
@@ -112,7 +122,18 @@ public sealed partial class DataRetentionService
         {
             MaxBatchBytes = _settings.TaskRetentionMaxBatchBytes > 0 ? _settings.TaskRetentionMaxBatchBytes : 8L * 1024 * 1024,
         };
-        var result = await _store.DeleteTaskRetentionBatchAsync(batch, (fresh, token) => FreshCheckAsync(fresh, marks, cutoff, token), ct);
+        var started = Stopwatch.GetTimestamp();
+        TaskRetentionDeleteBatchResult result;
+        try
+        {
+            result = await _store.DeleteTaskRetentionBatchAsync(batch, (fresh, token) => FreshCheckAsync(fresh, marks, cutoff, token), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Any other error rolled the transaction back. Only the exception's type chain is kept: no message, no row content.
+            result = new(TaskRetentionBatchStatus.Failed, ExceptionTypeChain(ex), [], 0, 0, 0, new Dictionary<Guid, TaskRetentionRefusal>(),
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
         if (result.Status != TaskRetentionBatchStatus.Committed)
             _work.Discard();
         tally.Add(result);
@@ -154,13 +175,16 @@ public sealed partial class DataRetentionService
         return refused;
     }
 
-    /// <summary>A single tree whose delete failed after the fresh check passed: 23503 keeps the mark with the constraint; a mismatch removes it.</summary>
+    /// <summary>
+    /// A single tree whose delete failed: 23503 keeps the mark with the constraint (left out until the mark restarts); a mismatch
+    /// removes it; any other error leaves the mark as it is, so the next sweep tries again (a killed connection must not keep a tree).
+    /// </summary>
     private async Task RefuseAloneAsync(Guid root, TaskRetentionDeleteBatchResult result, DeleteTally tally, CancellationToken ct)
     {
         var detail = result.Detail ?? "";
         if (result.Status == TaskRetentionBatchStatus.ConstraintRefused)
             await _store.SetTaskRetentionDeleteRefusalAsync(root, detail, ct);
-        else
+        else if (result.Status == TaskRetentionBatchStatus.Mismatch)
         {
             await _store.WriteTaskRetentionMarksAsync([], [root], ct);
             tally.RemovedMarks++;
@@ -173,7 +197,8 @@ public sealed partial class DataRetentionService
     {
         public int Batches, DeletedTrees, DeletedTasks, Rows, GaveWay, TimedOut, RemovedMarks;
         public long ArchiveBytes;
-        public bool BudgetSpent, StoppedByMode;
+        public bool BudgetSpent, StoppedByMode, StoppedByErrors;
+        public readonly List<Guid> GaveWayRoots = [];
         public readonly List<long> BatchMilliseconds = [];
         public readonly List<long> CheckMilliseconds = [];
         public readonly List<long> LockedMilliseconds = [];
@@ -216,6 +241,8 @@ public sealed partial class DataRetentionService
             {
                 CheckMilliseconds = CheckMilliseconds,
                 LockedMilliseconds = LockedMilliseconds,
+                GaveWayRoots = GaveWayRoots,
+                StoppedByErrors = StoppedByErrors,
             };
     }
 }
@@ -237,6 +264,12 @@ public sealed record TaskRetentionDeleteReport(
 
     /// <summary>Per transaction: from the member locks to commit or rollback, the longest a writer touching the batch waited.</summary>
     public IReadOnlyList<long> LockedMilliseconds { get; init; } = [];
+
+    /// <summary>The root ids of the single trees that gave way to a writer (their batch was tried tree by tree first).</summary>
+    public IReadOnlyList<Guid> GaveWayRoots { get; init; } = [];
+
+    /// <summary>Three single trees in a row failed with an unexpected error, so the pass stopped; the next sweep tries again.</summary>
+    public bool StoppedByErrors { get; init; }
 
     /// <summary>Why the pass did not run although its mode is on (null: it ran, or its mode is off).</summary>
     public string? SkipReason { get; init; }

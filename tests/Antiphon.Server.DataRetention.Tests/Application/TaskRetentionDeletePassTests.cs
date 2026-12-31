@@ -140,6 +140,114 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     [Test]
+    public async Task C2896_A_batch_retried_tree_by_tree_still_stops_when_the_mode_goes_off()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Session(db);
+        var trees = Enumerable.Range(0, 20).Select(_ => Task(db, null, session)).ToList();
+        var bad = trees.MaxBy(tree => tree.Id)!; // marks go in root id order: the refused tree is retried last
+        var named = Event(db, bad);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""CREATE TABLE "UnknownEventRefs" ("EventId" uuid REFERENCES "AgentTaskEvents" ("Id"))""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO "UnknownEventRefs" VALUES ({named})""");
+        await Mark(db);
+        var off = DeleteSettings();
+        off.TaskRetentionMode = TaskRetentionMode.Off;
+
+        // Reads: the constructor, the batch of 20, the first tree alone; Off from the second retry on.
+        var report = await Service(db, new SwitchingAfter(DeleteSettings(), off, reads: 3)).RunTaskDeletePassAsync(default);
+
+        report.DeletedTrees.ShouldBe(1, "the retries pass the same live check as any batch");
+        report.StoppedByMode.ShouldBeTrue();
+        report.Batches.ShouldBe(2, "the batch of 20, then one tree alone");
+        (await db.AgentTasks.CountAsync()).ShouldBe(19);
+    }
+
+    [Test]
+    public async Task C2896_An_unexpected_error_refuses_only_its_own_tree_by_type_and_keeps_its_mark()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Session(db);
+        Task(db, null, session);
+        Task(db, null, session);
+        var bad = Task(db, null, session);
+        Event(db, bad, "explode");
+        await db.SaveChangesAsync();
+        await Explode(db);
+        await Mark(db);
+
+        var report = await Delete(db);
+
+        report.DeletedTrees.ShouldBe(2);
+        report.Batches.ShouldBe(4, "the batch of three, then each alone");
+        var refusal = report.Refusals.ShouldHaveSingleItem();
+        refusal.RootTaskId.ShouldBe(bad.Id);
+        refusal.Status.ShouldBe(TaskRetentionBatchStatus.Failed);
+        refusal.Detail.ShouldContain("Npgsql.PostgresException");
+        refusal.Detail.ShouldNotContain("row content", Case.Insensitive, "the error's type only, never its text");
+        report.StoppedByErrors.ShouldBeFalse();
+        (await db.AgentTasks.Select(t => t.Id).ToListAsync()).ShouldBe([bad.Id]);
+        (await db.TaskRetentionMarks.AsNoTracking().SingleAsync()).DeleteRefusal.ShouldBeNull("a passing fault must not keep the tree out");
+        (await Delete(db)).DueMarks.ShouldBe(1, "the next sweep tries it again");
+    }
+
+    [Test]
+    public async Task C2896_Three_unexpected_errors_in_a_row_end_the_pass()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Session(db);
+        for (var i = 0; i < 5; i++)
+            Event(db, Task(db, null, session), "explode");
+        await db.SaveChangesAsync();
+        await Explode(db);
+        await Mark(db);
+
+        var report = await Delete(db);
+
+        report.StoppedByErrors.ShouldBeTrue();
+        report.Batches.ShouldBe(4, "the batch of five, then three trees alone");
+        report.Refusals.Count.ShouldBe(3);
+        report.DeletedTrees.ShouldBe(0);
+        (await db.TaskRetentionMarks.CountAsync()).ShouldBe(5);
+    }
+
+    [Test]
+    public async Task C2896_A_batch_that_gave_way_goes_tree_by_tree_and_names_the_held_tree()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        var trees = Enumerable.Range(0, 3).Select(_ => Task(db, null, session)).ToList();
+        await db.SaveChangesAsync();
+        await Mark(db);
+        var heldTree = trees[1];
+
+        await using var writer = new AppDbContext(options);
+        await using var held = await writer.Database.BeginTransactionAsync();
+        await writer.Database.ExecuteSqlInterpolatedAsync($"""SELECT 1 FROM "AgentTasks" WHERE "Id" = {heldTree.Id} FOR UPDATE""");
+        var settings = DeleteSettings();
+        settings.TaskRetentionLockTimeoutMilliseconds = 100;
+        var report = await Service(db, settings).RunTaskDeletePassAsync(default);
+        await held.RollbackAsync();
+
+        report.DeletedTrees.ShouldBe(2, "the held row no longer keeps back its whole batch");
+        report.GaveWay.ShouldBe(2, "the batch, then the held tree alone");
+        report.GaveWayRoots.ShouldBe([heldTree.Id]);
+        (await db.AgentTasks.Select(t => t.Id).ToListAsync()).ShouldBe([heldTree.Id]);
+        (await db.TaskRetentionMarks.AsNoTracking().SingleAsync()).RootTaskId.ShouldBe(heldTree.Id);
+    }
+
+    /// <summary>An error none of the delete's handled cases covers: a trigger that raises on deleting an event marked explode.</summary>
+    private static Task<int> Explode(AppDbContext db) => db.Database.ExecuteSqlRawAsync("""
+        CREATE FUNCTION explode() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'row content that must not leak' USING ERRCODE = 'P0001'; END $f$;
+        CREATE TRIGGER explode BEFORE DELETE ON "AgentTaskEvents" FOR EACH ROW WHEN (OLD."Detail" = 'explode') EXECUTE FUNCTION explode();
+        """);
+
+    [Test]
     public async Task C2896_A_database_cascade_the_model_does_not_know_stops_every_delete()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -325,6 +433,7 @@ public sealed class TaskRetentionDeletePassTests
         await held.RollbackAsync();
 
         report.GaveWay.ShouldBe(1);
+        report.GaveWayRoots.ShouldBe([root.Id]);
         report.DeletedTrees.ShouldBe(0);
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), "the deleter waits about the lock timeout, not the transaction limit");
         (await db.AgentTasks.AnyAsync()).ShouldBeTrue();
@@ -401,7 +510,8 @@ public sealed class TaskRetentionDeletePassTests
 
     /// <summary>
     /// The batch size comes from this measurement: ten trees of five tasks with 30 events each (50 tasks, 1500 events) beside 50000
-    /// recent tasks with JSON references, deleted in one transaction. A writer touching the batch waits at most the locked time.
+    /// recent tasks with JSON references, deleted in one transaction. A writer touching the batch waits at most the locked time:
+    /// about 0.4 s on an idle machine, up to 2.4 s measured under load (the S3b review's busy host, 1.0 to 2.4 s).
     /// </summary>
     /// <summary>
     /// Also takes the place of the old pass's 20,000-note measurement (CARD-2892): every tree carries a finished caller note and
@@ -581,6 +691,12 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     /// <summary>The service copies the first value when it is built; every later read sees the second, as a live override would.</summary>
+    private sealed class SwitchingAfter(RetentionSettings first, RetentionSettings later, int reads) : IOptions<RetentionSettings>
+    {
+        private int count;
+        public RetentionSettings Value => count++ < reads ? first : later;
+    }
+
     private sealed class SwitchingOptions(RetentionSettings first, RetentionSettings later) : IOptions<RetentionSettings>
     {
         private int reads;
