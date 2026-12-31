@@ -135,4 +135,18 @@ public sealed class GitProbeConsoleTests
         finally { GitProbeConsole.ErrorReader.Value = null; }
         read.ShouldNotBeNull("the reader finished, on an open process, before the probe returned").Trim().ShouldBe("said");
     }
+
+    // The child is done at once, but a descendant keeps both of its pipes open for 15 seconds. The probe does not wait for
+    // the descendant: it reads as not asked. A probe that waited would return the output instead of null.
+    [Test]
+    [Timeout(60_000)]
+    public void A_probe_does_not_wait_for_a_descendant_that_holds_its_pipes(CancellationToken cancellationToken)
+    {
+        var start = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("cmd.exe") { ArgumentList = { "/d", "/c", "start /b ping -n 16 127.0.0.1" } }
+            : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", "sleep 15 & echo said" } };
+        start.UseShellExecute = false;
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        GitProbeConsole.Run(start).ShouldBeNull();
+    }
 }
