@@ -1610,50 +1610,37 @@ public sealed class AgentTaskService
             ExistingProcess: askedForExistingProcess || liveFollowUp || followUpOfTaskId is not null
                 || request.AgentId is not null,
             SourceLanding: request.SourceLandingOperationId is not null);
-        var runnerDecision = _defaultRunner.Decide(runnerIntent, placementShape);
-        if (runnerIntent.Source == RunnerRequestSource.Unset && runnerDecision?.SelectedRunnerId is { } selectedRunner)
-            remoteRunnerId = selectedRunner;
-        if (retainBoundRunner && runnerIntent.Source == RunnerRequestSource.Unset)
-        {
-            remoteRunnerId = string.IsNullOrWhiteSpace(retainedRunnerId) ? null : retainedRunnerId;
-            runnerDecision = new DefaultRunnerDecision(
-                remoteRunnerId,
-                "existing-process",
-                "unset",
-                _defaultRunner.DefaultRunnerId,
-                DefaultRunnerRoutingPolicy.ReasonExistingProcess,
-                Warn: false);
-        }
-        if (runnerDecision?.Warning is { } runnerWarning)
-            warning = warning is null ? runnerWarning : warning + " " + runnerWarning;
-
         var (requirement, requirementSource) = await ResolveRequirementAsync(
             request, binding.CardId, followUpOfTaskId, ct);
-        string? observedPlatform = null;
-        if (requirement != RequiredPlatform.Any)
+        DefaultRunnerDecision? runnerDecision;
+        string? observedPlatform;
+        if (requirement != RequiredPlatform.Any && runnerIntent.Source == RunnerRequestSource.Unset
+            && !placementShape.ExistingProcess)
         {
-            var pinnedHost = askedForExistingProcess || liveFollowUp || followUpOfTaskId is not null
-                || request.AgentId is not null;
-            if (runnerIntent.Source is RunnerRequestSource.ExplicitRemote or RunnerRequestSource.ExplicitLocal || pinnedHost)
-            {
-                var target = runnerIntent.Source == RunnerRequestSource.ExplicitLocal ? null : remoteRunnerId;
-                var described = await DescribePlacementAsync(target, ct);
-                RefuseExplicitPlatform(requirement, target, described);
-                observedPlatform = RunnerPlatformWire.Normalize(described?.Platform);
-            }
-            else
-            {
-                var selected = await SelectConstrainedAutomaticAsync(
-                    requirement, placementShape, agentKind, defaultsSnapshot, ct);
-                remoteRunnerId = selected.RunnerId;
-                observedPlatform = selected.Platform;
-                runnerDecision = selected.Decision;
-            }
+            (remoteRunnerId, observedPlatform, runnerDecision) = await SelectConstrainedAutomaticAsync(
+                requirement, placementShape, ct);
         }
         else
         {
-            observedPlatform = RunnerPlatformWire.Normalize((await DescribePlacementAsync(remoteRunnerId, ct))?.Platform);
+            runnerDecision = _defaultRunner.Decide(runnerIntent, placementShape);
+            if (retainBoundRunner && runnerIntent.Source == RunnerRequestSource.Unset)
+            {
+                runnerDecision = new DefaultRunnerDecision(
+                    string.IsNullOrWhiteSpace(retainedRunnerId) ? null : retainedRunnerId,
+                    "existing-process",
+                    "unset",
+                    _defaultRunner.DefaultRunnerId,
+                    DefaultRunnerRoutingPolicy.ReasonExistingProcess,
+                    Warn: false);
+            }
+            remoteRunnerId = runnerDecision?.SelectedRunnerId;
+            var described = await DescribePlacementAsync(remoteRunnerId, ct);
+            if (requirement != RequiredPlatform.Any)
+                RefuseExplicitPlatform(requirement, remoteRunnerId, described);
+            observedPlatform = RunnerPlatformWire.Normalize(described?.Platform);
         }
+        if (runnerDecision?.Warning is { } runnerWarning)
+            warning = warning is null ? runnerWarning : warning + " " + runnerWarning;
 
         // CARD-0666. Last of the refusals, and before the row exists: a start SHA only origin has is
         // fetched HERE (bounded, journaled), never in the dispatch claim under the repository lease.
@@ -2298,73 +2285,24 @@ public sealed class AgentTaskService
     private async Task<(string? RunnerId, string? Platform, DefaultRunnerDecision Decision)> SelectConstrainedAutomaticAsync(
         RequiredPlatform requirement,
         DefaultRunnerShape shape,
-        AgentKind kind,
-        RunnerDefaultSnapshot? snapshot,
         CancellationToken ct)
     {
-        string? kindPreference = snapshot is not null && snapshot.KindDefaults.TryGetValue(kind, out var configuredKind)
-            ? configuredKind
-            : null;
-        var globalPreference = snapshot is not null ? snapshot.GlobalRunnerId : _defaultRunner.DefaultRunnerId;
-        if (await TryPlatformPreferenceAsync(kindPreference, "kind-default", requirement, shape, ct) is { } kindHit)
-            return kindHit;
-        if (!string.Equals(globalPreference, kindPreference, StringComparison.Ordinal)
-            && await TryPlatformPreferenceAsync(globalPreference, "default", requirement, shape, ct) is { } globalHit)
-            return globalHit;
-
-        if (DefaultRunnerRoutingPolicy.ExclusionFor(shape) is not null)
+        foreach (var preference in _defaultRunner.AutomaticPreferences(shape))
         {
-            var desktopOnly = await DescribePlacementAsync(null, ct);
-            if (desktopOnly is { DispatchEligible: true }
-                && PlatformMatches(requirement, desktopOnly)
-                && desktopOnly.Capabilities?.Features?.Contains(RunnerPlatformWire.Feature) == true)
-            {
-                return (null, RunnerPlatformWire.Normalize(desktopOnly.Platform), new DefaultRunnerDecision(
-                    null, "fallback", "unset", _defaultRunner.DefaultRunnerId, "platform_match", Warn: false));
-            }
-
-            throw new ConflictException(
-                $"No eligible runner can run a {requirement} task.",
-                RunnerPlatformProblems.Unavailable);
+            var target = preference.SelectedRunnerId;
+            // An unavailable remote default's desktop fallback must pass the ordinary fallback gates.
+            if (target is null && !RunnerRequestIntent.IsDesktopAlias(preference.DefaultRunnerId))
+                continue;
+            var described = await DescribePlacementAsync(target, ct);
+            if (described is not { DispatchEligible: true } || !PlatformMatches(requirement, described)
+                || target is not null && described.Capabilities?.Features?.Contains(RunnerPlatformWire.Feature) != true)
+                continue;
+            var decision = target is null || target == preference.DefaultRunnerId
+                ? preference with { Reason = "platform_match" }
+                : preference;
+            return (target, RunnerPlatformWire.Normalize(described.Platform), decision);
         }
 
-        return await SelectPlatformCandidateAsync(requirement, ct);
-    }
-
-    private async Task<(string? RunnerId, string? Platform, DefaultRunnerDecision)?> TryPlatformPreferenceAsync(
-        string? preference,
-        string source,
-        RequiredPlatform requirement,
-        DefaultRunnerShape shape,
-        CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(preference))
-            return null;
-        if (RunnerRequestIntent.IsDesktopAlias(preference))
-        {
-            var desktop = await DescribePlacementAsync(null, ct);
-            if (desktop is not { DispatchEligible: true } || !PlatformMatches(requirement, desktop))
-                return null;
-            return (null, RunnerPlatformWire.Normalize(desktop.Platform), new DefaultRunnerDecision(
-                null, source, "unset", RunnerPlatformWire.DesktopId, "platform_match", Warn: false));
-        }
-
-        if (DefaultRunnerRoutingPolicy.ExclusionFor(shape) is not null
-            || _phoneHome?.IsRunnerBound(preference) != true
-            || !_phoneHome.AllowsDelegatedTasks(preference))
-            return null;
-        var described = await DescribePlacementAsync(preference, ct);
-        if (described is not { DispatchEligible: true }
-            || !PlatformMatches(requirement, described)
-            || described.Capabilities?.Features?.Contains(RunnerPlatformWire.Feature) != true)
-            return null;
-        return (preference, RunnerPlatformWire.Normalize(described.Platform), new DefaultRunnerDecision(
-            preference, source, "unset", preference, "platform_match", Warn: false));
-    }
-
-    private async Task<(string? RunnerId, string? Platform, DefaultRunnerDecision)> SelectPlatformCandidateAsync(
-        RequiredPlatform requirement, CancellationToken ct)
-    {
         var desktop = await DescribePlacementAsync(null, ct);
         if (desktop is { DispatchEligible: true }
             && PlatformMatches(requirement, desktop)
@@ -2374,13 +2312,13 @@ public sealed class AgentTaskService
                 null, "fallback", "unset", _defaultRunner.DefaultRunnerId, "platform_match", Warn: false));
         }
 
-        if (_runners is not null)
+        if (_runners is not null && DefaultRunnerRoutingPolicy.ExclusionFor(shape) is null)
         {
             foreach (var id in _runners.KnownRunnerIds
                          .Where(id => !RunnerRequestIntent.IsDesktopAlias(id))
                          .OrderBy(id => id, StringComparer.Ordinal))
             {
-                if (_phoneHome?.IsRunnerBound(id) != true || !_phoneHome.AllowsDelegatedTasks(id))
+                if (!_defaultRunner.AllowsNewTasks(id))
                     continue;
                 RunnerDescriptor? described;
                 try
