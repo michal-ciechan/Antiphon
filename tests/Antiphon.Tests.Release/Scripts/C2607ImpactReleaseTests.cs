@@ -1344,7 +1344,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 Write(Path.Combine(OldLog, "owner.json"), owner);
                 File.Delete(path);
             }
-            Restart(OldLog, h.B);
+            // Preserve the admission attacks against a dishonest planner. The production
+            // planner now reopens these groups before an invalid plan can reach admission.
+            Restart(OldLog, h.B, forgePasses: badCold || substituteBeforeExport || earlierFailure.HasValue);
         }
 
         internal (int Exit, string Output) Replay()
@@ -1377,7 +1379,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Restart(log, old, prior);
         }
 
-        private void Restart(string log, string old, string? incoming = null)
+        private void Restart(string log, string old, string? incoming = null, bool forgePasses = false)
         {
             var hits = Path.Combine(Night.Root, "hits.json");
             if (LiveSelection != null) File.WriteAllText(hits, LiveSelection);
@@ -1391,7 +1393,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (incoming != null) args = [.. args, "--carry", incoming];
             QualificationRestart.Run(args, TextWriter.Null, error, (_, argv) =>
                 new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : ""),
-                (repo, release, dir, seed) => RcImpactCredit.ProvenCarry(repo, release, dir, seed, Host().Seams)).ShouldBe(0, error.ToString());
+                (repo, release, dir, seed) => forgePasses
+                    ? new("", new Dictionary<(string, string), RcRestartChunk>(), (_, _, _) => { })
+                    : RcImpactCredit.ProvenPasses(repo, release, dir, seed, Host().Seams)).ShouldBe(0, error.ToString());
             var seed = Doc(Seed);
             seed["createdAtUtc"] = Now;
             seed["contentHash"] = StoppedSeedFiles.ContentHash(ReadJsonObject(seed));
