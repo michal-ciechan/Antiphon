@@ -6,6 +6,16 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Serilog;
 
+// An owned child must not bind or start sessions until its parent has recorded this
+// process generation. EOF before admission means the parent died during launch.
+string? ownedLaunch = null;
+if (args is ["--owned-stdin", ..])
+{
+    args = args[1..];
+    if (!Guid.TryParseExact(Console.ReadLine(), "N", out var launch)) return;
+    ownedLaunch = launch.ToString("N");
+}
+
 var managedEntryUtc = DateTime.UtcNow;
 using var timingLogs = LoggerFactory.Create(logging => logging.AddConsole());
 using var liveTiming = new LiveTiming(timingLogs.CreateLogger<LiveTiming>());
@@ -224,6 +234,19 @@ app.Lifetime.ApplicationStarted.Register(() => startup.Record("application-start
 // The assembly stamp and process start cannot change during this process lifetime. Capture them
 // once; unlike the pty-backend flag there is no useful per-request re-resolution.
 var runnerBuild = RunnerBuildIdentity.Resolve();
+
+if (ownedLaunch is not null)
+{
+    // Scope the parent's cleanup requests to this launch, even if the port is later
+    // reused. Ordinary clients still use the usual unprefixed runner routes.
+    app.UsePathBase("/" + ownedLaunch);
+    app.UseRouting();
+    app.Use((context, next) =>
+    {
+        context.Response.Headers["X-Antiphon-Runner-Pid"] = Environment.ProcessId.ToString();
+        return next(context);
+    });
+}
 
 // CARD-0101 404 / custody 409 / CARD-1153 closed-identity 409 mapping, shared with isolated contract hosts.
 app.UseRunnerExceptionMapping();
