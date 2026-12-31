@@ -980,7 +980,9 @@ public sealed class C2440WorkspacePoolVisibilityTests
             },
         }, ct);
         var origin = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
-        origin.Items.Single(i => i.Kind.ToString() == Kind).Headline.ShouldContain("feat/task.lock");
+        var headline = origin.Items.Single(i => i.Kind.ToString() == Kind).Headline;
+        headline.ShouldContain("feat/task.lock");
+        headline.ShouldNotContain("New slot leases blocked");
 
         await east.ReportAsync(DiskFrame(recovered: false), ct);
         var alerts = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
