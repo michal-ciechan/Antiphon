@@ -226,6 +226,37 @@ public sealed partial class QualificationTimingTests
         finally { Cleanup(root); }
     }
 
+    // A terminal read on another execution must not add its TRX to this counter. Task.Run with flow
+    // suppressed is that neighbour: the same process, a different call.
+    [Test]
+    public void A_parallel_tests_trx_read_stays_off_this_counter()
+    {
+        var root = NewRoot();
+        try
+        {
+            var log = Path.Combine(root, "logs");
+            var timing = Path.Combine(log, "timing");
+            Directory.CreateDirectory(timing);
+            var trx = Path.Combine(log, "neighbor.trx");
+            File.WriteAllBytes(trx, Encoding.UTF8.GetBytes(TrxText(("Neighbor", "00:00:01"))));
+            SetBudget(200);
+            var reads = QualificationTiming.StartReadLog();
+            using (ExecutionContext.SuppressFlow())
+            {
+                Task.Run(() => Publish(new ChunkTimingUpdate
+                {
+                    LogRoot = log, TimingRoot = timing, Suite = "antiphon", Chunk = "g6",
+                    TrxPath = trx, LastPhase = "complete", StartedAt = Run, RunId = "run-neighbor",
+                    Attempt = "1", Terminal = true
+                })).GetAwaiter().GetResult();
+            }
+            reads.TrxBytes.ShouldBe(0, "neighbor-trx-bytes-stay-on-the-callers-counter");
+            reads.SidecarReads.ShouldBe(0, "neighbor-sidecar-reads-stay-on-the-callers-counter");
+            reads.Opens.Count.ShouldBe(0, "neighbor-opens-stay-on-the-callers-counter");
+        }
+        finally { Cleanup(root); }
+    }
+
     // The TRX cursor checks the deadline before every refill: a stream that sleeps on each small read stops
     // mid-document under the production budget, and the same stream finishes under a long one.
     [Test]
