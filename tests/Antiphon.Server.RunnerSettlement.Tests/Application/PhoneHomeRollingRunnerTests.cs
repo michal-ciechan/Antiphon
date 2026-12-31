@@ -1,6 +1,7 @@
 using Antiphon.Server.Composition;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -910,6 +911,12 @@ public sealed partial class PhoneHomeRollingRunnerTests
             {
                 var adapter = new FakeAgentProtocolAdapter();
                 adapter.EnableClaudeDialogObservation(connection, id);
+                // A newly launched Claude clears the readiness probe with Ctrl+U before the brief.
+                adapter.ConditionalInputWritten = request =>
+                {
+                    if (request.Input == ComposerInputProbe.KillLine)
+                        adapter.PrimeComposer("");
+                };
                 adapter.OnSubmitted = text => StoreAwareTranscript.WriteAsync(Harness.Provider, id, () =>
                     BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.UserPrompt, text,
                         timestamp: DateTime.UtcNow, connectionString: connection));
