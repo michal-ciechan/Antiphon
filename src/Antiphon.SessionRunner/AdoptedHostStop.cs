@@ -140,7 +140,7 @@ internal static class AdoptedHostStop
                 AcceptedStartedAt = manifest.AcceptedStartedAt ?? DateTime.MinValue, RequestedAtUtc = DateTime.UtcNow,
                 Target = target, TargetPid = pid, TargetStartedAtUtc = started,
                 AttemptedSignal = LinuxProcessSignal.SigKill, Path = ProcessStopPath.OwnerShutdown,
-            }, bound.Send);
+            }, () => bound.Send());
             return stop.Outcome == ProcessStopOutcome.Issued;
         }
     }
