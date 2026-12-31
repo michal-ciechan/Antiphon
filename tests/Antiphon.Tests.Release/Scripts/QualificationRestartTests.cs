@@ -261,6 +261,55 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    [Arguments("tests/Antiphon.Tests.Scripts/Scripts/Nightly/NightlyRunTests.cs", "antiphon-scripts", "NightlyScriptsTests")]
+    [Arguments("tests/Antiphon.Tests.Release/Scripts/C2607ImpactReleaseTests.cs", "antiphon-release", "ReleasePublishTests")]
+    public void C2902_Shared_test_helpers_reopen_the_consumers_suite(string path, string suite, string consumer)
+    {
+        // RealGitHost and World/ImpactHistory are used across files. Change just their provider.
+        var impact = QualificationRestart.Impacted(NightlyPlanCases.Repo, "old", "new", git:
+            (_, args) => new(0, args[1] == "--name-only" ? path : ""));
+        AssertDispatch(impact, [(suite, "all-group-1", consumer), (suite, "all-group-2", Path.GetFileNameWithoutExtension(path)),
+            ("messaging", "untouched", "ControlTests")], ["all-group-1", "all-group-2"]);
+        JsonNode.Parse(impact)!["wholeSuites"]!.AsArray().Select(s => s!.ToString()).ShouldBe([suite]);
+    }
+
+    [Test]
+    [Arguments("// NestedRecord", true)]
+    [Arguments("class Other { const string Name = \"NestedEnum\"; }", true)]
+    [Arguments("// NestedDelegate", true)]
+    [Arguments("// NestedRecords PrefixNestedEnum NestedDelegate_2", false)]
+    public void C2902_Only_whole_names_in_other_compiled_sources_widen_the_selection(string linked, bool repeat)
+    {
+        const string path = "tests/Owner/LocalTests.cs";
+        var inputs = new Dictionary<string, string>
+        {
+            ["tests/test-selection-policy.json"] = """{"sets":[]}""",
+            ["tests/test-execution-policy.json"] = """{"suites":{"owner":{"project":"tests/Owner/T.csproj"}}}""",
+            ["tests/impacted-classes.json"] = """{"schema":1,"kinds":[]}""",
+            ["tests/derived-impact-index.json"] = """{"schema":1,"testProjects":["tests/Owner/T.csproj"],"edges":[],"cappedPaths":[]}""",
+            ["tests/Owner/T.csproj"] = ReleaseSelectionFixtures.MinimalTestProject("""
+                <ItemGroup><Compile Include="../Shared/Other.cs" /><Compile Remove="Excluded.cs" /></ItemGroup>
+                """),
+            [path] = """
+                class LocalTests {
+                    public record NestedRecord;
+                    public enum NestedEnum { One }
+                    public delegate void NestedDelegate();
+                    [Test] public void Run() { new NestedRecord(); }
+                }
+                """,
+            ["tests/Shared/Other.cs"] = linked,
+            ["tests/Owner/Excluded.cs"] = "// LocalTests",
+            ["tests/Elsewhere/Example.cs"] = "// NestedRecord",
+        };
+        var impact = QualificationRestart.Impacted(AppContext.BaseDirectory, "old", "new", inputs,
+            (_, args) => new(0, args[1] == "--name-only" ? path : ""));
+        var doc = JsonNode.Parse(impact)!;
+        doc["complete"]!.GetValue<bool>().ShouldBeTrue(impact);
+        (doc["wholeSuites"]?.AsArray().Select(s => s!.ToString()).ToArray() ?? []).ShouldBe(repeat ? ["owner"] : Array.Empty<string>());
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void C2902_Removed_source_with_unknown_consumers_reopens_all_suites(bool rename)
