@@ -173,10 +173,20 @@ public static class PhoneHomeFraming
             frame = frame with { Payload = JsonSerializer.SerializeToElement(fields, Json) };
             bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
         }
+        await WriteMessageAsync(socket, bytes, maxUtf8Bytes, compress: false, ct);
+    }
+
+    public static ValueTask WriteMessageAsync(WebSocket socket, ReadOnlyMemory<byte> bytes,
+        int maxUtf8Bytes, bool compress, CancellationToken ct)
+    {
         if (bytes.Length > maxUtf8Bytes)
             throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
                 $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");
-        await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
+        // Leave commands, replies, heartbeats and other potentially sensitive traffic uncompressed.
+        var flags = WebSocketMessageFlags.EndOfMessage;
+        if (!compress)
+            flags |= WebSocketMessageFlags.DisableCompression;
+        return socket.SendAsync(bytes, WebSocketMessageType.Text, flags, ct);
     }
 }
 

@@ -20,8 +20,7 @@ public partial class PhoneHomeBackpressureTests
         TaskCompletionSource<PhoneHomeLiveConnection>? reachedLive = null, Task? beforeEventSubscription = null)
     {
         const string text = "é😀日本語";
-        var bytes = PhoneHomeEventPayload.Measure(PhoneHomeEventPayload.Prepare(
-            JsonSerializer.Serialize(new RunnerOutputEvent(Guid.Empty, 1, text))));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new RunnerOutputEvent(Guid.Empty, 1, text)).Length;
         await using var h = await PhoneHomeHostedRunner.CreateAsync(count: 8, bytes: 2 * bytes - 1, holdCatchup: true,
             beforeEventSubscription: beforeEventSubscription);
         h.Live.DispatchEligible.ShouldBeFalse();
@@ -104,7 +103,7 @@ public partial class PhoneHomeBackpressureTests
     private static AdmittedPayload AdmittedBytes(string text)
     {
         var json = JsonSerializer.Serialize(new RunnerOutputEvent(Guid.NewGuid(), 1, text));
-        var prepared = PhoneHomeEventPayload.Prepare(json);
+        var prepared = JsonSerializer.Deserialize<JsonElement>(json);
         var frame = new PhoneHomeFrame(PhoneHomeFrameKind.Event, 1, Guid.Empty,
             EventName: SessionRunnerEventNames.SessionOutput, Payload: prepared);
         var wire = JsonSerializer.SerializeToUtf8Bytes(frame, PhoneHomeFraming.Json);

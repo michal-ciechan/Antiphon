@@ -756,48 +756,64 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
             if (frame.Kind == PhoneHomeFrameKind.Event)
             {
-                var size = PhoneHomeEventPayload.Measure(frame.Payload);
-                PhoneHomeQueuedEvent item;
-                lock (_accountGate)
+                if (frame.EventName == SessionRunnerEventNames.SessionTranscript
+                    && frame.Payload is { ValueKind: JsonValueKind.Array } batch)
                 {
-                    var countFull = _pendingEvents >= _limits.MaxPendingEvents;
-                    var bytesFull = (long)_pendingEventBytes + size > _limits.MaxPendingEventBytes;
-                    // Screen paints are replaceable from Snapshot. Until a session is replayed
-                    // reserve at most one, and leave room for durable frames. A discarded
-                    // paint is consumed at ingress, including both negotiated credits.
-                    // A replayed session is observed at once, and its output carries agent mentions.
-                    Guid? paint = null;
-                    if (_recoveringOutputs is { } outputs && frame.EventName == SessionRunnerEventNames.SessionOutput
-                        && frame.Payload is { ValueKind: JsonValueKind.Object } payload
-                        && payload.TryGetProperty("sessionId", out var value) && value.ValueKind == JsonValueKind.String
-                        && value.TryGetGuid(out var id))
-                    {
-                        var replayed = _replayed.Contains(id);
-                        if (_pendingEvents >= _limits.MaxPendingEvents / 2 || bytesFull
-                            || _pendingEventBytes >= _limits.MaxPendingEventBytes / 2 || !replayed && !outputs.Add(id))
-                        {
-                            RecordReceived(frame, size);
-                            RecordReleased(frame, size);
-                            OnEventReleased(true);
-                            continue;
-                        }
-                        paint = replayed ? null : id;
-                    }
-                    if (countFull || bytesFull)
-                    {
-                        OverflowAt = new(SnapshotUnderLock(), size, countFull && bytesFull ? "count+bytes" : countFull ? "count" : "bytes");
-                        throw new PhoneHomeTransportException(PhoneHomeProblemTypes.EventOverflow, "Pending live events overflowed.");
-                    }
-                    _pendingEvents++;
-                    _pendingEventBytes += size;
-                    RecordReceived(frame, size);
-                    item = new(frame, size, Clock.GetTimestamp(), ReleaseEvent) { RecoveryOutput = paint };
-                    item.Node = _pending.AddLast(item);
+                    if (_socket.SubProtocol != PhoneHomeEventPayload.TranscriptProtocol
+                        || batch.GetArrayLength() is < 2 or > PhoneHomeEventPayload.MaxBatchRecords
+                        || PhoneHomeEventPayload.Measure(batch) > PhoneHomeEventPayload.MaxBatchBytes)
+                        throw new JsonException("Invalid phone-home transcript batch.");
+                    foreach (var row in batch.EnumerateArray())
+                        AdmitEvent(frame with { Payload = row }, logger);
                 }
-                if (logger is not null) WarnHighWater(logger);
-                if (!_events.Writer.TryWrite(item)) item.Abandon();
+                else
+                    AdmitEvent(frame, logger);
             }
         }
+    }
+
+    private void AdmitEvent(PhoneHomeFrame frame, ILogger? logger)
+    {
+        var size = PhoneHomeEventPayload.Measure(frame.Payload);
+        PhoneHomeQueuedEvent item;
+        lock (_accountGate)
+        {
+            var countFull = _pendingEvents >= _limits.MaxPendingEvents;
+            var bytesFull = (long)_pendingEventBytes + size > _limits.MaxPendingEventBytes;
+            // Screen paints are replaceable from Snapshot. Until a session is replayed
+            // reserve at most one, and leave room for durable frames. A discarded
+            // paint is consumed at ingress, including both negotiated credits.
+            // A replayed session is observed at once, and its output carries agent mentions.
+            Guid? paint = null;
+            if (_recoveringOutputs is { } outputs && frame.EventName == SessionRunnerEventNames.SessionOutput
+                && frame.Payload is { ValueKind: JsonValueKind.Object } payload
+                && payload.TryGetProperty("sessionId", out var value) && value.ValueKind == JsonValueKind.String
+                && value.TryGetGuid(out var id))
+            {
+                var replayed = _replayed.Contains(id);
+                if (_pendingEvents >= _limits.MaxPendingEvents / 2 || bytesFull
+                    || _pendingEventBytes >= _limits.MaxPendingEventBytes / 2 || !replayed && !outputs.Add(id))
+                {
+                    RecordReceived(frame, size);
+                    RecordReleased(frame, size);
+                    OnEventReleased(true);
+                    return;
+                }
+                paint = replayed ? null : id;
+            }
+            if (countFull || bytesFull)
+            {
+                OverflowAt = new(SnapshotUnderLock(), size, countFull && bytesFull ? "count+bytes" : countFull ? "count" : "bytes");
+                throw new PhoneHomeTransportException(PhoneHomeProblemTypes.EventOverflow, "Pending live events overflowed.");
+            }
+            _pendingEvents++;
+            _pendingEventBytes += size;
+            RecordReceived(frame, size);
+            item = new(frame, size, Clock.GetTimestamp(), ReleaseEvent) { RecoveryOutput = paint };
+            item.Node = _pending.AddLast(item);
+        }
+        if (logger is not null) WarnHighWater(logger);
+        if (!_events.Writer.TryWrite(item)) item.Abandon();
     }
 
     private async Task RecordCapacityReconciliationAsync(
