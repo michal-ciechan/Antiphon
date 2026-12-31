@@ -235,6 +235,67 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    [Arguments("lease")]
+    [Arguments("degraded lease")]
+    [Arguments("release")]
+    [Arguments("release timeout")]
+    public async Task Interrupted_pack_keeps_the_free_slot_for_the_same_request(string cut, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var pending = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var free = await pool.LeaseAsync(scratch.RequestC(), ct);
+        (await pool.ReleaseAsync(Settled(free, TaskC), ct)).Outcome.ShouldBe("released");
+        var release = Settled(pending, TaskA);
+        if (cut == "degraded lease")
+        {
+            scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: offline", 2));
+            for (var i = 0; i < 2; i++)
+                (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
+            Heartbeat(pool).Degraded.ShouldBeTrue();
+        }
+
+        // A small pack is unpacked directly into loose objects, commit first.
+        ScratchGit.CheckoutBranch(scratch.Origin, BranchB);
+        var random = new Random(2912);
+        string[] files = ["one.bin", "two.bin", "three.bin"];
+        foreach (var file in files)
+        {
+            var bytes = new byte[40_000];
+            random.NextBytes(bytes);
+            File.WriteAllBytes(Path.Combine(scratch.Origin, file), bytes);
+        }
+        var tip = ScratchGit.CommitPath(scratch.Origin, "*", "large blobs", "c2912");
+        var request = scratch.RequestB() with { Sha = tip };
+        Plant(scratch.Origin, ".git/cut.sh", "\"$@\" | head -c 60000\n" + (cut == "release timeout" ? "exec sleep 45\n" : ""));
+        Git(scratch.Clone, "config", "remote.origin.uploadpack", "git -c 'uploadpack.packObjectsHook=sh ./cut.sh' upload-pack");
+
+        if (cut is "release" or "release timeout")
+        {
+            var result = await pool.ReleaseAsync(release, ct);
+            result.Outcome.ShouldBe("deferred", result.Detail);
+            if (cut == "release timeout") result.Detail.ShouldNotBeNull().ShouldContain("timeout");
+        }
+        else
+        {
+            var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct));
+            refusal.Message.ShouldContain("Mirror fetch failed");
+        }
+        Git(scratch.Clone, "rev-parse", "--verify", tip + "^{commit}").Trim().ShouldBe(tip);
+        files.Any(file => GitExit(scratch.Clone, "cat-file", "-e", tip + ":" + file).Exit != 0).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        pool.Ledger().Slot(free.SlotId)!.LeaseGeneration.ShouldBe(free.Generation);
+
+        Plant(scratch.Origin, ".git/cut.sh", "exec \"$@\"\n");
+        var lease = await pool.LeaseAsync(request, ct);
+        lease.Path.ShouldBe(free.Path);
+        ScratchGit.Head(lease.Path).ShouldBe(tip);
+        foreach (var file in files)
+            File.ReadAllBytes(Path.Combine(lease.Path, file)).ShouldBe(File.ReadAllBytes(Path.Combine(scratch.Origin, file)));
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task Concurrent_worktree_fetch_wins_ref_race_without_degrading_pool(CancellationToken ct)
     {
         using var scratch = Create();
