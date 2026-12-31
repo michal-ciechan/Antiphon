@@ -33,6 +33,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         public int? PeerACapacity { get; init; }
         public int? PeerBCapacity { get; init; }
         public bool PeerBWorkspacePublish { get; init; } = true;
+        public string PeerBPlatform { get; init; } = RunnerPlatformWire.Linux;
     }
 
     [Test]
@@ -206,12 +207,16 @@ public sealed partial class PhoneHomeRollingRunnerTests
         request.RequiredPlatform.ShouldBe(RunnerPlatformWire.Linux);
         world.PeerB.Launches.ShouldBeEmpty();
 
-        await world.Queue.FlushSessionAsync(sessionId, ct);
         await using var db = world.NewDb();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId, ct);
+        session.Status.ShouldBe(SessionStatus.Running, session.FailureReason);
+        await world.Queue.FlushSessionAsync(sessionId, ct);
         var brief = await db.SessionQueuedMessages.SingleAsync(m =>
             m.AgentSessionId == sessionId && m.ExecutionTaskId == created.Id, ct);
+        // The first submission on a fresh session has no earlier transcript entry.
         var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > brief.LastDeliveryBaselineSequence, ct);
+            && t.Kind == TranscriptKinds.UserPrompt, ct);
+        prompt.Sequence.ShouldBeGreaterThan(brief.LastDeliveryBaselineSequence ?? 0);
         prompt.Text.ShouldBe(brief.Body);
 
         await world.SetDefaultsAsync(standing, new PutRunnerKindDefault(AgentKind.ClaudeCode, temp));
@@ -226,9 +231,15 @@ public sealed partial class PhoneHomeRollingRunnerTests
 
     [Test]
     [Timeout(120_000)]
-    public async Task C2904_Drain_redirect_cannot_move_a_queued_task_to_a_runner_without_platform_enforcement(CancellationToken ct)
+    [Arguments(RunnerPlatformWire.Windows, true)]
+    [Arguments(RunnerPlatformWire.Linux, false)]
+    public async Task C2904_Drain_redirect_must_match_and_enforce_the_queued_platform(
+        string platform, bool currentPeer, CancellationToken ct)
     {
-        await using var world = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
+        await using var world = await RollingWorld.StartAsync(new RollingOptions
+        {
+            PeerBPlatform = platform, PeerBWorkspacePublish = currentPeer,
+        });
         var id = await world.SeedQueuedAsync(RollingRunnerSettings.Server2, "requires enforcement",
             task => task.RequiredPlatform = RequiredPlatform.Linux);
         world.RunnerDirectory.ApplyState(RollingRunnerSettings.Server2, Draining(RollingRunnerSettings.Server2Temp));

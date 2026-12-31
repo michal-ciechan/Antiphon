@@ -752,7 +752,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
                 runnerId: RollingRunnerSettings.Server2Temp, storeId: storeB, secret: secretB,
                 capabilities: options?.PeerBWorkspacePublish == false
                     ? workspaceCapabilities with { Features = [RunnerCapabilityFeatures.WorkspaceRepositoryV1] }
-                    : workspaceCapabilities);
+                    : workspaceCapabilities with { Platform = options?.PeerBPlatform ?? RunnerPlatformWire.Linux });
             host.Directory.MarkRecovered(await host.WaitLiveAsync(runnerId: RollingRunnerSettings.Server2));
             host.Directory.MarkRecovered(await host.WaitLiveAsync(runnerId: RollingRunnerSettings.Server2Temp));
             var directory = options?.Directory?.Invoke(host) ?? (ISessionRunnerDirectory)host.Directory;
