@@ -74834,7 +74834,8 @@
         "SessionGenerationExitTests",
         "SessionRunnerEventPumpTests",
         "SessionRunnerHeldEventDeliveryTests",
-        "SessionRunnerHeldEventExitMatrixTests"
+        "SessionRunnerHeldEventExitMatrixTests",
+        "TaskRetentionMarkPassTests"
       ]
     },
     {
