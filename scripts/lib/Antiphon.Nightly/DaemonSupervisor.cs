@@ -187,6 +187,8 @@ namespace Antiphon.Nightly
                 CreateNoWindow = true,
             };
             foreach (var pair in start.Environment ?? new Dictionary<string, string>()) info.Environment[pair.Key] = pair.Value;
+            // The service inherits this process. Raise all three before the start; the build borrow has already restored the parent.
+            WindowsStartPriority.Apply(ProcessPriorityClass.Normal);
             var process = Process.Start(info) ?? throw new InvalidOperationException("Process.Start returned null");
             return new ProcessService(process);
         }

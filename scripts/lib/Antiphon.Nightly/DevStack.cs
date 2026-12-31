@@ -38,7 +38,8 @@ namespace Antiphon.Nightly
 {
     /// <summary>
     /// One child of a dev stack command: the program, its argv, where it runs, and optionally its stdin from a file and its
-    /// stdout into a file (created; the raw bytes). NormalPriority is set on the long-lived AppHost launch.
+    /// stdout into a file (created; the raw bytes). NormalPriority asks the production seam to raise this process
+    /// to Normal (CPU, I/O and page) before the start. The long-lived AppHost launch sets it.
     /// </summary>
     public sealed record DevStackLaunch(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory, string InputFile = null, string OutputFile = null, bool NormalPriority = false)
     {

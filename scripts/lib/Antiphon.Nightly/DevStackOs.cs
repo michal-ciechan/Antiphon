@@ -56,6 +56,8 @@ namespace Antiphon.Nightly
             }
             if (launch.OutputFile == null) process.OutputDataReceived += (sender, e) => Line(e.Data);
             process.ErrorDataReceived += (sender, e) => Line(e.Data);
+            // The child inherits this process's CPU class, I/O priority and page priority. A creation flag would set only the CPU class.
+            if (launch.NormalPriority) WindowsStartPriority.Apply(ProcessPriorityClass.Normal);
             if (!process.Start()) throw new InvalidOperationException("the child did not start: " + launch.FileName);
             process.BeginErrorReadLine();
             Task copy = null;

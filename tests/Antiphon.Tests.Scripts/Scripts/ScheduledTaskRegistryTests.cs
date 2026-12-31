@@ -29,7 +29,7 @@ public sealed class ScheduledTaskRegistryTests
                 new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Once, StartBoundary: "2099-01-01T08:00:00Z", RepetitionInterval: "PT2M", RepetitionDuration: "P3650D"),
                 new ScheduledTaskTrigger(ScheduledTaskTriggerKind.Weekly, StartBoundary: "2099-01-05T09:00:00Z", DaysOfWeek: 2, WeeksInterval: 1),
             ],
-            user, new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M"), Enabled: false);
+            user, new ScheduledTaskSettings(true, true, true, "PT0S", 3, "PT1M", Priority: 5), Enabled: false);
         registry.Exists(name).ShouldBeFalse();
         registry.Disabled(name).ShouldBeFalse("an absent task is not disabled");
         try
@@ -49,6 +49,7 @@ public sealed class ScheduledTaskRegistryTests
             (Value("DisallowStartIfOnBatteries"), Value("StopIfGoingOnBatteries"), Value("StartWhenAvailable"), Value("MultipleInstancesPolicy"))
                 .ShouldBe(("false", "false", "true", "IgnoreNew"));
             settings.Elements().First(node => node.Name.LocalName == "ExecutionTimeLimit").Value.ShouldBe("PT0S");
+            settings.Elements().First(node => node.Name.LocalName == "Priority").Value.ShouldBe("5");
             var restart = All("RestartOnFailure").Single();
             (restart.Elements().First(node => node.Name.LocalName == "Interval").Value, restart.Elements().First(node => node.Name.LocalName == "Count").Value)
                 .ShouldBe(("PT1M", "3"));
