@@ -260,7 +260,9 @@ public class ClaudeEffortPromptTests
             (await task).Cleared.ShouldBeFalse();
             var enters = fake.Writes.Where(w => w.Key == "\r").ToArray();
             enters.Length.ShouldBe(3);
-            enters[0].At.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(1500);
+            // Task.Delay and this Stopwatch are different clocks; on Windows the timer can
+            // complete one 15.6 ms tick before the stopwatch reaches the settle time.
+            enters[0].At.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(1500 - 16);
             for (var i = 1; i < enters.Length; i++) (enters[i].At - enters[i - 1].At).TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(1500);
         }
         finally { await cts.CancelAsync(); try { await task; } catch (OperationCanceledException) { } }
