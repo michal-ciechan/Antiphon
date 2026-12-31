@@ -303,6 +303,10 @@ public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuaran
 
     public bool Degraded => Reason is not null;
 
+    // An origin warning holds publication-dependent operations. A clean lease can use a local commit.
+    [JsonIgnore]
+    public bool BlocksNewLeases => Reason is "quarantine_count" or "disk_floor";
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ShortfallBytes => Reason == "disk_floor" && FreeBytes >= 0 ? FloorBytes - FreeBytes : null;
 }

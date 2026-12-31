@@ -29,11 +29,12 @@ public sealed partial class AttentionService
                     ? $" · below disk floor by {shortfall.ToString("N0", CultureInfo.InvariantCulture)} B"
                     : "";
                 if (pool.OriginFailure is { Length: > 0 } origin) cause += " · " + origin;
+                var impact = pool.BlocksNewLeases ? "New slot leases blocked" : "Origin refresh failed · clean local leases can continue";
                 items.Add(new AttentionItemDto(
                     AttentionKind.WorkspaceSlotPoolDegraded, AlertSeverity.Warning,
                     null, null, null, null,
                     $"Runner {runnerId} workspace pool degraded",
-                    $"New slot leases blocked · {pool.OpenQuarantines} open quarantines, limit {pool.MaxQuarantinedDirectories}{cause}.",
+                    $"{impact} · {pool.OpenQuarantines} open quarantines, limit {pool.MaxQuarantinedDirectories}{cause}.",
                     WorkspaceSlotCodes.PoolDegraded, null, null, [],
                     ConditionKey: $"workspace-slot-pool-degraded:{runnerId}"));
             }

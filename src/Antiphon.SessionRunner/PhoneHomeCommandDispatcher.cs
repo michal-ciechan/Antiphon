@@ -200,7 +200,7 @@ public sealed class PhoneHomeCommandDispatcher
     {
         ct.ThrowIfCancellationRequested();
         var summary = CommittedWorkspaceSlotPool;
-        if (summary is null || summary.Degraded || summary.OpenQuarantines == 0) return summary;
+        if (summary is null || summary.BlocksNewLeases || summary.OpenQuarantines == 0) return summary;
         if (budget <= TimeSpan.Zero) return null;
 
         // A filesystem call cannot be cancelled. Only its worker releases the slot, even

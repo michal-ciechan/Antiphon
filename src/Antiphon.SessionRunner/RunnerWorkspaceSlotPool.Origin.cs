@@ -43,10 +43,9 @@ public sealed partial class RunnerWorkspaceSlotPool
         {
             if (failure is not null)
             {
-                var previous = state.LastOriginFailure;
-                var degraded = failure.Kind == "lock" || previous?.Kind == failure.Kind || previous?.Degraded == true;
-                failure = failure with { Degraded = degraded };
-                _logger?.LogWarning("Workspace origin refresh failed, degraded={Degraded}: {Detail}", degraded, failure.Detail);
+                // Only a proved stale lock can raise the warning on the first failure.
+                failure = failure with { Degraded = failure.Degraded || state.LastOriginFailure is not null };
+                _logger?.LogWarning("Workspace origin refresh failed, degraded={Degraded}: {Detail}", failure.Degraded, failure.Detail);
             }
             state.LastOriginFailure = failure;
             return failure;
@@ -68,13 +67,12 @@ public sealed partial class RunnerWorkspaceSlotPool
                 if (matches.Count == 1)
                 {
                     var path = matches[0].Groups["path"].Value;
-                    var refusal = attempt == 0 ? RemoveStaleLock(path, ct) : "retry failed";
+                    var refusal = RemoveStaleLock(path, attempt == 0, out var stale, ct);
                     if (refusal is null) continue;
-                    return Failure("lock", matches[0].Value + " Kept: " + refusal);
+                    return Failure("lock", matches[0].Value + " Kept: " + refusal) with { Degraded = stale };
                 }
-                var kind = error.Contains(".lock", StringComparison.Ordinal) || error.Contains("cannot lock ref", StringComparison.Ordinal)
-                    ? "lock" : PushProbeOutcome.Classify(fetch.ExitCode, error) == PushProbeCategory.Unreachable
-                        ? "network" : "git";
+                // "cannot lock ref ... is at X but expected Y" is a competing update, with no lock to heal.
+                var kind = PushProbeOutcome.Classify(fetch.ExitCode, error) == PushProbeCategory.Unreachable ? "network" : "git";
                 return Failure(kind, error);
             }
         }
@@ -92,12 +90,13 @@ public sealed partial class RunnerWorkspaceSlotPool
     }
 
     // Called only under _repository. Outside writers after admission are unsupported (CARD-2590).
-    private string? RemoveStaleLock(string path, CancellationToken ct)
+    private string? RemoveStaleLock(string path, bool mayRemove, out bool stale, CancellationToken ct)
     {
+        stale = false;
         var repository = _service.PrimaryRepository;
         var git = repository + "/.git";
         var age = Settings.StaleGitLockMinutes;
-        if (!OperatingSystem.IsLinux() || age <= 0 || _processes is not IWorkspaceHolderScan observer)
+        if (!OperatingSystem.IsLinux() || age <= 0)
             return "privileged recovery unavailable";
         if (!path.StartsWith(git + "/", StringComparison.Ordinal) || path.Contains('\\') || path.Contains('\uFFFD'))
             return "not a repository lock";
@@ -113,6 +112,9 @@ public sealed partial class RunnerWorkspaceSlotPool
             var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId, requireSingleLink: true);
             if (leaf.Kind != 0x8000 || _clock.GetUtcNow().UtcDateTime - leaf.ModifiedUtc <= TimeSpan.FromMinutes(age))
                 return "not an old regular file";
+            stale = true;
+            if (!mayRemove) return "retry failed";
+            if (_processes is not IWorkspaceHolderScan observer) return "privileged recovery unavailable";
             if (_activity is { TaskGitInFlight: true } or { WorktreeAddOrLandInFlight: true })
                 return "runner Git active";
 
