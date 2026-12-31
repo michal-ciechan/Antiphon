@@ -19,6 +19,8 @@ public sealed class LandGraphOuterTimeoutTests
     [Arguments("different-parent")]
     [Arguments("wrong-id")]
     [Arguments("legacy")]
+    [Arguments("wrong-owner")]
+    [Arguments("missing-lock")]
     [Arguments("dot-segment")]
     [Arguments("link")]
     [Arguments("file")]
@@ -43,8 +45,10 @@ public sealed class LandGraphOuterTimeoutTests
         var record = fixture.PathOf(name + ".txt");
         var recordedPath = variant == "dot-segment" ? Path.Combine(target, "..", name) : path;
         var recordedId = variant == "wrong-id" ? Guid.NewGuid().ToString("N") : id;
-        File.WriteAllText(record, variant == "legacy" ? path : $"{repo}\n{recordedId}\n{recordedPath}");
-        File.WriteAllText(fixture.PathOf(name + ".lock"), Guid.NewGuid().ToString("N"));
+        var owner = Guid.NewGuid().ToString("N");
+        File.WriteAllText(record, variant == "legacy" ? path : $"{repo}\n{recordedId}\n{recordedPath}\n{owner}");
+        if (variant != "missing-lock")
+            File.WriteAllText(fixture.PathOf(name + ".lock"), variant == "wrong-owner" ? Guid.NewGuid().ToString("N") : owner);
 
         var environment = LandGraphCommandHost.Environment(new Dictionary<string, string?>
         {
@@ -60,6 +64,37 @@ public sealed class LandGraphOuterTimeoutTests
         Path.Exists(path).ShouldBeTrue();
         if (link is not null) DirectoryLink.IsLink(path).ShouldBeTrue();
         File.ReadAllText(sentinel).ShouldBe("keep");
+    }
+
+    [Test]
+    public void FailedRecoveryPreservesTheTimeoutAndTheOriginalRecord()
+    {
+        using var fixture = NightlyFixture.Create("c2898");
+        var repo = Directory.CreateDirectory(fixture.PathOf("repo")).FullName;
+        var options = new LandGraphAuditRunOptions
+        {
+            RepoRoot = repo, ToolPath = LandGraphEvaluationTests.ToolDll(), Check = true,
+            CaptureOutput = true, TimeoutMilliseconds = LandGraphLandRefresh.AuditTimeoutMilliseconds,
+            Environment = LandGraphCommandHost.Environment(new Dictionary<string, string?>
+            {
+                ["TMPDIR"] = fixture.Root, ["TMP"] = fixture.Root, ["TEMP"] = fixture.Root,
+            }),
+        };
+        string? copy = null;
+        var launcher = new RecordingLauncher(launch =>
+        {
+            if (launch.Arguments[1] != "audit") return new WatchedLauncher().Run(launch);
+            var id = launch.Arguments.SkipWhile(arg => arg != "--canary-record").Skip(1).First();
+            copy = Directory.CreateDirectory(fixture.PathOf("antiphon-landgraph-canary-" + id)).FullName;
+            File.WriteAllText(copy + ".txt", copy); // A path-only record cannot prove ownership.
+            return new NightlyLaunchResult { TimedOut = true, ExitCode = 1 };
+        });
+        var host = fixture.Host(launcher: launcher);
+        LandGraphAuditRun.Run(options, host, new FileSystem()).ShouldBe(new LandGraphAuditResult(1, true));
+        fixture.Error.ToString().ShouldContain("could not evaluate (time), graph not judged:");
+        Directory.Exists(copy).ShouldBeTrue();
+        File.ReadAllText(copy + ".txt").ShouldBe(copy);
+        fixture.Out.ToString().ShouldContain("canary recovery failed");
     }
 
     [Test]
@@ -188,7 +223,9 @@ public sealed class LandGraphOuterTimeoutTests
             {
                 evaluator!.HasExited.ShouldBeFalse();
                 File.Exists(Path.Combine(copy!, "App", "App.csproj")).ShouldBeTrue("the evaluator still owns the copy");
-                File.ReadAllText(record!).ShouldBe($"{repo}\n{id}\n{copy}");
+                var fields = File.ReadAllLines(record!);
+                fields.Take(3).ShouldBe(new[] { repo, id, copy });
+                Guid.TryParseExact(fields[3], "N", out _).ShouldBeTrue();
                 var line = fixture.Out.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldHaveSingleItem();
                 line.ShouldContain("canary recovery failed");
                 line.ShouldContain("retained");
@@ -215,6 +252,7 @@ public sealed class LandGraphOuterTimeoutTests
         copy.ShouldNotBeNull();
         Directory.Exists(copy).ShouldBeFalse(copy);
         File.Exists(record).ShouldBeFalse(record);
+        File.Exists(copy + ".lock").ShouldBeFalse();
         File.ReadAllText(sentinel).ShouldBe("another run");
         File.Exists(Path.Combine(repo, "App", "App.csproj")).ShouldBeTrue();
     }
