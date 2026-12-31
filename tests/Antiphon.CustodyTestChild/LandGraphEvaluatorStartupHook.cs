@@ -40,7 +40,8 @@ internal static class StartupHook
                 using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", name);
                 pipe.Connect(10_000);
                 var args = Environment.GetCommandLineArgs();
-                new BinaryWriter(pipe).Write(args[Array.IndexOf(args, "--canary-record") + 1]);
+                using var writer = new StreamWriter(pipe) { AutoFlush = true };
+                writer.WriteLine(args[Array.IndexOf(args, "--canary-record") + 1]);
                 pipe.ReadByte();
                 return;
             }
