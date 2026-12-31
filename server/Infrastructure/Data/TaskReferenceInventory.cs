@@ -63,6 +63,7 @@ public sealed record TaskReference(string Table, string Column, TaskReferenceDec
 /// A decision that depends on an old task merely existing, without any row naming it (CARD-2896 correction C).
 /// <see cref="HeldWhen"/> is a predicate over <c>AgentTasks</c> (alias <c>t</c>): a task that matches keeps its tree.
 /// <see cref="CodeSite"/> names the type and member that make the decision, so a rename turns the guard red.
+/// No test notices a new query of this kind: whoever adds one must add its entry to <see cref="TaskReferenceInventory.ExistenceDependencies"/>.
 /// </summary>
 public sealed record TaskExistenceDependency(string Name, string Reason, string CodeSite, Func<TaskReferenceSqlScope, string> HeldWhen);
 
@@ -261,12 +262,12 @@ public static class TaskReferenceInventory
     public static IReadOnlyList<TaskExistenceDependency> ExistenceDependencies { get; } =
     [
         new("unlanded_sibling",
-            "Card completion refuses while a succeeded Code task of the card has no published landing. Deleting it would let the card complete (review 93a332e2 finding 4). Kept while the card is neither done nor canceled.",
+            "Card completion refuses while a succeeded Code task of the card has no published landing. Deleting it would let the card complete (review 93a332e2 finding 4). Kept until the card is done: a canceled card can be reopened, and its sibling was never checked by a completion.",
             "Antiphon.Server.Infrastructure.Data.PublishedCardCompletionStore.ListSucceededSiblingCodeTaskIdsAsync",
             q => $"""
                 {q.In("Role", AgentTaskRole.Code)} AND {q.In("Status", AgentTaskStatus.Succeeded)}
                     AND EXISTS (SELECT 1 FROM "Cards" c WHERE c."Id" = t."CardId"
-                        AND {q.For("Cards", "c").NotIn("Status", CardStatus.Done, CardStatus.Canceled)})
+                        AND {q.For("Cards", "c").NotIn("Status", CardStatus.Done)})
                 """),
         new("open_card_history",
             "Review rounds, started-card selection, the keep-six shortfall and the ready list count the stage tasks of an open card. Deleting them allows an extra Review round or offers the card again. Kept while the card is open.",
