@@ -161,6 +161,7 @@ public partial class AppDbContext : DbContext
     public DbSet<TranscriptQueueDuplicateCheck> TranscriptQueueDuplicateChecks => Set<TranscriptQueueDuplicateCheck>();
     public DbSet<HostOccupancySample> HostOccupancySamples => Set<HostOccupancySample>();
     public DbSet<AgentTaskSyncDebt> AgentTaskSyncDebts => Set<AgentTaskSyncDebt>();
+    public DbSet<TaskRetentionMark> TaskRetentionMarks => Set<TaskRetentionMark>();
     public DbSet<ReviewEvidenceCorrection> ReviewEvidenceCorrections => Set<ReviewEvidenceCorrection>();
     public DbSet<PipelineHandoffAction> PipelineHandoffActions => Set<PipelineHandoffAction>();
     public DbSet<PipelineHandoffObservation> PipelineHandoffObservations => Set<PipelineHandoffObservation>();
@@ -378,6 +379,15 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(p => p.RunnerSeatReleaseId);
             entity.HasIndex(p => p.PublicationReceiptId).IsUnique();
             entity.Property(p => p.LegacyDiscovery).HasDefaultValue(false);
+        });
+
+        modelBuilder.Entity<TaskRetentionMark>(entity =>
+        {
+            entity.ToTable("TaskRetentionMarks");
+            entity.HasKey(m => m.RootTaskId);
+            entity.Property(m => m.Fingerprint).IsRequired().HasMaxLength(64);
+            entity.Property(m => m.InventoryVersion).IsRequired().HasMaxLength(64);
+            entity.HasIndex(m => m.DeleteAfter);
         });
 
         modelBuilder.Entity<AgentTaskSyncDebt>(entity =>

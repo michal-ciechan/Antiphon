@@ -14,11 +14,12 @@ namespace Antiphon.Server.Application.Services;
 /// all-or-nothing: a partial trim would be re-inserted by <c>PersistTranscriptAsync</c>'s
 /// uuid-presence dedup, rebased past max — the stuck-"working" shape CARD-0041 exists to prevent.
 /// </summary>
-public sealed class DataRetentionService
+public sealed partial class DataRetentionService
 {
     private readonly IDataRetentionStore _store;
     private readonly IUnitOfWork _work;
     private readonly RetentionSettings _settings;
+    private readonly IOptions<RetentionSettings> _liveSettings;
     private readonly AuditSettings _auditSettings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DataRetentionService> _logger;
@@ -44,6 +45,7 @@ public sealed class DataRetentionService
         _store = store;
         _work = work;
         _settings = settings.Value;
+        _liveSettings = settings;
         _auditSettings = auditSettings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -86,8 +88,15 @@ public sealed class DataRetentionService
             () => PruneQueuedMessagesAsync(ct), ct);
         await RunPassAsync(passes, "ResolvedModalEpisodes", _settings.QueuedMessageRetentionDays > 0,
             () => PruneResolvedModalEpisodesAsync(ct), ct);
+        // CARD-2896 S2: the mark pass counts (DryRun) or marks (Mark) trees past the window; it never deletes.
+        TaskRetentionMarkReport? taskMarks = null;
+        await RunPassAsync(passes, "TaskMarks", TaskMarkPassEnabled, async () =>
+        {
+            taskMarks = await RunTaskMarkPassAsync(ct);
+            return taskMarks.NewMarks;
+        }, ct);
         var taskTally = new TaskPruneTally();
-        await RunPassAsync(passes, "Tasks", _settings.TaskRetentionDays > 0,
+        await RunPassAsync(passes, "Tasks", LegacyTaskDeleteEnabled,
             () => PruneTaskBatchesAsync(taskTally, _taskCursor, preview: false, ct), ct);
         // CARD-1658: the passes after Tasks run as bounded batches and report their progress.
         var usageTally = new RowBatchTally();
@@ -105,9 +114,9 @@ public sealed class DataRetentionService
             () => ArchiveAuditFullContentAsync(auditTally, ct), ct, auditTally);
 
         // A failed Tasks or row pass still reports the batches it committed before the failure.
-        var taskPrune = _settings.TaskRetentionDays > 0 ? taskTally.Snapshot(_taskCursor.After) : null;
+        var taskPrune = LegacyTaskDeleteEnabled ? taskTally.Snapshot(_taskCursor.After) : null;
         return new DataRetentionSweepResult(transcripts, queued, sessions, taskTally.Rows, auditTally.Rows, usageTally.Rows,
-            residueTally.Rows, passes, taskPrune, duplicateTally.Rows);
+            residueTally.Rows, passes, taskPrune, duplicateTally.Rows, taskMarks);
     }
 
     /// <summary>
@@ -498,6 +507,8 @@ public sealed class DataRetentionService
     /// <c>ParentTaskId</c> is Restrict on purpose, so deletes go children-first (Depth
     /// descending) inside one transaction. <c>AgentTaskEvents</c> cascade.
     /// CARD-1654: the scan is batched. See <see cref="PruneTaskBatchesAsync"/>.
+    /// CARD-2896 S2: only in mode <see cref="TaskRetentionMode.Delete"/>, which <see cref="RetentionSettingsValidator"/> refuses
+    /// until S4, so no configured host runs it. S3 replaces it with the marked, archived delete.
     /// </summary>
     public async Task<int> PruneTasksAsync(CancellationToken ct) =>
         await PruneTaskBatchesAsync(new TaskPruneTally(), _taskCursor, preview: false, ct);
@@ -537,7 +548,7 @@ public sealed class DataRetentionService
     private async Task<int> PruneTaskBatchesAsync(TaskPruneTally tally, DataRetentionTaskCursor cursor,
         bool preview, CancellationToken ct)
     {
-        if (_settings.TaskRetentionDays <= 0)
+        if (!LegacyTaskDeleteEnabled)
             return 0;
 
         var cutoff = UtcNow().AddDays(-_settings.TaskRetentionDays);
@@ -863,7 +874,8 @@ public sealed record DataRetentionSweepResult(
     int SubscriptionUsageSamples = 0, int WorktreeResidueHeldRows = 0,
     IReadOnlyList<DataRetentionPassOutcome>? Passes = null,
     DataRetentionTaskPruneProgress? TaskPrune = null,
-    int DuplicateQueueRows = 0);
+    int DuplicateQueueRows = 0,
+    TaskRetentionMarkReport? TaskMarks = null);
 
 /// <summary>
 /// CARD-1654. Where the task-prune scan stopped. A singleton, so a sweep that hits
