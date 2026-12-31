@@ -658,7 +658,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     // CARD-2803. ws-06 is a settled detach; ws-26 is a cold-reset row with an empty reflog.
-    // An old proof omits worktreeRemoved. Missing is not the explicit false written before the unlink receipt.
+    // CARD-2908. Exercise both old proofs and the crash between unlink and its receipt.
     [Test]
     [Arguments("ws06-auto")]
     [Arguments("ws06-pushed")]
@@ -668,9 +668,13 @@ public sealed class C2541QuarantineAutoReleaseTests
     [Arguments("false-pushed")]
     [Arguments("folder")]
     [Arguments("reflog")]
-    public async Task C2803_Old_format_proof_is_pushed_only(string shape, CancellationToken ct)
+    [Arguments("folder-auto")]
+    [Arguments("reflog-auto")]
+    [Arguments("replacement-auto")]
+    public async Task C2908_Absent_tree_still_requires_registration_and_publication(string shape, CancellationToken ct)
     {
         using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
         var scans = new ResetScan();
         using var pool = scratch.Pool(processes: scans);
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -712,7 +716,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         }
 
         var registration = GitDir(lease.Path);
-        var cut = shape == "folder" ? "after-quarantine-intent"
+        var folder = shape is "folder" or "folder-auto";
+        var cut = folder ? "after-quarantine-intent"
             : shape.StartsWith("false", StringComparison.Ordinal) ? "before-quarantine-unlink-receipt"
             : "after-quarantine-worktree-unlink";
         pool.PhaseCut = phase =>
@@ -722,7 +727,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         };
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
-        Directory.Exists(lease.Path).ShouldBe(shape == "folder");
+        Directory.Exists(lease.Path).ShouldBe(folder);
 
         var ledgerPath = Path.Combine(pool.LedgerRoot, "ledger.json");
         var dirId = pool.Ledger().QuarantinedDirectories.Single().DirId;
@@ -731,7 +736,9 @@ public sealed class C2541QuarantineAutoReleaseTests
         else
             OmitWorktreeRemoved(ledgerPath);
         string? privateCommit = null;
-        if (shape == "reflog")
+        if (shape == "replacement-auto")
+            File.WriteAllText(RunnerWorkspaceBindingStore.OwnerStampPath(registration), "{}");
+        if (shape is "reflog" or "reflog-auto")
         {
             privateCommit = ScratchGit.CommitOnTreeOf(scratch.Clone, scratch.ShaA, "private", "c2803");
             File.AppendAllText(Path.Combine(registration, "logs", "HEAD"),
@@ -743,15 +750,30 @@ public sealed class C2541QuarantineAutoReleaseTests
         if (!pushed)
         {
             await restarted.StartAsync(ct);
+            LogGitStarts(scratch);
+            if (shape is "ws06-auto" or "ws26-auto" or "false-auto")
+            {
+                AssertClosedOnce(restarted, dirId);
+                Directory.Exists(registration).ShouldBeFalse();
+                restarted.Ledger().QuarantinedDirectories.Single().AutoRemovalRegistration!.WorktreeRemoved.ShouldBe(true);
+                return;
+            }
             var held = restarted.Ledger().QuarantinedDirectories.Single();
             held.IsOpen.ShouldBeTrue();
-            held.Outcome.ShouldBe("automatic: worktree_removal_unconfirmed");
+            held.Outcome.ShouldBe(shape switch
+            {
+                "replacement-auto" => "automatic: registration_changed",
+                "reflog-auto" => "automatic: commit " + privateCommit + " is not on origin",
+                _ => "automatic: worktree_removal_unconfirmed",
+            });
+            Directory.Exists(lease.Path).ShouldBe(folder);
             File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
             return;
         }
 
         var result = await restarted.ReleaseQuarantineAsync(new(dirId, "Pushed", "verified"), ct);
-        if (shape is "ws06-pushed" or "ws26-pushed")
+        LogGitStarts(scratch);
+        if (shape is "ws06-pushed" or "ws26-pushed" or "false-pushed")
         {
             result.Outcome.ShouldBe("removed", result.Detail);
             Directory.Exists(registration).ShouldBeFalse();
@@ -983,7 +1005,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     [Arguments("after-quarantine-worktree-unlink")]
     [Arguments("during-quarantine-registration-removal")]
     [Arguments("after-quarantine-registration-removal")]
-    public async Task C2744_Restart_requires_a_completed_runner_unlink(string cut, CancellationToken ct)
+    public async Task C2908_Restart_requires_intent_and_proven_absence(string cut, CancellationToken ct)
     {
         using var scratch = Create();
         scratch.GitTrace = scratch.Root + "/git-events";
@@ -1028,7 +1050,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         var row = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         Console.WriteLine("C2744 " + cut + " Git starts including helpers=" +
             File.ReadLines(scratch.GitTrace).Count(line => line.Contains("\"event\":\"version\"")));
-        if (cut is "no intent" or "after-quarantine-intent" or "before-quarantine-unlink-receipt")
+        if (cut is "no intent" or "after-quarantine-intent")
         {
             row.IsOpen.ShouldBeTrue();
             row.Outcome.ShouldBe(cut == "no intent" ? "automatic: identity" : "automatic: worktree_removal_unconfirmed");
