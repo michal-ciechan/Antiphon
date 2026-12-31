@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 
@@ -177,6 +178,114 @@ public sealed class TaskReferenceReaderTests
 
         (await Read(db)).Where(r => r.Entry == "AgentTaskLandNotifications.TaskId").Select(r => r.TargetTaskId)
             .ShouldBe([outstanding.Id]);
+    }
+
+    [Test]
+    public async Task The_newest_owner_of_an_agent_is_kept_by_dispatch_order_as_well_as_by_creation()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var agent = new Agent { Id = Guid.NewGuid(), Name = "seat", Slug = $"seat-{Guid.NewGuid():N}", WorkingDirectory = ".", CreatedAt = Now, UpdatedAt = Now };
+        db.Agents.Add(agent);
+        // Review finding 2: A was created first but dispatched last, so the failed-owner readers see A as newest.
+        var a = TaskRow(db, 200);
+        a.AgentId = agent.Id;
+        a.Status = AgentTaskStatus.Failed;
+        a.DispatchedAt = Now.AddDays(-100);
+        a.CompletedAt = Now.AddDays(-100);
+        var b = TaskRow(db, 150);
+        b.AgentId = agent.Id;
+        b.DispatchedAt = Now.AddDays(-140);
+        b.CompletedAt = Now.AddDays(-140);
+        await db.SaveChangesAsync();
+
+        (await Read(db)).Where(r => r.Entry == "seat_latest_owner").Select(r => r.TargetTaskId).ShouldBe([a.Id, b.Id], ignoreOrder: true);
+    }
+
+    [Test]
+    public async Task A_dead_session_failure_without_a_next_check_is_kept_for_its_note()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var dead = TaskRow(db, 181);
+        dead.Status = AgentTaskStatus.Failed;
+        dead.ReplyTo = AgentTaskReplyTo.Session;
+        dead.ParentSessionId = Guid.NewGuid();
+        dead.FailureReason = "Session died before the task settled: runner lost";
+        var noted = TaskRow(db, 181);
+        noted.Status = AgentTaskStatus.Failed;
+        noted.ReplyTo = AgentTaskReplyTo.Session;
+        noted.ParentSessionId = Guid.NewGuid();
+        noted.FailureReason = "Session died before the task settled: runner lost";
+        noted.CompletionNoteQueuedAt = Now.AddDays(-181);
+        await db.SaveChangesAsync();
+
+        (await Read(db)).Where(r => r.Entry == "failure_reminder").Select(r => r.TargetTaskId).ShouldBe([dead.Id]);
+    }
+
+    [Test]
+    public async Task A_ref_only_runner_worktree_is_kept_until_retired()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var remote = TaskRow(db, 181);
+        remote.RemoteWorktreePath = "/srv/antiphon/worktrees/ref-only";
+        await db.SaveChangesAsync();
+
+        (await Read(db)).ShouldContain(new TaskRetentionReference("worktree_not_retired", null, remote.Id));
+    }
+
+    [Test]
+    public async Task A_worktree_named_again_after_normalizing_is_kept()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var byBranch = TaskRow(db, 181);
+        byBranch.WorktreeBranch = "feat/a";
+        TaskRow(db, 1).WorktreeBranch = "refs/heads/feat/a";
+        var byPath = TaskRow(db, 181);
+        byPath.WorktreePath = @"C:\Work\Tree\";
+        TaskRow(db, 1).WorktreePath = "c:/work/tree";
+        var alone = TaskRow(db, 181);
+        alone.WorktreeBranch = "feat/other";
+        await db.SaveChangesAsync();
+
+        (await Read(db)).Where(r => r.Entry == "worktree_identity_ambiguity").Select(r => r.TargetTaskId)
+            .ShouldBe([byBranch.Id, byPath.Id], ignoreOrder: true);
+    }
+
+    [Test]
+    public async Task The_worktree_identity_hold_scales_to_20000_tasks()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        // Half old (candidates), half recent (the other side of the identity join), no identity shared.
+        var template = TaskRow(db, 181);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "AgentTasks"
+            SELECT r.*
+            FROM "AgentTasks" t
+            CROSS JOIN (SELECT gen_random_uuid() AS id, n FROM generate_series(1, 20000) AS n) g
+            CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object('Id', g.id, 'RootTaskId', g.id,
+                'WorktreeBranch', 'feat/b-' || g.n, 'WorktreePath', 'C:/w/' || g.n,
+                'CreatedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END,
+                'CompletedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END)) r
+            WHERE t."Id" = {template.Id}
+            """);
+        // Production tables have statistics (autovacuum); without them the planner guesses one row and loops.
+        await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks" """);
+        var identity = TaskReferenceInventory.ExistenceDependencies.Where(d => d.Name == "worktree_identity_ambiguity").ToList();
+        var sql = TaskReferenceQuery.BuildExistenceHolds(db.Model, identity);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var rows = await db.Database.SqlQueryRaw<TaskReferenceRow>(sql, new Npgsql.NpgsqlParameter("retention_cutoff", Cutoff)).ToListAsync();
+        clock.Stop();
+        Console.WriteLine($"identity hold over 20000 tasks: {clock.ElapsedMilliseconds} ms");
+
+        rows.ShouldBeEmpty();
+        // Review finding 1: the OR join took 6.2 s here (21 s in the review); the separate branch and path joins take about 0.14 s.
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
     }
 
     private static Task<List<TaskRetentionReference>> Read(AppDbContext db) =>

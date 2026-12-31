@@ -46,22 +46,46 @@ public sealed class TaskReferenceInventoryGuardTests
     {
         using var db = NewContext();
         var decided = Decided();
-        var missing = new List<string>();
-        foreach (var entity in db.Model.GetEntityTypes().Where(e => e.GetTableName() is not null))
+        JsonColumns(db).Where(name => !decided.Contains(name) && !TaskReferenceInventory.NoTaskIdColumns.Contains(name)).ShouldBeEmpty(
+            "Decide each JSON or array column in TaskReferenceInventory.References, or list it in NoTaskIdColumns if it never holds a task id.");
+    }
+
+    [Test]
+    public void Every_json_column_declares_the_types_serialized_into_it()
+    {
+        using var db = NewContext();
+        var columns = JsonColumns(db);
+        columns.Except(TaskReferenceInventory.SerializedTypes.Keys).ShouldBeEmpty(
+            "Add each JSON or array column to TaskReferenceInventory.SerializedTypes with the types its writers serialize.");
+        TaskReferenceInventory.SerializedTypes.Keys.Except(columns).ShouldBeEmpty("SerializedTypes names a column that is not a JSON column.");
+        TaskReferenceInventory.SerializedTypes.SelectMany(p => p.Value.Where(type => ResolveType(type) is null).Select(type => $"{p.Key}: {type}"))
+            .ShouldBeEmpty("A serialized type was renamed or moved.");
+    }
+
+    [Test]
+    public void A_task_id_inside_a_serialized_type_is_decided()
+    {
+        var problems = new List<string>();
+        foreach (var (column, types) in TaskReferenceInventory.SerializedTypes)
         {
-            foreach (var property in entity.GetProperties().Where(p => p.ClrType == typeof(string)))
+            var members = types.Select(ResolveType).OfType<Type>().SelectMany(TaskMembers).Distinct().ToList();
+            if (members.Count == 0)
+                continue;
+            var entries = TaskReferenceInventory.References.Where(r => $"{r.Table}.{r.Column}" == column).ToList();
+            if (TaskReferenceInventory.NoTaskIdColumns.Contains(column))
             {
-                var column = property.GetColumnName();
-                if (!column.EndsWith("Json", StringComparison.Ordinal) && !column.EndsWith("Snapshot", StringComparison.Ordinal))
-                    continue;
-                var name = $"{entity.GetTableName()}.{column}";
-                if (!decided.Contains(name) && !TaskReferenceInventory.NoTaskIdColumns.Contains(name))
-                    missing.Add(name);
+                problems.AddRange(members.Select(member => $"{column} is listed without task ids but serializes {member}"));
+                continue;
             }
+            // A decision for the whole column covers every member; path entries must name each member.
+            if (entries.Count == 0 || entries.Any(r => r.JsonPath is not { Length: > 0 }))
+                continue;
+            var leaves = entries.Select(r => r.JsonPath![^1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            problems.AddRange(members.Where(member => !leaves.Contains(member.Split('.')[^1].TrimEnd('[', ']')))
+                .Select(member => $"{column} serializes {member}, which no entry names"));
         }
 
-        missing.Distinct().Order().ShouldBeEmpty(
-            "Decide each JSON column in TaskReferenceInventory.References, or list it in NoTaskIdColumns if it never holds a task id.");
+        problems.ShouldBeEmpty("Decide each task id inside a serialized type in TaskReferenceInventory.References.");
     }
 
     [Test]
@@ -113,6 +137,10 @@ public sealed class TaskReferenceInventoryGuardTests
     }
 
     [Test]
+    public void The_dead_session_prefix_matches_the_dispatcher() =>
+        TaskReferenceInventory.DeadSessionFailurePrefix.ShouldBe(Antiphon.Server.Application.Services.AgentTaskLiveness.DeadSessionFailurePrefix);
+
+    [Test]
     public void The_generated_queries_render_against_the_model()
     {
         using var db = NewContext();
@@ -155,6 +183,94 @@ public sealed class TaskReferenceInventoryGuardTests
         {
             return null;
         }
+    }
+
+    /// <summary>JSON and array columns, chosen by column type (jsonb, json, any array) and by the Json/Snapshot naming.</summary>
+    private static List<string> JsonColumns(AppDbContext db) => db.Model.GetEntityTypes().Where(e => e.GetTableName() is not null)
+        .SelectMany(e => e.GetProperties().Where(IsJsonColumn).Select(p => $"{e.GetTableName()}.{p.GetColumnName()}"))
+        .Distinct().Order(StringComparer.Ordinal).ToList();
+
+    private static bool IsJsonColumn(IProperty property)
+    {
+        var type = property.GetColumnType();
+        if (type is "jsonb" or "json" || type.EndsWith("[]", StringComparison.Ordinal))
+            return true;
+        var column = property.GetColumnName();
+        return property.ClrType == typeof(string)
+            && (column.EndsWith("Json", StringComparison.Ordinal) || column.EndsWith("Snapshot", StringComparison.Ordinal));
+    }
+
+    /// <summary>Resolves a fully qualified name in which a nested type may be written with '.'.</summary>
+    private static Type? ResolveType(string name)
+    {
+        var candidate = name;
+        for (var nesting = 0; nesting < 4; nesting++)
+        {
+            if (ServerAssemblies.Value.Select(assembly => assembly.GetType(candidate)).FirstOrDefault(t => t is not null) is { } type)
+                return type;
+            var dot = candidate.LastIndexOf('.');
+            if (dot <= 0)
+                return null;
+            candidate = candidate[..dot] + "+" + candidate[(dot + 1)..];
+        }
+        return null;
+    }
+
+    /// <summary>Member paths that name a task, through nested Antiphon types, collection elements and dictionary values.</summary>
+    private static IEnumerable<string> TaskMembers(Type root)
+    {
+        var found = new List<string>();
+        var seen = new HashSet<Type>();
+        Walk(root, root.Name);
+        return found;
+
+        void Walk(Type type, string path)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            if (ElementType(type) is { } element)
+            {
+                Walk(element, path + "[]");
+                return;
+            }
+            if (type.Namespace?.StartsWith("Antiphon", StringComparison.Ordinal) != true || type.IsEnum || !seen.Add(type))
+                return;
+            var members = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.GetIndexParameters().Length == 0)
+                .Select(p => (Member: (MemberInfo)p, Type: p.PropertyType))
+                .Concat(type.GetFields(BindingFlags.Public | BindingFlags.Instance).Select(f => (Member: (MemberInfo)f, Type: f.FieldType)));
+            foreach (var (member, memberType) in members)
+            {
+                // Only an unconditional JsonIgnore keeps a member out of the stored JSON.
+                if (member.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>() is { Condition: System.Text.Json.Serialization.JsonIgnoreCondition.Always })
+                    continue;
+                if (TaskNamed(member.Name, memberType))
+                    found.Add($"{path}.{member.Name}");
+                Walk(memberType, $"{path}.{member.Name}");
+            }
+        }
+    }
+
+    private static bool TaskNamed(string name, Type type)
+    {
+        var scalar = Nullable.GetUnderlyingType(type) ?? type;
+        return name.Contains("TaskId", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("Task", StringComparison.Ordinal) && (scalar == typeof(Guid) || scalar == typeof(string));
+    }
+
+    private static Type? ElementType(Type type)
+    {
+        if (type == typeof(string))
+            return null;
+        if (type.IsArray)
+            return type.GetElementType();
+        var dictionary = type.IsGenericType && type.GetGenericTypeDefinition() is var d
+            && (d == typeof(IDictionary<,>) || d == typeof(IReadOnlyDictionary<,>) || d == typeof(Dictionary<,>))
+            ? type : type.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+        if (dictionary is not null)
+            return dictionary.GetGenericArguments()[1];
+        var sequence = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+            ? type : type.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+        return sequence?.GetGenericArguments()[0];
     }
 
     private static HashSet<string> Decided() =>

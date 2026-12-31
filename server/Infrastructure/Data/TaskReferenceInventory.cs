@@ -74,7 +74,7 @@ public sealed record TaskExistenceDependency(string Name, string Reason, string 
 /// <see cref="TaskReferenceDecision.KeepsTarget"/> or <see cref="TaskReferenceDecision.HoldsWhileOpen"/>.
 /// The 2026-12-30 inventory (docs/investigations, feat/card-task-9a9f1a69) and review 93a332e2 seed it.
 /// </summary>
-public static class TaskReferenceInventory
+public static partial class TaskReferenceInventory
 {
     private const string Id = "Id";
     private const string TaskId = "TaskId";
@@ -130,6 +130,10 @@ public static class TaskReferenceInventory
             },
         Keeps("AgentTaskLandNotifications", "CompletionSnapshotJson", "The frozen report's subject is a retained-task edge.")
             with { Form = TaskReferenceForm.Json, JsonPath = ["subjectTaskId"] },
+        Tolerates("AgentTaskLandNotifications", "CompletionSnapshotJson", "The note's own task, frozen in its report; the note goes with that tree.")
+            with { Form = TaskReferenceForm.Json, JsonPath = ["taskId"] },
+        Tolerates("AgentTaskLandNotifications", "CompletionSnapshotJson", "The note's own root, frozen in its report; the note goes with that tree.")
+            with { Form = TaskReferenceForm.Json, JsonPath = ["rootTaskId"] },
         Holds("AgentTaskLandRequests", TaskId, "Restrict foreign key; land request history is kept with its task."),
         Keeps("AgentTaskLandRequests", "HoldingTaskId", "A pending request shows its live holder.") with { OpenWhen = _ => """r."IsPending" """ },
         Keeps("AgentTaskLandRequests", "RecoverySourceTaskId", "Adoption resolves the recovery source owner."),
@@ -255,7 +259,32 @@ public static class TaskReferenceInventory
         Tolerates("TaskWorktreeRetirements", "HandoffDispositionJson", "A consumer id is reconciliation evidence."),
         Tolerates("VerificationExecutions", "BindingJson", "Custody coordinates."),
         Tolerates("WorktreeCleanupAttempts", "CaptureJson", "Diagnostic custody id."),
+        // CARD-2896 S1 review: these carry a task id inside their serialized type; nothing resolves it.
+        Tolerates("AgentTasks", "InternalDecisionPolicyJson", "GrantedBy.TaskId records who granted the policy; it is shown, never resolved."),
+        Tolerates("AgentTasks", "SpecialistInputPolicyJson", "The policy's TaskId is copied provenance; the task row itself owns the policy."),
+        Tolerates("SessionQueuedMessages", "SpecialistInputPolicyJson", "A copy of the task's specialist input policy, provenance only."),
+        Tolerates("CardCompletionAcceptances", "CompanionObligationJson", "ImplementationTaskId is the acceptance record's history; completion reads the card's live tasks."),
+        Tolerates("DispatchConcurrencyRevisions", "SnapshotJson", "callerTaskId in a settings revision is audit history."),
+        Tolerates("ReviewNodeExecutions", "OutputJson", "A reviewer handle can be a delegate task id; it is shown as recorded."),
+        Tolerates("ReviewOutboxEvents", "Data", "A transcript event's taskId is delivered as recorded."),
     ];
+
+    /// <summary>WorkspaceReservationKey.NormalizeRef in SQL: trimmed, and a bare branch becomes refs/heads/....</summary>
+    private static string NormalizedRef(string alias) =>
+        $"""(CASE WHEN btrim({alias}."WorktreeBranch") LIKE 'refs/%' THEN btrim({alias}."WorktreeBranch") ELSE 'refs/heads/' || btrim({alias}."WorktreeBranch") END)""";
+
+    /// <summary>
+    /// WorkspaceReservationKey.PathsEqual, widened: case, slash direction and a trailing separator are ignored on every host.
+    /// A wider match only keeps more.
+    /// </summary>
+    private static string NormalizedPath(string alias) =>
+        $"""lower(rtrim(replace(btrim({alias}."WorktreePath"), '\', '/'), '/'))""";
+
+    private static string OpenOrRecent(TaskReferenceSqlScope q) =>
+        $"""({q.For("AgentTasks", "o").NotIn("Status", AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled)} OR COALESCE(o."CompletedAt", o."CreatedAt") >= {q.Cutoff})""";
+
+    /// <summary>The dead-session failure prefix the dispatcher writes (AgentTaskLiveness, internal to the server); a guard test keeps them equal.</summary>
+    public const string DeadSessionFailurePrefix = "Session died before the task settled:";
 
     public const string OutboundReader = "Antiphon.Server.Application.Services.DataRetentionService.LoadOutboundTaskIdsAsync";
 
@@ -291,14 +320,26 @@ public static class TaskReferenceInventory
                     AgentTaskFailureCode.AuthenticationRequired, AgentTaskFailureCode.CompletedWithoutProgress)}
                 """),
         new("seat_latest_owner",
-            "Pool and runner seat release, the failed-owner hold and reuse compaction read the newest task of a live session or an existing agent.",
+            "Pool and runner seat release, the failed-owner hold and reuse compaction read the newest task of a live session or an existing agent. Newest by each order those readers use: CreatedAt, DispatchedAt ?? CreatedAt (then CreatedAt, Id), and CompletedAt; ties are all kept.",
             "Antiphon.Server.Infrastructure.Data.AgentTaskDispatcherStore.ListPoolReleaseTasksAsync",
             q => $"""
-                (EXISTS (SELECT 1 FROM "AgentSessions" s WHERE s."Id" = t."AgentSessionId"
-                        AND {q.For("AgentSessions", "s").In("Status", SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping)})
-                    AND NOT EXISTS (SELECT 1 FROM "AgentTasks" n WHERE n."AgentSessionId" = t."AgentSessionId" AND n."CreatedAt" > t."CreatedAt"))
-                OR (EXISTS (SELECT 1 FROM "Agents" a WHERE a."Id" = t."AgentId")
-                    AND NOT EXISTS (SELECT 1 FROM "AgentTasks" n WHERE n."AgentId" = t."AgentId" AND n."CreatedAt" > t."CreatedAt"))
+                t."Id" IN (
+                    SELECT r.id FROM (
+                        SELECT x."Id" AS id,
+                            rank() OVER (PARTITION BY x."AgentSessionId" ORDER BY x."CreatedAt" DESC) AS by_created,
+                            rank() OVER (PARTITION BY x."AgentSessionId" ORDER BY COALESCE(x."DispatchedAt", x."CreatedAt") DESC, x."CreatedAt" DESC, x."Id" DESC) AS by_dispatched,
+                            rank() OVER (PARTITION BY x."AgentSessionId" ORDER BY x."CompletedAt" DESC NULLS LAST) AS by_completed
+                        FROM "AgentTasks" x JOIN "AgentSessions" s ON s."Id" = x."AgentSessionId"
+                        WHERE {q.For("AgentSessions", "s").In("Status", SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping)}
+                    ) r WHERE r.by_created = 1 OR r.by_dispatched = 1 OR r.by_completed = 1
+                    UNION
+                    SELECT r.id FROM (
+                        SELECT x."Id" AS id,
+                            rank() OVER (PARTITION BY x."AgentId" ORDER BY x."CreatedAt" DESC) AS by_created,
+                            rank() OVER (PARTITION BY x."AgentId" ORDER BY COALESCE(x."DispatchedAt", x."CreatedAt") DESC, x."CreatedAt" DESC, x."Id" DESC) AS by_dispatched,
+                            rank() OVER (PARTITION BY x."AgentId" ORDER BY x."CompletedAt" DESC NULLS LAST) AS by_completed
+                        FROM "AgentTasks" x JOIN "Agents" a ON a."Id" = x."AgentId"
+                    ) r WHERE r.by_created = 1 OR r.by_dispatched = 1 OR r.by_completed = 1)
                 """),
         new("pending_land_columns",
             "A pending land request is rebuilt from the task's own columns.",
@@ -316,9 +357,13 @@ public static class TaskReferenceInventory
             "Antiphon.Server.Infrastructure.Data.WorkspaceSlotReleaseStore.Owed",
             _ => """(t."RemoteWorkspaceSlotId" IS NOT NULL AND t."RemoteWorkspaceSlotReleasedAt" IS NULL)"""),
         new("failure_reminder",
-            "Failure reminders and dead-session notes are due from a failed task with a next check.",
+            "Failure reminders are due from a failed task with a next check, and the dead-session pass reads every failed caller task whose note is not queued and whose failure is a dead session (its own filter).",
             "Antiphon.Server.Infrastructure.Data.AgentTaskDispatcherStore.ListDeadSessionCandidatesAsync",
-            q => $"""{q.In("Status", AgentTaskStatus.Failed)} AND t."NextCheckAt" IS NOT NULL"""),
+            q => $"""
+                {q.In("Status", AgentTaskStatus.Failed)} AND (t."NextCheckAt" IS NOT NULL
+                    OR ({q.In("ReplyTo", AgentTaskReplyTo.Session)} AND t."ParentSessionId" IS NOT NULL AND t."CompletionNoteQueuedAt" IS NULL
+                        AND t."FailureReason" LIKE '{DeadSessionFailurePrefix.Replace("'", "''")}%'))
+                """),
         new("owed_report",
             "A report still owed to the caller session (superset of the owed-report reader).",
             "Antiphon.Server.Infrastructure.Data.CallerWakeStore.OwedReports",
@@ -327,22 +372,23 @@ public static class TaskReferenceInventory
                     AND (t."ReceivedReportCompletedAt" IS DISTINCT FROM t."CompletedAt" OR t."ReceivedReportSessionId" IS DISTINCT FROM t."ParentSessionId")
                 """),
         new("worktree_not_retired",
-            "Task-driven cleanup finds worktrees and branches through their task until a retirement completes.",
+            "Task-driven cleanup finds worktrees and branches through their task until a retirement completes. A ref-only task on a runner names its folder by RemoteWorktreePath alone; without the row the runner reports identity_unknown and never removes it.",
             "Antiphon.Server.Infrastructure.Data.DesktopLegacyReleaseStore.ListCandidatesAsync",
             q => $"""
-                t."WorktreePath" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "TaskWorktreeRetirements" w
+                (t."WorktreePath" IS NOT NULL OR t."RemoteWorktreePath" IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM "TaskWorktreeRetirements" w
                     WHERE w."TaskId" = t."Id" AND w."TaskAttempt" = t."Attempt"
                         AND {q.For("TaskWorktreeRetirements", "w").In("State", WorktreeRetirementState.Complete)})
                 """),
         new("worktree_identity_ambiguity",
-            "Cleanup refuses when a second task names the same worktree path or branch. Kept while such a task elsewhere is open or recent.",
+            "Cleanup refuses when a second task names the same worktree path or branch, compared after normalizing (a bare branch is refs/heads/..., paths ignore case, slash direction and a trailing separator). Kept while such a task elsewhere is open or recent. Branch and path are matched by separate joins so the planner can hash them.",
             "Antiphon.Server.Application.Services.CardWorktreeCleanupExecutor.EligibilityAsync",
             q => $"""
-                (t."WorktreeBranch" IS NOT NULL OR t."WorktreePath" IS NOT NULL) AND EXISTS (SELECT 1 FROM "AgentTasks" o
-                    WHERE o."RootTaskId" <> t."RootTaskId"
-                        AND (o."WorktreeBranch" = t."WorktreeBranch" OR o."WorktreePath" = t."WorktreePath")
-                        AND ({q.For("AgentTasks", "o").NotIn("Status", AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled)}
-                            OR COALESCE(o."CompletedAt", o."CreatedAt") >= {q.Cutoff}))
+                t."Id" IN (
+                    SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedRef("o")} = {NormalizedRef("a")} AND o."RootTaskId" <> a."RootTaskId"
+                    WHERE NULLIF(btrim(a."WorktreeBranch"), '') IS NOT NULL AND {OpenOrRecent(q)}
+                    UNION
+                    SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedPath("o")} = {NormalizedPath("a")} AND o."RootTaskId" <> a."RootTaskId"
+                    WHERE NULLIF(btrim(a."WorktreePath"), '') IS NOT NULL AND {OpenOrRecent(q)})
                 """),
     ];
 
@@ -354,8 +400,8 @@ public static class TaskReferenceInventory
         "AgentTaskLandRequests.RepositoryPathSnapshot", "AgentTaskLandRequests.SourceFullRefSnapshot",
         "AgentTaskLandRequests.TargetFullRefSnapshot", "AgentTaskLandRequests.WorktreePathSnapshot",
         "AgentTasks.CommitUpstreamBaselineJson", "AgentTasks.InheritedLaunchEnvJson",
-        "AgentTasks.InternalDecisionAuditBaselineJson", "AgentTasks.InternalDecisionPolicyJson",
-        "AgentTasks.LaunchEnvOverrideJson", "AgentTasks.SpecialistInputPolicyJson",
+        "AgentTasks.InternalDecisionAuditBaselineJson",
+        "AgentTasks.LaunchEnvOverrideJson",
         "AgentTasks.VerificationCleanupSealJson", "AgentTasks.VerificationCreationJson",
         "AgentTuiProfileRevisions.ArgumentsJson", "AgentTuiProfileRevisions.DiscoveryArgumentsJson",
         "AgentTuiProfileRevisions.NonSecretEnvironmentJson", "AgentTuiProfileRevisions.SecretEnvironmentNamesJson",
@@ -363,13 +409,13 @@ public static class TaskReferenceInventory
         "AgentTuiValidationRuns.ResultsJson", "Agents.LaunchEnvJson", "Agents.PoolProviderProjectionJson",
         "Agents.ProviderEndpointJson", "Asks.ActionsJson", "Asks.DataJson", "ByoaKeys.RepositoryKeysJson",
         "ByoaKeys.ScopesJson", "CardCompletionAcceptances.AcceptanceItemsJson",
-        "CardCompletionAcceptances.CompanionObligationJson", "CardCompletionAcceptances.DeploymentItemsJson",
+        "CardCompletionAcceptances.DeploymentItemsJson",
         "CardCompletionAcceptances.EmptyObligationsDecisionJson", "CardGrillAnswers.AnswerJson",
         "CardGrillEvents.LineJson", "CardGrillSessions.FiredCheckpointsJson", "CardGrillSessions.PeopleJson",
         "CardGrillSessions.ReopenedJson", "CardGrillSessions.StateJson", "CardRevisions.LabelsJson",
         "CardWorkflowStages.AllowedNextJson", "Cards.LabelsJson", "ChangeFlows.DefinitionJson", "ChangeFlows.FactsJson",
         "ChangeFlows.StripJson", "ChannelInbounds.EnvelopeJson", "ComplexityChains.CandidatesJson",
-        "DelegationCapabilities.RootsJson", "DispatchConcurrencyRevisions.SnapshotJson",
+        "DelegationCapabilities.RootsJson",
         "DispatchConcurrencySettings.OverridesJson", "DispatchConcurrencySettings.SeedJson", "Environments.ChecksJson",
         "Environments.HealthJson", "Environments.PromoteJson", "ExpectationNudges.EpisodeIdsJson",
         "ExternalIssueRefs.RawPayloadJson", "HealthWatches.EvidenceJson", "HostLoadHourlyRollups.HistogramJson",
@@ -385,15 +431,28 @@ public static class TaskReferenceInventory
         "ReviewFindingEvents.IntentJudgementJson", "ReviewFindings.HostAnchorJson", "ReviewFindings.ReactionsJson",
         "ReviewGates.EarlierApprovalJson", "ReviewGates.HostApprovalJson", "ReviewGates.ReasonDetailsJson",
         "ReviewLearnProposals.EvalJson", "ReviewLearnProposals.ProvenanceJson", "ReviewLearnSignals.JudgementJson",
-        "ReviewNodeExecutions.OutputJson", "ReviewPolicyLayerRevisions.PolicyJson", "ReviewPolicyLayers.PolicyJson",
+        "ReviewPolicyLayerRevisions.PolicyJson", "ReviewPolicyLayers.PolicyJson",
         "ReviewPromptChangeRequests.PreviewJson", "ReviewRuns.ChecksJson", "ReviewRuns.EvalCaseSnapshot",
         "ReviewRuns.TemplateSnapshotJson", "ReviewSubjects.AuthorResolutionJson", "ReviewWorkflowRevisions.GraphJson",
         "RoutingPins.CandidatesJson", "RunAttempts.PhaseDurationsJson", "RunnerRoutingRevisions.SnapshotJson",
         "ScheduleFires.CommandRunJson", "Schedules.CommandRequestJson", "Schedules.ReviewRunRequestJson",
         "ScreenShots.FindingsJson", "ScreenShots.ScenarioJson", "SessionQueuedMessages.RulesReceiptJson",
-        "SessionQueuedMessages.SpecialistInputPolicyJson", "StandingSpecialistRoutings.CandidatesJson",
+        "StandingSpecialistRoutings.CandidatesJson",
         "VerificationExecutions.HostIdentityJson", "WorktreeCleanupAttempts.FirstGitFailureJson",
         "WorktreeCleanupAttempts.LastGitOutcomeJson",
+        // CARD-2896 S1 review: JSON and array columns chosen by column type, not by name.
+        "ChangeFixes.FailedChecks", "ReviewContextLookups.Files", "ReviewFindings.Flags",
+        "ReviewGates.Reasons", "ReviewLearnProposals.EvalCases", "ReviewLearnProposals.Repos",
+        "ReviewLearnProposals.SourceThreads", "ReviewRuns.Categories", "ReviewRuns.DryRunWrites",
+        "ReviewSourcePinEvents.ChangedPaths", "ReviewSourcePinEvents.FlaggedOutputs", "ReviewStoredCredentials.AllowedBaseUrls",
+        "ReviewStoredCredentials.AllowedProviders", "ReviewStoredCredentials.AllowedRepos", "ReviewSubjects.Labels",
+        "ReviewSubjects.OwnerTeams", "ReviewSubjects.OwnerUsers",
+        "AuditRecords.FullContent", "ReviewNodeExecutions.Warnings", "ReviewRuns.ConfigBundles",
+        "ReviewRuns.EffectivePolicy", "ReviewRuns.RunOverrides", "SessionRuntimeActions.LateConfirmedChannelMessageIds",
+        "review_repository.metadata", "review_repository.repo_file", "review_trigger_coverage_note.details",
+        "review_trigger_decision.details", "review_trigger_override.fields", "review_trigger_override_decision.decision",
+        "review_trigger_rule.locked_fields", "review_trigger_rule.settings", "review_trigger_rule_revision.settings",
+        "ChangeFixes.FindingIds", "ReviewLearnProposals.PromotedFrom", "ReviewLearnProposals.SignalIds",
     };
 
     private static TaskReference ScheduleInput(string key, TaskReferenceForm form) =>
