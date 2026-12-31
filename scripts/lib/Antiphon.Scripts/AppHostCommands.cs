@@ -48,7 +48,7 @@ namespace Antiphon.Scripts
             var options = AppHostRestartOptions.Parse(args.Skip(1).ToArray(), Checkout);
             if (!WindowsOnly(RestartAppHost)) return 1;
             var (host, platform) = Production(options.RepoRoot);
-            return AppHostRestart.Run(options, host, platform);
+            return AppHostRestart.Run(options, host, platform, BuildSlotCommands.Runner());
         }
 
         // Exit 0 (every skip and every restart outcome), 1 an unreadable state file or off Windows; usage 2.
@@ -57,7 +57,7 @@ namespace Antiphon.Scripts
             var options = AppHostWatchdogOptions.Parse(args.Skip(1).ToArray(), Checkout);
             if (!WindowsOnly(WatchdogAppHost)) return 1;
             var (host, platform) = Production(options.RepoRoot);
-            return Guarded(WatchdogAppHost, () => AppHostWatchdog.Run(options, host, platform, () => AppHostWatchdog.CaptureRestart(options.RepoRoot, host, platform)));
+            return Guarded(WatchdogAppHost, () => AppHostWatchdog.Run(options, host, platform, () => AppHostWatchdog.CaptureRestart(options.RepoRoot, host, platform, build: BuildSlotCommands.Runner())));
         }
 
         // Exit 0 done, 2 --clear with --enter-if-absent or the marker already present (--enter-if-absent), 1 a task change failed; usage 2.
@@ -114,7 +114,7 @@ namespace Antiphon.Scripts
 
         /// <summary>restart-apphost for an in-process caller (deploy-local), as the command answers: off Windows one stderr line and exit 1.</summary>
         internal static int RestartOn(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform) =>
-            WindowsOnly(RestartAppHost) ? AppHostRestart.Run(options, host, platform) : 1;
+            WindowsOnly(RestartAppHost) ? AppHostRestart.Run(options, host, platform, BuildSlotCommands.Runner()) : 1;
 
         /// <summary>verify-dev-stack for an in-process caller (deploy-local), as the command answers: a failure outside its checks is one stderr line and exit 1.</summary>
         internal static int VerifyOn(DevStackVerifyOptions options, NightlyHost host, IAppHostPlatform platform) =>

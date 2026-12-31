@@ -71082,6 +71082,7 @@
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/ClientInstallTree.cs",
       "classes": [
+        "DevAspireTests",
         "NightlyClientInstallTests",
         "RcFullTimingContractTests"
       ]
