@@ -269,16 +269,31 @@ public static partial class TaskReferenceInventory
         Tolerates("ReviewOutboxEvents", "Data", "A transcript event's taskId is delivered as recorded."),
     ];
 
+    /// <summary>string.Trim in SQL: every leading and trailing whitespace character, tabs and line breaks included.</summary>
+    private static string Trimmed(string expression) =>
+        $"""regexp_replace({expression}, '^[[:space:]]+|[[:space:]]+$', '', 'g')""";
+
     /// <summary>WorkspaceReservationKey.NormalizeRef in SQL: trimmed, and a bare branch becomes refs/heads/....</summary>
     private static string NormalizedRef(string alias) =>
-        $"""(CASE WHEN btrim({alias}."WorktreeBranch") LIKE 'refs/%' THEN btrim({alias}."WorktreeBranch") ELSE 'refs/heads/' || btrim({alias}."WorktreeBranch") END)""";
+        $"""(CASE WHEN {Trimmed($"{alias}.\"WorktreeBranch\"")} LIKE 'refs/%' THEN {Trimmed($"{alias}.\"WorktreeBranch\"")} ELSE 'refs/heads/' || {Trimmed($"{alias}.\"WorktreeBranch\"")} END)""";
 
     /// <summary>
-    /// WorkspaceReservationKey.PathsEqual, widened: case, slash direction and a trailing separator are ignored on every host.
-    /// A wider match only keeps more.
+    /// WorkspaceReservationKey.NormalizePath and PathsEqual in SQL, widened: trimmed, case and slash direction ignored, repeated
+    /// separators collapsed, "." segments dropped, up to <see cref="ParentSegmentPasses"/> nested ".." segments resolved, no
+    /// trailing separator. A wider match only keeps more; a path left with a ".." segment is held by the third identity part.
     /// </summary>
-    private static string NormalizedPath(string alias) =>
-        $"""lower(rtrim(replace(btrim({alias}."WorktreePath"), '\', '/'), '/'))""";
+    private static string NormalizedPath(string alias)
+    {
+        var path = $"""regexp_replace(lower({Trimmed($"{alias}.\"WorktreePath\"")}), '[/\\]+', '/', 'g')""";
+        path = $"""regexp_replace({path}, '/\.(?=/|$)', '', 'g')""";
+        for (var pass = 0; pass < ParentSegmentPasses; pass++)
+            path = $"""regexp_replace({path}, '/(?!\.\.(?:/|$))[^/]+/\.\.(?=/|$)', '', 'g')""";
+        return $"""rtrim({path}, '/')""";
+    }
+
+    private const int ParentSegmentPasses = 4;
+
+    private static string KeepsParentSegment(string alias) => $"""{NormalizedPath(alias)} ~ '(^|/)\.\.(/|$)'""";
 
     private static string OpenOrRecent(TaskReferenceSqlScope q) =>
         $"""({q.For("AgentTasks", "o").NotIn("Status", AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled)} OR COALESCE(o."CompletedAt", o."CreatedAt") >= {q.Cutoff})""";
@@ -372,23 +387,30 @@ public static partial class TaskReferenceInventory
                     AND (t."ReceivedReportCompletedAt" IS DISTINCT FROM t."CompletedAt" OR t."ReceivedReportSessionId" IS DISTINCT FROM t."ParentSessionId")
                 """),
         new("worktree_not_retired",
-            "Task-driven cleanup finds worktrees and branches through their task until a retirement completes. A ref-only task on a runner names its folder by RemoteWorktreePath alone; without the row the runner reports identity_unknown and never removes it.",
+            "Task-driven cleanup finds worktrees and branches through their task until a retirement completes. A runner folder (RemoteWorktreePath) is kept for as long as the row names it: the desktop retirement leaves it on purpose (TaskWorktreeRetirementService), the runner mirror still lists it, and without the row the runner reports identity_unknown and never removes it.",
+
             "Antiphon.Server.Infrastructure.Data.DesktopLegacyReleaseStore.ListCandidatesAsync",
             q => $"""
-                (t."WorktreePath" IS NOT NULL OR t."RemoteWorktreePath" IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM "TaskWorktreeRetirements" w
-                    WHERE w."TaskId" = t."Id" AND w."TaskAttempt" = t."Attempt"
-                        AND {q.For("TaskWorktreeRetirements", "w").In("State", WorktreeRetirementState.Complete)})
+                t."RemoteWorktreePath" IS NOT NULL
+                    OR (t."WorktreePath" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "TaskWorktreeRetirements" w
+                        WHERE w."TaskId" = t."Id" AND w."TaskAttempt" = t."Attempt"
+                            AND {q.For("TaskWorktreeRetirements", "w").In("State", WorktreeRetirementState.Complete)}))
                 """),
         new("worktree_identity_ambiguity",
-            "Cleanup refuses when a second task names the same worktree path or branch, compared after normalizing (a bare branch is refs/heads/..., paths ignore case, slash direction and a trailing separator). Kept while such a task elsewhere is open or recent. Branch and path are matched by separate joins so the planner can hash them.",
+            "Cleanup refuses when a second task names the same worktree path or branch, compared after normalizing (a bare branch is refs/heads/..., both are trimmed of whitespace, and paths ignore case, slash direction, repeated separators, '.' and '..' segments and a trailing separator). Kept while such a task elsewhere is open or recent. Branch and path are matched by separate joins so the planner can hash them.",
             "Antiphon.Server.Application.Services.CardWorktreeCleanupExecutor.EligibilityAsync",
             q => $"""
                 t."Id" IN (
                     SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedRef("o")} = {NormalizedRef("a")} AND o."RootTaskId" <> a."RootTaskId"
-                    WHERE NULLIF(btrim(a."WorktreeBranch"), '') IS NOT NULL AND {OpenOrRecent(q)}
+                    WHERE {Trimmed("a.\"WorktreeBranch\"")} <> '' AND {OpenOrRecent(q)}
                     UNION
                     SELECT a."Id" FROM "AgentTasks" a JOIN "AgentTasks" o ON {NormalizedPath("o")} = {NormalizedPath("a")} AND o."RootTaskId" <> a."RootTaskId"
-                    WHERE NULLIF(btrim(a."WorktreePath"), '') IS NOT NULL AND {OpenOrRecent(q)})
+                    WHERE {Trimmed("a.\"WorktreePath\"")} <> '' AND {OpenOrRecent(q)}
+                    UNION
+                    SELECT a."Id" FROM "AgentTasks" a
+                    WHERE {Trimmed("a.\"WorktreePath\"")} <> ''
+                        AND ({KeepsParentSegment("a")} OR EXISTS (SELECT 1 FROM "AgentTasks" o
+                            WHERE {Trimmed("o.\"WorktreePath\"")} <> '' AND {OpenOrRecent(q)} AND {KeepsParentSegment("o")})))
                 """),
     ];
 
