@@ -1,11 +1,9 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Build;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner;
-using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -68,6 +66,7 @@ internal sealed class RepositoryChildJournal : IDisposable
         var temp = tag?.Purpose == IndexPurpose ? LeaseTempDirectory.Ambient.Value : null;
         var journal = new RepositoryChildJournal(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json"),
             new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId,
+                WindowsIndexJob: OperatingSystem.IsWindows() && tag?.Purpose == IndexPurpose ? Guid.NewGuid() : null,
                 TempPath: temp, TempOwner: temp is null ? null : File.ReadAllText(Path.Combine(temp, ".lease"))),
             deleteRecord, replaceRecord);
         try
@@ -86,24 +85,19 @@ internal sealed class RepositoryChildJournal : IDisposable
     public async Task<long?> StartedAsync(Process child, CancellationToken ct)
     {
         long? startTicks = TryStartTicks(child, out var ticks) ? ticks : null;
-        if (OperatingSystem.IsWindows() && _record.Purpose == IndexPurpose && startTicks.HasValue)
-        {
-            // The gate is still waiting for approval. Give only that process an
-            // inheritable copy, never other children launched by this server.
-            // The returned handle belongs to the gate and closes at its exit.
-            const uint sameAccess = 2;
-            using var server = Process.GetCurrentProcess();
-            if (!DuplicateHandle(server.SafeHandle, ((FileStream)_entryLock).SafeFileHandle,
-                    child.SafeHandle, out _, 0, true, sameAccess))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        }
+        if (_record.WindowsIndexJob is Guid id && startTicks.HasValue)
+            WindowsIndexTree.Attach(id, child, ((FileStream)_entryLock).SafeFileHandle);
         await StartedAsync(child.Id, startTicks, ct);
         return startTicks;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool DuplicateHandle(SafeProcessHandle sourceProcess, SafeFileHandle source,
-        SafeProcessHandle targetProcess, out nint target, uint access, bool inherit, uint options);
+    internal void WindowsIndexExited()
+    {
+        Dispose(); // Drop the server's lock copy before checking for any other holder.
+        if (!WindowsIndexTree.Joined(_record.WindowsIndexJob!.Value, _path))
+            throw new InvalidOperationException("index_child_exit_unconfirmed");
+        Remove();
+    }
 
     /// <summary>Records the child, or with no start identity records its already-exited root.</summary>
     internal async Task StartedAsync(int processId, long? startTicks, CancellationToken ct)
@@ -428,12 +422,15 @@ internal sealed class RepositoryChildJournal : IDisposable
         string? CleanupFailure = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TempPath = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TempOwner = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TempOwner = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? WindowsIndexJob = null)
     {
         internal bool JoinIndexChild(string path)
         {
             if (Completed || ProcessId.HasValue != StartTicks.HasValue ||
                 ProcessId is <= 1 || ProcessId == Environment.ProcessId || StartTicks is <= 0) return false;
+            // A legacy Windows PID says nothing about children left by a dead gate.
+            if (OperatingSystem.IsWindows() && WindowsIndexJob.GetValueOrDefault() == Guid.Empty) return false;
             try
             {
                 if (ProcessId is int pid && StartTicks is long ticks && !StopRecordedTree(pid, ticks)) return false;
@@ -442,13 +439,8 @@ internal sealed class RepositoryChildJournal : IDisposable
             {
                 return false;
             }
-            // Windows can signal the gate before its kill-on-close job finishes.
-            // The SDK tree inherits the lock. Any survivor or unknown keeps the fence.
-            var state = RepositoryChildLock.Read(path);
-            if (OperatingSystem.IsWindows() && state == ChildLockState.Held)
-                SpinWait.SpinUntil(() => (state = RepositoryChildLock.Read(path)) != ChildLockState.Held,
-                    OwnedProcessTree.ReapBoundMilliseconds);
-            if (state != ChildLockState.Free) return false;
+            if (OperatingSystem.IsWindows()) return WindowsIndexTree.Joined(WindowsIndexJob!.Value, path);
+            if (RepositoryChildLock.Read(path) != ChildLockState.Free) return false;
             if (TempPath is not null && TempOwner is not null && LeaseTempDirectory.TryStat(TempPath, out var id))
                 LeaseTempDirectory.BestEffortRemove(TempPath, TempOwner, id);
             return true;
@@ -472,6 +464,11 @@ internal sealed class RepositoryChildJournal : IDisposable
                 {
                     _ = root.SafeHandle;
                     if (!TryStartTicks(root, out var actual) || actual != ticks) return true;
+                    if (OperatingSystem.IsWindows())
+                    {
+                        if (!root.HasExited) root.Kill(entireProcessTree: false);
+                        return root.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds);
+                    }
                 }
                 var report = OwnedProcessTree.Kill(root);
                 return report is { StillAlive: 0, FollowStillAlive: 0 } && root.HasExited;

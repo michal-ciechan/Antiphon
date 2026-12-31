@@ -1,10 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Build;
-using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -243,59 +241,10 @@ internal static class IndexChild
     internal static async Task<int> RunAsync(string[] arguments)
     {
         if (Console.OpenStandardInput().ReadByte() != 1) return 1;
-        if (OperatingSystem.IsWindows()) OwnWindowsTree();
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
         foreach (var arg in arguments) start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new InvalidOperationException("runner-start");
         await child.WaitForExitAsync();
         return child.ExitCode;
     }
-
-    // Only this single-command gate owns the non-inheritable handle. The SDK and
-    // all its descendants inherit membership, even if recovery misses a late spawn
-    // or is interrupted after stopping the gate. Never start an uncontained SDK.
-    private static void OwnWindowsTree()
-    {
-        using var job = CreateJobObjectW(0, null);
-        if (job.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
-        const int extendedLimitInformation = 9;
-        const uint killOnJobClose = 0x2000;
-        var limits = new ExtendedLimits { Basic = new BasicLimits { LimitFlags = killOnJobClose } };
-        using var gate = Process.GetCurrentProcess();
-        if (!SetInformationJobObject(job, extendedLimitInformation, ref limits, Marshal.SizeOf<ExtendedLimits>())
-            || !AssignProcessToJobObject(job, gate.SafeHandle))
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-
-        // Closing here would kill the gate itself and lose the SDK exit code.
-        // Leave this one handle to Windows to close on normal or forced process exit.
-        job.SetHandleAsInvalid();
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BasicLimits
-    {
-        public long ProcessTime, JobTime;
-        public uint LimitFlags;
-        public nuint MinimumWorkingSet, MaximumWorkingSet;
-        public uint ActiveProcessLimit;
-        public nuint Affinity;
-        public uint PriorityClass, SchedulingClass;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ExtendedLimits
-    {
-        public BasicLimits Basic;
-        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
-        public nuint ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
-    }
-
-    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateJobObjectW(nint attributes, string? name);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass, ref ExtendedLimits limits, int length);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
 }
