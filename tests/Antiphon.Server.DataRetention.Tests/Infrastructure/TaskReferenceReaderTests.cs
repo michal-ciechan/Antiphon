@@ -366,6 +366,13 @@ public sealed class TaskReferenceReaderTests
         var bare = TaskRow(db, 181);
         Schedule(db, enabled: true, $$"""{"goal":"g","followUpOnTask":"ABCDEF01","reviewSubjectTaskId":"  {{padded.Id}}\t"}""");
         Schedule(db, enabled: true, $$"""{"goal":"g","worktreeBaseTask":"{{braced.Id.ToString("B").ToUpperInvariant()}}","repairSourceTaskId":"{{bare.Id:N}}"}""");
+        // Spellings .NET reads back (Trim, Guid.TryParse) that a SQL text filter misses: Unicode padding and the X form.
+        var nbsp = TaskRow(db, 181);
+        var narrow = TaskRow(db, 181);
+        var nextLine = TaskRow(db, 181);
+        var hex = TaskRow(db, 181);
+        Schedule(db, enabled: true, "{\"goal\":\"g\",\"followUpOnTask\":\"\u00A0" + nbsp.Id + "\",\"reviewSubjectTaskId\":\"\u202F" + narrow.Id
+            + "\",\"worktreeBaseTask\":\"" + nextLine.Id + "\u0085\",\"repairSourceTaskId\":\"" + hex.Id.ToString("X") + "\"}");
         var source = TaskRow(db, 181);
         TaskRow(db, 0).WorktreeBasePreviewJson = $$$"""{"decision":{"SourceTaskId":"{{{source.Id}}}"}}""";
         var open = OpenCard(db);
@@ -379,12 +386,13 @@ public sealed class TaskReferenceReaderTests
         await db.SaveChangesAsync();
         var store = new DataRetentionStore(db, new EfUnitOfWork(db));
         var whole = await store.ReadTaskRetentionReferencesAsync(Cutoff, default);
-        foreach (var named in new[] { subject, followed, twin, padded, braced, bare, source, sibling, renamed })
+        foreach (var named in new[] { subject, followed, twin, padded, braced, bare, nbsp, narrow, nextLine, hex, source, sibling, renamed })
             whole.Select(r => r.TargetTaskId).ShouldContain(named.Id, "every kind of reference is present");
 
         Guid[][] batches =
         [
-            [subject.Id, followed.Id, padded.Id, renamed.Id],
+            [subject.Id, followed.Id, padded.Id, renamed.Id, nbsp.Id, hex.Id],
+            [narrow.Id, nextLine.Id],
             [twin.Id, braced.Id, bare.Id, source.Id, sibling.Id, unrelated.Id],
             [unrelated.Id],
         ];
