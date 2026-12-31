@@ -27517,9 +27517,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
         "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
@@ -27617,6 +27617,7 @@
         "StageOutcomeFindingEndpointTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TaskCeilingControlTests",
+        "TaskRetentionEndpointTests",
         "TeamHomeApiTests",
         "WorktreeResidueEndpointTests",
         "WorktreeResidueRegistrationTests"
@@ -30492,11 +30493,11 @@
       "reason": "cap",
       "owed": 851,
       "first": [
+        "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
         "PhoneHomeReconciliationTests",
         "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
-        "TaskRetentionRestoreTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
         "CapacityLockOrderTests"
@@ -30560,6 +30561,7 @@
         "AgentTaskListStatusFilterTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskPoolTests",
         "AgentTaskProjectScopeTests",
         "AgentTaskRefineTests",
         "AgentTaskReplyIntegrationTests",
@@ -31318,7 +31320,6 @@
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
         "TaskRetentionMarkPassTests",
-        "TaskRetentionRestoreTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionVisibilityTests",
         "TaskTreeArchiveTests",
@@ -34144,6 +34145,12 @@
       "path": "server/Api/Endpoints/SettingOverrideEndpoints.cs",
       "classes": [
         "SettingOverridesApiTests"
+      ]
+    },
+    {
+      "path": "server/Api/Endpoints/TaskRetentionEndpoints.cs",
+      "classes": [
+        "TaskRetentionEndpointTests"
       ]
     },
     {
@@ -51374,7 +51381,8 @@
         "AgentTaskDecisionQuestionIntegrationTests",
         "AgentTaskReplyIntegrationTests",
         "Phase9DispatchAndDecisionStoreTests",
-        "ProjectCascadeForeignKeyTests"
+        "ProjectCascadeForeignKeyTests",
+        "TaskRetentionRestoreTests"
       ]
     },
     {
@@ -76461,7 +76469,6 @@
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskPipelineStatusTests",
-        "AgentTaskPoolTests",
         "CapacityAdmissionLifecycleTests",
         "CardFilePrivacyPersistenceTests",
         "ChannelInboundRecoveryTests",
@@ -76480,6 +76487,7 @@
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
         "TaskRetentionDeletePassTests",
+        "TaskRetentionRestoreTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests"
       ]
