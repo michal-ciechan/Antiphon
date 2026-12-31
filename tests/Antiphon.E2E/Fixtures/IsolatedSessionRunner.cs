@@ -317,21 +317,21 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                 // Legacy directories have no test-host identity. Never stop a live runner on that evidence.
                 if (owner is null && runner?.IsAlive(open) == true) continue;
                 if (owner is not null && runner is not null)
-                    await runner.StopAsync(open, "Antiphon.SessionRunner");
+                    await runner.StopRunnerAsync(open);
 
                 // Stop the launcher before taking the final census of detached hosts.
                 var settings = new SessionRunnerSettings { PtyHostDir = Path.Combine(run, PtyHostDirectory) };
                 if (Directory.Exists(settings.PtyHostManifestDir))
                 {
+                    var confirmed = true;
                     foreach (var path in Directory.EnumerateFiles(settings.PtyHostManifestDir, "*.json"))
                     {
                         var manifest = PtyHostManifest.TryLoad(path)
                             ?? throw new IOException($"Cannot read pty-host manifest {path}");
-                        var linux = manifest.HostIdentity is { LinuxStartTicks: long ticks } identity
-                            ? new LinuxProcessIdentity(identity.BootId, ticks) : null;
-                        var host = new ProcessMarker(manifest.HostPid, manifest.HostStartTimeUtc, linux);
-                        await host.StopAsync(open, "Antiphon.PtyHost");
+                        confirmed &= StopHostAndConfirmChildExit(manifest, open);
                     }
+                    if (!confirmed)
+                        throw new IOException("pty-host or terminal child exit unconfirmed, keeping manifests");
                 }
 
                 delete(run);
@@ -343,6 +343,27 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                 if (Directory.Exists(run)) log.WriteLine($"left {run}: {ex.Message}");
             }
         }
+    }
+
+    private static bool StopHostAndConfirmChildExit(PtyHostManifest manifest, Func<int, IRunProcess?> open)
+    {
+        if (manifest.HostPid <= 0 || manifest.HostStartTimeUtc == default || manifest.ChildPid is not > 0)
+            return false;
+        using var host = open(manifest.HostPid);
+        if (host is not null && !host.TryStopHost(manifest) && host.Identify() is { } current)
+        {
+            // A refused stop is safe only if this PID now belongs to another generation.
+            var linux = manifest.HostIdentity is { LinuxStartTicks: long ticks } identity
+                ? new LinuxProcessIdentity(identity.BootId, ticks) : null;
+            if ((current.Linux is not null && linux is null)
+                || new ProcessMarker(manifest.HostPid, manifest.HostStartTimeUtc, linux).Matches(current))
+                return false;
+        }
+
+        // The host may already be gone, or the stop could not pin a direct child.
+        // A PID alone is sufficient to withhold deletion, never to authorize a signal.
+        using var child = open(manifest.ChildPid.Value);
+        return child is null || child.HasExited;
     }
 
     private sealed record ProcessMarker(int Pid, DateTime ProcessStartTimeUtc, LinuxProcessIdentity? Linux = null)
@@ -375,12 +396,12 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             return process?.Identify() is { } identity && Matches(identity);
         }
 
-        public async Task StopAsync(Func<int, IRunProcess?> open, string expectedName)
+        public async Task StopRunnerAsync(Func<int, IRunProcess?> open)
         {
             using var process = open(Pid);
             if (process?.Identify() is not { } identity || !Matches(identity)) return;
-            if (!string.Equals(identity.Name, expectedName, StringComparison.OrdinalIgnoreCase)
-                && !(expectedName == "Antiphon.SessionRunner" && identity.Name == "dotnet")) return;
+            if (!string.Equals(identity.Name, "Antiphon.SessionRunner", StringComparison.OrdinalIgnoreCase)
+                && identity.Name != "dotnet") return;
 
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await process.StopAsync(budget.Token);
@@ -388,7 +409,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
         // Linux UTC conversions vary between readers. The kernel boot and start ticks
         // identify that generation exactly. Windows records the handle's UTC creation time.
-        private bool Matches(ProcessIdentity identity) => Linux is not null
+        public bool Matches(ProcessIdentity identity) => Linux is not null
             ? Linux == identity.Linux
             : ProcessStartTimeUtc == identity.StartTimeUtc;
     }
@@ -445,6 +466,8 @@ internal readonly record struct ProcessIdentity(string Name, DateTime StartTimeU
 
 internal interface IRunProcess : IDisposable
 {
+    bool HasExited { get; }
+    bool TryStopHost(PtyHostManifest manifest);
     ProcessIdentity? Identify();
     Task StopAsync(CancellationToken cancellationToken);
 }
@@ -452,6 +475,16 @@ internal interface IRunProcess : IDisposable
 internal sealed class SystemRunProcess(Process process) : IRunProcess
 {
     private LinuxProcessSignal? _signal;
+
+    public bool HasExited => process.HasExited;
+
+    public bool TryStopHost(PtyHostManifest manifest)
+    {
+        // Keep stop attempts in memory. An asynchronous diagnostic write into a
+        // successfully reaped directory could recreate it after deletion.
+        using var intents = new ProcessStopIntentStore(string.Empty, writer: static (_, _) => Task.FromResult(false));
+        return AdoptedHostStop.TryStop(manifest, intents);
+    }
 
     public static IRunProcess? Open(int pid)
     {

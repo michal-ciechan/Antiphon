@@ -7,15 +7,18 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.SessionRunner;
 
 /// <summary>Forced stops of hosts found on disk. A liveness observation never grants stop authority.</summary>
-internal static class AdoptedHostStop
+public static class AdoptedHostStop
 {
+    public static bool TryStop(PtyHostManifest manifest, ProcessStopIntentStore intents) =>
+        TryStop(manifest, HeldPeer(manifest), intents);
+
     private static PtyHostProcessIdentity? Read(Process host) =>
         PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName?.Replace(" (deleted)", ""));
 
     // Older hosts have an instance id but no host identity or stop listener. Capture
     // the generation during the conversation, before requesting the live status.
     // A manifest alone, or a different process echoing the hello, cannot grant this.
-    public static PtyHostProcessIdentity? LegacyIdentity(PtyHostManifest manifest, PtyHostClient client)
+    internal static PtyHostProcessIdentity? LegacyIdentity(PtyHostManifest manifest, PtyHostClient client)
     {
         if (manifest.HostIdentity is not null || manifest.VerificationBinding is not null
             || manifest.HostInstanceId is not { } instance || instance == Guid.Empty
@@ -34,7 +37,7 @@ internal static class AdoptedHostStop
 
     // A server blocked on terminal input can still prove ownership of its listening
     // socket. Read the kernel peer without sending a frame or waiting for a greeting.
-    public static LegacyProof? HeldPeer(PtyHostManifest manifest)
+    internal static LegacyProof? HeldPeer(PtyHostManifest manifest)
     {
         if (manifest.HostIdentity is not null || manifest.VerificationBinding is not null
             || manifest.HostInstanceId is null || manifest.HostStartTimeUtc == default)
@@ -53,7 +56,7 @@ internal static class AdoptedHostStop
         catch (Exception ex) when (Unavailable(ex)) { return null; }
     }
 
-    public static bool TryStop(PtyHostManifest manifest, LegacyProof? legacy = null,
+    internal static bool TryStop(PtyHostManifest manifest, LegacyProof? legacy = null,
         ProcessStopIntentStore? intents = null)
     {
         if (manifest.VerificationBinding is not null || manifest.HostPid <= 0 || manifest.SessionId == Guid.Empty
@@ -150,11 +153,11 @@ internal static class AdoptedHostStop
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception or NotSupportedException
             or EntryPointNotFoundException or DllNotFoundException;
 
-    public const string Unproven = "pty_host_stop_unproven";
+    internal const string Unproven = "pty_host_stop_unproven";
 
     // The legacy time window can detect absence. Recorded kernel generations
     // also detect reuse inside it. An unreadable observation proves neither.
-    public static bool MayBeAlive(PtyHostManifest manifest, IProcessLivenessProbe probe)
+    internal static bool MayBeAlive(PtyHostManifest manifest, IProcessLivenessProbe probe)
     {
         if (!probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc == default ? DateTime.UtcNow : manifest.HostStartTimeUtc))
             return false;
