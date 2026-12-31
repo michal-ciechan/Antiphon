@@ -135,7 +135,7 @@ supply Impact credit. The Full ledger and card readback apply to Full only.
 3. After a fix, keep the source directory and journal the new pin. Run
    `qualification-plan-restart --stopped-run-directory <old-log> --old-sha <old> --new-sha <new>
    --repo <checkout> --output-directory <empty>`, adding `--carry <previous>\restart-carry.json`
-   for inherited passes. Preserve selection, carry and seed bytes. Copy the printed
+   for inherited passes. Supply `--release-root <root>` for logs outside the candidate directory. Preserve selection, carry and seed bytes. Copy the printed
    `LAUNCH -SelectionMode Impact -ImpactSelectionPath <out>\restart-selection.json
    -PriorFailuresPath <seed> -PriorFailuresDigest <sha256> -AcceptCrossCandidateSeed
    -SeedSourceCandidateId <source>` arguments into the supervisor's `nightlyArguments`

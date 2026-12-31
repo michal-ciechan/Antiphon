@@ -1105,3 +1105,25 @@ read each shipped file once or exercise settings and hosted startup in process w
 timer disabled. The focused pre-fix row took 4.18 seconds of test time, including 3.97
 seconds for the database case. Reuse the final retention build across the focused rerun
 and the direct classes. Inspect the two file arguments and both startup arguments in TRX.
+
+### CARD-2902 and CARD-2901 restart and Impact credit
+
+The 13 planner cases use a Git delegate, private files and at most three stopped
+runs. One extra group proves that rejecting one duplicate preserves independent
+passes. The ten credit and writer cases share the existing four-pin history.
+History setup makes 18 Git calls once (five setup, twelve for the pins, one
+policy blob). At three starts per Git for Windows call and 0.6 seconds per start
+that budgets 32.4 seconds per class. The new cases use a recording launcher,
+pinned inputs, a fixture clock and the installed reporter in process. They add
+no per-case shell or test-host starts on either OS. The history lock and process
+limiters still cover the static exporter and the existing real Git cases. Each
+credit case owns its evidence directory and can overlap the others.
+
+Each attempt validates its retained chain once per admission. Group membership
+and pass lookups use suite and case digest. Diagnostic results consume a single
+index of TRX IDs. No poll, sleep, timeout change, database or host setup is
+needed. The first Linux run of the repaired cases took under 0.09 seconds per
+planner case and 3.17 seconds for the three-run rehearsal. The rehearsal checks
+the emitted schedule and final credit after replay. The Release class row and
+its invariant row share a build. Inspect both argument pairs by distinct TRX
+IDs because each pair shares a display name.
