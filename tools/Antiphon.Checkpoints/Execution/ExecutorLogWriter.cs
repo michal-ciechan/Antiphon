@@ -69,6 +69,7 @@ public sealed class ExecutorLogWriter : IAsyncDisposable
         // Note does not block on the sink task, so a continuation is not stuck
         // behind this caller.
         gate.Wait();
+        _ = item.Done.Task.Exception; // This caller gets the error below, so the task is not left with an unobserved one.
         if (item.Error is not null)
             ExceptionDispatchInfo.Capture(item.Error).Throw();
     }
