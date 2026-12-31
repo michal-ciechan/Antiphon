@@ -16,7 +16,9 @@ internal static class ReadOnlyDirectory
     public static void Delete(string path) =>
         Delete(path, static (candidate, recursive) => Directory.Delete(candidate, recursive));
 
-    internal static void Delete(string path, Action<string, bool> delete, bool attributesCleared = false)
+    /// <param name="linksAbsent">The caller has just listed the whole tree and found no link: the walk that unlinks child
+    /// links is left to a retry, after a first delete was refused.</param>
+    internal static void Delete(string path, Action<string, bool> delete, bool attributesCleared = false, bool linksAbsent = false)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "delete-tree");
         // A root that is itself a link is only unlinked. Walking it would enter the outside target.
@@ -33,8 +35,9 @@ internal static class ReadOnlyDirectory
         // Unlink those links first, then delete the real tree. Access denied retries with a sharing violation.
         Retry(path, () =>
         {
-            if (Directory.Exists(path) && !IsReparsePoint(path))
+            if (!linksAbsent && Directory.Exists(path) && !IsReparsePoint(path))
                 UnlinkChildLinks(path);
+            linksAbsent = false;
             delete(path, true);
         });
     }
