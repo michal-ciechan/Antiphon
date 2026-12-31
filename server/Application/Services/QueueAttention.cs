@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -46,11 +45,10 @@ internal static class QueueAttention
     /// independent of retry discovery: reconciling it must never reopen or retype the delivery.
     /// </summary>
     public static Expression<Func<SessionQueuedMessage, bool>> DeliveredSpillAwaitingReceipt =>
-        // Literals, so a generic plan implies the partial index predicate.
-        m => m.Status == EF.Constant(QueuedMessageStatus.Sent)
-            && m.DeliveryVerdict == EF.Constant(DeliveryVerdict.Delivered)
+        m => m.Status == QueuedMessageStatus.Sent
+            && m.DeliveryVerdict == DeliveryVerdict.Delivered
             && m.RemoteSpillBody != null
-            && m.DeliveryAttempts > EF.Constant(0);
+            && m.DeliveryAttempts > 0;
 
     /// <summary>
     /// A run that was typed and whose fate this process never learned: <c>Sent</c>, no verdict, old
@@ -60,7 +58,7 @@ internal static class QueueAttention
     /// </summary>
     public static Expression<Func<SessionQueuedMessage, bool>> InterruptedSent(
         DateTime ageFloor, DateTime windowFloor) =>
-        m => m.Status == EF.Constant(QueuedMessageStatus.Sent)
+        m => m.Status == QueuedMessageStatus.Sent
             && m.DeliveryVerdict == null
             && m.LastDeliveryStartedAt != null
             && m.LastDeliveryStartedAt <= ageFloor

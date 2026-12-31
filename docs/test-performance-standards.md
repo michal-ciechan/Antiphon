@@ -1028,9 +1028,8 @@ For CARD-2906, each probe case starts no child process on either operating
 system. It clones one migrated schema from the shared PostgreSQL template and
 seeds a few hundred rows in process. There is no sleep, poll, Git call, or
 shell. The sequential-scan comparison is one `EXPLAIN` on that schema with
-index scans disabled for that connection only. The lock case holds
-`ROW EXCLUSIVE` on the two tables and expects the size refusal in well under
-the 2-second lock timeout. Independent cases each own a schema. One build of
+index scans disabled for that connection only. The fifty-thousand-task case inserts in process on one cloned schema, builds
+the four indexes, and a second run keeps the same index identities. Independent cases each own a schema. One build of
 the session-queue test project covers the class. Windows owes no separate
 filter: the cases talk to PostgreSQL.
 

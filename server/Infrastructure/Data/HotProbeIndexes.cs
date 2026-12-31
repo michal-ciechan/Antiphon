@@ -2,16 +2,13 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// CARD-2906. The partial indexes for the empty queue and task probes, and the
-/// startup statement that adopts a matching index or builds one only while the
-/// table is still small. Production tables over the inline limit refuse before
-/// <c>SHARE ROW EXCLUSIVE</c>. See docs/database-migrations.md.
+/// startup statement that skips a valid match, raises on an unusable one, and
+/// otherwise builds with plain <c>CREATE INDEX</c> while the heap is below 1 GB.
+/// See docs/database-migrations.md.
 /// </summary>
 public static class HotProbeIndexes
 {
-    public const int InlineSizeLimitBytes = 8 * 1024 * 1024;
-    public const int InlineRowLimit = 100_000;
-    public const string InlineBytesSetting = "antiphon.hot_probe_index_inline_bytes";
-    public const string InlineRowsSetting = "antiphon.hot_probe_index_inline_rows";
+    public const long HeapLimitBytes = 1024L * 1024 * 1024;
     public const string Procedure = "docs/database-migrations.md#card-2906-queue-probe-indexes";
 
     public const string DeliveredSpillName = "IX_SessionQueuedMessages_DeliveredSpillReceipt";
@@ -36,8 +33,7 @@ public static class HotProbeIndexes
     {
         var specs = new[]
         {
-            // AgentTasks first: a table over the inline limit refuses before any write lock,
-            // including a lock on SessionQueuedMessages later in this statement.
+            // AgentTasks first: a heap that is not below 1 GB raises before a later CREATE INDEX.
             Spec("AgentTasks", ReleasedSeatName, ReleasedSeatFilter,
                 ["\"ReleasedSeatAnswerAcceptedAt\"", "\"Id\""],
                 ["timestamptz_ops", "uuid_ops"]),
@@ -52,17 +48,10 @@ public static class HotProbeIndexes
                 ["uuid_ops", "timestamptz_ops", "int8_ops"]),
         };
         return "DO $index$\nDECLARE\n"
-            + "    adopted boolean;\n"
-            + "    total_bytes bigint;\n"
-            + "    inline_bytes bigint;\n"
-            + "    inline_rows integer;\n"
+            + "    heap_bytes bigint;\n"
             + "    candidate record;\n"
             + "    target_table regclass;\n"
             + "BEGIN\n"
-            + $"    inline_bytes := LEAST({InlineSizeLimitBytes}, GREATEST(0, COALESCE(\n"
-            + $"        NULLIF(current_setting('{InlineBytesSetting}', true), '')::bigint, {InlineSizeLimitBytes})));\n"
-            + $"    inline_rows := LEAST({InlineRowLimit}, GREATEST(0, COALESCE(\n"
-            + $"        NULLIF(current_setting('{InlineRowsSetting}', true), '')::integer, {InlineRowLimit})));\n"
             + string.Concat(specs.Select(Block))
             + "END\n$index$;\n";
     }
@@ -89,11 +78,8 @@ public static class HotProbeIndexes
         return $$"""
             BEGIN
                 -- {{spec.Name}}
-                adopted := false;
-                LOCK TABLE "{{spec.Table}}" IN ACCESS SHARE MODE;
                 target_table := to_regclass('"{{spec.Table}}"');
-                FOR attempt IN 1..2 LOOP
-                    WITH index_identity AS (
+                WITH index_identity AS (
                         SELECT c.oid, c.relname, n.nspname, c.relkind, c.relowner, i.indrelid,
                             i.indisvalid, i.indisready, i.indislive, i.indisunique, i.indisexclusion,
                             CASE WHEN c.relkind = 'i' THEN pg_get_expr(i.indpred, i.indrelid) ELSE NULL END AS indpred_text,
@@ -119,40 +105,26 @@ public static class HotProbeIndexes
                         (indisvalid AND indisready AND indislive) DESC NULLS LAST, oid
                     LIMIT 1;
 
-                    IF FOUND THEN
-                        IF NOT candidate.matches THEN
-                            RAISE EXCEPTION 'Hot probe index % does not match the expected identity (oid=%, kind=%, table=%, owner=%, indisunique=%, indisexclusion=%). See {{Procedure}}.',
-                                candidate.relname, candidate.oid, candidate.relkind, candidate.indrelid, candidate.relowner,
-                                candidate.indisunique, candidate.indisexclusion
-                                USING DETAIL = format('definition=%s pred=%s option=%s collation=%s',
-                                    CASE WHEN candidate.relkind = 'i' THEN pg_get_indexdef(candidate.oid) ELSE '' END,
-                                    candidate.indpred_text, candidate.option_text, candidate.collation_text);
-                        END IF;
-                        IF NOT (candidate.indisvalid AND candidate.indisready AND candidate.indislive) THEN
-                            RAISE EXCEPTION 'Hot probe index % is unusable (oid=%, indisvalid=%, indisready=%, indislive=%). Drop it with DROP INDEX CONCURRENTLY. See {{Procedure}}.',
-                                candidate.relname, candidate.oid, candidate.indisvalid, candidate.indisready, candidate.indislive;
-                        END IF;
-                        RAISE LOG 'Adopted hot probe index %.% (oid=%).',
-                            candidate.nspname, candidate.relname, candidate.oid;
-                        adopted := true;
-                        EXIT;
+                IF FOUND THEN
+                    IF NOT candidate.matches THEN
+                        RAISE EXCEPTION 'Hot probe index % does not match the expected identity (oid=%, kind=%, table=%, owner=%, indisunique=%, indisexclusion=%). See {{Procedure}}.',
+                            candidate.relname, candidate.oid, candidate.relkind, candidate.indrelid, candidate.relowner,
+                            candidate.indisunique, candidate.indisexclusion
+                            USING DETAIL = format('definition=%s pred=%s option=%s collation=%s',
+                                CASE WHEN candidate.relkind = 'i' THEN pg_get_indexdef(candidate.oid) ELSE '' END,
+                                candidate.indpred_text, candidate.option_text, candidate.collation_text);
                     END IF;
-
-                    total_bytes := pg_total_relation_size(target_table);
-                    IF total_bytes >= inline_bytes THEN
-                        RAISE EXCEPTION 'No usable hot probe index % found. % is above the inline size limit (% bytes, must be below %). See {{Procedure}}.',
-                            '{{spec.Name}}', '{{spec.Table}}', total_bytes, inline_bytes;
+                    IF NOT (candidate.indisvalid AND candidate.indisready AND candidate.indislive) THEN
+                        RAISE EXCEPTION 'Hot probe index % is unusable (oid=%, indisvalid=%, indisready=%, indislive=%). Drop it with DROP INDEX CONCURRENTLY. See {{Procedure}}.',
+                            candidate.relname, candidate.oid, candidate.indisvalid, candidate.indisready, candidate.indislive;
                     END IF;
-                    IF attempt = 1 THEN
-                        LOCK TABLE "{{spec.Table}}" IN SHARE ROW EXCLUSIVE MODE;
-                    END IF;
-                END LOOP;
-
-                IF NOT adopted THEN
-                    IF (SELECT count(*) FROM (SELECT 1 FROM "{{spec.Table}}" LIMIT inline_rows + 1) AS bounded)
-                        > inline_rows THEN
-                        RAISE EXCEPTION 'No usable hot probe index % found. % is above the inline row limit (% rows). See {{Procedure}}.',
-                            '{{spec.Name}}', '{{spec.Table}}', inline_rows;
+                    RAISE LOG 'Skipping hot probe index %.% (oid=%); it is already valid.',
+                        candidate.nspname, candidate.relname, candidate.oid;
+                ELSE
+                    heap_bytes := pg_relation_size(target_table);
+                    IF heap_bytes >= {{HeapLimitBytes}} THEN
+                        RAISE EXCEPTION 'No usable hot probe index % found. % heap is % bytes, which is not below {{HeapLimitBytes}} bytes. See {{Procedure}}.',
+                            '{{spec.Name}}', '{{spec.Table}}', heap_bytes;
                     END IF;
                     CREATE INDEX "{{spec.Name}}" ON "{{spec.Table}}" ({{columns}}) WHERE {{spec.Filter}};
                 END IF;
