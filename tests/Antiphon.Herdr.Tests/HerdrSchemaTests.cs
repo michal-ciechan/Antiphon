@@ -48,8 +48,9 @@ public sealed class HerdrSchemaTests
     private static void CheckSends(Dictionary<string, Rpc> map)
     {
         var source = File.ReadAllText(Path.Combine(HerdrReleaseMatrix.Checkout, "src", "Antiphon.SessionRunner.Herdr", "HerdrClient.cs"));
+        // Direct requests put the method after the ID, which can be a local or an inline expression.
         var calls = Regex.Matches(source,
-            """(?:SendRequestAsync\(|SendCoreAsync\(|new HerdrRequest\(requestId,)\s*"([^"]+)"\s*,\s*(?:new )?(\w*)""");
+            """(?:SendRequestAsync\(|SendCoreAsync\(|new HerdrRequest\([^,;]+,)\s*"([^"]+)"\s*,\s*(?:new )?(\w*)""");
         var sent = new HashSet<string>();
         foreach (Match call in calls)
         {
