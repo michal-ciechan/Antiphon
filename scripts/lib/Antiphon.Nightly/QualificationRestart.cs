@@ -14,7 +14,7 @@
 //
 // qualification-plan-restart (--stopped-run-directory <dir> | --seed <stopped-run seed.json>) --old-sha <sha> --new-sha <sha>
 //   --output-directory <empty dir> [--carry <restart-carry.json>] [--impacted <impacted-classes json>] [--repo <dir>]
-//   [--source-candidate-id <id>]
+//   [--source-candidate-id <id>] [--release-root <dir>]
 // The stopped run is read through export-nightly-stopped-run-seed (StoppedSeedFiles.Export, then Read): its chunks carry
 // suite, chunk id, classes and completed, its failedTests the failed chunks; chunk durations come from the run directory's
 // <suite>-<chunk>.trx Times (else .timing.json). Without --impacted the selector runs in-process on --repo (default: the
@@ -22,7 +22,7 @@
 // restart: RcImpactSelection reads its run and skip rows), prior-failures-seed.json (the exported seed, printed with its
 // SHA256 for -PriorFailuresDigest), restart-carry.json and restart-summary.txt (also printed). Exit 0 planned, 1 refused
 // (one stderr line: the new SHA does not descend from the old one, the stopped run is not recognisable or is not pinned at
-// --old-sha, the carry belongs to another pin, the selection refuses), 2 usage. Plain C#. ASCII only.
+// --old-sha, the selection refuses), 2 usage. Unverified carry never removes work. Plain C#. ASCII only.
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -47,10 +47,10 @@ namespace Antiphon.Nightly
         public const string CarryFormat = "antiphon-qualification-restart-carry-v1";
 
         public const string Usage = Command + " (--stopped-run-directory <dir> | --seed <seed.json>) --old-sha <sha> --new-sha <sha>"
-            + " --output-directory <dir> [--carry <restart-carry.json>] [--impacted <impacted-classes.json>] [--repo <dir>] [--source-candidate-id <id>]";
+            + " --output-directory <dir> [--carry <restart-carry.json>] [--impacted <impacted-classes.json>] [--repo <dir>] [--source-candidate-id <id>] [--release-root <dir>]";
 
         private static readonly string[] Flags =
-            { "--stopped-run-directory", "--seed", "--old-sha", "--new-sha", "--output-directory", "--carry", "--impacted", "--repo", "--source-candidate-id" };
+            { "--stopped-run-directory", "--seed", "--old-sha", "--new-sha", "--output-directory", "--carry", "--impacted", "--repo", "--source-candidate-id", "--release-root" };
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
@@ -62,7 +62,13 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>One plan; rest is the argv after the command name. A malformed line throws NightlyUsageException.</summary>
-        public static int Run(IReadOnlyList<string> rest, TextWriter output, TextWriter error, NightlyGit git = null)
+        public static int Run(IReadOnlyList<string> rest, TextWriter output, TextWriter error, NightlyGit git = null) =>
+            Run(rest, output, error, git, RcImpactCredit.ProvenCarry);
+
+        internal sealed record CarryProof(string SourceRunId, IReadOnlyDictionary<(string Suite, string Cases), RcRestartChunk> Passes);
+        internal delegate CarryProof LoadCarry(string repo, string release, string log, object seed);
+
+        internal static int Run(IReadOnlyList<string> rest, TextWriter output, TextWriter error, NightlyGit git, LoadCarry load)
         {
             var flags = NightlyArgs.Parse(rest, Flags, Array.Empty<string>());
             var runDirectory = flags.Value("--stopped-run-directory", "");
@@ -84,8 +90,6 @@ namespace Antiphon.Nightly
 
                 var impactPath = flags.Value("--impacted", "");
                 var impact = RcImpactSelection.Plan(new TextSelector(impactPath.Length > 0 ? File.ReadAllText(impactPath, Encoding.UTF8) : Impacted(repo, oldSha, newSha)));
-                var carry = flags.Has("--carry") ? ReadCarry(flags.Value("--carry", ""), oldSha) : new List<Row>();
-
                 Directory.CreateDirectory(outDir);
                 object seed;
                 IReadOnlyDictionary<string, double> durations = null;
@@ -110,6 +114,9 @@ namespace Antiphon.Nightly
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
+                var carry = flags.Has("--carry") && runDirectory.Length > 0 && !impact.Whole
+                    ? ReadCarry(flags.Value("--carry", ""), oldSha, () => load(repo, flags.Value("--release-root", ""), runDirectory, seed))
+                    : null;
                 var rows = Classify(seed, impact, carry, oldSha, runDirectory.Length > 0, cases);
                 foreach (var row in rows)
                     if (durations != null && durations.TryGetValue(row.Suite + "/" + row.Chunk, out var seconds)) row.Seconds = seconds;
@@ -124,13 +131,14 @@ namespace Antiphon.Nightly
         }
 
         // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, bool rawEvidence,
+        private static List<Row> Classify(object seed, RcImpactPlan impact,
+            IReadOnlyDictionary<(string Suite, string Cases), RcRestartChunk> carry, string oldSha, bool rawEvidence,
             IReadOnlyDictionary<string, string> cases)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
-            bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || RcImpactSelectedClass.Holds(impacted, row.Classes);
+            bool Hit(string[] classes) => impact.Whole || classes.Length == 0 || RcImpactSelectedClass.Holds(impacted, classes);
             var rows = new List<Row>();
             foreach (var chunk in PsValue.AsArray(PsValue.Prop(seed, "chunks")))
             {
@@ -149,7 +157,7 @@ namespace Antiphon.Nightly
                 if (state == ChunkEvidenceResolver.Failed || failed.Contains(key)) row.Why = "failed";
                 else if (state == ChunkEvidenceResolver.Passed || rawEvidence && state.Length == 0 && complete)
                 {
-                    if (Hit(row)) row.Why = "impacted";
+                    if (Hit(row.Classes)) row.Why = "impacted";
                     else if (row.Cases.Length == 0) (row.Why, row.EvidenceReason) = ("unrun", "cases-unknown");
                     else row.PassedSha = oldSha;
                 }
@@ -157,18 +165,18 @@ namespace Antiphon.Nightly
                     row.Why = "unrun";
                 else
                 {
-                    var carried = CarryMatch(carry, row);
+                    var carried = carry?.GetValueOrDefault((row.Suite, row.Cases));
                     if (!rawEvidence && state.Length == 0)
                     {
                         row.Why = "unrun";
                         if (complete || started || carried != null) row.EvidenceReason = "seed-credit-unverified";
                     }
-                    else if (carried == null || started) row.Why = "unrun";
-                    else if (Hit(carried)) row.Why = "impacted";
+                    else if (carried == null || started || row.Classes.Length > 0 &&
+                        !new HashSet<string>(carried.Classes, StringComparer.Ordinal).SetEquals(row.Classes)) row.Why = "unrun";
+                    else if (Hit(carried.Classes)) row.Why = "impacted";
                     else
                     {
-                        // A skipped whole suite has no TRX to fill its empty manifest for the next restart.
-                        if (row.Classes.Length == 0) row.Classes = carried.Classes;
+                        row.Classes = carried.Classes;
                         row.PassedSha = carried.PassedSha;
                     }
                 }
@@ -177,30 +185,39 @@ namespace Antiphon.Nightly
             return rows;
         }
 
-        // The carried entry an unrun chunk is: one of its suite with exactly the chunk's planned cases (CARD-2741); a chunk or
-        // an entry without its cases matches none.
-        private static Row CarryMatch(List<Row> carry, Row row) => row.Cases.Length == 0 ? null : carry.FirstOrDefault(c =>
-            string.Equals(c.Suite, row.Suite, StringComparison.Ordinal) && string.Equals(c.Cases, row.Cases, StringComparison.Ordinal));
-
-        private static List<Row> ReadCarry(string path, string oldSha)
+        // --carry can request a subset of the skips proved by the stopped attempt. A second
+        // request for the same case set invalidates that key regardless of order or content.
+        private static Dictionary<(string, string), RcRestartChunk> ReadCarry(string path, string oldSha, Func<CarryProof> load)
         {
-            JsonObject carry;
-            try { carry = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject; }
-            catch (Exception e) when (e is JsonException || e is IOException) { carry = null; }
-            if (carry == null || Text(carry["format"]) != CarryFormat || !(carry["chunks"] is JsonArray chunks)) throw new NightlyRefusal("restart-carry-invalid: " + path);
-            if (!string.Equals(Text(carry["sha"]), oldSha, StringComparison.OrdinalIgnoreCase))
-                throw new NightlyRefusal("restart-carry-pin-mismatch: the carry is for " + Text(carry["sha"]) + ", the stopped run is pinned at " + oldSha);
-            return chunks.OfType<JsonObject>().Select(c => new Row
+            try
             {
-                Suite = Text(c["suite"]), Chunk = Text(c["chunk"]), PassedSha = Text(c["passedSha"]), Cases = Text(c["cases"]),
-                Classes = (c["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(t => t.Length > 0).ToArray(),
-            }).ToList();
+                if (JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject carry || Text(carry["format"]) != CarryFormat
+                    || Text(carry["sha"]) != oldSha || carry["chunks"] is not JsonArray { Count: > 0 } chunks) return null;
+                var proof = load();
+                if (proof == null || proof.SourceRunId != Text(carry["sourceRunId"])) return null;
+                var accepted = new Dictionary<(string, string), RcRestartChunk>();
+                foreach (var item in chunks.OfType<JsonObject>())
+                {
+                    var key = (Text(item["suite"]), Text(item["cases"]));
+                    if (!proof.Passes.TryGetValue(key, out var pass)) continue;
+                    if (!accepted.TryAdd(key, pass) || Text(item["chunk"]) != pass.Chunk || Text(item["passedSha"]) != pass.PassedSha
+                        || item["classes"] is not JsonArray classes || !classes.Select(Text).SequenceEqual(pass.Classes))
+                        accepted[key] = null;
+                }
+                return accepted;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return null; }
         }
 
-        internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha,
-            IReadOnlyDictionary<string, string> cases)
+        internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact,
+            IReadOnlyDictionary<(string Suite, string Cases), RcRestartChunk> proven, RcRestartSet requested,
+            string oldSha, string newSha, IReadOnlyDictionary<string, string> cases)
         {
-            var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
+            // A planner may decline inherited credit. Only the verified prior attempt can supply it.
+            var carry = proven.ToDictionary();
+            foreach (var row in requested.Run)
+                if (row.Unrun && cases.TryGetValue(row.Suite + "/" + row.Chunk, out var digest))
+                    carry.Remove((row.Suite, digest));
             var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true, cases), impact, oldSha, newSha);
             return (rendered.Selection, rendered.Carry);
         }

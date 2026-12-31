@@ -47,7 +47,7 @@ public static class QualificationReplay
             if (restart)
             {
                 if (doc["newSha"]?.ToString() != sha) reasons.Add("impact-seed-identity");
-                RcImpactCredit.ReplayRestart(repo, release, line, path, seed, digest, range, old, sha,
+                RcImpactCredit.ReplayRestart(repo, release, line, path, seed, digest, range, supplied, old, sha,
                     doc["sourceRunId"]?.ToString(), seams, reasons);
             }
             foreach (var project in RcImpactSelectedClass.WithoutSuite(policy.Object, range).Select(e => e.Project).Distinct())

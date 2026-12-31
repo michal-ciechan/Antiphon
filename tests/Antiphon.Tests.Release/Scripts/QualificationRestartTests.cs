@@ -1255,7 +1255,11 @@ public sealed class QualificationRestartTests
             {
                 var path = Path.Combine(Root, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, contents!.GetValue<string>());
+                var text = contents!.GetValue<string>();
+                // The archived input used a short class name. Today's pass names the same full
+                // class as the manifest. Keep all four original output byte assertions below.
+                if (name == "carry.json") text = text.Replace("\"CarryTests\"", "\"Fixture.CarryTests\"", StringComparison.Ordinal);
+                File.WriteAllText(path, text);
                 File.SetLastWriteTimeUtc(path, mtime);
             }
             return Path.Combine(Root, golden["runDirectory"]?.GetValue<string>() ?? "run");
@@ -1285,6 +1289,17 @@ public sealed class QualificationRestartTests
                 ["rev-parse", "--verify", "--quiet", var revision] when revision == newSha + "^{commit}" => new NightlyGitResult(0, newSha),
                 ["merge-base", "--is-ancestor", var before, var after] when before == oldSha && after == newSha => new NightlyGitResult(0, ""),
                 _ => throw new InvalidOperationException("Unexpected planner git request: " + string.Join(' ', argv)),
+            }, (_, _, _, _) =>
+            {
+                // These exporter fixtures have no release store. Supply the independent prior pass.
+                var golden = oldSha != OldSha;
+                var pass = new RcRestartChunk
+                {
+                    Suite = Suite, Chunk = "g-earlier", Cases = RcImpactSelection.CaseDigest([golden ? "g-carried" : Chunk]),
+                    Classes = [golden ? "Fixture.CarryTests" : Class],
+                    PassedSha = golden ? "c2f2de21ba9a821879fe351324479b4865906bd9" : CarrySha,
+                };
+                return new("rc-earlier", new Dictionary<(string, string), RcRestartChunk> { [(Suite, pass.Cases)] = pass });
             });
             return new PlanResult(code, stdout.ToString(), stderr.ToString(), directory);
         }
@@ -1301,6 +1316,7 @@ public sealed class QualificationRestartTests
         private readonly DateTime now = DateTime.UtcNow;
 
         private readonly NightlyGit? simulatedGit;
+        private readonly Dictionary<string, QualificationRestart.CarryProof> retained = new();
 
         public World(bool simulated = false)
         {
@@ -1419,7 +1435,15 @@ public sealed class QualificationRestartTests
             if (carry != null) args.AddRange(["--carry", carry]);
             var output = new StringWriter();
             var error = new StringWriter();
-            var code = QualificationRestart.Run(args, output, error, simulatedGit);
+            var code = QualificationRestart.Run(args, output, error, simulatedGit,
+                (_, _, _, _) => retained.GetValueOrDefault(oldSha)!);
+            if (code == 0)
+            {
+                // Model the attempt's retained selection separately from the operator's carry copy.
+                var path = Path.Combine(directory, QualificationRestart.SelectionFile);
+                var selected = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
+                retained[newSha] = new(Path.GetFileName(run), selected.Restart.Skip.ToDictionary(c => (c.Suite, c.Cases)));
+            }
             return new PlanResult(code, output.ToString(), error.ToString(), directory);
         }
 

@@ -1318,9 +1318,10 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             var error = new StringWriter();
             string[] args = ["--stopped-run-directory", log, "--old-sha", old, "--new-sha", Sha, "--repo", _history.Repo.Root,
                 "--impacted", hits, "--output-directory", Path.GetDirectoryName(Selection)!];
-            if (incoming != null) args = [.. args, "--carry", incoming];
+            if (incoming != null) args = [.. args, "--carry", incoming, "--release-root", Root];
             QualificationRestart.Run(args, TextWriter.Null, error, (_, argv) =>
-                new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : "")).ShouldBe(0, error.ToString());
+                new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : ""),
+                (repo, release, dir, seed) => RcImpactCredit.ProvenCarry(repo, release, dir, seed, Host().Seams)).ShouldBe(0, error.ToString());
             var seed = Doc(Seed);
             seed["createdAtUtc"] = Now;
             seed["contentHash"] = StoppedSeedFiles.ContentHash(ReadJsonObject(seed));
