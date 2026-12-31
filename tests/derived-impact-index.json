@@ -24383,13 +24383,15 @@
     },
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/SafeWrite.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "CheckpointLargeStampTests",
         "CheckpointShadowCustodyTests"
       ],
       "owedClasses": [
+        "CheckpointLargeStampTests",
         "CheckpointShadowCustodyTests"
       ]
     },
@@ -60536,11 +60538,11 @@
         "C1307ToolRemovalTests",
         "CheckpointAdmissionGitContractTests",
         "CheckpointHeldHandleTests",
-        "CheckpointLargeStampTests",
         "CheckpointOwnedOutputTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointRecoveryWindowsTests",
+        "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointToolCopyCleanupTests",
         "CheckpointTrackedQuestionTests",
