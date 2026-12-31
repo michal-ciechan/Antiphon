@@ -7,6 +7,8 @@ internal sealed record OriginRefreshFailure(string Kind, string Detail, bool Deg
 
 public sealed partial class RunnerWorkspaceSlotPool
 {
+    private static readonly TimeSpan OriginRefreshTimeout = TimeSpan.FromSeconds(15);
+
     // Only a local Git diagnostic is authority. A remote's progress line, a bare ref name,
     // a list of locks or a path we would have to normalize is never an unlink request.
     [GeneratedRegex(@"^(?:fatal|error): (?:(?:cannot lock ref '[^'\r\n]+': )?Unable to create '(?<path>[^'\r\n]+\.lock)'|could not lock config file (?<path>[^\r\n]+\.lock)): File exists\.?\r?$",
@@ -17,7 +19,7 @@ public sealed partial class RunnerWorkspaceSlotPool
     {
         // One deadline and one repository lease cover fetch, custody and the single retry.
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(15));
+        budget.CancelAfter(OriginRefreshTimeout);
         try
         {
             await _repository.WaitAsync(budget.Token);

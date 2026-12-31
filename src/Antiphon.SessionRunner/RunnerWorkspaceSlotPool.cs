@@ -3361,31 +3361,35 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     {
         // Only a full refresh can clear the warning. Try once per new lease, outside the
         // reservation loop, even when there is no pending release to drive recovery.
-        if (failure is { Degraded: true })
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (failure is not null) budget.CancelAfter(OriginRefreshTimeout);
+        if (failure is { Degraded: true } && await RefreshOriginAsync(ct) is null)
         {
-            if (await RefreshOriginAsync(ct) is null)
-                await RequireFetchedTipAsync();
-            else if (!await HasLocalCommitAsync())
-                throw Refuse(WorkspaceSlotCodes.PoolDegraded);
+            await RequireFetchedTipAsync();
             return;
         }
+        // Even a failed ref transaction may have transferred the object. If it did
+        // not, the ordinary single-branch fetch gets only the remaining budget.
         if (failure is not null && await HasLocalCommitAsync()) return;
 
-        await _repository.WaitAsync(ct);
-        using var lease = _activity?.EnterLease();
         try
         {
-            var fetch = await SlotGitAsync(_service.PrimaryRepository, ct, "fetch", "origin",
+            var fetch = await RepositoryGitAsync(budget.Token, "fetch", "origin",
                 "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
-            if (fetch.ExitCode == 0)
-                await RequireFetchedTipAsync();
-            else if (failure is not null || !await HasLocalCommitAsync())
+            if (fetch.ExitCode != 0)
                 throw Refuse("Mirror fetch failed: " + RunnerGitProcess.FetchDiagnostic(fetch.Stderr));
         }
-        finally
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            _repository.Release();
+            throw Refuse("Mirror fetch timed out.");
         }
+        catch (PhoneHomeAdmissionException) when (failure is null)
+        {
+            // The first indication of an outage can be the task fetch itself.
+            if (await HasLocalCommitAsync()) return;
+            throw;
+        }
+        await RequireFetchedTipAsync();
 
         // G-27: never override a successful fetch that disproves the requested branch tip.
         async Task RequireFetchedTipAsync()
@@ -3399,7 +3403,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         async Task<bool> HasLocalCommitAsync()
         {
             if (!IsFullSha(sha)) return false;
-            var local = await _service.InspectionGitAsync(_service.PrimaryRepository, ct, "rev-parse", "--verify", sha + "^{commit}");
+            var local = await _service.InspectionGitAsync(_service.PrimaryRepository, ct,
+                "-c", "core.longpaths=true", "rev-parse", "--verify", sha + "^{commit}");
             return local.ExitCode == 0 && local.Stdout.Trim() == sha;
         }
     }

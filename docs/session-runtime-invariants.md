@@ -816,7 +816,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   A new lease retries a degraded refresh once under the same 15-second budget,
   independently of the maintenance cadence. A successful fetch must prove the
   requested branch tip. During an outage the runner can instead prove the exact
-  server-supplied commit locally without a lazy fetch. The usual disk, ownership,
+  server-supplied commit locally without a lazy fetch. If the object is missing,
+  the task branch alone can still be fetched within the remaining refresh budget.
+  The usual disk, ownership,
   history, clean tree and final branch and SHA checks still apply. Local proof
   never authorizes a release or quarantine removal.
   The ledger carries the cause across restarts. See [pool observations](ops-http.md#runner-workspace-slots-card-0824-s1).
