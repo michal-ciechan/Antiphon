@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using TUnit.Core;
 
@@ -11,9 +12,25 @@ public sealed class AntiphonWebAppFactoryClientTests
     [Test]
     public async Task Clients_created_in_parallel_leave_a_host_that_can_be_disposed()
     {
-        await using var factory = new AntiphonWebAppFactory();
-        _ = factory.Services;
+        await using var factory = new SingleHostFactory();
+        // The first test can be seeding via Services while another opens a client on the same cold factory.
+        Parallel.Invoke(
+            () => _ = factory.Services,
+            () => _ = factory.Server,
+            () => factory.CreateClient().Dispose());
         Parallel.For(0, 20_000, _ => factory.CreateClient());
         await Should.NotThrowAsync(async () => await factory.DisposeAsync());
+    }
+
+    private sealed class SingleHostFactory : AntiphonWebAppFactory
+    {
+        private int _starts;
+
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            // Fail before starting a second host that would outlive the factory's database.
+            Interlocked.Increment(ref _starts).ShouldBe(1);
+            return base.CreateHost(builder);
+        }
     }
 }
