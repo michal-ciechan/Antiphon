@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 using Antiphon.Checkpoints;
@@ -26,8 +27,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Arguments("/*/*/*/*[Category=Unit]")]
     public void A_row_whose_classes_are_in_its_project_is_left_alone(string filter)
     {
-        var repo = Repo((Alpha, filter, "3"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, filter, "3"));
         var before = ManifestLoader.ToYaml(manifest);
 
         Apply(manifest, repo).ShouldBeEmpty();
@@ -39,8 +39,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public void A_project_that_links_the_class_owns_it_for_its_own_rows()
     {
-        var repo = Repo(("tests/Gamma.Tests", "/*/*/LinkedTests/*", "1"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup(("tests/Gamma.Tests", "/*/*/LinkedTests/*", "1"));
         Apply(manifest, repo).ShouldBeEmpty();
         manifest.Redirects.ShouldBeNull();
     }
@@ -51,8 +50,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Arguments("/*/*/LeftOutTests/*", "LeftOutTests")]
     public void A_row_whose_only_class_moved_keeps_its_id_filter_and_min(string filter, string name)
     {
-        var repo = Repo((Alpha, filter, "7"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, filter, "7"));
 
         Apply(manifest, repo).ShouldBe([$"REDIRECT CP-1 class={name} from={Alpha} to={Beta} runs=CP-1"]);
 
@@ -65,8 +63,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public void A_row_over_two_projects_becomes_one_run_row_each_and_keeps_its_min_for_the_total()
     {
-        var repo = Repo((Alpha, "/*/*/(StaysTests*)|(MovedTests*)|(LeftOutTests*)/*", "9"), (Alpha, "/*/*/StaysTests/*", "1"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, "/*/*/(StaysTests*)|(MovedTests*)|(LeftOutTests*)/*", "9"), (Alpha, "/*/*/StaysTests/*", "1"));
         var rows = new List<string> { "CP-1" };
 
         var lines = Apply(manifest, repo, rows);
@@ -102,8 +99,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Arguments("/*/*/*/Some_method*", "names methods and no class, so its project is not checked")]
     public void A_name_that_has_no_one_owner_keeps_its_project_and_says_why(string filter, string reason)
     {
-        var repo = Repo((Alpha, filter, "1"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, filter, "1"));
         var before = ManifestLoader.ToYaml(manifest);
 
         Apply(manifest, repo).ShouldHaveSingleItem().ShouldContain(reason);
@@ -118,8 +114,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Arguments("conditional")]
     public void A_row_that_must_run_as_written_is_not_redirected(string mode)
     {
-        var repo = Repo((Alpha, "/*/*/MovedTests/*", "1"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, "/*/*/MovedTests/*", "1"));
         var row = manifest.Checkpoints.Single();
         if (mode == "merge") row.Id = "CP-merge-subset-tests";
         if (mode == "repeat") row.Repeat = 2;
@@ -135,8 +130,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public void A_manifest_that_is_already_redirected_cannot_start_a_proof_run()
     {
-        var repo = Repo((Alpha, "/*/*/MovedTests/*", "1"));
-        var manifest = Import(repo);
+        var (repo, manifest) = Lookup((Alpha, "/*/*/MovedTests/*", "1"));
         Apply(manifest, repo).ShouldHaveSingleItem();
         Should.Throw<ManifestValidationException>(() => Apply(manifest, repo, proof: "a strict-source run")).Message.ShouldContain("already redirects CP-1");
     }
@@ -144,7 +138,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public async Task Import_reports_the_redirect_and_writes_the_plans_own_rows()
     {
-        var repo = Repo((Alpha, "/*/*/MovedTests/*", "1"));
+        var repo = Repo(TempDir(), (Alpha, "/*/*/MovedTests/*", "1"));
         var expected = ManifestLoader.LoadYaml(ManifestLoader.ToYaml(PlanTableImporter.ImportFile(Path.Combine(repo, Plan)).Manifest!), repo);
         var written = Path.Combine(repo, "out.yaml");
         var output = new StringWriter();
@@ -159,7 +153,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public async Task A_split_row_builds_both_projects_and_its_receipt_answers_for_the_plans_id()
     {
-        var run = await Run("/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
+        var run = await SplitRun.Value;
 
         run.Exit.ShouldBe(ExitCodes.Green, run.Output);
         run.Output.ShouldContain($"REDIRECT CP-1 class=MovedTests* from={Alpha} to={Beta} runs=CP-1.beta.tests");
@@ -245,10 +239,11 @@ public sealed class RowRedirectTests : CheckpointTestBase
     [Test]
     public async Task A_receipt_whose_redirect_does_not_hold_is_refused()
     {
-        var run = await Run("/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
+        var run = await SplitRun.Value;
+        ReportModel Copy() => JsonSerializer.Deserialize<ReportModel>(JsonSerializer.Serialize(run.Report, ReportWriter.Json), ReportWriter.Json)!;
         string? Admit(Action<ReportModel> change)
         {
-            var report = JsonSerializer.Deserialize<ReportModel>(JsonSerializer.Serialize(run.Report, ReportWriter.Json), ReportWriter.Json)!;
+            var report = Copy();
             change(report);
             return RowRedirects.Admit(report, ["CP-1"], out _);
         }
@@ -259,17 +254,27 @@ public sealed class RowRedirectTests : CheckpointTestBase
         Admit(report => report.Redirects![0].Min = 7).ShouldBe("redirect_total_below_min");
         Admit(report => report.Source.SourceMode = "strict").ShouldBe("redirect_in_strict_receipt");
 
-        // The validate verb asks the same question.
-        var file = Path.Combine(run.Directory, "report.json");
-        run.Report.Redirects![0].Min = 7;
-        File.WriteAllText(file, JsonSerializer.Serialize(run.Report, ReportWriter.Json));
-        (await Validate(run.Directory, "CP-1")).ShouldContain("INVALID reason=redirect_total_below_min");
+        // The validate verb asks the same question, of a copy: the run is shared.
+        var own = Path.Combine(TempDir(), Path.GetFileName(run.Directory));
+        foreach (var from in Directory.EnumerateFiles(run.Directory, "*", SearchOption.AllDirectories))
+        {
+            // The ownership record names the run's own folder; a copy of the evidence has no executor to own.
+            if (Path.GetFileName(from) == RunOwnershipStore.FileName) continue;
+            var to = Path.Combine(own, Path.GetRelativePath(run.Directory, from));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(from, to);
+        }
+        (await Validate(own, "CP-1")).ShouldContain("CHECKPOINT SOURCE VALID", customMessage: "control: the copy itself is a valid receipt");
+        var changed = Copy();
+        changed.Redirects![0].Min = 7;
+        File.WriteAllText(Path.Combine(own, "report.json"), JsonSerializer.Serialize(changed, ReportWriter.Json));
+        (await Validate(own, "CP-1")).ShouldContain("INVALID reason=redirect_total_below_min");
     }
 
     [Test]
     public async Task A_merged_report_judges_the_total_again()
     {
-        var run = await Run("/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
+        var run = await SplitRun.Value;
         ReportModel Copy() => JsonSerializer.Deserialize<ReportModel>(JsonSerializer.Serialize(run.Report, ReportWriter.Json), ReportWriter.Json)!;
         ReportMerger.Merge([Copy(), Copy()]).ExitCode.ShouldBe(ExitCodes.Green);
 
@@ -288,11 +293,44 @@ public sealed class RowRedirectTests : CheckpointTestBase
 
     private sealed record RunOutcome(int Exit, string Output, string Directory, string[] Builds, ReportModel Report);
 
-    private static CheckpointManifest Import(string repo)
+    // The lookups only read the sample checkout, so they share one, and the tests that look at the same finished run share
+    // that run. Each plan is imported from its text under the plan's own path; the run verb and the import verb read theirs
+    // from disk. Nothing may change either one: ReleaseShared compares every file with what was first written.
+    private static readonly CheckpointTestScope Shared = new();
+    private static readonly Lazy<(string Root, string Files)> SharedRepo = new(() =>
     {
-        var imported = PlanTableImporter.ImportFile(Path.Combine(repo, Plan), isWindows: false);
+        var root = Shared.TempDir();
+        WriteTree(root);
+        return (root, Listing(root));
+    });
+    private static readonly Lazy<Task<RunOutcome>> SplitRun = new(async () =>
+    {
+        var run = await Run(Shared.TempDir, "/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
+        _splitRunFiles = Listing(run.Directory);
+        return run;
+    });
+    private static string? _splitRunFiles;
+
+    [After(Class)]
+    public static async Task ReleaseShared()
+    {
+        try
+        {
+            if (SharedRepo.IsValueCreated) Listing(SharedRepo.Value.Root).ShouldBe(SharedRepo.Value.Files, "a test changed the shared checkout");
+            if (_splitRunFiles is not null) Listing((await SplitRun.Value).Directory).ShouldBe(_splitRunFiles, "a test changed the shared run");
+        }
+        finally { await Shared.DisposeAsync(); }
+    }
+
+    private static string Listing(string root) => string.Join("\n", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+        .Order(StringComparer.Ordinal).Select(file => Path.GetRelativePath(root, file) + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
+
+    private static (string Repo, CheckpointManifest Manifest) Lookup(params (string Project, string Filter, string Min)[] rows)
+    {
+        var repo = SharedRepo.Value.Root;
+        var imported = PlanTableImporter.ImportMarkdown(PlanText(rows), Path.Combine(repo, Plan), isWindows: false);
         imported.ExitCode.ShouldBe(0, imported.Error);
-        return imported.Manifest!;
+        return (repo, imported.Manifest!);
     }
 
     private static IReadOnlyList<string> Apply(CheckpointManifest manifest, string repo, List<string>? rows = null, string? proof = null) =>
@@ -300,10 +338,13 @@ public sealed class RowRedirectTests : CheckpointTestBase
 
     // The run verb up to its launch; then its resolved manifest and request in a fresh run folder and the executor in
     // this process.
-    private async Task<RunOutcome> Run(string filter, int min, Func<string, string, int> cases,
+    private Task<RunOutcome> Run(string filter, int min, Func<string, string, int> cases,
+        string? betaSkip = null, bool windows = false, params string[] flags) => Run(TempDir, filter, min, cases, betaSkip, windows, flags);
+
+    private static async Task<RunOutcome> Run(Func<string> tempDir, string filter, int min, Func<string, string, int> cases,
         string? betaSkip = null, bool windows = false, params string[] flags)
     {
-        var repo = Repo((Alpha, filter, min.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var repo = Repo(tempDir(), (Alpha, filter, min.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var source = CheckpointReportFixture.Observe(Sha, 0);
         var output = new StringWriter();
         string? directory = null;
@@ -311,7 +352,7 @@ public sealed class RowRedirectTests : CheckpointTestBase
             ["run", "--plan", Path.Combine(repo, Plan), "--repo-root", repo, "--slots", "off", "--expected-source-sha", Sha, .. flags],
             new CheckpointApp.Runtime
             {
-                Output = output, EnvironmentLookup = _ => null, ToolDirectory = TinyToolDirectory(), Launch = _ => Environment.ProcessId,
+                Output = output, EnvironmentLookup = _ => null, ToolDirectory = TinyToolDirectory(tempDir()), Launch = _ => Environment.ProcessId,
                 Wait = path => { directory = path; return Task.FromResult(0); }, SourceCapture = _ => source, SourceBranch = "fixture",
             })).ShouldBe(0, output.ToString());
 
@@ -362,9 +403,21 @@ public sealed class RowRedirectTests : CheckpointTestBase
         return output.ToString();
     }
 
-    private string Repo(params (string Project, string Filter, string Min)[] rows)
+    private static string Repo(string root, params (string Project, string Filter, string Min)[] rows)
     {
-        var root = TempDir();
+        WriteTree(root);
+        var plan = Path.Combine(root, Plan);
+        Directory.CreateDirectory(Path.GetDirectoryName(plan)!);
+        File.WriteAllText(plan, PlanText(rows));
+        return root;
+    }
+
+    private static string PlanText((string Project, string Filter, string Min)[] rows) =>
+        "### Checkpoints\n\n| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |\n|---|---|---|---|---|---|---|---:|---:|\n"
+            + string.Concat(rows.Select((row, at) => $"| CP-{at + 1} | S1 | `{row.Project} -> bin-{at + 1}/` | g | `{row.Filter.Replace("|", "\\|", StringComparison.Ordinal)}` | V-1 | ok | {row.Min} | 1 |\n"));
+
+    private static void WriteTree(string root)
+    {
         void Write(string path, string text)
         {
             var full = Path.Combine(root, path);
@@ -399,8 +452,5 @@ public sealed class RowRedirectTests : CheckpointTestBase
             schema = 1,
             plans = new Dictionary<string, object> { [Plan] = new Dictionary<string, string[]> { ["CP-1"] = ["RetiredTests", "RetiredTests*"] } },
         }));
-        Write(Plan, "### Checkpoints\n\n| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |\n|---|---|---|---|---|---|---|---:|---:|\n"
-            + string.Concat(rows.Select((row, at) => $"| CP-{at + 1} | S1 | `{row.Project} -> bin-{at + 1}/` | g | `{row.Filter.Replace("|", "\\|", StringComparison.Ordinal)}` | V-1 | ok | {row.Min} | 1 |\n")));
-        return root;
     }
 }
