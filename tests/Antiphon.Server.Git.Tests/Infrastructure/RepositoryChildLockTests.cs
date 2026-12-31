@@ -18,16 +18,20 @@ public sealed class RepositoryChildLockTests
         NativeLinuxGate.Require("CARD-2784: Linux flock survives exec and a close in the parent.");
         using var repo = new ScratchGitRepo("c2784-inherit");
         var entry = Path.Combine(repo.Path, "children", "one.json");
+        var other = Path.Combine(repo.Path, "children", "two.json");
         using var owner = RepositoryChildLock.Create(entry);
+        using var second = RepositoryChildLock.Create(other);
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
         await using var neighbour = new Neighbour();
-        using var child = Process.Start(Cat())!;
+        using var child = owner.Start(Cat());
         try
         {
             owner.Dispose();
+            second.Dispose();
             child.StandardInput.WriteLine("inherited");
             (await child.StandardOutput.ReadLineAsync(ct)).ShouldBe("inherited");
             RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
+            RepositoryChildLock.Read(other).ShouldBe(ChildLockState.Free);
         }
         finally
         {
@@ -39,6 +43,23 @@ public sealed class RepositoryChildLockTests
         neighbour.AssertRunning();
         RepositoryChildLock.Delete(entry);
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Missing);
+
+        // A delayed gate cannot start a writer if recovery could already have
+        // observed a free lock, even when the lock file is still present.
+        var delayed = new ProcessStartInfo("/usr/bin/touch") { ArgumentList = { Path.Combine(repo.Path, "ran") } };
+        using (var lost = RepositoryChildLock.Create(entry)) lost.PrepareLinuxStart(delayed);
+        using var refused = Process.Start(delayed)!;
+        await refused.WaitForExitAsync(ct);
+        refused.ExitCode.ShouldBe(125);
+        File.Exists(Path.Combine(repo.Path, "ran")).ShouldBeFalse();
+        RepositoryChildLock.Delete(entry);
+
+        var legacy = Path.Combine(repo.Path, "child-locks", "one.lock");
+        using (File.Open(legacy, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
+        RepositoryChildLock.Delete(entry);
+        File.Exists(legacy).ShouldBeFalse();
     }
 
     [Test]

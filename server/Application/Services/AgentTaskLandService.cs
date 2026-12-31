@@ -2329,7 +2329,7 @@ public sealed class AgentTaskLandService
 
     internal static Task<ProcessResult> RunProcessAsync(string cwd, ILandingChildObserver? observer,
         CancellationToken ct, string file, params string[] args)
-        => RunProcessAsync(cwd, observer, ct, Process.Start, file, args);
+        => RunProcessAsync(cwd, observer, ct, observer is null ? Process.Start : observer.Start, file, args);
 
     internal static async Task<ProcessResult> RunProcessAsync(string cwd, ILandingChildObserver? observer,
         CancellationToken ct, Func<ProcessStartInfo, Process?> startProcess, string file, params string[] args)

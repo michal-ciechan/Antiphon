@@ -109,11 +109,16 @@ public class LandingGit : ILandingGit
     protected virtual bool TryReadStartIdentity(Process child, out long startTicks)
         => RepositoryChildJournal.TryStartTicks(child, out startTicks);
 
-    /// <summary>Test seam for the one call that creates the git child.</summary>
-    protected virtual Process? StartProcess(ProcessStartInfo start) => Process.Start(start);
+    // Keep the overridable launch seam looking at the original git arguments.
+    // Bind by start object, so even a nested launch cannot pick up this journal.
+    private readonly ConcurrentDictionary<ProcessStartInfo, RepositoryChildJournal> _launches = new();
+
+    protected virtual Process? StartProcess(ProcessStartInfo start) =>
+        _launches.TryGetValue(start, out var journal) ? journal.Start(start) : Process.Start(start);
 
     private Process StartProcess(ProcessStartInfo start, RepositoryChildJournal? journal)
     {
+        if (journal is not null) _launches[start] = journal;
         try { return StartProcess(start) ?? throw new IOException("git_start_failed"); }
         catch (Exception ex) when (journal is not null)
         {
@@ -123,6 +128,7 @@ public class LandingGit : ILandingGit
             else journal.Dispose();
             throw;
         }
+        finally { if (journal is not null) _launches.TryRemove(start, out _); }
     }
 
     /// <summary>CARD-1436: the git processes the index-lock census inspects. The host list by default;

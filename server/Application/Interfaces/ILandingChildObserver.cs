@@ -6,6 +6,7 @@ namespace Antiphon.Server.Application.Interfaces;
 public interface ILandingChildObserver
 {
     Task BeforeStartAsync(CancellationToken ct);
+    Process? Start(ProcessStartInfo start) => Process.Start(start);
     void StartFailed(Exception error) { }
     Task StartedAsync(Process child, CancellationToken ct);
     /// <summary>The exact child has exited and both redirected streams reached EOF.</summary>

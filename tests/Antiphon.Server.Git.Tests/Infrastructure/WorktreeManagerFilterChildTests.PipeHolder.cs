@@ -17,7 +17,6 @@ public partial class WorktreeManagerFilterChildTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    [NotInParallel] // Other concurrent spawns can inherit the Linux journal lock.
     [Timeout(45_000)]
     public async Task Finished_git_root_joins_its_pipe_holder_on_cancel_or_timeout(bool timeLimit, CancellationToken ct)
     {
@@ -37,10 +36,11 @@ public partial class WorktreeManagerFilterChildTests
         var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance)
         {
             GitDeadlineClock = clock,
-            StartProcess = start =>
+            StartProcess = (start, launch) =>
             {
-                var process = Process.Start(start);
-                if (process is not null && start.ArgumentList.Take(2).SequenceEqual(["worktree", "add"]))
+                var adding = start.ArgumentList.Take(2).SequenceEqual(["worktree", "add"]);
+                var process = launch(start);
+                if (process is not null && adding)
                     addStarted.SetResult(process);
                 return process;
             },

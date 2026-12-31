@@ -55,6 +55,7 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
         Action<int> capture) : ILandingChildObserver
     {
         public Task BeforeStartAsync(CancellationToken ct) => inner.BeforeStartAsync(ct);
+        public Process? Start(ProcessStartInfo start) => inner.Start(start);
         public async Task StartedAsync(Process child, CancellationToken ct)
         {
             await inner.StartedAsync(child, ct);

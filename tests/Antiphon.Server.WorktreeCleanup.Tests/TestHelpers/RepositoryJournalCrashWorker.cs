@@ -73,7 +73,7 @@ internal static class RepositoryJournalCrashWorker
                 start.Environment.Clear();
                 ConfigureWorker(start, request with { Cut = "writer" });
             }
-            using var helper = Process.Start(start)!;
+            using var helper = journal.Start(start);
             await Task.Delay(Timeout.InfiniteTimeSpan);
             GC.KeepAlive(journal);
         }

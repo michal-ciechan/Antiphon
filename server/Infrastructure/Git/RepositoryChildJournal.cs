@@ -18,7 +18,7 @@ internal sealed class RepositoryChildJournal : IDisposable
     private readonly Action<string> _deleteRecord;
     private readonly Action<string, string> _replaceRecord;
     private ChildRecord _record;
-    private readonly IDisposable _entryLock;
+    private readonly RepositoryChildLock _entryLock;
 
     /// <summary>True once the entry is deleted: the repository is no longer fenced by this child.</summary>
     internal bool Removed { get; private set; }
@@ -34,6 +34,8 @@ internal sealed class RepositoryChildJournal : IDisposable
 
     // Abandoning the operation closes only our copy. SafeFileHandle also closes on finalization.
     public void Dispose() => _entryLock.Dispose();
+
+    internal Process Start(ProcessStartInfo start) => _entryLock.Start(start);
 
     public static Task<RepositoryChildJournal> BeginAsync(string repository, CancellationToken ct)
         => BeginAsync(repository, tag: null, ct);
@@ -86,7 +88,7 @@ internal sealed class RepositoryChildJournal : IDisposable
     {
         long? startTicks = TryStartTicks(child, out var ticks) ? ticks : null;
         if (_record.WindowsIndexJob is Guid id && startTicks.HasValue)
-            WindowsIndexTree.Attach(id, child, ((FileStream)_entryLock).SafeFileHandle);
+            WindowsIndexTree.Attach(id, child, _entryLock.WindowsHandle);
         await StartedAsync(child.Id, startTicks, ct);
         return startTicks;
     }
