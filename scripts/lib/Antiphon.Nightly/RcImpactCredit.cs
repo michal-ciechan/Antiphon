@@ -725,6 +725,9 @@ internal sealed class RcImpactCredit
         }
     }
 
+    // MTP 2.5.3 TrxReportEngine.GuidFromString uses XXH128 over UTF-16LE, as in MergeInvariantCases.
+    internal static Guid TrxId(string uid) => new(XxHash128.Hash(Encoding.Unicode.GetBytes(uid)));
+
     private void Verdict(Run r, Key key, bool origin)
     {
         Require(r.Results.TryGetValue(key, out var row), "impact-result-missing");
@@ -770,7 +773,6 @@ internal sealed class RcImpactCredit
         Require(NightlyChunkVerdict.Freshness(diagnostic, r.Log, started, "").Ok, "impact-execution-stale");
         var terminal = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(diagnostic, "execution", includeDisplayName: true), "Nodes"));
         Require(terminal.Select(n => Value(n, "Uid")).Order(StringComparer.Ordinal).SequenceEqual(group.Uids), "impact-terminal-uid");
-        // MTP 2.5.3 TrxReportEngine.GuidFromString uses XXH128 over UTF-16LE, as in MergeInvariantCases.
         // XML names can collide. Consume each already unique TRX row once, even for identical displays.
         var results = actual.ToDictionary(t => t.TestId, StringComparer.OrdinalIgnoreCase);
         foreach (var node in terminal)
@@ -781,8 +783,7 @@ internal sealed class RcImpactCredit
             var method = Value(node, "Method");
             Require(cls == NightlyCensus.BareClassIdentity(Value(expected, "ClassName")) && method == Value(expected, "Method"), "impact-terminal-identity");
             var display = TrxText(Value(node, "DisplayName"));
-            var id = new Guid(XxHash128.Hash(Encoding.Unicode.GetBytes(uid)));
-            Require(results.Remove(id.ToString("D"), out var result) && result.Identity == cls + "." + method
+            Require(results.Remove(TrxId(uid).ToString("D"), out var result) && result.Identity == cls + "." + method
                 && !string.IsNullOrWhiteSpace(display) && result.Display == display, "impact-terminal-case");
             Require(NightlyClassNames.NormalizedOutcome(Value(node, "Outcome")) ==
                 (result.Outcome == "NotExecuted" ? "Skipped" : result.Outcome), "impact-terminal-outcome");
