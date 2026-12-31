@@ -91,34 +91,13 @@ public sealed class RetentionSettings
     public int SweepHours { get; set; } = 6;
 
     /// <summary>
-    /// CARD-1654. Candidate task-tree roots examined per prune batch, in RootTaskId order. Each
-    /// batch is its own eligibility query and delete transaction. Nonpositive uses 100.
+    /// CARD-1654, CARD-2896. Trees per chunk of the task retention mark pass's per-tree reads (restrict holds, the legacy floor).
+    /// Nonpositive uses 100.
     /// </summary>
     public int TaskPruneBatchSize { get; set; } = 100;
 
     /// <summary>
-    /// CARD-1654. Command timeout for each task-prune batch statement. Sized for
-    /// <see cref="TaskPruneBatchSize"/> roots, not the whole table. Nonpositive uses 60.
-    /// </summary>
-    public int TaskPruneBatchCommandTimeoutSeconds { get; set; } = 60;
-
-    /// <summary>
-    /// CARD-1654. Batches one sweep may run before it stops. The scan cursor carries to the next
-    /// sweep, so a backlog is pruned across sweeps. Nonpositive uses 50.
-    /// </summary>
-    public int TaskPruneMaxBatchesPerSweep { get; set; } = 50;
-
-    /// <summary>
-    /// CARD-1662. Failed task-prune batch attempts one sweep may spend. When a root range ends with
-    /// the sweep at or past this many failed attempts, the Tasks pass stops for this sweep, reports
-    /// Failed and the later passes run; the scan resumes after that range next sweep. The budget is read
-    /// only when a range ends and a range gets its three attempts, so one sweep can spend up to this
-    /// value plus two failed attempts (CARD-1670: 1 allows 3, 6 allows 8). Nonpositive uses 6.
-    /// </summary>
-    public int TaskPruneMaxFailedAttemptsPerSweep { get; set; } = 6;
-
-    /// <summary>
-    /// CARD-1658. Rows per batch for the row passes after Tasks (subscription-usage samples,
+    /// CARD-1658. Rows per batch for the row passes after the task passes (subscription-usage samples,
     /// worktree-residue Held/Preview rows, the audit FullContent archive). Each batch is one bounded
     /// statement. Nonpositive uses 1000.
     /// </summary>

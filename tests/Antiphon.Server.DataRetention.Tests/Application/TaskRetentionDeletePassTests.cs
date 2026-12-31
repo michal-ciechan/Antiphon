@@ -225,6 +225,64 @@ public sealed class TaskRetentionDeletePassTests
         (await db.TaskRetentionMarks.AnyAsync()).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The short check inside the locks reads only references written since the wide check's snapshot, by xmin. A writer whose
+    /// transaction began, and wrote its reference, before that snapshot and commits after it is still in progress at the snapshot, so
+    /// its xid (and the subtransaction id of a write under a savepoint, assigned after the top xid) is at or above the snapshot's
+    /// xmin: the short check finds it although the wide check could not see it.
+    /// </summary>
+    [Test]
+    [Arguments("top")]
+    [Arguments("savepoint")]
+    public async Task C2896_A_reference_written_before_the_snapshot_and_committed_after_it_is_found(string write)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        var root = Task(db, null, session);
+        await db.SaveChangesAsync();
+        await Mark(db);
+
+        await using var writer = new AppDbContext(options);
+        writer.Database.AutoSavepointsEnabled = false;
+        await using var open = await writer.Database.BeginTransactionAsync();
+        var topXid = await writer.Database.SqlQueryRaw<long>("""SELECT pg_current_xact_id()::text::bigint AS "Value" """).SingleAsync();
+        if (write == "savepoint")
+            await open.CreateSavepointAsync("reference");
+        var owner = Task(writer, null, session, days: 0);
+        owner.Status = AgentTaskStatus.Queued;
+        owner.CompletedAt = null;
+        owner.WorktreeBasePreviewJson = $$$"""{"decision":{"SourceTaskId":"{{{root.Id}}}"}}""";
+        await writer.SaveChangesAsync();
+        var rowXid = await writer.Database.SqlQuery<long>(
+            $"""SELECT xmin::text::bigint AS "Value" FROM "AgentTasks" WHERE "Id" = {owner.Id}""").SingleAsync();
+        if (write == "savepoint")
+        {
+            rowXid.ShouldBeGreaterThan(topXid % (1L << 32), "the row carries the subtransaction's id");
+            await open.ReleaseSavepointAsync("reference");
+        }
+        else
+            rowXid.ShouldBe(topXid % (1L << 32));
+        // Other writers commit after it, so the open xid is below the newest one when the wide check takes its snapshot.
+        for (var other = 0; other < 3; other++)
+        {
+            Task(db, null, session, days: 0);
+            await db.SaveChangesAsync();
+        }
+        // The wide check reads before the transaction and cannot see the open write; it commits as the transaction begins.
+        var commit = new OnTransactionStart(() => open.CommitAsync());
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(commit).Options);
+
+        var report = await Service(deleting, DeleteSettings()).RunTaskDeletePassAsync(default);
+
+        commit.Ran.ShouldBeTrue();
+        report.DeletedTrees.ShouldBe(0);
+        report.Kept.ShouldHaveSingleItem().Reason.ShouldContain("WorktreeBasePreviewJson");
+        (await db.AgentTasks.AnyAsync(t => t.Id == root.Id)).ShouldBeTrue();
+        (await db.TaskRetentionMarks.AnyAsync()).ShouldBeTrue();
+    }
+
     [Test]
     public async Task C2896_Trees_past_the_transaction_byte_limit_go_in_later_transactions()
     {
@@ -345,11 +403,16 @@ public sealed class TaskRetentionDeletePassTests
     /// The batch size comes from this measurement: ten trees of five tasks with 30 events each (50 tasks, 1500 events) beside 50000
     /// recent tasks with JSON references, deleted in one transaction. A writer touching the batch waits at most the locked time.
     /// </summary>
+    /// <summary>
+    /// Also takes the place of the old pass's 20,000-note measurement (CARD-2892): every tree carries a finished caller note and
+    /// its queue row, and the transaction holds no table lock that blocks a writer, only row locks.
+    /// </summary>
     [Test]
     public async Task C2896_Fifty_tasks_with_their_events_go_in_one_transaction_well_inside_its_limit()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
         var session = Session(db);
         var template = Task(db, null, session, days: 1);
         for (var tree = 0; tree < 10; tree++)
@@ -361,6 +424,7 @@ public sealed class TaskRetentionDeletePassTests
             foreach (var member in members)
                 for (var e = 0; e < 30; e++)
                     Event(db, member, $"event {e} of a finished task with a body of ordinary length for a progress line");
+            FinishedNote(db, root, session);
         }
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -378,8 +442,10 @@ public sealed class TaskRetentionDeletePassTests
         var marking = Stopwatch.StartNew();
         (await Mark(db)).NewMarks.ShouldBe(10);
         marking.Stop();
-        var report = await Delete(db);
-        Console.WriteLine($"C2896 delete: 50 tasks, 1500 events, {report.Rows} rows, {report.ArchiveBytes} archived bytes; " +
+        var locks = new StrongLocksAtCommit();
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(locks).Options);
+        var report = await Delete(deleting);
+        Console.WriteLine($"C2896 delete: 50 tasks, 1510 events, 10 notes, {report.Rows} rows, {report.ArchiveBytes} archived bytes; " +
             $"mark pass {marking.ElapsedMilliseconds} ms; delete transaction(s) {string.Join(", ", report.BatchMilliseconds)} ms " +
             $"(wide check before the locks {string.Join(", ", report.CheckMilliseconds)} ms, locks held {string.Join(", ", report.LockedMilliseconds)} ms); " +
             $"pass {report.ElapsedMilliseconds} ms");
@@ -388,6 +454,9 @@ public sealed class TaskRetentionDeletePassTests
         report.DeletedTrees.ShouldBe(10);
         report.DeletedTasks.ShouldBe(50);
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync()).ShouldBeFalse();
+        (await db.SessionQueuedMessages.AnyAsync()).ShouldBeFalse();
+        locks.Count.ShouldBe(0, "a delete transaction takes row locks only, no table lock that blocks a writer");
         report.BatchMilliseconds.Single().ShouldBeLessThan(5_000, "half the default 10 s transaction limit");
         report.LockedMilliseconds.Single().ShouldBeLessThan(report.BatchMilliseconds.Single());
     }
@@ -484,6 +553,28 @@ public sealed class TaskRetentionDeletePassTests
             {
                 Ran = true;
                 await change();
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Counts, at the first commit, the table locks this session holds in a mode that blocks a writer's row changes.</summary>
+    private sealed class StrongLocksAtCommit : DbTransactionInterceptor
+    {
+        public int? Count { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (Count is null)
+            {
+                await using var command = transaction.Connection!.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    SELECT count(*)::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
+                    AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
+                    """;
+                Count = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
             }
             return result;
         }

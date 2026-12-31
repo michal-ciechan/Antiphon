@@ -1228,8 +1228,6 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AppHostWatchdogStateAttentionService>();
         builder.Services.AddScoped<IChannelIngressIncidentStore, ChannelIngressIncidentStore>();
         builder.Services.AddScoped<ChannelIngressIncidentService>();
-        // CARD-1654: the task-prune scan cursor outlives one sweep scope.
-        builder.Services.AddSingleton<DataRetentionTaskCursor>();
         builder.Services.AddScoped<IDataRetentionStore, DataRetentionStore>();
         builder.Services.AddScoped<DataRetentionService>();
         builder.Services.AddScoped<ISessionHealthStore, SessionHealthStore>();

@@ -1189,9 +1189,7 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task C2896_Default_sweep_and_direct_prune_keep_a_200_day_old_task(string pass)
+    public async Task C2896_Default_sweep_and_direct_prune_keep_a_200_day_old_task()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -1207,36 +1205,24 @@ public class DataRetentionServiceTests
 
         var service = CreateService(db);
         var result = await service.RunOnceAsync(default);
-        if (pass == TaskRetentionPasses.Old)
-        {
-            var preview = await service.PreviewTasksAsync(default);
-            preview.Batches.ShouldBe(0);
-            preview.Rows.ShouldBe(0);
-            (await service.PruneTasksAsync(default)).ShouldBe(0);
-            result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
-            result.TaskPrune.ShouldBeNull();
-        }
-        else
-        {
-            (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
-            (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
-            result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
-        }
+        (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
+        (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
+        result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == "TaskDeletes").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.TaskDeletes.ShouldBeNull();
 
         (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeTrue();
         (await db.SubscriptionQuotaObservations.AnyAsync(o => o.BindingId == id)).ShouldBeFalse();
         result.Tasks.ShouldBe(0);
 
         var enabled = new RetentionSettings { TaskRetentionDays = 180 };
-        (await TaskRetentionPasses.PreviewAsync(pass, db, enabled, TimeProvider.System)).Tasks.ShouldBe(1);
-        (await TaskRetentionPasses.PruneAsync(pass, db, enabled, TimeProvider.System)).ShouldBe(1);
+        (await TaskRetentionPasses.PreviewAsync(db, enabled, TimeProvider.System)).Tasks.ShouldBe(1);
+        (await TaskRetentionPasses.PruneAsync(db, enabled, TimeProvider.System)).ShouldBe(1);
         (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeFalse();
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task A_fully_terminal_stale_tree_loses_every_row_and_its_events(string pass)
+    public async Task A_fully_terminal_stale_tree_loses_every_row_and_its_events()
     {
         var marker = NewMarker();
         try
@@ -1256,7 +1242,7 @@ public class DataRetentionServiceTests
             var childEvent = await SeedTaskEventAsync(childId, stale.AddHours(3));
 
             await using var db = CreateContext();
-            var removed = await PruneTasksAsync(db, pass);
+            var removed = await PruneTasksAsync(db);
             removed.ShouldBeGreaterThanOrEqualTo(3);
 
             (await TaskExistsAsync(rootId)).ShouldBeFalse();
@@ -1273,9 +1259,7 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task A_tree_with_one_live_member_survives_entirely(string pass)
+    public async Task A_tree_with_one_live_member_survives_entirely()
     {
         var marker = NewMarker();
         try
@@ -1289,7 +1273,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Working, stale, completedAt: null);
 
             await using var db = CreateContext();
-            await PruneTasksAsync(db, pass);
+            await PruneTasksAsync(db);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a partial tree delete is forbidden");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1301,9 +1285,7 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task A_tree_whose_newest_row_is_within_the_window_survives_entirely(string pass)
+    public async Task A_tree_whose_newest_row_is_within_the_window_survives_entirely()
     {
         var marker = NewMarker();
         try
@@ -1316,7 +1298,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Succeeded, DaysAgo(2), DaysAgo(1));
 
             await using var db = CreateContext();
-            await PruneTasksAsync(db, pass);
+            await PruneTasksAsync(db);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a stale leaf of a fresh tree survives");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1328,10 +1310,10 @@ public class DataRetentionServiceTests
     }
 
     /// <summary>
-    /// CARD-1654. The task prune failing the way a command timeout fails (Npgsql's own
-    /// exception shape) must not abort the sweep: the usage-sample and audit passes after it
-    /// still run, the failure is logged by pass name and exception type only, and the result
-    /// records every pass outcome.
+    /// CARD-1654. A task pass failing the way a command timeout fails (Npgsql's own
+    /// exception shape) must not abort the sweep: the passes after it still run, the failure is
+    /// logged by pass name and exception type only, and the result records every pass outcome.
+    /// CARD-2896 S3: the task passes are the mark pass and the delete pass; the mark pass's tree read fails here.
     /// </summary>
     [Test]
     public async Task C1654_FailingPassLeavesLaterPassesRunning()
@@ -1379,14 +1361,15 @@ public class DataRetentionServiceTests
 
         fault.Thrown.ShouldBeGreaterThan(0, "the injected prune timeout must fire");
         var passes = (result.Passes ?? []).ToDictionary(p => p.Pass);
-        passes["Tasks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
-        passes["Tasks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
+        passes["TaskMarks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
+        passes["TaskDeletes"].Status.ShouldBe(DataRetentionPassStatus.Completed);
+        passes["TaskMarks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
         passes["SubscriptionUsageSamples"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["SubscriptionQuotaObservations"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["WorktreeResidueHeldRows"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["AuditArchive"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes.Keys.ShouldBe(["CheckCompactionRecoveries", "ConfirmedPublicationIdentities", "ChannelInboundPayloads",
-            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "TaskMarks", "Tasks",
+            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "TaskMarks", "TaskDeletes",
             "SubscriptionUsageSamples", "SubscriptionQuotaObservations", "WorktreeResidueHeldRows", "AuditArchive"], ignoreOrder: false);
         passes["DuplicateQueueRows"].Status.ShouldBe(DataRetentionPassStatus.Completed, "GitHub #394: on by default, after Transcripts");
         passes.Values.Count(p => p.Status == DataRetentionPassStatus.Failed).ShouldBe(1);
@@ -1400,116 +1383,11 @@ public class DataRetentionServiceTests
         (await verify.SubscriptionQuotaObservations.AnyAsync(o => o.BindingId == quotaBindingId)).ShouldBeFalse();
         (await verify.AuditRecords.AsNoTracking().SingleAsync(a => a.Id == auditId)).FullContent.ShouldBeNull();
         var failed = logger.Messages.Where(m => m.StartsWith("Data retention sweep pass ", StringComparison.Ordinal)).ToList();
-        failed.ShouldBe(["Data retention sweep pass Tasks failed: System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException"]);
+        failed.ShouldBe(["Data retention sweep pass TaskMarks failed: System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException"]);
         logger.Messages.ShouldAllBe(m => !m.Contains("c1654-row-data") && !m.Contains(rootId.ToString()));
     }
 
-    /// <summary>
-    /// CARD-1654. A backlog larger than one batch is pruned across batches: no statement names
-    /// more than <see cref="RetentionSettings.TaskPruneBatchSize"/> roots, every batch statement
-    /// carries the batch timeout, and the trees the old sweep keeps (a live member, a fresh
-    /// member) survive.
-    /// </summary>
-    [Test]
-    public async Task C1654_TaskBacklogPrunesAcrossBoundedBatches()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var staleRoots = Enumerable.Range(0, 7).Select(_ => Guid.NewGuid()).ToList();
-        var liveRoot = Guid.NewGuid();
-        var freshRoot = Guid.NewGuid();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in staleRoots)
-            {
-                seed.AgentTasks.Add(TerminalTask(root, "c1654 backlog", stale));
-                seed.AgentTasks.Add(C1654Child(root, AgentTaskStatus.Failed, stale, stale.AddHours(2)));
-            }
-            seed.AgentTasks.Add(TerminalTask(liveRoot, "c1654 live", stale));
-            seed.AgentTasks.Add(C1654Child(liveRoot, AgentTaskStatus.Working, stale, null));
-            seed.AgentTasks.Add(TerminalTask(freshRoot, "c1654 fresh", stale));
-            seed.AgentTasks.Add(C1654Child(freshRoot, AgentTaskStatus.Succeeded, DaysAgo(2), DaysAgo(1)));
-            await seed.SaveChangesAsync();
-        }
 
-        var recorder = new C1654CommandRecorder();
-        var settings = new RetentionSettings
-        {
-            TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 3, TaskPruneBatchCommandTimeoutSeconds = 45, TaskPruneMaxBatchesPerSweep = 10,
-        };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(recorder).Options))
-            result = await CreateService(db, settings).RunOnceAsync(CancellationToken.None);
-
-        await using var verify = new AppDbContext(plain);
-        (await verify.AgentTasks.CountAsync(t => staleRoots.Contains(t.RootTaskId))).ShouldBe(0);
-        (await verify.AgentTasks.CountAsync(t => t.RootTaskId == liveRoot)).ShouldBe(2);
-        (await verify.AgentTasks.CountAsync(t => t.RootTaskId == freshRoot)).ShouldBe(2);
-        var seeded = staleRoots.Append(liveRoot).Append(freshRoot).ToHashSet();
-        var naming = recorder.Commands.Where(c => c.GuidLists.Any(l => l.Any(seeded.Contains))).ToList();
-        naming.Count.ShouldBeGreaterThan(0);
-        naming.ShouldAllBe(c => c.GuidLists.All(l => l.Count(seeded.Contains) <= 3));
-        var deletes = recorder.Commands.Where(c => c.Text.Contains("DELETE FROM \"AgentTasks\"", StringComparison.Ordinal)).ToList();
-        deletes.Count.ShouldBeGreaterThanOrEqualTo(3, "one delete statement set per batch");
-        deletes.ShouldAllBe(c => c.Timeout == 45);
-        recorder.Commands.Where(c => C1654PruneTimeout.IsEligibility(c.Text)).ShouldAllBe(c => c.Timeout == 45);
-
-        result.Tasks.ShouldBe(14);
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.Trees.ShouldBe(7);
-        result.TaskPrune.Rows.ShouldBe(14);
-        result.TaskPrune.CandidateRoots.ShouldBe(9);
-        result.TaskPrune.Batches.ShouldBeGreaterThanOrEqualTo(3);
-        result.TaskPrune.ScanComplete.ShouldBeTrue();
-    }
-
-    /// <summary>
-    /// CARD-1654. One sweep stops at <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/>;
-    /// the shared cursor resumes the scan next sweep, which finishes the backlog.
-    /// </summary>
-    [Test]
-    public async Task C1654_SweepCapStopsAndNextSweepResumes()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 7).Select(_ => Guid.NewGuid()).OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1654 cap", stale));
-            await seed.SaveChangesAsync();
-        }
-
-        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 2 };
-        var cursor = new DataRetentionTaskCursor();
-        async Task<DataRetentionSweepResult> SweepAsync()
-        {
-            await using var db = new AppDbContext(plain);
-            var audit = new AuditSettings();
-            return await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance,
-                new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)), taskCursor: cursor).RunOnceAsync(CancellationToken.None);
-        }
-
-        var first = await SweepAsync();
-        await using (var mid = new AppDbContext(plain))
-            (await mid.AgentTasks.Where(t => roots.Contains(t.Id)).Select(t => t.Id).ToListAsync())
-                .OrderBy(g => g.ToString(), StringComparer.Ordinal).ShouldBe(roots.Skip(4));
-        first.TaskPrune.ShouldNotBeNull();
-        first.TaskPrune.Batches.ShouldBe(2);
-        first.TaskPrune.ScanComplete.ShouldBeFalse();
-        first.TaskPrune.Trees.ShouldBe(4);
-        cursor.After.ShouldBe(roots[3]);
-
-        var second = await SweepAsync();
-        second.TaskPrune!.Trees.ShouldBe(3);
-        second.TaskPrune.ScanComplete.ShouldBeTrue();
-        cursor.After.ShouldBeNull();
-        await using var verify = new AppDbContext(plain);
-        (await verify.AgentTasks.CountAsync(t => roots.Contains(t.Id))).ShouldBe(0);
-    }
 
     /// <summary>
     /// CARD-1654 S-1. Several BlockedSucceeded transitions finish a task without stamping
@@ -1517,13 +1395,13 @@ public class DataRetentionServiceTests
     /// <c>CreatedAt</c>. Both the candidate scan and the eligibility rule read
     /// <c>COALESCE(CompletedAt, CreatedAt)</c>: such a stale tree (one row, or a root and a child)
     /// prunes, while a fresh tree and a tree with a fresh member, also unstamped, survive. Covered
-    /// through the direct pass and through the sweep with a task batch of one root.
+    /// through the passes directly and through one sweep in mode Delete (it marks, then deletes the due marks) with a delete
+    /// transaction of one task.
     /// </summary>
     [Test]
-    [Arguments("PruneTasks", TaskRetentionPasses.Old)]
-    [Arguments("PruneTasks", TaskRetentionPasses.New)]
-    [Arguments("RunOnceBatchOfOne", TaskRetentionPasses.Old)]
-    public async Task C1654_StaleTreeWithNullCompletedAtPrunes(string path, string pass)
+    [Arguments("PruneTasks")]
+    [Arguments("RunOnceBatchOfOne")]
+    public async Task C1654_StaleTreeWithNullCompletedAtPrunes(string path)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -1547,21 +1425,22 @@ public class DataRetentionServiceTests
         {
             if (path == "PruneTasks")
             {
-                (await PruneTasksAsync(db, pass)).ShouldBe(3);
+                (await PruneTasksAsync(db)).ShouldBe(3);
             }
             else
             {
                 var result = await CreateService(db, new RetentionSettings
                 {
-                    TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 1, RowPruneBatchSize = 1,
+                    TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskRetentionGraceDays = 0,
+                    TaskRetentionDeleteBatchTasks = 1, RowPruneBatchSize = 1,
                 }).RunOnceAsync(CancellationToken.None);
                 result.Tasks.ShouldBe(3);
-                result.TaskPrune.ShouldNotBeNull();
-                result.TaskPrune.Trees.ShouldBe(2);
-                result.TaskPrune.Rows.ShouldBe(3);
-                result.TaskPrune.CandidateRoots.ShouldBe(3, "the stale unstamped roots are candidates; the fresh one is not");
-                result.TaskPrune.Batches.ShouldBeGreaterThanOrEqualTo(3);
-                result.TaskPrune.ScanComplete.ShouldBeTrue();
+                result.TaskMarks.ShouldNotBeNull();
+                result.TaskMarks.OldTrees.ShouldBe(2, "a tree is old by its newest member, read as COALESCE(CompletedAt, CreatedAt)");
+                result.TaskMarks.NewMarks.ShouldBe(2);
+                result.TaskDeletes.ShouldNotBeNull();
+                result.TaskDeletes.DeletedTrees.ShouldBe(2);
+                result.TaskDeletes.Batches.ShouldBe(2, "the pair (two tasks) goes alone");
             }
         }
 
@@ -1597,9 +1476,7 @@ public class DataRetentionServiceTests
     /// not once per pass. The unprotected trees of both batches still prune.
     /// </summary>
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task C1658_TaskProtectedBetweenBatchesSurvives(string pass)
+    public async Task C1658_TaskProtectedBetweenBatchesSurvives()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -1613,28 +1490,16 @@ public class DataRetentionServiceTests
             await seed.SaveChangesAsync();
         }
 
-        var settings = new RetentionSettings
-        {
-            TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10,
-            TaskRetentionDeleteBatchTasks = 2,
-        };
-        // New: the marks are written first, so the first commit the interceptor sees is the first delete transaction.
-        if (pass == TaskRetentionPasses.New)
-        {
-            await using var marking = new AppDbContext(plain);
+        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskRetentionDeleteBatchTasks = 2 };
+        // The marks are written first, so the first commit the interceptor sees is the first delete transaction.
+        await using (var marking = new AppDbContext(plain))
             await TaskRetentionPasses.Service(marking, TaskRetentionPasses.With(settings, TaskRetentionMode.Mark), TimeProvider.System)
                 .RunTaskMarkPassAsync(CancellationToken.None);
-        }
         var protect = new C1658ProtectAfterFirstCommit(plain, session, roots[3]);
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(protect).Options))
-        {
-            if (pass == TaskRetentionPasses.Old)
-                await CreateService(db, settings).PruneTasksAsync(CancellationToken.None);
-            else
-                await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Delete), TimeProvider.System)
-                    .RunTaskDeletePassAsync(CancellationToken.None);
-        }
+            await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Delete), TimeProvider.System)
+                .RunTaskDeletePassAsync(CancellationToken.None);
 
         protect.Commits.ShouldBeGreaterThanOrEqualTo(2, "both batches must have deleted a tree");
         await using var verify = new AppDbContext(plain);
@@ -1643,59 +1508,6 @@ public class DataRetentionServiceTests
         (await verify.AgentTasks.CountAsync(t => roots.Take(3).Contains(t.Id))).ShouldBe(0);
     }
 
-    /// <summary>
-    /// CARD-1658 A-2. A root range whose batch fails every time is retried, then skipped after
-    /// the third consecutive failure: the scan continues with the next range, the skipped trees
-    /// survive, the log names the pass and the exception type with no row data, and the Tasks
-    /// pass still reports Failed.
-    /// </summary>
-    [Test]
-    public async Task C1658_PoisonRootRangeIsSkippedAfterThreeFailures()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1658-row-data", stale));
-            await seed.SaveChangesAsync();
-        }
-
-        var fault = new C1658PoisonBatch(roots[2]);
-        var logger = new C768CaptureLogger();
-        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(fault).Options))
-        {
-            var audit = new AuditSettings();
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
-                .RunOnceAsync(CancellationToken.None);
-        }
-
-        await using var verify = new AppDbContext(plain);
-        var surviving = (await verify.AgentTasks.Where(t => roots.Contains(t.Id)).Select(t => t.Id).ToListAsync())
-            .OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        surviving.ShouldBe([roots[2], roots[3]], "the range after the poison batch must still prune");
-        fault.Thrown.ShouldBe(3, "the same batch is tried three times before it is skipped");
-
-        var passes = (result.Passes ?? []).ToDictionary(p => p.Pass);
-        passes["Tasks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
-        passes["Tasks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
-        logger.Messages.ShouldContain(m => m.Contains("skipped a failing root range after 3 attempt(s)")
-            && m.Contains("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException"));
-        logger.Messages.ShouldAllBe(m => !m.Contains("c1658-row-data") && !roots.Any(r => m.Contains(r.ToString())));
-        result.Tasks.ShouldBe(4);
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.Trees.ShouldBe(4);
-        result.TaskPrune.SkippedRanges.ShouldBe(1);
-        result.TaskPrune.FailedAttempts.ShouldBe(3);
-        result.TaskPrune.ScanComplete.ShouldBeTrue();
-        result.TaskPrune.BatchMilliseconds.ShouldNotBeNull();
-        result.TaskPrune.BatchMilliseconds.Count.ShouldBe(result.TaskPrune.Batches);
-    }
 
     /// <summary>
     /// CARD-1658 A-3. The passes after Tasks run in bounded batches: a backlog of five rows with a
@@ -1840,193 +1652,9 @@ public class DataRetentionServiceTests
         secondProgress.Complete.ShouldBeTrue();
     }
 
-    /// <summary>
-    /// CARD-1662 A-1. When every task-prune batch fails (the CARD-1654 command-timeout mode), the
-    /// sweep spends at most <see cref="RetentionSettings.TaskPruneMaxFailedAttemptsPerSweep"/> failed
-    /// attempts (default 6: two ranges of three) instead of three per batch up to the batch cap: the
-    /// Tasks pass stops for this sweep, reports Failed with the failure's type chain, the later passes
-    /// run, the cursor resumes after the last range tried, and nothing is deleted.
-    /// </summary>
-    [Test]
-    public async Task C1662_FailureBudgetStopsTaskPassForTheSweep()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1662-row-data", stale));
-            await seed.SaveChangesAsync();
-        }
 
-        var fault = new C1654PruneTimeout();
-        var logger = new C768CaptureLogger();
-        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(fault).Options))
-        {
-            var audit = new AuditSettings();
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
-                .RunOnceAsync(CancellationToken.None);
-        }
 
-        fault.Thrown.ShouldBe(6, "two ranges of three attempts spend the default budget; the other three ranges wait");
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.FailureBudgetSpent.ShouldBeTrue();
-        result.TaskPrune.Batches.ShouldBe(2);
-        result.TaskPrune.FailedAttempts.ShouldBe(6);
-        result.TaskPrune.SkippedRanges.ShouldBe(2);
-        result.TaskPrune.ScanComplete.ShouldBeFalse();
-        result.TaskPrune.Cursor.ShouldBe(roots[3], "the next sweep resumes after the last range tried");
-        var passes = (result.Passes ?? []).ToDictionary(p => p.Pass);
-        passes["Tasks"].Status.ShouldBe(DataRetentionPassStatus.Failed);
-        passes["Tasks"].ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
-        passes["SubscriptionUsageSamples"].Status.ShouldBe(DataRetentionPassStatus.Completed);
-        passes["WorktreeResidueHeldRows"].Status.ShouldBe(DataRetentionPassStatus.Completed);
-        passes["AuditArchive"].Status.ShouldBe(DataRetentionPassStatus.Completed);
-        logger.Messages.ShouldContain(m => m.Contains("task prune stopped for this sweep after 6 failed attempt(s)"));
-        logger.Messages.ShouldAllBe(m => !m.Contains("c1662-row-data") && !roots.Any(r => m.Contains(r.ToString())));
-        await using var verify = new AppDbContext(plain);
-        (await verify.AgentTasks.CountAsync(t => roots.Contains(t.Id))).ShouldBe(10);
-    }
 
-    /// <summary>
-    /// CARD-1670 (e). A zero or negative <see cref="RetentionSettings.TaskPruneMaxFailedAttemptsPerSweep"/>
-    /// uses the default budget of 6: two ranges of three failed attempts, never a stop after the first range
-    /// (a raw nonpositive budget is spent before any range) and never an unbounded sweep.
-    /// </summary>
-    [Test]
-    [Arguments(0)]
-    [Arguments(-1)]
-    public async Task C1670_NonpositiveFailureBudgetFallsBackToSix(int budget)
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1670-row-data", stale));
-            await seed.SaveChangesAsync();
-        }
-
-        var fault = new C1654PruneTimeout();
-        var settings = new RetentionSettings
-        {
-            TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = budget,
-        };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(fault).Options))
-        {
-            var audit = new AuditSettings();
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
-                .RunOnceAsync(CancellationToken.None);
-        }
-
-        fault.Thrown.ShouldBe(6, $"budget {budget} falls back to 6: two ranges of three attempts");
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.FailureBudgetSpent.ShouldBeTrue();
-        result.TaskPrune.Batches.ShouldBe(2);
-        result.TaskPrune.FailedAttempts.ShouldBe(6);
-        result.TaskPrune.Cursor.ShouldBe(roots[3]);
-    }
-
-    /// <summary>
-    /// CARD-1670 (d, f). The budget is checked when a range ends, so a sweep spends at most the budget plus two
-    /// failed attempts (here budget 4: the first range spends 3, the second 3 more, 6 in all). When the budget runs
-    /// out on a short final range the scan completes (it wraps next sweep) and still reports
-    /// <c>FailureBudgetSpent</c>, the same as a budget spent on a full range, and the Tasks pass reports Failed.
-    /// </summary>
-    [Test]
-    public async Task C1670_BudgetSpentOnAShortFinalRangeIsReported()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1670-row-data", stale));
-            await seed.SaveChangesAsync();
-        }
-
-        var fault = new C1654PruneTimeout();
-        var logger = new C768CaptureLogger();
-        var settings = new RetentionSettings
-        {
-            TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = 4,
-        };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(fault).Options))
-        {
-            var audit = new AuditSettings();
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
-                .RunOnceAsync(CancellationToken.None);
-        }
-
-        fault.Thrown.ShouldBe(6, "budget 4 is checked at range ends: 3 then 3, the budget plus two");
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.Batches.ShouldBe(2);
-        result.TaskPrune.FailedAttempts.ShouldBe(6);
-        result.TaskPrune.SkippedRanges.ShouldBe(2);
-        result.TaskPrune.ScanComplete.ShouldBeTrue("the short final range ends the scan");
-        result.TaskPrune.Cursor.ShouldBeNull();
-        result.TaskPrune.FailureBudgetSpent.ShouldBeTrue("the budget ran out on the short final range");
-        (result.Passes ?? []).Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Failed);
-        logger.Messages.ShouldContain(m => m.Contains("task prune stopped for this sweep after 6 failed attempt(s)"));
-    }
-
-    /// <summary>
-    /// CARD-1673 (M62-A1c). Ranges that fail twice and then succeed skip nothing, yet three of them spend the
-    /// default budget of 6: the pass stops for the sweep and reports Failed with the last failure, the same as a
-    /// budget spent on skipped ranges (it never reports Completed with the budget spent).
-    /// </summary>
-    [Test]
-    public async Task C1673_BudgetSpentByRangesThatRecoverStillReportsFailed()
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var stale = DaysAgo(200);
-        var roots = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).OrderBy(g => g.ToString(), StringComparer.Ordinal).ToList();
-        await using (var seed = new AppDbContext(plain))
-        {
-            foreach (var root in roots) seed.AgentTasks.Add(TerminalTask(root, "c1673-row-data", stale));
-            await seed.SaveChangesAsync();
-        }
-
-        var fault = new C1673FailTwiceThenSucceed();
-        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
-        DataRetentionSweepResult result;
-        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
-            .AddInterceptors(fault).Options))
-        {
-            var audit = new AuditSettings();
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(settings), Options.Create(audit),
-                TimeProvider.System, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
-                .RunOnceAsync(CancellationToken.None);
-        }
-
-        fault.Thrown.ShouldBe(6, "three ranges fail twice each before their third attempt succeeds");
-        result.TaskPrune.ShouldNotBeNull();
-        result.TaskPrune.Batches.ShouldBe(3);
-        result.TaskPrune.FailedAttempts.ShouldBe(6);
-        result.TaskPrune.SkippedRanges.ShouldBe(0, "every range recovered on its third attempt");
-        result.TaskPrune.FailureBudgetSpent.ShouldBeTrue();
-        result.TaskPrune.ScanComplete.ShouldBeFalse();
-        result.TaskPrune.Cursor.ShouldBe(roots[5]);
-        var tasks = (result.Passes ?? []).Single(p => p.Pass == "Tasks");
-        tasks.Status.ShouldBe(DataRetentionPassStatus.Failed, "a spent budget reports Failed even when no range was skipped");
-        tasks.ExceptionType.ShouldBe("System.InvalidOperationException > Npgsql.NpgsqlException > System.TimeoutException");
-        await using var verify = new AppDbContext(plain);
-        (await verify.AgentTasks.CountAsync(t => roots.Contains(t.Id))).ShouldBe(4, "the three recovered ranges were pruned");
-    }
 
     /// <summary>
     /// CARD-1662 A-2. The audit archive cutoff is fixed for the whole sweep: a record dated 100 ms
@@ -2333,11 +1961,9 @@ public class DataRetentionServiceTests
     /// protects the whole tree, and an unrelated eligible tree still prunes in the same sweep.
     /// </summary>
     [Test]
-    [Arguments(true, TaskRetentionPasses.Old)]
-    [Arguments(false, TaskRetentionPasses.Old)]
-    [Arguments(true, TaskRetentionPasses.New)]
-    [Arguments(false, TaskRetentionPasses.New)]
-    public async Task C508_IntentTaskTreeRetention(bool materialized, string pass)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C508_IntentTaskTreeRetention(bool materialized)
     {
         var marker = NewMarker();
         try
@@ -2360,7 +1986,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await PruneTasksAsync(db, pass); }
+            try { await PruneTasksAsync(db); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2381,11 +2007,9 @@ public class DataRetentionServiceTests
     /// note and a NotRequired one — the row is history the tree delete would silently destroy.
     /// </summary>
     [Test]
-    [Arguments(true, TaskRetentionPasses.Old)]
-    [Arguments(false, TaskRetentionPasses.Old)]
-    [Arguments(true, TaskRetentionPasses.New)]
-    [Arguments(false, TaskRetentionPasses.New)]
-    public async Task C508_NotificationTaskTreeRetention(bool confirmed, string pass)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C508_NotificationTaskTreeRetention(bool confirmed)
     {
         var marker = NewMarker();
         try
@@ -2405,7 +2029,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await PruneTasksAsync(db, pass); }
+            try { await PruneTasksAsync(db); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2624,9 +2248,7 @@ public class DataRetentionServiceTests
     /// even when that tree has no notification, session, or recovery pointer of its own.
     /// </summary>
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task Legacy_note_retention_preserves_interpreter_tasks(string pass)
+    public async Task Legacy_note_retention_preserves_interpreter_tasks()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2643,7 +2265,7 @@ public class DataRetentionServiceTests
         Exception? caught = null;
         await using (var db = new AppDbContext(options))
         {
-            try { await PruneTasksAsync(db, pass); }
+            try { await PruneTasksAsync(db); }
             catch (Exception ex) { caught = ex; }
         }
 
@@ -2751,9 +2373,7 @@ public class DataRetentionServiceTests
     /// CARD-0079 PC-212. Confirmed publication identity survives retention and blocks a second note.
     /// </summary>
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task Legacy_publication_tombstone_prevents_reminting(string pass)
+    public async Task Legacy_publication_tombstone_prevents_reminting()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2777,7 +2397,7 @@ public class DataRetentionServiceTests
         }
 
         await using (var db = new AppDbContext(options))
-            await SweepAsync(db, pass);
+            await SweepAsync(db);
 
         await using var replay = new AppDbContext(options);
         var subject = await replay.AgentTasks.SingleAsync(t => t.Id == seeded.CheckedTaskId);
@@ -2797,28 +2417,26 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments("source-transcript", TaskRetentionPasses.Old)]
-    [Arguments("recipient-transcript", TaskRetentionPasses.Old)]
-    [Arguments("source-session", TaskRetentionPasses.Old)]
-    [Arguments("recipient-session", TaskRetentionPasses.Old)]
-    [Arguments("queue", TaskRetentionPasses.Old)]
-    [Arguments("task-tree", TaskRetentionPasses.Old)]
-    [Arguments("task-tree", TaskRetentionPasses.New)]
-    public async Task C1610_Unresolved_supervision_retains_evidence_until_told(string arm, string pass)
-        => await SupervisionRetentionAsync(arm, closedWatch: false, pass);
+    [Arguments("source-transcript")]
+    [Arguments("recipient-transcript")]
+    [Arguments("source-session")]
+    [Arguments("recipient-session")]
+    [Arguments("queue")]
+    [Arguments("task-tree")]
+    public async Task C1610_Unresolved_supervision_retains_evidence_until_told(string arm)
+        => await SupervisionRetentionAsync(arm, closedWatch: false);
 
     [Test]
-    [Arguments("source-transcript", TaskRetentionPasses.Old)]
-    [Arguments("recipient-transcript", TaskRetentionPasses.Old)]
-    [Arguments("source-session", TaskRetentionPasses.Old)]
-    [Arguments("recipient-session", TaskRetentionPasses.Old)]
-    [Arguments("queue", TaskRetentionPasses.Old)]
-    [Arguments("task-tree", TaskRetentionPasses.Old)]
-    [Arguments("task-tree", TaskRetentionPasses.New)]
-    public async Task C1610_Closed_report_watch_releases_evidence(string arm, string pass)
-        => await SupervisionRetentionAsync(arm, closedWatch: true, pass);
+    [Arguments("source-transcript")]
+    [Arguments("recipient-transcript")]
+    [Arguments("source-session")]
+    [Arguments("recipient-session")]
+    [Arguments("queue")]
+    [Arguments("task-tree")]
+    public async Task C1610_Closed_report_watch_releases_evidence(string arm)
+        => await SupervisionRetentionAsync(arm, closedWatch: true);
 
-    private async Task SupervisionRetentionAsync(string arm, bool closedWatch, string pass)
+    private async Task SupervisionRetentionAsync(string arm, bool closedWatch)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2876,7 +2494,7 @@ public class DataRetentionServiceTests
             if (arm.EndsWith("transcript", StringComparison.Ordinal)) await service.PruneTranscriptsAsync(CancellationToken.None);
             else if (arm.EndsWith("session", StringComparison.Ordinal)) await service.PruneSessionsAsync(CancellationToken.None);
             else if (arm == "queue") await service.PruneQueuedMessagesAsync(CancellationToken.None);
-            else await PruneTasksAsync(db, pass);
+            else await PruneTasksAsync(db);
         }
         async Task AssertRowsAsync(bool retained)
         {
@@ -3374,7 +2992,7 @@ public class DataRetentionServiceTests
         public override ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
-    /// <summary>CARD-1654. Fails the task-prune eligibility query the way Npgsql reports a command timeout.</summary>
+    /// <summary>CARD-1654. Fails a per-tree query (CARD-2896: the mark pass's tree read) the way Npgsql reports a command timeout.</summary>
     private sealed class C1654PruneTimeout : DbCommandInterceptor
     {
         public int Thrown { get; private set; }
@@ -3392,59 +3010,6 @@ public class DataRetentionServiceTests
                     new TimeoutException("Timeout during reading attempt"));
             }
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
-    /// <summary>CARD-1673. Fails the first two eligibility queries of every three; the third succeeds.</summary>
-    private sealed class C1673FailTwiceThenSucceed : DbCommandInterceptor
-    {
-        private int _eligibility;
-
-        public int Thrown { get; private set; }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            if (C1654PruneTimeout.IsEligibility(command.CommandText) && ++_eligibility % 3 != 0)
-            {
-                Thrown++;
-                throw new Npgsql.NpgsqlException("Exception while reading from stream",
-                    new TimeoutException("Timeout during reading attempt"));
-            }
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
-    /// <summary>CARD-1654. Records every command's text, timeout and Guid-collection parameters.</summary>
-    private sealed class C1654CommandRecorder : DbCommandInterceptor
-    {
-        public sealed record Seen(string Text, int Timeout, IReadOnlyList<IReadOnlyList<Guid>> GuidLists);
-
-        public List<Seen> Commands { get; } = [];
-
-        private void Record(DbCommand command) => Commands.Add(new Seen(command.CommandText, command.CommandTimeout,
-            command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<IEnumerable<Guid>>()
-                .Select(ids => (IReadOnlyList<Guid>)ids.ToList()).ToList()));
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            Record(command);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            Record(command);
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
-        {
-            Record(command);
-            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 
@@ -3473,26 +3038,6 @@ public class DataRetentionServiceTests
                 await other.SaveChangesAsync(cancellationToken);
             }
             await base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
-        }
-    }
-
-    /// <summary>CARD-1658 A-2. Fails every eligibility query whose batch names <c>poison</c>, as a command timeout.</summary>
-    private sealed class C1658PoisonBatch(Guid poison) : DbCommandInterceptor
-    {
-        public int Thrown { get; private set; }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            if (C1654PruneTimeout.IsEligibility(command.CommandText)
-                && command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<IEnumerable<Guid>>()
-                    .Any(ids => ids.Contains(poison)))
-            {
-                Thrown++;
-                throw new Npgsql.NpgsqlException("Exception while reading from stream",
-                    new TimeoutException("Timeout during reading attempt"));
-            }
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 
@@ -3543,24 +3088,14 @@ public class DataRetentionServiceTests
         }
     }
 
-    /// <summary>CARD-2896 S3. The old prune or the new mark-then-delete passes, with the 180-day window these tests use.</summary>
-    private static Task<int> PruneTasksAsync(AppDbContext db, string pass) =>
-        TaskRetentionPasses.PruneAsync(pass, db, new RetentionSettings { TaskRetentionDays = 180 }, TimeProvider.System, cleanUp: true);
+    /// <summary>CARD-2896 S3. The mark pass then the delete pass, with the 180-day window these tests use.</summary>
+    private static Task<int> PruneTasksAsync(AppDbContext db) =>
+        TaskRetentionPasses.PruneAsync(db, new RetentionSettings { TaskRetentionDays = 180 }, TimeProvider.System, cleanUp: true);
 
-    /// <summary>CARD-2896 S3. A whole sweep: old in mode Delete; new in mode Mark (it marks), then the delete pass.</summary>
-    private static async Task SweepAsync(AppDbContext db, string pass)
-    {
-        var settings = new RetentionSettings { TaskRetentionDays = 180 };
-        if (pass == TaskRetentionPasses.Old)
-        {
-            await CreateTaskPruningService(db).RunOnceAsync(CancellationToken.None);
-            return;
-        }
-        await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Mark), TimeProvider.System)
-            .RunOnceAsync(CancellationToken.None);
-        await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Delete), TimeProvider.System)
-            .RunTaskDeletePassAsync(CancellationToken.None);
-    }
+    /// <summary>CARD-2896 S3. A whole sweep in mode Delete with no grace: it marks, then deletes the due marks.</summary>
+    private static Task SweepAsync(AppDbContext db) =>
+        TaskRetentionPasses.Service(db, TaskRetentionPasses.With(new RetentionSettings { TaskRetentionDays = 180 }, TaskRetentionMode.Delete),
+            TimeProvider.System).RunOnceAsync(CancellationToken.None);
 
     private static DataRetentionService CreateTaskPruningService(AppDbContext db) =>
         CreateService(db, new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete });
@@ -3652,9 +3187,7 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task C459_IncompleteRetirementRetainsEvidence(string pass)
+    public async Task C459_IncompleteRetirementRetainsEvidence()
     {
         var marker = NewMarker();
         try
@@ -3691,7 +3224,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await PruneTasksAsync(prune, pass);
+            await PruneTasksAsync(prune);
             var retainedTask = await TaskExistsAsync(taskId);
             retainedTask.ShouldBeTrue();
             (await TaskExistsAsync(other)).ShouldBeFalse();
@@ -3703,9 +3236,7 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments(TaskRetentionPasses.Old)]
-    [Arguments(TaskRetentionPasses.New)]
-    public async Task C459_CompletedRetirementExpiresInDependencyOrder(string pass)
+    public async Task C459_CompletedRetirementExpiresInDependencyOrder()
     {
         var marker = NewMarker();
         try
@@ -3739,7 +3270,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await PruneTasksAsync(prune, pass);
+            await PruneTasksAsync(prune);
             (await TaskExistsAsync(taskId)).ShouldBeFalse();
         }
         finally
