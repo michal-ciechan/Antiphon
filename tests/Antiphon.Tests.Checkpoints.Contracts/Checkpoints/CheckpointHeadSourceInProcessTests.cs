@@ -306,7 +306,8 @@ public sealed class CheckpointHeadSourceInProcessTests
         declines.ShouldBe(["environment GIT_OBJECT_DIRECTORY"]);
     }
 
-    // Review round 1: a capture whose second pass declines reads both passes through git, never one of each.
+    // Review round 1: a capture never sets one reader's pass against the other's. The in-process reading stands for both
+    // passes; when it declines, both are git's.
     [Test]
     public void a_capture_never_mixes_readers()
     {
@@ -315,12 +316,12 @@ public sealed class CheckpointHeadSourceInProcessTests
         var heads = 0;
         SourceSnapshot.HeadInProcess.SetReadProbe(stage =>
         {
-            if (stage == "head-read" && ++heads == 2) throw new InvalidOperationException("second pass declines");
+            if (stage == "head-read" && ++heads == 1) throw new InvalidOperationException("the reading declines");
         });
         SourceObservation captured;
         try { captured = SourceSnapshot.CaptureHead(repo.Root); }
         finally { SourceSnapshot.HeadInProcess.SetReadProbe(null); }
-        heads.ShouldBe(2, "the second in-process pass was attempted and declined");
+        heads.ShouldBe(1, "the in-process reading was attempted once and declined");
         Facts(captured).ShouldBe(Facts(Read(repo.Root, inProcess: false, null)));
         captured.DirtyFiles.ShouldBe(1);
     }

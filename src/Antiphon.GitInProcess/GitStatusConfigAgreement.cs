@@ -98,27 +98,28 @@ internal static class GitStatusConfigAgreement
         if (child is null) return "git could not list the child's config";
         var command = new Dictionary<string, string>(child.Command, StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in overrides) command[key] = value;
+        var entries = new Entries(config);
         foreach (var key in Keys)
         {
-            var wanted = Resolved(config, command, child, key);
+            var wanted = Resolved(entries, command, child, key);
             if (wanted is null && LibGit2LineEndings.Contains(key)) continue;
-            var seen = config.Get<string>(key)?.Value;
+            var seen = entries.Get(key);
             if (!Same(key, wanted, seen)) return $"{key}: git child '{wanted}', libgit2 '{seen}'";
         }
         // Unset excludesFile/attributesFile: both read a default file beside their XDG config.
-        if (command.ContainsKey("core.excludesfile") is false && config.Get<string>("core.excludesfile") is null
+        if (command.ContainsKey("core.excludesfile") is false && !entries.Has("core.excludesfile")
             && !SameDefault(child.DefaultIgnore, "ignore"))
             return "default ignore file differs: " + child.DefaultIgnore;
-        if (command.ContainsKey("core.attributesfile") is false && config.Get<string>("core.attributesfile") is null
+        if (command.ContainsKey("core.attributesfile") is false && !entries.Has("core.attributesfile")
             && !SameDefault(child.DefaultAttributes, "attributes"))
             return "default attributes file differs: " + child.DefaultAttributes;
         return null;
     }
 
     /// <summary>The value the git child resolves for <paramref name="key"/>: command, then worktree and local, then inherited.</summary>
-    private static string? Resolved(Configuration config, IReadOnlyDictionary<string, string> command, ChildConfig child, string key) =>
+    private static string? Resolved(Entries config, IReadOnlyDictionary<string, string> command, ChildConfig child, string key) =>
         command.TryGetValue(key, out var c) ? c
-        : Level(config, key, ConfigurationLevel.Worktree) ?? Level(config, key, ConfigurationLevel.Local)
+        : config.Get(key, ConfigurationLevel.Worktree) ?? config.Get(key, ConfigurationLevel.Local)
           ?? (child.Inherited.TryGetValue(key, out var i) ? i : null);
 
     /// <summary>
@@ -134,13 +135,33 @@ internal static class GitStatusConfigAgreement
         if (View(Env) is not { } child) return (false, null);
         var command = new Dictionary<string, string>(child.Command, StringComparer.OrdinalIgnoreCase);
         foreach (var (k, value) in overrides) command[k] = value;
-        return (true, Resolved(config, command, child, key));
+        return (true, Resolved(new Entries(config), command, child, key));
     }
 
-    private static string? Level(Configuration config, string key, ConfigurationLevel level)
+    /// <summary>
+    /// The configuration's entries, listed once: LibGit2Sharp takes a snapshot of every file for each
+    /// <c>Configuration.Get</c>, and an agreement asks for some sixty. As Get answers: the last value of a level, and
+    /// across levels the highest one's.
+    /// </summary>
+    internal sealed class Entries
     {
-        try { return config.Get<string>(key, level)?.Value; }
-        catch (LibGit2SharpException) { return null; }
+        private readonly Dictionary<string, List<(ConfigurationLevel Level, string? Value)>> _values = new(StringComparer.OrdinalIgnoreCase);
+
+        public Entries(Configuration config)
+        {
+            foreach (var entry in config)
+            {
+                if (!_values.TryGetValue(entry.Key, out var values)) _values[entry.Key] = values = [];
+                var at = values.FindIndex(value => value.Level == entry.Level);
+                if (at < 0) values.Add((entry.Level, entry.Value));
+                else values[at] = (entry.Level, entry.Value);
+            }
+        }
+
+        public bool Has(string key) => _values.ContainsKey(key);
+        public string? Get(string key) => _values.TryGetValue(key, out var values) ? values.MaxBy(value => value.Level).Value : null;
+        public string? Get(string key, ConfigurationLevel level) =>
+            _values.TryGetValue(key, out var values) ? values.Find(value => value.Level == level).Value : null;
     }
 
     private static bool Same(string key, string? wanted, string? seen)
