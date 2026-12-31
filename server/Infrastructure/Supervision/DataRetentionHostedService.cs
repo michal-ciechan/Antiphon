@@ -28,9 +28,11 @@ public sealed class DataRetentionHostedService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (_settings.TaskRetentionDays > 0)
+        // CARD-2896 S2: only mode Delete runs the old task delete, and RetentionSettingsValidator refuses it, so this warns only
+        // where validation was bypassed.
+        if (_settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode == TaskRetentionMode.Delete)
             _logger.LogWarning(
-                "CARD-2896: Retention:TaskRetentionDays={Days} allows retention sweeps to delete tasks still in use. Set it to 0 until task deletion is repaired.",
+                "CARD-2896: Retention:TaskRetentionMode=Delete with TaskRetentionDays={Days} lets retention sweeps delete tasks still in use. Use Off, DryRun or Mark until restore exists.",
                 _settings.TaskRetentionDays);
 
         if (_settings.SweepHours <= 0)

@@ -523,7 +523,10 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<DigestSettings>()
             .Bind(builder.Configuration.GetSection("Digest"))
             .ValidateOnStart();
-        builder.Services.Configure<RetentionSettings>(builder.Configuration.GetSection("Retention"));
+        builder.Services.AddSingleton<IValidateOptions<RetentionSettings>, RetentionSettingsValidator>();
+        builder.Services.AddOptions<RetentionSettings>()
+            .Bind(builder.Configuration.GetSection("Retention"))
+            .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<AgentTuiSettings>, AgentTuiSettingsValidator>();
         builder.Services.AddOptions<AgentTuiSettings>()
             .Bind(builder.Configuration.GetSection("AgentTui"))

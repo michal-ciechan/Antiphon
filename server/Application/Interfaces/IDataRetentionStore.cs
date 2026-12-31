@@ -20,10 +20,33 @@ public sealed record DuplicateQueueCandidate(Guid SessionId, DateTime? ReportedA
 /// </summary>
 public sealed record TaskRetentionReference(string Entry, Guid? OwnerTaskId, Guid TargetTaskId);
 
+/// <summary>
+/// CARD-2896 S2. One task tree with a member past the cutoff. <see cref="Live"/>: a member is not finished.
+/// <see cref="NewestAt"/> is the newest <c>COALESCE(CompletedAt, CreatedAt)</c>. <see cref="EstimatedBytes"/> counts its task and
+/// event rows (<c>pg_column_size</c>), only for a tree whose newest member is past the cutoff.
+/// </summary>
+public sealed record TaskRetentionTree(Guid RootTaskId, int Members, bool Live, DateTime NewestAt, long EstimatedBytes);
+
+/// <summary>CARD-2896 S2. What a tree's fingerprint is made of, besides its incoming references.</summary>
+public sealed record TaskRetentionTreeFacts(Guid RootTaskId, int Members, DateTime NewestAt, string Statuses, int Events,
+    DateTime? NewestEventAt, int Notes, string NoteStates);
+
 public interface IDataRetentionStore
 {
     /// <summary>CARD-2896 S1. Every reference and existence hold from the task reference inventory; <paramref name="cutoff"/> bounds the existence holds to tasks retention could select.</summary>
     Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesAsync(DateTime cutoff, CancellationToken ct);
+    /// <summary>CARD-2896 S2. The <c>TaskReferenceInventory</c> version a mark records.</summary>
+    string TaskReferenceInventoryVersion { get; }
+    /// <summary>CARD-2896 S2. Every tree with a member whose <c>COALESCE(CompletedAt, CreatedAt)</c> is before <paramref name="cutoff"/>.</summary>
+    Task<List<TaskRetentionTree>> ReadTaskRetentionTreesAsync(DateTime cutoff, CancellationToken ct);
+    /// <summary>CARD-2896 S2. The root of each task id that exists.</summary>
+    Task<Dictionary<Guid, Guid>> ReadTaskRootsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct);
+    /// <summary>CARD-2896 S2. The roots of <paramref name="roots"/> that the existing task-prune rules would still select.</summary>
+    Task<List<Guid>> ReadEligibleTaskRootsAsync(List<Guid> roots, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct);
+    Task<List<TaskRetentionTreeFacts>> ReadTaskRetentionTreeFactsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct);
+    /// <summary>CARD-2896 S2. In one transaction: removes <paramref name="removals"/>, then inserts or replaces <paramref name="marks"/>.</summary>
+    Task WriteTaskRetentionMarksAsync(IReadOnlyCollection<TaskRetentionMark> marks, IReadOnlyCollection<Guid> removals, CancellationToken ct);
     Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct);
     Task<SessionQueuedMessage?> FindQueueOwnerAsync(Guid ownerId, CancellationToken ct);
     Task<List<TranscriptEntry>> ReadPromptPageAsync(Guid sessionId, long sequence, int pageSize, CancellationToken ct);

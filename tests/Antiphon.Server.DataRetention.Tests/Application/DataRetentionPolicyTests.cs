@@ -35,15 +35,58 @@ public sealed class DataRetentionPolicyTests
         var config = new ConfigurationBuilder().SetBasePath(DockerStackDocuments.RepoRoot)
             .AddJsonFile(path).Build();
         config.GetValue<int?>("Retention:TaskRetentionDays").ShouldBe(0);
+        config.GetSection("Retention").Get<RetentionSettings>()!.TaskRetentionMode.ShouldBe(TaskRetentionMode.Off);
     }
 
     [Test]
-    [Arguments(0)]
-    [Arguments(30)]
-    public async Task C2896_Startup_warns_once_only_for_a_positive_task_window(int days)
+    public void C2896_Task_retention_mode_defaults_to_off_with_a_30_day_wait()
+    {
+        var settings = new RetentionSettings();
+        settings.TaskRetentionMode.ShouldBe(TaskRetentionMode.Off);
+        settings.TaskRetentionGraceDays.ShouldBe(30);
+        settings.TaskRetentionSweepSeconds.ShouldBe(120);
+    }
+
+    [Test]
+    [Arguments(TaskRetentionMode.Off, true)]
+    [Arguments(TaskRetentionMode.DryRun, true)]
+    [Arguments(TaskRetentionMode.Mark, true)]
+    [Arguments(TaskRetentionMode.Delete, false)]
+    public void C2896_Mode_delete_is_refused_until_restore_exists(TaskRetentionMode mode, bool valid)
+    {
+        var result = new RetentionSettingsValidator().Validate(null, new RetentionSettings { TaskRetentionMode = mode });
+        result.Succeeded.ShouldBe(valid);
+        if (!valid)
+            result.FailureMessage.ShouldContain("CARD-2896");
+    }
+
+    [Test]
+    public void C2896_A_negative_wait_is_refused() =>
+        new RetentionSettingsValidator().Validate(null, new RetentionSettings { TaskRetentionGraceDays = -1 }).Failed.ShouldBeTrue();
+
+    [Test]
+    public void C2896_The_mode_binds_by_name_and_applies_live()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Retention:TaskRetentionMode"] = "DryRun", ["Retention:TaskRetentionGraceDays"] = "45",
+        }).Build();
+        var settings = config.GetSection("Retention").Get<RetentionSettings>()!;
+        settings.TaskRetentionMode.ShouldBe(TaskRetentionMode.DryRun);
+        settings.TaskRetentionGraceDays.ShouldBe(45);
+        SettingKeys.IsLive("Retention:TaskRetentionMode").ShouldBeTrue();
+        SettingKeys.IsLive("Retention:TaskRetentionDays").ShouldBeTrue();
+        SettingKeys.IsLive("Retention:SweepHours").ShouldBeFalse("the sweep timer is built once");
+    }
+
+    [Test]
+    [Arguments(0, TaskRetentionMode.Delete)]
+    [Arguments(30, TaskRetentionMode.Mark)]
+    [Arguments(30, TaskRetentionMode.Delete)]
+    public async Task C2896_Startup_warns_once_only_for_a_positive_task_window_in_mode_delete(int days, TaskRetentionMode mode)
     {
         // Observe startup independently of the timer and any individual sweep.
-        var settings = new RetentionSettings { TaskRetentionDays = days, SweepHours = 0 };
+        var settings = new RetentionSettings { TaskRetentionDays = days, TaskRetentionMode = mode, SweepHours = 0 };
         var logger = new ListLogger<DataRetentionHostedService>();
         await using var services = new ServiceCollection().BuildServiceProvider();
         using var host = new DataRetentionHostedService(services.GetRequiredService<IServiceScopeFactory>(),
@@ -54,7 +97,7 @@ public sealed class DataRetentionPolicyTests
         await host.StopAsync(default);
 
         var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToList();
-        if (days == 0)
+        if (days == 0 || mode != TaskRetentionMode.Delete)
             warnings.ShouldBeEmpty();
         else
             warnings.ShouldHaveSingleItem().Message.ShouldContain("CARD-2896");
@@ -126,6 +169,13 @@ public sealed class DataRetentionPolicyTests
         public Task<int> DeleteResolvedModalEpisodesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
         public IDisposable UseCommandTimeout(TimeSpan timeout) => throw new NotSupportedException();
         public Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public string TaskReferenceInventoryVersion => throw new NotSupportedException();
+        public Task<List<TaskRetentionTree>> ReadTaskRetentionTreesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Dictionary<Guid, Guid>> ReadTaskRootsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<Guid>> ReadEligibleTaskRootsAsync(List<Guid> roots, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<TaskRetentionTreeFacts>> ReadTaskRetentionTreeFactsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task WriteTaskRetentionMarksAsync(IReadOnlyCollection<TaskRetentionMark> marks, IReadOnlyCollection<Guid> removals, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct) => throw new NotSupportedException();
         public Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct) => throw new NotSupportedException();
