@@ -130,7 +130,9 @@ public sealed class DataRetentionPolicyTests
     }
 
     [Test]
-    public async Task A_zero_task_window_skips_tasks()
+    [Arguments("old")]
+    [Arguments("new")]
+    public async Task A_zero_task_window_skips_tasks(string pass)
     {
         var work = new InMemoryDatabase().OpenUnitOfWork();
         var store = new DisabledWindowStore(work);
@@ -142,11 +144,20 @@ public sealed class DataRetentionPolicyTests
         });
 
         var service = CreateService(store, work);
-        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
-        (await service.PruneTasksAsync(default)).ShouldBe(0);
+        if (pass == "old")
+        {
+            (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
+            (await service.PruneTasksAsync(default)).ShouldBe(0);
+        }
+        else
+        {
+            // The store throws on every task retention call: a zero window must not reach it.
+            (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
+            (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
+        }
         var result = await service.RunOnceAsync(CancellationToken.None);
 
-        result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Passes!.Single(p => p.Pass == (pass == "old" ? "Tasks" : "TaskMarks")).Status.ShouldBe(DataRetentionPassStatus.Skipped);
         result.Tasks.ShouldBe(0);
         store.Tasks.Snapshot().ShouldHaveSingleItem().Id.ShouldBe(id);
     }

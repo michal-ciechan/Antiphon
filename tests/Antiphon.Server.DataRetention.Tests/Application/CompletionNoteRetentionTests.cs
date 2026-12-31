@@ -22,7 +22,9 @@ public sealed class CompletionNoteRetentionTests
     private static readonly DateTime Now = new(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
-    public async Task Only_finished_caller_notes_go_with_old_trees_and_their_events_and_queue_rows()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task Only_finished_caller_notes_go_with_old_trees_and_their_events_and_queue_rows(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -57,14 +59,11 @@ public sealed class CompletionNoteRetentionTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var service = Service(db);
-        var preview = await service.PreviewTasksAsync(default);
-        preview.Trees.ShouldBe(4);
-        preview.Rows.ShouldBe(5);
+        (await PreviewAsync(db, pass)).ShouldBe((4, 5));
         (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(14);
-        (await service.PruneTasksAsync(default)).ShouldBe(5);
-        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
-        (await service.PruneTasksAsync(default)).ShouldBe(0);
+        (await PruneAsync(db, pass)).ShouldBe(5);
+        (await PreviewAsync(db, pass)).Tasks.ShouldBe(0);
+        (await PruneAsync(db, pass)).ShouldBe(0);
         var ids = kept.Select(n => n.TaskId).ToArray();
         (await db.AgentTasks.Select(t => t.Id).ToArrayAsync()).ShouldBe(ids, ignoreOrder: true);
         (await db.AgentTaskEvents.Select(e => e.Id).ToArrayAsync()).ShouldBe(kept.Select(n => n.SourceEventId), ignoreOrder: true);
@@ -75,15 +74,16 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
-    public async Task A_confirmation_between_discovery_and_execution_releases_the_tree()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task A_confirmation_between_discovery_and_execution_releases_the_tree(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
         var note = Add(db, Caller(db), LandNotificationState.AwaitingReceipt);
         await db.SaveChangesAsync();
-        var service = Service(db);
-        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
+        (await PreviewAsync(db, pass)).Tasks.ShouldBe(0);
 
         await using (var other = new AppDbContext(options))
         {
@@ -94,15 +94,17 @@ public sealed class CompletionNoteRetentionTests
             await other.SaveChangesAsync();
         }
 
-        (await service.PruneTasksAsync(default)).ShouldBe(1);
+        (await PruneAsync(db, pass)).ShouldBe(1);
         (await db.AgentTaskLandNotifications.AnyAsync(n => n.Id == note.Id)).ShouldBeFalse();
         (await db.SessionQueuedMessages.AnyAsync()).ShouldBeFalse();
     }
 
     [Test]
-    [Arguments("note")]
-    [Arguments("task")]
-    public async Task A_tree_that_reopens_between_choice_and_deletion_stays_whole(string reopened)
+    [Arguments("note", TaskRetentionPasses.Old)]
+    [Arguments("task", TaskRetentionPasses.Old)]
+    [Arguments("note", TaskRetentionPasses.New)]
+    [Arguments("task", TaskRetentionPasses.New)]
+    public async Task A_tree_that_reopens_between_choice_and_deletion_stays_whole(string reopened, string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -122,8 +124,14 @@ public sealed class CompletionNoteRetentionTests
                     .ExecuteUpdateAsync(t => t.SetProperty(x => x.Status, AgentTaskStatus.Queued));
             changed.ShouldBe(1);
         });
+        // New: the mark is written first; the change lands as the delete transaction begins, after the choice.
+        if (pass == TaskRetentionPasses.New)
+            (await Service(db, TaskRetentionMode.Mark).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
         await using var prune = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(reopen).Options);
-        (await Service(prune).PruneTasksAsync(default)).ShouldBe(0);
+        var deleted = pass == TaskRetentionPasses.Old
+            ? await Service(prune).PruneTasksAsync(default)
+            : (await Service(prune, TaskRetentionMode.Delete).RunTaskDeletePassAsync(default)).DeletedTasks;
+        deleted.ShouldBe(0);
 
         reopen.Ran.ShouldBeTrue();
         (await db.AgentTasks.CountAsync()).ShouldBe(2);
@@ -149,7 +157,9 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
-    public async Task A_shared_spill_stays_readable_for_a_surviving_note()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task A_shared_spill_stays_readable_for_a_surviving_note(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -167,7 +177,7 @@ public sealed class CompletionNoteRetentionTests
                     new(TaskCompletionNotification.SnapshotVersion, "spill", body, file, TaskCompletionNotification.Sha256(file),
                         [note.QueueMessageId!.Value], file, digest, Now.AddDays(-181)));
             await db.SaveChangesAsync();
-            (await Service(db).PruneTasksAsync(default)).ShouldBe(1);
+            (await PruneAsync(db, pass)).ShouldBe(1);
             (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync()).Id.ShouldBe(waiting.Id);
             (await File.ReadAllTextAsync(file)).ShouldBe(body);
         }
@@ -178,7 +188,9 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
-    public async Task Failed_commit_rolls_back_message_note_event_and_task_together()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task Failed_commit_rolls_back_message_note_event_and_task_together(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -186,9 +198,13 @@ public sealed class CompletionNoteRetentionTests
         await db.SaveChangesAsync();
         await using var prune = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, new FailCommit()));
         var store = new DataRetentionStore(prune, new EfUnitOfWork(prune));
-        var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
-            store.DeleteTaskTreesAsync([note.TaskId], Now.AddDays(-180), [], default));
+        if (pass == TaskRetentionPasses.New)
+            (await Service(db, TaskRetentionMode.Mark).RunTaskMarkPassAsync(default)).NewMarks.ShouldBe(1);
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => pass == TaskRetentionPasses.Old
+            ? store.DeleteTaskTreesAsync([note.TaskId], Now.AddDays(-180), [], default)
+            : Service(prune, TaskRetentionMode.Delete).RunTaskDeletePassAsync(default));
         failure.Message.ShouldBe("planned rollback");
+        (await db.TaskRetentionArchives.CountAsync()).ShouldBe(0);
         (await db.AgentTasks.CountAsync()).ShouldBe(1);
         (await db.AgentTaskEvents.CountAsync()).ShouldBe(1);
         (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(1);
@@ -365,6 +381,18 @@ public sealed class CompletionNoteRetentionTests
         });
         return note;
     }
+
+    private static readonly RetentionSettings Window = new() { TaskRetentionDays = 180 };
+
+    /// <summary>CARD-2896 S3. The old prune, or the new mark pass then delete pass.</summary>
+    private static Task<int> PruneAsync(AppDbContext db, string pass) =>
+        TaskRetentionPasses.PruneAsync(pass, db, Window, new FakeTimeProvider(Now));
+
+    private static Task<(int Trees, int Tasks)> PreviewAsync(AppDbContext db, string pass) =>
+        TaskRetentionPasses.PreviewAsync(pass, db, Window, new FakeTimeProvider(Now));
+
+    private static DataRetentionService Service(AppDbContext db, TaskRetentionMode mode) =>
+        TaskRetentionPasses.Service(db, TaskRetentionPasses.With(Window, mode), new FakeTimeProvider(Now));
 
     private static DataRetentionService Service(AppDbContext db)
     {

@@ -99,7 +99,9 @@ public sealed class ChannelOutboundRetentionTests
     }
 
     [Test]
-    public async Task C519_Task_and_bundle_retention_keeps_referenced_inputs()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task C519_Task_and_bundle_retention_keeps_referenced_inputs(string pass)
     {
         await using var w = await World.CreateAsync();
         var session = await w.SessionAsync();
@@ -115,7 +117,7 @@ public sealed class ChannelOutboundRetentionTests
                 u.SetProperty(d => d.SourceTaskId, capturedTask.Child).SetProperty(d => d.ConversionTaskId, conversionTask.Child));
         var unrelated = await w.TaskTreeAsync();
         await using var db = w.Db();
-        await w.Retention(db).PruneTasksAsync(default);
+        await TaskRetentionPasses.PruneAsync(pass, db, new RetentionSettings { TaskRetentionDays = 1 }, w.Clock);
         foreach (var tree in new[] { discoveryTask, capturedTask, impliedTask, conversionTask })
         {
             (await db.AgentTasks.CountAsync(t => t.RootTaskId == tree.Root)).ShouldBe(2);

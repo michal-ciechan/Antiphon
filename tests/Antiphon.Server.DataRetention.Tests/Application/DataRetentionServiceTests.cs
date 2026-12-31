@@ -1189,7 +1189,9 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    public async Task C2896_Default_sweep_and_direct_prune_keep_a_200_day_old_task()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task C2896_Default_sweep_and_direct_prune_keep_a_200_day_old_task(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -1204,27 +1206,37 @@ public class DataRetentionServiceTests
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
-        var preview = await service.PreviewTasksAsync(default);
         var result = await service.RunOnceAsync(default);
-        var pruned = await service.PruneTasksAsync(default);
+        if (pass == TaskRetentionPasses.Old)
+        {
+            var preview = await service.PreviewTasksAsync(default);
+            preview.Batches.ShouldBe(0);
+            preview.Rows.ShouldBe(0);
+            (await service.PruneTasksAsync(default)).ShouldBe(0);
+            result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+            result.TaskPrune.ShouldBeNull();
+        }
+        else
+        {
+            (await service.RunTaskMarkPassAsync(default)).Written.ShouldBe(0);
+            (await service.RunTaskDeletePassAsync(default)).Batches.ShouldBe(0);
+            result.Passes!.Single(p => p.Pass == "TaskMarks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        }
 
         (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeTrue();
         (await db.SubscriptionQuotaObservations.AnyAsync(o => o.BindingId == id)).ShouldBeFalse();
-        result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
         result.Tasks.ShouldBe(0);
-        result.TaskPrune.ShouldBeNull();
-        preview.Batches.ShouldBe(0);
-        preview.Rows.ShouldBe(0);
-        pruned.ShouldBe(0);
 
-        var enabled = CreateService(db, new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete });
-        (await enabled.PreviewTasksAsync(default)).Rows.ShouldBe(1);
-        (await enabled.PruneTasksAsync(default)).ShouldBe(1);
+        var enabled = new RetentionSettings { TaskRetentionDays = 180 };
+        (await TaskRetentionPasses.PreviewAsync(pass, db, enabled, TimeProvider.System)).Tasks.ShouldBe(1);
+        (await TaskRetentionPasses.PruneAsync(pass, db, enabled, TimeProvider.System)).ShouldBe(1);
         (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeFalse();
     }
 
     [Test]
-    public async Task A_fully_terminal_stale_tree_loses_every_row_and_its_events()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task A_fully_terminal_stale_tree_loses_every_row_and_its_events(string pass)
     {
         var marker = NewMarker();
         try
@@ -1244,7 +1256,7 @@ public class DataRetentionServiceTests
             var childEvent = await SeedTaskEventAsync(childId, stale.AddHours(3));
 
             await using var db = CreateContext();
-            var removed = await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
+            var removed = await PruneTasksAsync(db, pass);
             removed.ShouldBeGreaterThanOrEqualTo(3);
 
             (await TaskExistsAsync(rootId)).ShouldBeFalse();
@@ -1261,7 +1273,9 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    public async Task A_tree_with_one_live_member_survives_entirely()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task A_tree_with_one_live_member_survives_entirely(string pass)
     {
         var marker = NewMarker();
         try
@@ -1275,7 +1289,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Working, stale, completedAt: null);
 
             await using var db = CreateContext();
-            await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
+            await PruneTasksAsync(db, pass);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a partial tree delete is forbidden");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1287,7 +1301,9 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    public async Task A_tree_whose_newest_row_is_within_the_window_survives_entirely()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task A_tree_whose_newest_row_is_within_the_window_survives_entirely(string pass)
     {
         var marker = NewMarker();
         try
@@ -1300,7 +1316,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Succeeded, DaysAgo(2), DaysAgo(1));
 
             await using var db = CreateContext();
-            await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
+            await PruneTasksAsync(db, pass);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a stale leaf of a fresh tree survives");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1504,9 +1520,10 @@ public class DataRetentionServiceTests
     /// through the direct pass and through the sweep with a task batch of one root.
     /// </summary>
     [Test]
-    [Arguments("PruneTasks")]
-    [Arguments("RunOnceBatchOfOne")]
-    public async Task C1654_StaleTreeWithNullCompletedAtPrunes(string path)
+    [Arguments("PruneTasks", TaskRetentionPasses.Old)]
+    [Arguments("PruneTasks", TaskRetentionPasses.New)]
+    [Arguments("RunOnceBatchOfOne", TaskRetentionPasses.Old)]
+    public async Task C1654_StaleTreeWithNullCompletedAtPrunes(string path, string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -1530,7 +1547,7 @@ public class DataRetentionServiceTests
         {
             if (path == "PruneTasks")
             {
-                (await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None)).ShouldBe(3);
+                (await PruneTasksAsync(db, pass)).ShouldBe(3);
             }
             else
             {
@@ -1580,7 +1597,9 @@ public class DataRetentionServiceTests
     /// not once per pass. The unprotected trees of both batches still prune.
     /// </summary>
     [Test]
-    public async Task C1658_TaskProtectedBetweenBatchesSurvives()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task C1658_TaskProtectedBetweenBatchesSurvives(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var plain = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -1594,11 +1613,28 @@ public class DataRetentionServiceTests
             await seed.SaveChangesAsync();
         }
 
+        var settings = new RetentionSettings
+        {
+            TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10,
+            TaskRetentionDeleteBatchTasks = 2,
+        };
+        // New: the marks are written first, so the first commit the interceptor sees is the first delete transaction.
+        if (pass == TaskRetentionPasses.New)
+        {
+            await using var marking = new AppDbContext(plain);
+            await TaskRetentionPasses.Service(marking, TaskRetentionPasses.With(settings, TaskRetentionMode.Mark), TimeProvider.System)
+                .RunTaskMarkPassAsync(CancellationToken.None);
+        }
         var protect = new C1658ProtectAfterFirstCommit(plain, session, roots[3]);
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(protect).Options))
-            await CreateService(db, new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 })
-                .PruneTasksAsync(CancellationToken.None);
+        {
+            if (pass == TaskRetentionPasses.Old)
+                await CreateService(db, settings).PruneTasksAsync(CancellationToken.None);
+            else
+                await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Delete), TimeProvider.System)
+                    .RunTaskDeletePassAsync(CancellationToken.None);
+        }
 
         protect.Commits.ShouldBeGreaterThanOrEqualTo(2, "both batches must have deleted a tree");
         await using var verify = new AppDbContext(plain);
@@ -2297,9 +2333,11 @@ public class DataRetentionServiceTests
     /// protects the whole tree, and an unrelated eligible tree still prunes in the same sweep.
     /// </summary>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task C508_IntentTaskTreeRetention(bool materialized)
+    [Arguments(true, TaskRetentionPasses.Old)]
+    [Arguments(false, TaskRetentionPasses.Old)]
+    [Arguments(true, TaskRetentionPasses.New)]
+    [Arguments(false, TaskRetentionPasses.New)]
+    public async Task C508_IntentTaskTreeRetention(bool materialized, string pass)
     {
         var marker = NewMarker();
         try
@@ -2322,7 +2360,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await PruneTasksAsync(db, pass); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2343,9 +2381,11 @@ public class DataRetentionServiceTests
     /// note and a NotRequired one — the row is history the tree delete would silently destroy.
     /// </summary>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task C508_NotificationTaskTreeRetention(bool confirmed)
+    [Arguments(true, TaskRetentionPasses.Old)]
+    [Arguments(false, TaskRetentionPasses.Old)]
+    [Arguments(true, TaskRetentionPasses.New)]
+    [Arguments(false, TaskRetentionPasses.New)]
+    public async Task C508_NotificationTaskTreeRetention(bool confirmed, string pass)
     {
         var marker = NewMarker();
         try
@@ -2365,7 +2405,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await PruneTasksAsync(db, pass); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2584,7 +2624,9 @@ public class DataRetentionServiceTests
     /// even when that tree has no notification, session, or recovery pointer of its own.
     /// </summary>
     [Test]
-    public async Task Legacy_note_retention_preserves_interpreter_tasks()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task Legacy_note_retention_preserves_interpreter_tasks(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2601,7 +2643,7 @@ public class DataRetentionServiceTests
         Exception? caught = null;
         await using (var db = new AppDbContext(options))
         {
-            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await PruneTasksAsync(db, pass); }
             catch (Exception ex) { caught = ex; }
         }
 
@@ -2709,7 +2751,9 @@ public class DataRetentionServiceTests
     /// CARD-0079 PC-212. Confirmed publication identity survives retention and blocks a second note.
     /// </summary>
     [Test]
-    public async Task Legacy_publication_tombstone_prevents_reminting()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task Legacy_publication_tombstone_prevents_reminting(string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2733,7 +2777,7 @@ public class DataRetentionServiceTests
         }
 
         await using (var db = new AppDbContext(options))
-            await CreateTaskPruningService(db).RunOnceAsync(CancellationToken.None);
+            await SweepAsync(db, pass);
 
         await using var replay = new AppDbContext(options);
         var subject = await replay.AgentTasks.SingleAsync(t => t.Id == seeded.CheckedTaskId);
@@ -2753,26 +2797,28 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    [Arguments("source-transcript")]
-    [Arguments("recipient-transcript")]
-    [Arguments("source-session")]
-    [Arguments("recipient-session")]
-    [Arguments("queue")]
-    [Arguments("task-tree")]
-    public async Task C1610_Unresolved_supervision_retains_evidence_until_told(string arm)
-        => await SupervisionRetentionAsync(arm, closedWatch: false);
+    [Arguments("source-transcript", TaskRetentionPasses.Old)]
+    [Arguments("recipient-transcript", TaskRetentionPasses.Old)]
+    [Arguments("source-session", TaskRetentionPasses.Old)]
+    [Arguments("recipient-session", TaskRetentionPasses.Old)]
+    [Arguments("queue", TaskRetentionPasses.Old)]
+    [Arguments("task-tree", TaskRetentionPasses.Old)]
+    [Arguments("task-tree", TaskRetentionPasses.New)]
+    public async Task C1610_Unresolved_supervision_retains_evidence_until_told(string arm, string pass)
+        => await SupervisionRetentionAsync(arm, closedWatch: false, pass);
 
     [Test]
-    [Arguments("source-transcript")]
-    [Arguments("recipient-transcript")]
-    [Arguments("source-session")]
-    [Arguments("recipient-session")]
-    [Arguments("queue")]
-    [Arguments("task-tree")]
-    public async Task C1610_Closed_report_watch_releases_evidence(string arm)
-        => await SupervisionRetentionAsync(arm, closedWatch: true);
+    [Arguments("source-transcript", TaskRetentionPasses.Old)]
+    [Arguments("recipient-transcript", TaskRetentionPasses.Old)]
+    [Arguments("source-session", TaskRetentionPasses.Old)]
+    [Arguments("recipient-session", TaskRetentionPasses.Old)]
+    [Arguments("queue", TaskRetentionPasses.Old)]
+    [Arguments("task-tree", TaskRetentionPasses.Old)]
+    [Arguments("task-tree", TaskRetentionPasses.New)]
+    public async Task C1610_Closed_report_watch_releases_evidence(string arm, string pass)
+        => await SupervisionRetentionAsync(arm, closedWatch: true, pass);
 
-    private async Task SupervisionRetentionAsync(string arm, bool closedWatch)
+    private async Task SupervisionRetentionAsync(string arm, bool closedWatch, string pass)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -2830,7 +2876,7 @@ public class DataRetentionServiceTests
             if (arm.EndsWith("transcript", StringComparison.Ordinal)) await service.PruneTranscriptsAsync(CancellationToken.None);
             else if (arm.EndsWith("session", StringComparison.Ordinal)) await service.PruneSessionsAsync(CancellationToken.None);
             else if (arm == "queue") await service.PruneQueuedMessagesAsync(CancellationToken.None);
-            else await service.PruneTasksAsync(CancellationToken.None);
+            else await PruneTasksAsync(db, pass);
         }
         async Task AssertRowsAsync(bool retained)
         {
@@ -3497,6 +3543,25 @@ public class DataRetentionServiceTests
         }
     }
 
+    /// <summary>CARD-2896 S3. The old prune or the new mark-then-delete passes, with the 180-day window these tests use.</summary>
+    private static Task<int> PruneTasksAsync(AppDbContext db, string pass) =>
+        TaskRetentionPasses.PruneAsync(pass, db, new RetentionSettings { TaskRetentionDays = 180 }, TimeProvider.System, cleanUp: true);
+
+    /// <summary>CARD-2896 S3. A whole sweep: old in mode Delete; new in mode Mark (it marks), then the delete pass.</summary>
+    private static async Task SweepAsync(AppDbContext db, string pass)
+    {
+        var settings = new RetentionSettings { TaskRetentionDays = 180 };
+        if (pass == TaskRetentionPasses.Old)
+        {
+            await CreateTaskPruningService(db).RunOnceAsync(CancellationToken.None);
+            return;
+        }
+        await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Mark), TimeProvider.System)
+            .RunOnceAsync(CancellationToken.None);
+        await TaskRetentionPasses.Service(db, TaskRetentionPasses.With(settings, TaskRetentionMode.Delete), TimeProvider.System)
+            .RunTaskDeletePassAsync(CancellationToken.None);
+    }
+
     private static DataRetentionService CreateTaskPruningService(AppDbContext db) =>
         CreateService(db, new RetentionSettings { TaskRetentionDays = 180, TaskRetentionMode = TaskRetentionMode.Delete });
 
@@ -3587,7 +3652,9 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    public async Task C459_IncompleteRetirementRetainsEvidence()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task C459_IncompleteRetirementRetainsEvidence(string pass)
     {
         var marker = NewMarker();
         try
@@ -3624,7 +3691,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await CreateTaskPruningService(prune).PruneTasksAsync(CancellationToken.None);
+            await PruneTasksAsync(prune, pass);
             var retainedTask = await TaskExistsAsync(taskId);
             retainedTask.ShouldBeTrue();
             (await TaskExistsAsync(other)).ShouldBeFalse();
@@ -3636,7 +3703,9 @@ public class DataRetentionServiceTests
     }
 
     [Test]
-    public async Task C459_CompletedRetirementExpiresInDependencyOrder()
+    [Arguments(TaskRetentionPasses.Old)]
+    [Arguments(TaskRetentionPasses.New)]
+    public async Task C459_CompletedRetirementExpiresInDependencyOrder(string pass)
     {
         var marker = NewMarker();
         try
@@ -3670,7 +3739,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await CreateTaskPruningService(prune).PruneTasksAsync(CancellationToken.None);
+            await PruneTasksAsync(prune, pass);
             (await TaskExistsAsync(taskId)).ShouldBeFalse();
         }
         finally
