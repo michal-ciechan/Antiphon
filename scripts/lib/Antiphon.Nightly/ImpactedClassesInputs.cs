@@ -474,6 +474,24 @@ namespace Antiphon.Nightly
         // backwards from actual reads and fixture construction, including nested seed helpers.
         private static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");
 
+        // The census fast path reads only a class header. A changed file needs a stronger
+        // check before narrowing it to its own tests: helpers and hooks can share that file.
+        internal bool OnlyTests(string path)
+        {
+            if (!ClassesByFile.TryGetValue(path, out var names) || names.Count == 0 || !Sources.TryGetValue(path, out var text)) return false;
+            var root = CSharpSyntaxTree.ParseText(text, ParseOptions).GetCompilationUnitRoot();
+            if (root.ContainsDiagnostics || root.ContainsDirectives || root.AttributeLists.Count != 0
+                || root.Usings.Any(u => u.GlobalKeyword.RawKind != 0)) return false;
+            foreach (var member in root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .OfType<MemberDeclarationSyntax>().Where(m => m is not BaseNamespaceDeclarationSyntax))
+            {
+                if (member is not ClassDeclarationSyntax type || !names.Contains(type.Identifier.ValueText)
+                    || !type.Members.OfType<MethodDeclarationSyntax>().SelectMany(m => m.AttributeLists)
+                        .SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Test")) return false;
+            }
+            return !root.DescendantNodes().OfType<AttributeSyntax>().Any(a => AttributeName(a) is "Before" or "After" or "BeforeEvery" or "AfterEvery" or "ModuleInitializer");
+        }
+
         private void ReadInvariantDeclarations(string relative, string text)
         {
             var root = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot();
