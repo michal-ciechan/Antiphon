@@ -120,6 +120,12 @@ public interface IDataRetentionStore
     /// minutes); a missing permission skips the sweep with a reason.
     /// </summary>
     Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2896 S3. Database foreign keys into rows the delete plan removes that resolve on delete (cascade, set null, set default)
+    /// but are not in the model: each would change rows the archive does not hold, so the delete pass does not run.
+    /// </summary>
+    Task<List<string>> ReadTaskRetentionUnplannedCascadesAsync(CancellationToken ct);
     /// <summary>CARD-2896 S3. Sets the command timeout of this store's reads until the result is disposed.</summary>
     IDisposable UseTaskRetentionCommandTimeout(int seconds);
     Task<List<TaskRetentionMark>> ReadTaskRetentionMarksAsync(CancellationToken ct);

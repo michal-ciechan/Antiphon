@@ -33,6 +33,12 @@ public sealed record TaskTreeDeleteStep(string Name, string Table, string Alias,
     /// </summary>
     public string? Covers { get; init; }
 
+    /// <summary>
+    /// How many rows a database cascade from this step's rows would delete: rows of tables that cascade from it and that no earlier
+    /// step removed. Run before the step; it must be zero, so the archive holds every row the delete removes. Null: nothing cascades.
+    /// </summary>
+    public string? CascadeSql { get; init; }
+
     private string Leaf => LeafColumn is null ? ""
         : $"""
              AND NOT EXISTS (SELECT 1 FROM "{Table}" leaf WHERE leaf."{LeafColumn}" = {Alias}."{Key}")
@@ -60,7 +66,7 @@ public sealed record TaskTreeDeleteStep(string Name, string Table, string Alias,
             RETURNING c.member AS "Member", (to_jsonb({Alias}) || jsonb_build_object('{NulledColumn}', c.old_value))::text AS "Row"
             """;
 
-    /// <summary>How many rows the step still selects: zero once it has run, and zero afterwards for the cascade check.</summary>
+    /// <summary>How many rows the step still selects: zero once it has run.</summary>
     public string CountSql => $"""SELECT count(*)::int AS "Value" FROM "{Table}" {Alias} WHERE {Where}""";
 }
 
@@ -157,7 +163,31 @@ public static class TaskTreeDeletePlan
 
         var ordered = Order(model, steps);
         ordered.Add(new(Tasks, Tasks, "r", "Id", """r."Id" """.TrimEnd(), $"""r."Id" = ANY({MembersParameter})"""));
-        return ordered.Select(step => step.Kind == TaskTreeDeleteKind.Delete ? WithLeaf(model, step) : step).ToList();
+        return ordered.Select(step => step.Kind == TaskTreeDeleteKind.Delete ? WithCascade(model, WithLeaf(model, step)) : step).ToList();
+    }
+
+    /// <summary>The count of rows that would cascade from the step's rows; a row the step deletes itself does not count.</summary>
+    private static TaskTreeDeleteStep WithCascade(IModel model, TaskTreeDeleteStep step)
+    {
+        var parts = new List<string>();
+        var table = new HashSet<string>(StringComparer.Ordinal) { step.Table };
+        foreach (var foreignKey in ReferencingKeys(model, table).Where(fk => fk.DeleteBehavior == DeleteBehavior.Cascade))
+        {
+            if (foreignKey.Properties.Count != 1 || foreignKey.PrincipalKey.Properties.Count != 1)
+                throw new InvalidOperationException($"{foreignKey.DeclaringEntityType.GetTableName()} cascades from {step.Table} with a composite key: not planned.");
+            var dependent = foreignKey.DeclaringEntityType.GetTableName()!;
+            var column = foreignKey.Properties[0].GetColumnName();
+            var principalKey = foreignKey.PrincipalKey.Properties[0].GetColumnName();
+            var selected = $"""SELECT {step.Alias}."{principalKey}" FROM "{step.Table}" {step.Alias} WHERE {step.Where}""";
+            var self = dependent != step.Table ? ""
+                : step.Key is null
+                    ? throw new InvalidOperationException($"{step.Table} cascades onto itself but has no single key.")
+                    : $"""
+                         AND d."{step.Key}" NOT IN (SELECT {step.Alias}."{step.Key}" FROM "{step.Table}" {step.Alias} WHERE {step.Where})
+                        """.TrimEnd();
+            parts.Add($"""(SELECT count(*) FROM "{dependent}" d WHERE d."{column}" IN ({selected}){self})""");
+        }
+        return parts.Count == 0 ? step : step with { CascadeSql = $"""SELECT ({string.Join(" + ", parts)})::int AS "Value" """.TrimEnd() };
     }
 
     /// <summary>
@@ -210,6 +240,17 @@ public static class TaskTreeDeletePlan
         }
         return edges;
     }
+
+    /// <summary>
+    /// The foreign keys (<c>Table.Column</c>) into rows the plan deletes that the model has the database resolve on delete (cascade or
+    /// set null). Each is a planned step or refused by <see cref="Build"/>; a database key that resolves on delete and is not listed
+    /// here would remove or change rows the archive does not hold.
+    /// </summary>
+    public static IReadOnlySet<string> DatabaseResolvedKeys(IModel model, IReadOnlyList<TaskTreeDeleteStep> steps) =>
+        ReferencingKeys(model, steps.Where(s => s.Kind == TaskTreeDeleteKind.Delete).Select(s => s.Table).ToHashSet(StringComparer.Ordinal))
+            .Where(fk => fk.DeleteBehavior is DeleteBehavior.Cascade or DeleteBehavior.SetNull && fk.Properties.Count == 1)
+            .Select(fk => $"{fk.DeclaringEntityType.GetTableName()}.{fk.Properties[0].GetColumnName()}")
+            .ToHashSet(StringComparer.Ordinal);
 
     private static TaskTreeDeleteStep WithLeaf(IModel model, TaskTreeDeleteStep step)
     {

@@ -138,6 +138,27 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     [Test]
+    public async Task C2896_A_database_cascade_the_model_does_not_know_stops_every_delete()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var root = Task(db, null, Session(db));
+        var named = Event(db, root);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            """CREATE TABLE "CascadingEventRefs" ("EventId" uuid REFERENCES "AgentTaskEvents" ("Id") ON DELETE CASCADE)""");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO "CascadingEventRefs" VALUES ({named})""");
+        await Mark(db);
+
+        var report = await Delete(db);
+
+        report.SkipReason.ShouldBe("foreign keys resolve on delete outside the plan: CascadingEventRefs.EventId (cascade from AgentTaskEvents)");
+        report.Batches.ShouldBe(0);
+        (await db.AgentTasks.AnyAsync()).ShouldBeTrue();
+        (await db.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "CascadingEventRefs" """).SingleAsync()).ShouldBe(1);
+    }
+
+    [Test]
     public async Task C2896_A_writer_holding_a_member_row_makes_the_delete_give_way()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

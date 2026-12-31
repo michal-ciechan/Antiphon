@@ -173,6 +173,7 @@ public sealed class DataRetentionPolicyTests
         public Task SetTaskRetentionDeleteRefusalAsync(Guid root, string refusal, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTaskRetentionMembersAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
         public Task<TaskRetentionStatistics> EnsureTaskRetentionStatisticsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<string>> ReadTaskRetentionUnplannedCascadesAsync(CancellationToken ct) => throw new NotSupportedException();
         public IDisposable UseTaskRetentionCommandTimeout(int seconds) => throw new NotSupportedException();
         public Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage?> FindQueueOwnerAsync(Guid ownerId, CancellationToken ct) => throw new NotSupportedException();
