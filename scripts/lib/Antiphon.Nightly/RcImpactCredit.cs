@@ -206,7 +206,10 @@ internal sealed class RcImpactCredit
     }
 
     private readonly record struct Key(string Suite, string Chunk);
-    private sealed record Group(string[] Classes, string[] Uids, string[] Methods, bool Invariant = false);
+    private sealed record Group(string[] Classes, string[] Uids, string[] Methods, bool Invariant = false)
+    {
+        internal string Cases { get; } = RcImpactSelection.CaseDigest(Uids);
+    }
     private sealed class Run
     {
         internal string Id, Sha, Candidate, Dir, Log, Timing, Attempt, Blob, Carry, SeedDigest = "";
@@ -225,19 +228,47 @@ internal sealed class RcImpactCredit
         internal readonly HashSet<(string Project, string Class)> Elsewhere = new();
         internal readonly HashSet<string> Missing = new(StringComparer.Ordinal);
         internal readonly HashSet<Key> Scheduled = new();
-        internal readonly Dictionary<Key, string> Carried = new();
+        internal readonly Dictionary<(string Suite, string Cases), RcRestartChunk> Carried = new();
         internal readonly Dictionary<string, int> Passes = new(), Skips = new();
         internal readonly Dictionary<Key, JsonNode> Results = new();
     }
 
-    private Run Load(string sha, string id, bool current, bool legacy = false)
+    // Planning uses the same retained attempts, ancestry, skips and original terminal evidence as admission.
+    internal static QualificationRestart.CarryProof ProvenCarry(string checkout, string release, string log, object seed) =>
+        ProvenCarry(checkout, release, log, seed, null);
+
+    internal static QualificationRestart.CarryProof ProvenCarry(string checkout, string release, string log, object seed, ReleaseGateSeams io)
+    {
+        var dir = new DirectoryInfo(log);
+        var candidate = Value(seed, "sourceCandidateId");
+        ReleaseSelectionAttempt.Component(candidate);
+        if (string.IsNullOrEmpty(release))
+        {
+            // <release>/candidates/<candidate>/logs/<run>
+            var candidates = dir.Parent?.Parent?.Parent;
+            if (candidates?.Name != "candidates" || candidates.Parent == null) return null;
+            release = candidates.Parent.FullName;
+        }
+        var proof = new RcImpactCredit(release, checkout, ReleasePublishOptions.DefaultRepository,
+            new ReleaseGateRemote(io?.Git, null, null), io, DateTime.UtcNow);
+        var run = proof.Load(Value(seed, "sourceSha"), Value(seed, "sourceRunId"), false, candidate: candidate);
+        Require(Path.TrimEndingDirectorySeparator(dir.FullName) == run.Log && run.Prior != null, "impact-carry-source");
+        return new(run.Prior.Id, run.Carried);
+    }
+
+    private Run Load(string sha, string id, bool current, bool legacy = false, string candidate = null)
     {
         ReleaseSelectionAttempt.Component(id);
         Require(_seen.Add(sha + "/" + id), "impact-source-cycle");
-        var candidate = ReleaseGateCredit.Candidate(_line, sha).CandidateId;
+        candidate ??= ReleaseGateCredit.Candidate(_line, sha).CandidateId;
         var root = ReleaseGateCredit.CandidateRoot(_release, candidate);
         var dir = PathIn(root, Path.Combine("attempts", id));
         var a = Read(dir, "selection-attempt.json", "impact-attempt-missing");
+        if (_line == null)
+        {
+            _line = Line(S(a, "candidateRef"));
+            Require(ReleaseGateCredit.RcLine(_line) && candidate == ReleaseGateCredit.Candidate(_line, sha).CandidateId, "impact-source-line");
+        }
         var selection = Read(dir, "selection.json", "impact-selection-missing");
         Require(S(a, "format") == ReleaseSelectionAttempt.AttemptFormat && S(selection, "format") == ReleaseSelectionAttempt.SelectionFormat
             && S(a, "candidateSha") == sha && S(selection, "candidateSha") == sha && S(a, "candidateId") == candidate
@@ -386,8 +417,8 @@ internal sealed class RcImpactCredit
         else Require(S(r.Selection, "sourceRunId") == source && S(r.Selection, "oldSha") == old && S(r.Selection, "sourceCandidateId") == candidate
             && S(r.Selection, "seedDigest") == r.SeedDigest && S(r.Selection, "carryDigest") == NightlyPaths.FileSha256(r.Carry), "impact-seed-binding");
 
-        Restart(r, old, source, seedPath, path);
         r.Plan = RcImpactSelection.FromDocument(doc.AsObject());
+        Restart(r, old, source, seedPath, path);
     }
 
     internal static RcImpactPlan ReplayRange(JsonNode doc, string checkout, string old, string sha,
@@ -415,8 +446,8 @@ internal sealed class RcImpactCredit
             Value(seed, "sourceCandidateId") == ReleaseGateCredit.Candidate(_line, old).CandidateId, "impact-seed-identity");
         var prior = r.Prior = Load(old, source, false);
         // The planner read each group's cases from the stopped run's planned manifests, the same ones Plan(prior) verified.
-        var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => RcImpactSelection.CaseDigest(g.Value.Uids), StringComparer.Ordinal);
-        var rendered = QualificationRestart.Replay(seed, r.Range, prior.Carry, old, r.Sha, cases);
+        var cases = prior.Groups.ToDictionary(g => g.Key.Suite + "/" + g.Key.Chunk, g => g.Value.Cases, StringComparer.Ordinal);
+        var rendered = QualificationRestart.Replay(seed, r.Range, prior.Carried, r.Plan.Restart, old, r.Sha, cases);
         Check(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Check(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
 
@@ -428,14 +459,14 @@ internal sealed class RcImpactCredit
     }
 
     internal static void ReplayRestart(string checkout, string release, string line, string path, string seed, string digest,
-        RcImpactPlan range, string old, string sha, string source, ReleaseGateSeams io, List<string> reasons)
+        RcImpactPlan range, RcImpactPlan supplied, string old, string sha, string source, ReleaseGateSeams io, List<string> reasons)
     {
         Require(!string.IsNullOrEmpty(line) && !string.IsNullOrEmpty(release), "impact-restart-requires-ref-and-release-root");
         var proof = new RcImpactCredit(release, checkout, ReleasePublishOptions.DefaultRepository,
             new ReleaseGateRemote(io?.Git, null, null), io, DateTime.UtcNow) { _line = Line(line) };
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         seed ??= Path.Combine(dir, QualificationRestart.SeedFile);
-        var run = new Run { Sha = sha, Range = range, SeedDigest = digest ?? NightlyPaths.FileSha256(seed),
+        var run = new Run { Sha = sha, Range = range, Plan = supplied, SeedDigest = digest ?? NightlyPaths.FileSha256(seed),
             Carry = Path.Combine(dir, QualificationRestart.CarryFile) };
         proof.Restart(run, old, source, seed, path, reasons);
         if (!SeedMatches(run.Prior, seed)) reasons.Add("impact-source-evidence");
@@ -670,25 +701,24 @@ internal sealed class RcImpactCredit
         Require(r.Results.Keys.All(r.Scheduled.Contains), "impact-unscheduled-result");
         if (r.Prior != null)
         {
-            var carry = Rows(JsonNode.Parse(File.ReadAllBytes(r.Carry)), "chunks").ToDictionary(c => new Key(S(c, "suite"), S(c, "chunk")));
+            var carry = r.Plan.Restart.Skip.ToDictionary(c => (c.Suite, c.Cases));
+            var origins = r.Prior.Groups.Where(p => p.Value.Cases.Length > 0)
+                .ToDictionary(p => (p.Key.Suite, p.Value.Cases), p => p.Key);
             foreach (var pair in r.Groups)
             {
                 if (r.Scheduled.Contains(pair.Key)) continue;
-                // CARD-2741: carried by case identity, whatever the group's id, classes or how its class is split.
-                var matches = r.Prior.Groups.Where(p => p.Key.Suite == pair.Key.Suite && p.Value.Uids.Length != 0 &&
-                    p.Value.Uids.SequenceEqual(pair.Value.Uids)).ToArray();
-                Require(matches.Length == 1 && matches[0].Value.Uids.SequenceEqual(pair.Value.Uids)
-                    && matches[0].Value.Methods.SequenceEqual(pair.Value.Methods), "impact-carry-membership");
-                var origin = matches[0].Key;
-                var carried = r.Prior.Carried.TryGetValue(origin, out var passSha);
-                if (!carried)
+                var key = (pair.Key.Suite, pair.Value.Cases);
+                Require(origins.TryGetValue(key, out var origin) && r.Prior.Groups[origin].Uids.SequenceEqual(pair.Value.Uids)
+                    && r.Prior.Groups[origin].Methods.SequenceEqual(pair.Value.Methods), "impact-carry-membership");
+                var passSha = r.Prior.Sha;
+                if (r.Prior.Carried.TryGetValue(key, out var inherited)) passSha = inherited.PassedSha;
+                else
                 {
                     Require(r.Prior.Plan == null || r.Prior.Scheduled.Contains(origin), "impact-carry-origin");
                     Verdict(r.Prior, origin, true);
-                    passSha = r.Prior.Sha;
                 }
-                Require(carry.TryGetValue(origin, out var skip) && S(skip, "passedSha") == passSha, "impact-carry-identity");
-                r.Carried.Add(pair.Key, passSha);
+                Require(carry.TryGetValue(key, out var skip) && skip.Chunk == origin.Chunk && skip.PassedSha == passSha, "impact-carry-identity");
+                r.Carried.Add(key, skip);
             }
             // Report the specific carried-case failure before the aggregate seed mismatch.
             Require(SeedMatches(r.Prior, PathIn(r.Dir, QualificationRestart.SeedFile)), "impact-source-evidence");

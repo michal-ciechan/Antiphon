@@ -59,6 +59,8 @@ namespace Antiphon.Nightly
     public sealed class RcRestartChunk
     {
         internal bool Failed { get; set; }
+        internal bool Unrun { get; set; }
+        internal string PassedSha { get; set; } = "";
         public string Suite { get; set; } = "";
         public string Chunk { get; set; } = "";
         public string[] Classes { get; set; } = Array.Empty<string>();
@@ -279,6 +281,8 @@ namespace Antiphon.Nightly
                 ? new RcRestartChunk
                 {
                     Failed = Text(row["why"]) == "failed",
+                    Unrun = Text(row["why"]) == "unrun",
+                    PassedSha = Text(row["passedSha"]),
                     Suite = Text(row["suite"]), Chunk = Text(row["chunk"]),
                     Classes = (row["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(c => c.Length > 0).ToArray(),
                     Cases = Text(row["cases"]),
