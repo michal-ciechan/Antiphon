@@ -63,6 +63,8 @@ During a staged server2 rolling rollout, keep dispatching new work to `server2-t
 
 That paragraph is the rule. The orchestrator copy is [operational autonomy](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout). `redeploy-old` clears the standing runner's drain before gate 7's separate smoke and Both. Readiness for moving new work is that exit 0 together with smoke/Both passed, so pin new work to `server2-temp` until both have passed. Start `drain-temp` at that moment; tasks already running on temp settle under `--wait-idle-minutes 240`.
 
+During a drain, task creation honors explicit runner pins and queues unpinned work directly on the default runner’s redirect target when that target is eligible and meets the task’s platform requirement (CARD-2904).
+
 Before starting, verify the checkout has no half-reset worktree and the running server's
 `/health` and `GET /api/version` SHA match that `rc/YYYY-MM-DD` tip (see
 [the autonomy policy](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout)).

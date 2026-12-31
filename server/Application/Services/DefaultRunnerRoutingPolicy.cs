@@ -139,23 +139,35 @@ public sealed class DefaultRunnerRoutingPolicy
                     _defaultRunnerId, ReasonRequested, Warn: false);
         }
 
+        return AutomaticPreferences(shape).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Resolve defaults in order, including drain redirects. A platform constraint can skip
+    /// the first choice and continue to the next without going back to the configured ids.
+    /// </summary>
+    internal IEnumerable<DefaultRunnerDecision> AutomaticPreferences(DefaultRunnerShape shape)
+    {
         if (_snapshot is not null
             && _snapshot.KindDefaults.TryGetValue(shape.Kind, out var kindRunner)
             && TryKindDefault(kindRunner, shape) is { } kindDecision)
-            return kindDecision;
+        {
+            yield return kindDecision;
+            if (kindRunner == _snapshot.GlobalRunnerId)
+                yield break;
+        }
 
         // A global desktop preference is stored as the catalogue id, then mapped to a null
         // runner on the task. That null must still audit as GlobalDefault, not as "no decision".
         if (_snapshot?.GlobalRunnerId is { } globalDesktop && RunnerRequestIntent.IsDesktopAlias(globalDesktop))
-            return new DefaultRunnerDecision(null, "default", "unset", RunnerPlatformWire.DesktopId, ReasonEligible, Warn: false);
-
-        if (_defaultRunnerId is not { } configured)
-            return null;
-
-        if (ExclusionFor(shape) is { } excluded)
-            return Local(configured, excluded, warn: false);
-
-        return PlaceAutomatic(configured, "default");
+            yield return new DefaultRunnerDecision(null, "default", "unset", RunnerPlatformWire.DesktopId, ReasonEligible, Warn: false);
+        else if (_defaultRunnerId is { } configured)
+        {
+            if (ExclusionFor(shape) is { } excluded)
+                yield return Local(configured, excluded, warn: false);
+            else if (PlaceAutomatic(configured, "default") is { } global)
+                yield return global;
+        }
     }
 
     /// <summary>
@@ -241,12 +253,14 @@ public sealed class DefaultRunnerRoutingPolicy
         return new DefaultRunnerDecision(configured, source, "unset", configured, ReasonEligible, Warn: false);
     }
 
+    // A live connection can still serve existing sessions while closed to new tasks.
+    internal bool AllowsNewTasks(string runnerId) =>
+        _phoneHome?.IsRunnerBound(runnerId) == true && _phoneHome.AllowsDelegatedTasks(runnerId)
+        && _runners is not null && _runners.DrainState(runnerId) is not ({ Draining: true } or { RetiredAt: not null });
+
     private bool RedirectEligible(string runnerId)
     {
-        if (_phoneHome?.IsRunnerBound(runnerId) != true || !_phoneHome.AllowsDelegatedTasks(runnerId) || _runners is null)
-            return false;
-        var state = _runners.DrainState(runnerId);
-        if (state is { Draining: true } || state?.RetiredAt is not null)
+        if (_runners is null || !AllowsNewTasks(runnerId))
             return false;
         try
         {
