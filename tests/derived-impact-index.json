@@ -24717,15 +24717,17 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RunnerPlatformWire.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
       ],
       "owedClasses": [
+        "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
@@ -34514,6 +34516,7 @@
       "classes": [
         "C1744G2PlacementTests",
         "MultiRunnerDirectoryTests",
+        "PhoneHomeRollingRunnerTests",
         "RoutingExhaustedPlacementTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultSettingsTests",
@@ -62070,13 +62073,13 @@
         "DesktopLegacyReleasePolicyUnitTests",
         "DirectRepoCommandHostsTests",
         "MultiRunnerDirectoryTests",
+        "PhoneHomeRollingRunnerTests",
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerCodexCliEvidenceTests",
         "RunnerDefaultPlacementTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
-        "RunnerSeatOrphanSweepTests",
         "TaskPlatformDispatchTests",
         "UnixPtyArgvAdmissionTests"
       ]
