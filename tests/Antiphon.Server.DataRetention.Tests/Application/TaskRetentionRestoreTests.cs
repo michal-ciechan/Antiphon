@@ -19,7 +19,7 @@ namespace Antiphon.Tests.Application;
 /// and set-null rows included), parents first and with its original ids; a set-null value goes back only where the column is still
 /// null; a dry run changes nothing; an archive is not used twice without a word; existing ids, a newer migration, a damaged archive
 /// are refused; rows naming a row that went away since are left out or cleared as the database would, the tree's tasks excepted; a
-/// column added since gets its default and one dropped since is listed; a restored tree
+/// value that no longer fits its column is refused without the value; a column added since gets its default and one dropped since is listed; a restored tree
 /// waits a whole window before the mark pass marks it again. The archives' own retention deletes in mode Delete only.
 /// </summary>
 [Category("Integration")]
@@ -257,6 +257,42 @@ public sealed class TaskRetentionRestoreTests
     }
 
     [Test]
+    public async Task C2896_An_archive_that_cannot_be_read_is_a_mismatch()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = await SeedAsync(db);
+        await DeleteAsync(db, tree);
+        await db.Database.ExecuteSqlRawAsync("""UPDATE "TaskRetentionArchives" SET "Payload" = '\x0001'::bytea""");
+
+        var result = await Restore(db, tree);
+
+        result.Status.ShouldBe(TaskRetentionRestoreStatus.Mismatch);
+        result.Detail.ShouldNotBeNull().ShouldContain("cannot be read");
+    }
+
+    [Test]
+    public async Task C2896_A_value_that_no_longer_fits_its_column_is_refused_without_the_value()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tree = await SeedAsync(db);
+        await DeleteAsync(db, tree);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentTaskEvents" ALTER COLUMN "Detail" TYPE integer USING NULL""");
+        var logger = new ListLogger<DataRetentionService>();
+
+        var result = await Service(db, Settings(TaskRetentionMode.Delete), new FakeTimeProvider(Now.AddDays(1)), logger)
+            .RestoreTaskTreeAsync(tree.Root.Id, null, false, false, "mc", default);
+
+        result.Status.ShouldBe(TaskRetentionRestoreStatus.IncompatibleColumn);
+        result.Detail.ShouldNotBeNull().ShouldContain("AgentTaskEvents");
+        result.Detail.ShouldNotContain("progress");
+        logger.Entries.ShouldNotBeEmpty();
+        logger.Entries.ShouldAllBe(e => !e.Message.Contains("progress") && !e.Message.Contains("report"));
+        (await db.AgentTasks.AnyAsync(t => t.RootTaskId == tree.Root.Id)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task C2896_A_set_null_value_goes_back_only_where_the_column_is_still_null()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -290,6 +326,7 @@ public sealed class TaskRetentionRestoreTests
 
         result.Status.ShouldBe(TaskRetentionRestoreStatus.Restored, result.Detail);
         result.DroppedColumns.ShouldBe(["AgentTaskEvents.Detail"]);
+        result.AddedColumns.ShouldBe(["AgentTaskEvents.AddedSince"]);
         (await db.Database.SqlQueryRaw<string>("""SELECT DISTINCT "AddedSince" AS "Value" FROM "AgentTaskEvents" """).ToListAsync())
             .ShouldBe(["filled"]);
         (await db.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "AgentTaskEvents" """).SingleAsync()).ShouldBe(3);
@@ -446,12 +483,16 @@ public sealed class TaskRetentionRestoreTests
     private static RetentionSettings Settings(TaskRetentionMode mode) =>
         new() { TaskRetentionDays = 90, TaskRetentionMode = mode, TaskRetentionGraceDays = 0, TaskRetentionArchiveDays = 365 };
 
-    private static DataRetentionService Service(AppDbContext db, RetentionSettings settings, TimeProvider clock)
+    private static DataRetentionService Service(AppDbContext db, RetentionSettings settings, TimeProvider clock) =>
+        Service(db, settings, clock, NullLogger<DataRetentionService>.Instance);
+
+    private static DataRetentionService Service(AppDbContext db, RetentionSettings settings, TimeProvider clock,
+        Microsoft.Extensions.Logging.ILogger<DataRetentionService> logger)
     {
         var work = new EfUnitOfWork(db);
         var audit = Options.Create(new AuditSettings());
         return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(settings), audit, clock,
-            NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
+            logger, new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
 
     private static Guid Session(AppDbContext db, SessionStatus status = SessionStatus.Running)
