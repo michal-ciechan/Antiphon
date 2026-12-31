@@ -579,11 +579,12 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         return new RunResult(exit, output.ToString());
     }
 
+    // LF on every platform (see CheckpointCleanSourceFixture.WriteSdkProject): a CR in a fresh commit sends every source read to git.
     private static void Write(string root, string relative, string content)
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(content));
+        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(content.ReplaceLineEndings("\n")));
     }
 
     private string GitOut(string root, params string[] args)
