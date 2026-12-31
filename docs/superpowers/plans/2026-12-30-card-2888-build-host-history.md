@@ -56,3 +56,4 @@ The shared broker uses the host-reported device without mounting the runner's wo
 | CP-16 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | nightly-live-lane impact row | Green | 2 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-17 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/ServerTestsCommandTests/*` | Server test command slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-18 | final | `tests/Antiphon.E2E` | client-page | `/*/*/ClientPageTests/*` | Client page slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-19 | final | `tests/Antiphon.Tests` | main-history | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/(C1210_Roster_closure_matches_source_gates*)` | native-linux-gate-roster impact row | Green | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
