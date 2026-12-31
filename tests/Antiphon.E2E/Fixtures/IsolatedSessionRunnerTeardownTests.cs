@@ -40,7 +40,9 @@ public class IsolatedSessionRunnerTeardownTests
 
             await using var runner = new IsolatedSessionRunner(SelectPort, root);
             await runner.StartAsync();
-            File.Exists(Path.Combine(runner.RunDirectory, "runner.json")).ShouldBeTrue();
+            using var marker = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(runner.RunDirectory, "runner.json")));
+            marker.RootElement.GetProperty("Pid").GetInt32().ShouldBeGreaterThan(0);
+            marker.RootElement.GetProperty("ProcessStartTimeUtc").GetDateTime().Kind.ShouldBe(DateTimeKind.Utc);
             return;
         }
 
@@ -77,6 +79,8 @@ public class IsolatedSessionRunnerTeardownTests
                 "--results-directory", Path.Combine(workspace, host + "-results")
             }
         };
+        // Only the parent owns the test result and its phase journal.
+        TestTiming.RemovePhaseVariables(start);
         start.Environment[HostVariable] = Path.Combine(workspace, host);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
