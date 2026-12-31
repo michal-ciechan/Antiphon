@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
+using System.IO.Hashing;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -739,26 +740,24 @@ internal sealed class RcImpactCredit
         Require(NightlyChunkVerdict.Freshness(diagnostic, r.Log, started, "").Ok, "impact-execution-stale");
         var terminal = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(diagnostic, "execution", includeDisplayName: true), "Nodes"));
         Require(terminal.Select(n => Value(n, "Uid")).Order(StringComparer.Ordinal).SequenceEqual(group.Uids), "impact-terminal-uid");
-        var outcomes = new List<(string Method, string Display, string Outcome)>();
+        // MTP 2.5.3 TrxReportEngine.GuidFromString uses XXH128 over UTF-16LE, as in MergeInvariantCases.
+        // XML names can collide. Consume each already unique TRX row once, even for identical displays.
+        var results = actual.ToDictionary(t => t.TestId, StringComparer.OrdinalIgnoreCase);
         foreach (var node in terminal)
         {
-            var expected = r.Nodes[key.Suite][Value(node, "Uid")];
+            var uid = Value(node, "Uid");
+            var expected = r.Nodes[key.Suite][uid];
             var cls = NightlyCensus.BareClassIdentity(Value(node, "ClassName"));
             var method = Value(node, "Method");
             Require(cls == NightlyCensus.BareClassIdentity(Value(expected, "ClassName")) && method == Value(expected, "Method"), "impact-terminal-identity");
             var display = TrxText(Value(node, "DisplayName"));
-            Require(!string.IsNullOrWhiteSpace(display), "impact-terminal-case");
-            outcomes.Add((cls + "." + method, display, NightlyClassNames.NormalizedOutcome(Value(node, "Outcome"))));
+            var id = new Guid(XxHash128.Hash(Encoding.Unicode.GetBytes(uid)));
+            Require(results.Remove(id.ToString("D"), out var result) && result.Identity == cls + "." + method
+                && !string.IsNullOrWhiteSpace(display) && result.Display == display, "impact-terminal-case");
+            Require(NightlyClassNames.NormalizedOutcome(Value(node, "Outcome")) ==
+                (result.Outcome == "NotExecuted" ? "Skipped" : result.Outcome), "impact-terminal-outcome");
         }
-        // TRX IDs and diagnostic UIDs are different identifiers. Join on the exact display
-        // within the qualified method, retaining multiplicity and the outcome of each case.
-        var observed = actual.Select(t => (Method: t.Identity, t.Display, Outcome: t.Outcome == "NotExecuted" ? "Skipped" : t.Outcome));
-        static (string Method, string Display, string Outcome)[] Ordered(IEnumerable<(string Method, string Display, string Outcome)> rows) =>
-            rows.OrderBy(t => t.Method, StringComparer.Ordinal).ThenBy(t => t.Display, StringComparer.Ordinal).ThenBy(t => t.Outcome, StringComparer.Ordinal).ToArray();
-        var cases = Ordered(outcomes);
-        var results = Ordered(observed);
-        Require(cases.Select(t => (t.Method, t.Display)).SequenceEqual(results.Select(t => (t.Method, t.Display))), "impact-terminal-case");
-        Require(cases.SequenceEqual(results), "impact-terminal-outcome");
+        Require(results.Count == 0, "impact-terminal-case");
         // Only current-format Impact summaries always have the pair. Stopped runs
         // commit the TRX digest in the journal. Full and legacy sources retain their shape.
         if (row["executionDiagnostic"] != null || row["executionDiagnosticDigest"] != null ||

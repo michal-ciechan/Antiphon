@@ -18,6 +18,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.21" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
+    <PackageReference Include="System.IO.Hashing" Version="9.0.4" />
     <PackageReference Include="PowerShellStandard.Library" Version="5.1.1" IncludeAssets="compile" PrivateAssets="all" />
     <ProjectReference Include="../../../src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj" />
     <ProjectReference Include="../../../src/Antiphon.IO.ReadThrough/Antiphon.IO.ReadThrough.csproj" />
