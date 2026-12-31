@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -7,6 +8,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -159,6 +161,92 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     [Test]
+    public async Task C2896_A_tree_that_leaves_the_batch_holds_the_rows_its_staying_rows_name()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        var leaving = Task(db, null, session);
+        var named = Task(db, null, session);
+        // A finished note of one tree names an event of the other: with both in the batch the note goes with its tree.
+        FinishedNote(db, leaving, session, sourceEvent: Event(db, named));
+        await db.SaveChangesAsync();
+        (await Mark(db)).NewMarks.ShouldBe(2);
+        // The hold lands after the wide check, as the transaction begins: the tree leaves the batch inside the locks.
+        var hold = new OnTransactionStart(async () =>
+        {
+            await using var other = new AppDbContext(options);
+            Task(other, null, session, days: 0).ReviewSubjectTaskId = leaving.Id;
+            await other.SaveChangesAsync();
+        });
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(hold).Options);
+
+        var report = await Service(deleting, DeleteSettings()).RunTaskDeletePassAsync(default);
+
+        hold.Ran.ShouldBeTrue();
+
+        report.Batches.ShouldBe(1, "decided inside the first transaction, not by a refused delete");
+        report.Refusals.ShouldBeEmpty();
+        report.DeletedTrees.ShouldBe(0);
+        report.Kept.Select(k => k.Reason).Order(StringComparer.Ordinal).ShouldBe(
+            ["AgentTasks.ReviewSubjectTaskId", "restrict:AgentTaskLandNotifications.SourceEventId"]);
+        (await db.TaskRetentionMarks.CountAsync()).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2896_A_reference_written_after_the_wide_check_is_found_inside_the_locks()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var session = Session(db);
+        var root = Task(db, null, session);
+        await db.SaveChangesAsync();
+        await Mark(db);
+        // The wide check runs before the transaction; this lands as the transaction begins, before the locks.
+        var write = new OnTransactionStart(async () =>
+        {
+            await using var other = new AppDbContext(options);
+            var owner = Task(other, null, session, days: 0);
+            owner.Status = AgentTaskStatus.Queued;
+            owner.CompletedAt = null;
+            owner.WorktreeBasePreviewJson = $$$"""{"decision":{"SourceTaskId":"{{{root.Id}}}"}}""";
+            await other.SaveChangesAsync();
+        });
+        await using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(write).Options);
+
+        var report = await Service(deleting, DeleteSettings()).RunTaskDeletePassAsync(default);
+
+        write.Ran.ShouldBeTrue();
+        report.DeletedTrees.ShouldBe(0);
+        report.Kept.ShouldHaveSingleItem().Reason.ShouldContain("WorktreeBasePreviewJson");
+        (await db.AgentTasks.AnyAsync(t => t.Id == root.Id)).ShouldBeTrue();
+        (await db.TaskRetentionMarks.AnyAsync()).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2896_Trees_past_the_transaction_byte_limit_go_in_later_transactions()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Session(db);
+        for (var i = 0; i < 3; i++)
+            Event(db, Task(db, null, session));
+        await db.SaveChangesAsync();
+        await Mark(db);
+        var settings = DeleteSettings();
+        settings.TaskRetentionMaxBatchBytes = 1;
+
+        var report = await Service(db, settings).RunTaskDeletePassAsync(default);
+
+        report.Batches.ShouldBe(3, "one tree per transaction: the first tree always fits");
+        report.DeletedTrees.ShouldBe(3);
+        report.Kept.ShouldBeEmpty();
+        (await db.AgentTasks.CountAsync()).ShouldBe(0);
+    }
+
+    [Test]
     public async Task C2896_A_writer_holding_a_member_row_makes_the_delete_give_way()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -254,8 +342,8 @@ public sealed class TaskRetentionDeletePassTests
     }
 
     /// <summary>
-    /// The batch size comes from this measurement: ten trees of five tasks with 30 events each (50 tasks, 1500 events) beside 20000
-    /// recent tasks, deleted in one transaction.
+    /// The batch size comes from this measurement: ten trees of five tasks with 30 events each (50 tasks, 1500 events) beside 50000
+    /// recent tasks with JSON references, deleted in one transaction. A writer touching the batch waits at most the locked time.
     /// </summary>
     [Test]
     public async Task C2896_Fifty_tasks_with_their_events_go_in_one_transaction_well_inside_its_limit()
@@ -279,25 +367,29 @@ public sealed class TaskRetentionDeletePassTests
             INSERT INTO "AgentTasks"
             SELECT r.*
             FROM "AgentTasks" t
-            CROSS JOIN (SELECT gen_random_uuid() AS id, n FROM generate_series(1, 20000) AS n) g
+            CROSS JOIN (SELECT gen_random_uuid() AS id, n FROM generate_series(1, 50000) AS n) g
             CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object('Id', g.id, 'RootTaskId', g.id,
-                'WorktreeBranch', 'feat/b-' || g.n, 'WorktreePath', 'C:/w/' || g.n)) r
+                'WorktreeBranch', 'feat/b-' || g.n, 'WorktreePath', 'C:/w/' || g.n,
+                'WorktreeBasePreviewJson', jsonb_build_object('decision', jsonb_build_object('SourceTaskId', gen_random_uuid())))) r
             WHERE t."Id" = {template.Id}
             """);
-        await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents" """);
+        await db.Database.ExecuteSqlRawAsync("""ANALYZE""");
 
         var marking = Stopwatch.StartNew();
         (await Mark(db)).NewMarks.ShouldBe(10);
         marking.Stop();
         var report = await Delete(db);
         Console.WriteLine($"C2896 delete: 50 tasks, 1500 events, {report.Rows} rows, {report.ArchiveBytes} archived bytes; " +
-            $"mark pass {marking.ElapsedMilliseconds} ms; delete transaction(s) {string.Join(", ", report.BatchMilliseconds)} ms; pass {report.ElapsedMilliseconds} ms");
+            $"mark pass {marking.ElapsedMilliseconds} ms; delete transaction(s) {string.Join(", ", report.BatchMilliseconds)} ms " +
+            $"(wide check before the locks {string.Join(", ", report.CheckMilliseconds)} ms, locks held {string.Join(", ", report.LockedMilliseconds)} ms); " +
+            $"pass {report.ElapsedMilliseconds} ms");
 
         report.Batches.ShouldBe(1);
         report.DeletedTrees.ShouldBe(10);
         report.DeletedTasks.ShouldBe(50);
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
         report.BatchMilliseconds.Single().ShouldBeLessThan(5_000, "half the default 10 s transaction limit");
+        report.LockedMilliseconds.Single().ShouldBeLessThan(report.BatchMilliseconds.Single());
     }
 
     private static RetentionSettings MarkSettings() =>
@@ -356,20 +448,21 @@ public sealed class TaskRetentionDeletePassTests
         return id;
     }
 
-    private static void FinishedNote(AppDbContext db, AgentTask task, Guid session)
+    private static void FinishedNote(AppDbContext db, AgentTask task, Guid session, Guid? sourceEvent = null)
     {
         var at = task.CreatedAt;
         var note = new AgentTaskLandNotification
         {
-            Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = Guid.NewGuid(), Kind = LandNotificationKind.TaskCompletion,
+            Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = sourceEvent ?? Guid.NewGuid(), Kind = LandNotificationKind.TaskCompletion,
             State = LandNotificationState.Confirmed, Body = "report", ContentDigest = DelegationNoteDigest.Compute("report"),
             ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = session, CreatedAt = at, NextAttemptAt = at,
             ConfirmedAt = at, ConfirmingPromptSequence = 21, QueueMessageId = Guid.NewGuid(),
         };
-        db.AgentTaskEvents.Add(new AgentTaskEvent
-        {
-            Id = note.SourceEventId, AgentTaskId = task.Id, At = at, Type = AgentTaskEventType.Completed, Detail = "report",
-        });
+        if (sourceEvent is null)
+            db.AgentTaskEvents.Add(new AgentTaskEvent
+            {
+                Id = note.SourceEventId, AgentTaskId = task.Id, At = at, Type = AgentTaskEventType.Completed, Detail = "report",
+            });
         db.AgentTaskLandNotifications.Add(note);
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
@@ -378,6 +471,22 @@ public sealed class TaskRetentionDeletePassTests
             Origin = QueuedMessageOrigin.Delegation, ContentDigest = note.ContentDigest, CreatedAt = at,
             RemoteSpillBody = "keep these bytes", ChannelReplyDiscoveryClosedAt = at, Status = QueuedMessageStatus.Sent,
         });
+    }
+
+    private sealed class OnTransactionStart(Func<Task> change) : DbTransactionInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            if (!Ran)
+            {
+                Ran = true;
+                await change();
+            }
+            return result;
+        }
     }
 
     /// <summary>The service copies the first value when it is built; every later read sees the second, as a live override would.</summary>

@@ -16,6 +16,12 @@ public sealed class TaskReferenceSqlScope(IModel model, string table, string ali
     /// <summary>CARD-2896 S3. The task ids a scoped query is limited to (uuid[]).</summary>
     public const string TargetsParameter = "@retention_targets";
 
+    /// <summary>
+    /// CARD-2896 S3. The transaction age a row may have at most to count as written since the wide read (int): see
+    /// <see cref="TaskReferenceQuery.BuildReferences"/> with changedOnly.
+    /// </summary>
+    public const string ChangedAgeParameter = "@retention_changed_age";
+
     public string Table => table;
     public string Alias => alias;
     public string Cutoff => CutoffParameter;
@@ -69,7 +75,14 @@ public static class TaskReferenceQuery
     /// One <c>UNION ALL</c> part per generated entry. Columns: <c>Entry</c> (index into <paramref name="references"/>),
     /// <c>OwnerTaskId</c> (null for a hold) and <c>Target</c> (text).
     /// </summary>
-    public static string BuildReferences(IModel model, IReadOnlyList<TaskReference> references, bool scoped = false)
+    /// <remarks>
+    /// CARD-2896 S3. <paramref name="changedOnly"/> (with scoped): a part whose predicate reads only its own row reads only rows written
+    /// since the wide read, <c>age(xmin)</c> at most <see cref="TaskReferenceSqlScope.ChangedAgeParameter"/>; the caller adds those to
+    /// what the wide read found. A part whose open condition reads another table is read whole: a change there leaves this row as it
+    /// was.
+    /// </remarks>
+    public static string BuildReferences(IModel model, IReadOnlyList<TaskReference> references, bool scoped = false,
+        bool changedOnly = false)
     {
         var parts = new List<string>();
         for (var i = 0; i < references.Count; i++)
@@ -77,7 +90,7 @@ public static class TaskReferenceQuery
             var reference = references[i];
             if (!reference.Generated)
                 continue;
-            parts.Add(Part(model, reference, i, scoped));
+            parts.Add(Part(model, reference, i, scoped, changedOnly));
         }
         return string.Join("\nUNION ALL\n", parts);
     }
@@ -103,7 +116,7 @@ public static class TaskReferenceQuery
     private static string JsonPath(string[] path) =>
         string.Concat(path.Select((key, i) => (i == path.Length - 1 ? " ->> '" : " -> '") + key + "'"));
 
-    private static string Part(IModel model, TaskReference reference, int index, bool scoped)
+    private static string Part(IModel model, TaskReference reference, int index, bool scoped, bool changedOnly)
     {
         var q = new TaskReferenceSqlScope(model, reference.Table, "r", scoped);
         var column = $"""r."{reference.Column}" """.TrimEnd();
@@ -125,10 +138,13 @@ public static class TaskReferenceQuery
             && (Nullable.GetUnderlyingType(q.Property(reference.Column).ClrType) ?? q.Property(reference.Column).ClrType) == typeof(Guid)
                 ? $" AND {column} = ANY({TaskReferenceSqlScope.TargetsParameter})"
                 : "";
+        var changed = changedOnly && !open.Contains("FROM ", StringComparison.OrdinalIgnoreCase)
+            ? $" AND age(r.xmin) <= {TaskReferenceSqlScope.ChangedAgeParameter}"
+            : "";
         return $"""
             SELECT {index} AS "Entry", {owner} AS "OwnerTaskId", {target} AS "Target"
             FROM "{reference.Table}" r
-            WHERE {column} IS NOT NULL{open}{only}
+            WHERE {column} IS NOT NULL{changed}{open}{only}
             """;
     }
 }

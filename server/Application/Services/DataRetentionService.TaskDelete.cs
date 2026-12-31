@@ -55,7 +55,8 @@ public sealed partial class DataRetentionService
         }
 
         var tally = new DeleteTally();
-        foreach (var batch in batches)
+        var waiting = new Queue<List<Guid>>(batches);
+        while (waiting.TryDequeue(out var batch))
         {
             if (UtcNow() - now > budget)
             {
@@ -69,6 +70,10 @@ public sealed partial class DataRetentionService
                 break;
             }
             var result = await DeleteBatchAsync(batch, marks, cutoff, now, version, tally, ct);
+            // Trees past the transaction's byte limit go in a transaction of their own later in this pass.
+            var full = result.Refused.Where(p => p.Value.Reason == TaskRetentionRefusal.BatchFull).Select(p => p.Key).ToList();
+            if (full.Count > 0)
+                waiting.Enqueue(full);
             if (result.Status is not (TaskRetentionBatchStatus.ConstraintRefused or TaskRetentionBatchStatus.Mismatch))
                 continue;
             if (batch.Count == 1)
@@ -87,10 +92,11 @@ public sealed partial class DataRetentionService
 
         var report = tally.Report(_settings.TaskRetentionMode, marks.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         _logger.LogInformation(
-            "Task retention delete: {DueMarks} due mark(s), {Batches} transaction(s), deleted {DeletedTrees} tree(s) with {DeletedTasks} task(s) and {Rows} row(s) ({ArchiveBytes} archived bytes), kept {Kept}, marks removed {RemovedMarks}, gave way {GaveWay}, timed out {TimedOut}, refused {Refusals}, {ElapsedMilliseconds} ms, budget spent {BudgetSpent}, stopped by mode {StoppedByMode}",
+            "Task retention delete: {DueMarks} due mark(s), {Batches} transaction(s), deleted {DeletedTrees} tree(s) with {DeletedTasks} task(s) and {Rows} row(s) ({ArchiveBytes} archived bytes), kept {Kept}, marks removed {RemovedMarks}, gave way {GaveWay}, timed out {TimedOut}, refused {Refusals}, {ElapsedMilliseconds} ms, longest lock {LockedMilliseconds} ms, budget spent {BudgetSpent}, stopped by mode {StoppedByMode}",
             report.DueMarks, report.Batches, report.DeletedTrees, report.DeletedTasks, report.Rows, report.ArchiveBytes,
             string.Join(", ", report.Kept.Select(k => $"{k.Reason}={k.Trees}")), report.RemovedMarks, report.GaveWay, report.TimedOut,
-            report.Refusals.Count, report.ElapsedMilliseconds, report.BudgetSpent, report.StoppedByMode);
+            report.Refusals.Count, report.ElapsedMilliseconds, report.LockedMilliseconds.DefaultIfEmpty().Max(), report.BudgetSpent,
+            report.StoppedByMode);
         return report;
     }
 
@@ -101,8 +107,11 @@ public sealed partial class DataRetentionService
             TimeSpan.FromMilliseconds(_settings.TaskRetentionLockTimeoutMilliseconds > 0 ? _settings.TaskRetentionLockTimeoutMilliseconds : 500),
             TimeSpan.FromSeconds(_settings.TaskRetentionTransactionSeconds > 0 ? _settings.TaskRetentionTransactionSeconds : 10),
             _settings.TaskRetentionMaxTreeRows > 0 ? _settings.TaskRetentionMaxTreeRows : 20_000,
-            _settings.TaskRetentionMaxTreeBytes > 0 ? _settings.TaskRetentionMaxTreeBytes : 64L * 1024 * 1024,
-            version);
+            _settings.TaskRetentionMaxTreeBytes > 0 ? _settings.TaskRetentionMaxTreeBytes : 16L * 1024 * 1024,
+            version)
+        {
+            MaxBatchBytes = _settings.TaskRetentionMaxBatchBytes > 0 ? _settings.TaskRetentionMaxBatchBytes : 8L * 1024 * 1024,
+        };
         var result = await _store.DeleteTaskRetentionBatchAsync(batch, (fresh, token) => FreshCheckAsync(fresh, marks, cutoff, token), ct);
         if (result.Status != TaskRetentionBatchStatus.Committed)
             _work.Discard();
@@ -166,6 +175,8 @@ public sealed partial class DataRetentionService
         public long ArchiveBytes;
         public bool BudgetSpent, StoppedByMode;
         public readonly List<long> BatchMilliseconds = [];
+        public readonly List<long> CheckMilliseconds = [];
+        public readonly List<long> LockedMilliseconds = [];
         public readonly List<TaskRetentionDeleteRefusal> Refusals = [];
         private readonly Dictionary<Guid, string> kept = [];
 
@@ -173,6 +184,8 @@ public sealed partial class DataRetentionService
         {
             Batches++;
             BatchMilliseconds.Add(result.Milliseconds);
+            CheckMilliseconds.Add(result.CheckMilliseconds);
+            LockedMilliseconds.Add(result.LockedMilliseconds);
             switch (result.Status)
             {
                 case TaskRetentionBatchStatus.GaveWay: GaveWay++; return;
@@ -186,6 +199,8 @@ public sealed partial class DataRetentionService
             ArchiveBytes += result.ArchiveBytes;
             foreach (var (root, refusal) in result.Refused)
             {
+                if (refusal.Reason == TaskRetentionRefusal.BatchFull)
+                    continue;
                 kept[root] = refusal.Reason;
                 if (refusal.RemoveMark)
                     RemovedMarks++;
@@ -197,7 +212,11 @@ public sealed partial class DataRetentionService
                 kept.Values.SelectMany(r => r.Split(',')).GroupBy(r => r, StringComparer.Ordinal)
                     .Select(g => new TaskRetentionReasonCount(g.Key, g.Count(), kept.Values.Count(v => v == g.Key)))
                     .OrderByDescending(c => c.Trees).ThenBy(c => c.Reason, StringComparer.Ordinal).ToList(),
-                Refusals, BatchMilliseconds, elapsed, BudgetSpent, StoppedByMode);
+                Refusals, BatchMilliseconds, elapsed, BudgetSpent, StoppedByMode)
+            {
+                CheckMilliseconds = CheckMilliseconds,
+                LockedMilliseconds = LockedMilliseconds,
+            };
     }
 }
 
@@ -213,6 +232,12 @@ public sealed record TaskRetentionDeleteReport(
     int TimedOut, int RemovedMarks, IReadOnlyList<TaskRetentionReasonCount> Kept, IReadOnlyList<TaskRetentionDeleteRefusal> Refusals,
     IReadOnlyList<long> BatchMilliseconds, long ElapsedMilliseconds, bool BudgetSpent, bool StoppedByMode)
 {
+    /// <summary>Per transaction: the wide check before the locks, in milliseconds.</summary>
+    public IReadOnlyList<long> CheckMilliseconds { get; init; } = [];
+
+    /// <summary>Per transaction: from the member locks to commit or rollback, the longest a writer touching the batch waited.</summary>
+    public IReadOnlyList<long> LockedMilliseconds { get; init; } = [];
+
     /// <summary>Why the pass did not run although its mode is on (null: it ran, or its mode is off).</summary>
     public string? SkipReason { get; init; }
 

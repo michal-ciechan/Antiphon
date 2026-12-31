@@ -66,6 +66,16 @@ public sealed record TaskTreeDeleteStep(string Name, string Table, string Alias,
             RETURNING c.member AS "Member", (to_jsonb({Alias}) || jsonb_build_object('{NulledColumn}', c.old_value))::text AS "Row"
             """;
 
+    /// <summary>
+    /// Per member: how many rows the step will archive and their bytes of row text, locking them as <see cref="ReadSql"/> does, so a
+    /// batch can be sized before any row text leaves the database.
+    /// </summary>
+    public string SizeSql => $"""
+        SELECT s."Member", count(*)::int AS "Rows", sum(octet_length(s."Row"))::bigint AS "Bytes"
+        FROM ({ReadSql}) s
+        GROUP BY s."Member"
+        """;
+
     /// <summary>How many rows the step still selects: zero once it has run.</summary>
     public string CountSql => $"""SELECT count(*)::int AS "Value" FROM "{Table}" {Alias} WHERE {Where}""";
 }
