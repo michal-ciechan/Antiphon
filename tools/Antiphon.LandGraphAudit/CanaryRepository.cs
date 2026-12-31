@@ -15,9 +15,12 @@ internal sealed class CanaryRepository : IDisposable
     private CanaryRepository(string repo)
     {
         _repo = repo;
+        // A bounded gate supplies a record whose stem is the run's exact sibling name.
+        var stem = Path.GetFileNameWithoutExtension(RecordPath);
         Root = Path.Combine(
             Path.GetDirectoryName(repo) ?? throw new IOException("repository has no parent for canary evaluation"),
-            DirectoryPrefix + Guid.NewGuid().ToString("N"));
+            stem is not null && IsCanaryDirectoryName(stem) ? stem : DirectoryPrefix + Guid.NewGuid().ToString("N"));
+        if (Path.Exists(Root)) throw new IOException("canary directory already exists");
     }
 
     private readonly string _repo;
