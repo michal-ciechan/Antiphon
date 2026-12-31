@@ -1,8 +1,5 @@
-extern alias runner;
-
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO.Pipes;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -12,7 +9,6 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
-using AdoptedHostStop = runner::Antiphon.SessionRunner.AdoptedHostStop;
 
 namespace Antiphon.E2E.Fixtures;
 
@@ -455,7 +451,7 @@ internal interface IRunProcess : IDisposable
 
 internal sealed class SystemRunProcess(Process process) : IRunProcess
 {
-    private AnonymousPipeServerStream? _signal;
+    private LinuxProcessSignal? _signal;
 
     public static IRunProcess? Open(int pid)
     {
@@ -470,7 +466,7 @@ internal sealed class SystemRunProcess(Process process) : IRunProcess
             // Pin the termination target before reading the generation. On Windows
             // Process.StartTime and Kill both use the retained SafeHandle.
             if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
-            else if (OperatingSystem.IsLinux()) _signal = AdoptedHostStop.BindSignal(process.Id);
+            else if (OperatingSystem.IsLinux()) _signal = LinuxProcessSignal.Bind(process.Id);
             else throw new PlatformNotSupportedException("No generation-bound process stop.");
 
             if (process.HasExited) return null;
@@ -493,7 +489,7 @@ internal sealed class SystemRunProcess(Process process) : IRunProcess
             try { process.Kill(); }
             catch (InvalidOperationException) when (process.HasExited) { return; }
         }
-        else if (_signal is null || !AdoptedHostStop.SendSignal(_signal))
+        else if (_signal is null || !_signal.Send())
             throw new IOException($"Cannot stop isolated pid={process.Id}.");
 
         await process.WaitForExitAsync(cancellationToken);
