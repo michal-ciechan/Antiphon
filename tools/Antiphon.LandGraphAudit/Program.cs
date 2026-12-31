@@ -46,6 +46,21 @@ public static class Program
         // in this process and the evaluation below as a child process of this one. Dispatched before MSBuild is located;
         // its exit 0 is the gate's approval after the child's evaluation approved, never an evaluation of its own.
         if (args.Length > 0 && args[0] == "audit") return Audit(args);
+        // Internal to the bounded audit launcher. Like precheck, this never evaluates the graph.
+        if (args.Length > 0 && args[0] == "recover-canary")
+        {
+            if (args.Length != 3 || !Guid.TryParseExact(args[2], "N", out var id)) return Refused;
+            try
+            {
+                LandGraphCanaryRemoval.Recover(args[1], id);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("canary recovery refused: " + ex.Message);
+                return Refused;
+            }
+        }
         // A command word this build does not know means the calling script is newer than this build (or
         // older): say so with its own exit code instead of an argument error that reads like a usage fault.
         if (args.Length > 0 && args[0].Length > 0 && !args[0].StartsWith('-'))
@@ -187,7 +202,7 @@ public static class Program
 
     /// <summary>
     /// <c>audit --repo &lt;dir&gt; --tool-path &lt;dll&gt; [--check] [--update] [--land-refresh]
-    /// [--evaluation-budget-seconds &lt;n&gt;] [--head &lt;sha&gt;] [--parent-pid &lt;pid&gt;]</c>: the graph script's
+    /// [--evaluation-budget-seconds &lt;n&gt;] [--head &lt;sha&gt;] [--parent-pid &lt;pid&gt;] [--canary-record &lt;id&gt;]</c>: the graph script's
     /// body, <see cref="LandGraphAuditGate.Run"/> (0 approved, 1 refused), writing to this process's own streams.
     /// The script passes its switches as given (the gate refuses bad combinations with the script's messages),
     /// the resolved tool DLL as the evaluator, and its own process id: when that process ends, this one ends too,
@@ -200,6 +215,7 @@ public static class Program
         string? repo = null;
         string? toolPath = null;
         string? head = null;
+        Guid? recordId = null;
         var check = false;
         var update = false;
         var landRefresh = false;
@@ -213,6 +229,10 @@ public static class Program
                 case "--repo" when i + 1 < args.Length: repo = args[++i]; break;
                 case "--tool-path" when i + 1 < args.Length: toolPath = args[++i]; break;
                 case "--head" when i + 1 < args.Length: head = args[++i]; break;
+                case "--canary-record" when i + 1 < args.Length && Guid.TryParseExact(args[i + 1], "N", out var id):
+                    recordId = id;
+                    i++;
+                    break;
                 case "--evaluation-budget-seconds" when i + 1 < args.Length
                     && int.TryParse(args[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var seconds):
                     budget = seconds;
@@ -240,7 +260,7 @@ public static class Program
         }
 
         if (parent is int parentId) EndWithParent(parentId);
-        return LandGraphAuditGate.Run(new LandGraphAuditGate.Options(repo, check, update, landRefresh, toolPath, budget, head, projectTimings),
+        return LandGraphAuditGate.Run(new LandGraphAuditGate.Options(repo, check, update, landRefresh, toolPath, budget, head, projectTimings, recordId),
             Console.Out, Console.Error);
     }
 

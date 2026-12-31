@@ -232,9 +232,10 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The tool's audit command line: the DLL (the resolved full path), audit, --repo, --tool-path, the budget and this process's id,
-        /// then the switches given and --head when this command already read HEAD.
+        /// the bounded launcher's record id, then the switches given and --head when this command already read HEAD.
         /// </summary>
-        public static IReadOnlyList<string> AuditArguments(LandGraphAuditRunOptions options, string repo, string tool, int parentPid, string head)
+        public static IReadOnlyList<string> AuditArguments(LandGraphAuditRunOptions options, string repo, string tool, int parentPid, string head,
+            string recordId = null)
         {
             var arguments = new List<string>
             {
@@ -242,6 +243,7 @@ namespace Antiphon.Nightly
                 "--evaluation-budget-seconds", options.EvaluationBudgetSeconds.ToString(CultureInfo.InvariantCulture),
                 "--parent-pid", parentPid.ToString(CultureInfo.InvariantCulture),
             };
+            if (recordId != null) arguments.AddRange(new[] { "--canary-record", recordId });
             if (options.Check) arguments.Add("--check");
             if (options.Update) arguments.Add("--update");
             if (options.LandRefresh) arguments.Add("--land-refresh");
@@ -308,16 +310,33 @@ namespace Antiphon.Nightly
         private static NightlyLaunchResult RunTool(LandGraphAuditRunOptions options, NightlyHost host, string repo, IReadOnlyDictionary<string, string> environment,
             string tool, string head)
         {
+            var recordId = options.TimeoutMilliseconds > 0 ? Guid.NewGuid().ToString("N") : null;
             NightlyLaunchResult ran;
             try
             {
-                ran = host.Launch(new NightlyLaunch("dotnet", AuditArguments(options, repo, tool, host.Processes.CurrentPid, head), repo,
+                ran = host.Launch(new NightlyLaunch("dotnet", AuditArguments(options, repo, tool, host.Processes.CurrentPid, head, recordId), repo,
                     TimeoutMilliseconds: options.TimeoutMilliseconds, Environment: environment, CaptureOutput: options.CaptureOutput));
             }
             catch (Exception e) when (Expected(e))
             {
                 host.Error.WriteLine("audit refused: land graph audit tool did not start: " + e.Message);
                 return null;
+            }
+            // WatchedLauncher has killed and waited for the gate. Its finally cannot run.
+            // Only the audit tool owns the record format and deletion. Never use its recovery exit as the verdict.
+            if (ran.TimedOut && recordId != null)
+            {
+                try
+                {
+                    var recovery = host.Launch(new NightlyLaunch("dotnet", new[] { tool, "recover-canary", repo, recordId }, repo,
+                        TimeoutMilliseconds: LandGraphLandRefresh.ChildTimeoutMilliseconds, Environment: environment, CaptureOutput: true));
+                    if (recovery.TimedOut || recovery.ExitCode != 0)
+                        host.Out.WriteLine("canary recovery failed: " + (recovery.TimedOut ? "timed out" : recovery.StandardErrorText.TrimEnd()));
+                }
+                catch (Exception e) when (Expected(e))
+                {
+                    host.Out.WriteLine("canary recovery failed: " + e.Message);
+                }
             }
             if (options.CaptureOutput)
             {

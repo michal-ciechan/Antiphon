@@ -52,7 +52,7 @@ public static class LandGraphAuditGate
     /// pre-check. The closing source checks still run against it.
     /// </param>
     public sealed record Options(string RepoRoot, bool Check, bool Update, bool LandRefresh, string ToolPath,
-        int EvaluationBudgetSeconds = 0, string? Head = null, bool ProjectTimings = false);
+        int EvaluationBudgetSeconds = 0, string? Head = null, bool ProjectTimings = false, Guid? CanaryRecordId = null);
 
     /// <summary>The script body: 0 approved (both passes, the canary copy and the comparison), 1 refused.</summary>
     /// <param name="stdout">The script's output stream (Write-Output).</param>
@@ -99,8 +99,6 @@ public static class LandGraphAuditGate
     private sealed class Gate(Options options, TextWriter stdout, TextWriter stderr)
     {
         private readonly string _repoRoot = options.RepoRoot;
-        private string _auditCanaryRecord = "";
-        private string _auditCanaryRepo = "";
 
         private string RecordDirectory => PsPath.Join(_repoRoot, "server/Application/Services");
         private string ManifestPath => PsPath.Join(_repoRoot, ManifestRelative);
@@ -219,12 +217,6 @@ public static class LandGraphAuditGate
             return code;
         }
 
-        private void ClearAuditCanary()
-        {
-            if (string.IsNullOrEmpty(_auditCanaryRecord)) return;
-            LandGraphCanaryRemoval.Remove(_auditCanaryRecord, _auditCanaryRepo, stderr);
-        }
-
         private ChildRun RunPrecheck(string? temporaryManifest)
         {
             // In process: the text the tool's 'precheck' command printed (UTF-8) as this process would have read
@@ -281,9 +273,10 @@ public static class LandGraphAuditGate
             var budget = GetEvaluatorBudgetSeconds();
             // The ceiling already includes the evaluator's one startup grace. An explicit budget is exact.
             var timeoutMs = (long)budget * 1000;
-            var record = PsPath.Join(Path.GetTempPath(), "antiphon-landgraph-canary-record-" + Guid.NewGuid().ToString("N") + ".txt");
-            _auditCanaryRecord = record;
-            _auditCanaryRepo = _repoRoot;
+            var record = options.CanaryRecordId is Guid id
+                ? LandGraphCanaryRemoval.RecordPath(id)
+                : PsPath.Join(Path.GetTempPath(), "antiphon-landgraph-canary-record-" + Guid.NewGuid().ToString("N") + ".txt");
+            if (Path.Exists(record)) throw new AuditRefusal("canary record already exists");
             var full = PsNet.Call("GetFullPath", 1, () => Path.GetFullPath(evaluatorPath));
             List<string> toolArguments = [full, "--repo", _repoRoot, "--solution", "Antiphon.sln", "--canary-record", record];
             if (options.ProjectTimings) toolArguments.Add("--project-timings");
@@ -306,9 +299,13 @@ public static class LandGraphAuditGate
             }
             finally
             {
-                ClearAuditCanary();
-                if (!string.IsNullOrEmpty(record) && File.Exists(record)) PsNet.Call("Delete", 1, () => File.Delete(record));
-                _auditCanaryRecord = "";
+                if (options.CanaryRecordId is Guid runId)
+                    LandGraphCanaryRemoval.Recover(_repoRoot, runId);
+                else
+                {
+                    LandGraphCanaryRemoval.Remove(record, _repoRoot, stderr);
+                    if (File.Exists(record)) PsNet.Call("Delete", 1, () => File.Delete(record));
+                }
             }
         }
 
