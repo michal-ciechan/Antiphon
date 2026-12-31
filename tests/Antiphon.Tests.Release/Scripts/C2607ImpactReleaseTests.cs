@@ -500,7 +500,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             _ => w.RejectProof(pack, d => d["rows"]![1]!["build"] = "other", "impact-linux-build", "row-build"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["filter"] = "/*/*/Unrelated/Run", "impact-linux-filter", "wrong-filter"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["trx"] = d["rows"]![2]!["trx"]!.DeepClone(), "impact-linux-binding", "report-trx"),
-            _ => Replace(w.CensusTrx, "uid0", "stale0", () => w.DenyProof("impact-linux-binding", "stale-result")),
+            _ => Replace(w.CensusTrx, World.WriterId("uid0").ToString(), World.WriterId("stale0").ToString(), () => w.DenyProof("impact-linux-binding", "stale-result")),
             _ => w.VaryCensus("2026-12-18", "2026-12-17", "impact-linux-binding", "old-execution"),
             _ => w.VaryCensus("notExecuted=\"0\"", "notExecuted=\"1\"", "impact-linux-trx", "linux-counters"));
         using var cold = new World(history, badCold: true);
