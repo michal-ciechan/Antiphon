@@ -187,23 +187,25 @@ public sealed class QualificationRestartTests
         using var world = new World();
         var origin = world.StoppedRun("origin", world.A,
             ("cold", "Fx.ColdTests", "Passed"), ("hit", "Fx.HitTests", "Passed"),
-            ("unknown", "Fx.UnknownTests", "Passed"), ("changed", "Fx.ChangedTests", "Passed"));
+            ("unknown", "Fx.UnknownTests", "Passed"), ("changed", "Fx.ChangedTests", "Passed"),
+            ("other", "Fx.OtherTests", "Passed"));
         var first = world.Plan(origin, world.A, world.B, world.Impacted());
         first.Code.ShouldBe(0, first.Err);
         var carry = first.Carry();
         var passed = carry["chunks"]!.AsArray().ToDictionary(Id);
         passed["unknown"]!["classes"] = new JsonArray();
         passed["changed"]!["cases"] = RcImpactSelection.CaseDigest(["different"]);
+        passed["other"]!["suite"] = "Antiphon";
         var path = Path.Combine(world.Root, "incoming.json");
         File.WriteAllText(path, carry.ToJsonString());
 
         // The skipped whole-suite group has UIDs but no TRX to supply its classes.
         var middle = world.StoppedRun("middle", world.B,
             ("cold", "", null), ("hit", "Fx.OtherTests", null),
-            ("unknown", "Fx.UnknownTests", null), ("changed", "Fx.ChangedTests", null));
+            ("unknown", "Fx.UnknownTests", null), ("changed", "Fx.ChangedTests", null), ("other", "Fx.OtherTests", null));
         var next = world.Plan(middle, world.B, world.D, world.Impacted("Fx.HitTests"), path);
         next.Code.ShouldBe(0, next.Err);
-        next.Restart("run").Select(Id).Order().ShouldBe(["changed", "hit", "unknown"]);
+        next.Restart("run").Select(Id).Order().ShouldBe(["changed", "hit", "other", "unknown"]);
         var kept = next.Restart("skip").Single();
         JsonNode.DeepEquals(kept, passed["cold"]).ShouldBeTrue();
         JsonNode.DeepEquals(next.Carry()["chunks"]!.AsArray().Single(), kept).ShouldBeTrue();
