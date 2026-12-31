@@ -39,6 +39,9 @@ public static class GitProbeConsole
     /// <summary>Test only: sees each probe's start information just before it starts, in the setting flow only. Never set by a host.</summary>
     internal static readonly AsyncLocal<Action<ProcessStartInfo>?> ProbeStarting = new();
 
+    /// <summary>Test only: reads a probe's standard error in place of the plain drain, in the setting flow only.</summary>
+    internal static readonly AsyncLocal<Action<StreamReader>?> ErrorReader = new();
+
     internal const int StatusControlCExit = unchecked((int)0xC000013A);
 
     /// <summary>Whether a probe needs a console of its own: always unless the host opted in, is on Windows and has a console.</summary>
@@ -63,13 +66,30 @@ public static class GitProbeConsole
             // Read on dedicated threads: this probe blocks its caller (often a pool thread) until git exits, and an async
             // read's continuation then waits for the pool to grow, which took ~15 s in a busy process.
             var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
-            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
-            if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
+            var drain = ErrorReader.Value ?? (static reader => reader.ReadToEnd());
+            var errors = Task.Factory.StartNew(() => drain(process.StandardError), TaskCreationOptions.LongRunning);
+            if (!process.WaitForExit(30_000))
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+                Finish(read);
+                Finish(errors);
+                return null;
+            }
             var output = read.GetAwaiter().GetResult();
+            Finish(errors);
             if (EndedByConsoleInterrupt(sharedConsole: OperatingSystem.IsWindows() && !start.CreateNoWindow, process.ExitCode)) return null;
             return (output, process.ExitCode);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
+    }
+
+    // A reader still at work when the process is closed fails on it. git has exited, so both pipes are at their end; the
+    // limit is for one a descendant holds open. The reader's text is not used here, nor is its failure, which is observed.
+    private static void Finish(Task reader)
+    {
+        _ = reader.ContinueWith(static failed => _ = failed.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        Task.WaitAny([reader], TimeSpan.FromSeconds(5));
     }
 
     internal static bool EndedByConsoleInterrupt(bool sharedConsole, int exitCode) => sharedConsole && exitCode == StatusControlCExit;
