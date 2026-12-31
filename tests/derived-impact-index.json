@@ -2454,7 +2454,7 @@
     },
     {
       "path": "global.json",
-      "classes": 60,
+      "classes": 61,
       "reason": "allowlist"
     },
     {
