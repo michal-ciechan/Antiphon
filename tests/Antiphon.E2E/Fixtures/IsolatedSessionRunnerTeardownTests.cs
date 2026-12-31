@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -33,6 +35,11 @@ public class IsolatedSessionRunnerTeardownTests
             // first start here until the second host has swept and reached the same point.
             int SelectPort()
             {
+                if (host == "first")
+                {
+                    var directory = Directory.GetDirectories(root, "run-*", SearchOption.AllDirectories).Single();
+                    Directory.SetLastWriteTimeUtc(directory, DateTime.UtcNow.AddDays(-1));
+                }
                 File.WriteAllText(signal, "");
                 if (host == "first") WaitFor(second);
                 return AntiphonAppFixture.GetRandomAvailablePort();
@@ -40,9 +47,7 @@ public class IsolatedSessionRunnerTeardownTests
 
             await using var runner = new IsolatedSessionRunner(SelectPort, root);
             await runner.StartAsync();
-            using var marker = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(runner.RunDirectory, "runner.json")));
-            marker.RootElement.GetProperty("Pid").GetInt32().ShouldBeGreaterThan(0);
-            marker.RootElement.GetProperty("ProcessStartTimeUtc").GetDateTime().Kind.ShouldBe(DateTimeKind.Utc);
+            await AssertListenerAsync(runner);
             return;
         }
 
@@ -61,6 +66,99 @@ public class IsolatedSessionRunnerTeardownTests
         static void WaitFor(string signal) =>
             SpinWait.SpinUntil(() => File.Exists(signal), TimeSpan.FromSeconds(30))
                 .ShouldBeTrue($"The other test host never reached {signal}");
+    }
+
+    private static async Task<int> AssertListenerAsync(IsolatedSessionRunner runner)
+    {
+        using var marker = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(runner.RunDirectory, "runner.json")));
+        var pid = marker.RootElement.GetProperty("Pid").GetInt32();
+        pid.ShouldBeGreaterThan(0);
+        marker.RootElement.GetProperty("ProcessStartTimeUtc").GetDateTime().Kind.ShouldBe(DateTimeKind.Utc);
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        using var response = await client.GetAsync(runner.BaseUrl + "/health");
+        response.EnsureSuccessStatusCode();
+        response.Headers.GetValues("X-Antiphon-Runner-Pid").Single().ShouldBe(pid.ToString());
+        return pid;
+    }
+
+    [Test]
+    public async Task Occupied_port_retries_without_claiming_the_other_runner()
+    {
+        var root = Directory.CreateTempSubdirectory("antiphon-c2903-").FullName;
+        try
+        {
+            // Two actual listeners are the subject here. Keep the first alive through the second's teardown.
+            using var span = TestTrace.ChunkSpan("E2E isolated runner bind collision and teardown");
+            await using var winner = new IsolatedSessionRunner(AntiphonAppFixture.GetRandomAvailablePort, root);
+            await winner.StartAsync();
+            var attempts = 0;
+            string? firstOwner = null;
+            int SelectPort()
+            {
+                var run = Directory.GetDirectories(root, "run-*", SearchOption.AllDirectories)
+                    .Single(path => path != winner.RunDirectory);
+                var path = Path.Combine(run, "owner.json");
+                if (++attempts == 1)
+                {
+                    firstOwner = File.Exists(path) ? File.ReadAllText(path) : null;
+                    return new Uri(winner.BaseUrl).Port;
+                }
+                File.ReadAllText(path).ShouldBe(firstOwner);
+                File.Exists(Path.Combine(run, "runner.json")).ShouldBeFalse();
+                return AntiphonAppFixture.GetRandomAvailablePort();
+            }
+
+            await using var retry = new IsolatedSessionRunner(SelectPort, root);
+            await retry.StartAsync();
+            attempts.ShouldBe(2);
+            firstOwner.ShouldNotBeNull();
+            retry.BaseUrl.ShouldNotBe(winner.BaseUrl);
+            var winnerPid = await AssertListenerAsync(winner);
+            (await AssertListenerAsync(retry)).ShouldNotBe(winnerPid);
+            await retry.KillAllSessionsAsync(CancellationToken.None);
+            await retry.StopAsync();
+            (await AssertListenerAsync(winner)).ShouldBe(winnerPid);
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dead_owner_sweep_stops_real_runner_before_or_after_publication(bool published)
+    {
+        var root = Directory.CreateTempSubdirectory("antiphon-c2903-").FullName;
+        try
+        {
+            // Cut the launch at a real child, retaining the test's handle for cleanup even on red.
+            using var span = TestTrace.ChunkSpan("E2E orphan runner recovery");
+            Process? child = null;
+            await using var runner = new IsolatedSessionRunner(AntiphonAppFixture.GetRandomAvailablePort, root)
+            {
+                BeforeReadiness = process =>
+                {
+                    child = process;
+                    if (!published) throw new OperationCanceledException("simulate owner crash");
+                }
+            };
+            if (published) await runner.StartAsync();
+            else await Should.ThrowAsync<OperationCanceledException>(() => runner.StartAsync());
+            child.ShouldNotBeNull();
+            child.HasExited.ShouldBeFalse();
+            File.Exists(Path.Combine(runner.RunDirectory, "runner.json")).ShouldBe(published);
+            await WriteMarkerAsync(runner.RunDirectory, "owner.json", int.MaxValue, DateTime.UtcNow);
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(
+                Path.GetDirectoryName(runner.RunDirectory)!, new SystemProcessInspector());
+            child.HasExited.ShouldBeTrue();
+            Directory.Exists(runner.RunDirectory).ShouldBeFalse();
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
     }
 
     private static async Task RunHostAsync(string workspace, string host)
@@ -150,12 +248,19 @@ public class IsolatedSessionRunnerTeardownTests
 
         try
         {
-            await WriteRunnerMarkerAsync(concurrent, 101, now);
+            await WriteMarkerAsync(concurrent, "owner.json", 100, now);
+            processes[100] = new ProcessIdentity("test-host", now);
+            await WriteMarkerAsync(concurrent, "runner.json", 101, now);
             WriteManifest(concurrent, 301, now);
-            await WriteRunnerMarkerAsync(crashed, 201, now);
+            await WriteMarkerAsync(crashed, "owner.json", 200, now);
+            await WriteMarkerAsync(crashed, "runner.json", 201, now);
             WriteManifest(crashed, 302, now);
 
-            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes, delete: path =>
+            {
+                processes.KilledPids.ShouldBe([302]);
+                ReadOnlyDirectory.Delete(path);
+            });
 
             Directory.Exists(concurrent).ShouldBeTrue();
             Directory.Exists(crashed).ShouldBeFalse();
@@ -164,12 +269,12 @@ public class IsolatedSessionRunnerTeardownTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                ReadOnlyDirectory.Delete(root);
         }
     }
 
     [Test]
-    public async Task Sweep_leaves_incomplete_starts_and_their_hosts_until_they_are_stale()
+    public async Task Sweep_preserves_an_aged_start_while_its_test_host_lives()
     {
         var root = Directory.CreateTempSubdirectory("antiphon-e2e-sweep-").FullName;
         var starting = Path.Combine(root, "run-starting");
@@ -177,27 +282,58 @@ public class IsolatedSessionRunnerTeardownTests
         var now = DateTime.UtcNow;
         var processes = new FakeProcessInspector
         {
+            [100] = new ProcessIdentity("test-host", now),
             [301] = new ProcessIdentity("Antiphon.PtyHost", now),
             [302] = new ProcessIdentity("Antiphon.PtyHost", now)
         };
         try
         {
+            await WriteMarkerAsync(starting, "owner.json", 100, now);
+            await WriteMarkerAsync(writing, "owner.json", 100, now);
             WriteManifest(starting, 301, now);
             WriteManifest(writing, 302, now);
             File.WriteAllText(Path.Combine(writing, "runner.json"), "{");
+            Directory.SetLastWriteTimeUtc(starting, now.AddDays(-1));
+            Directory.SetLastWriteTimeUtc(writing, now.AddDays(-1));
             await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
 
             processes.KilledPids.ShouldBeEmpty();
             Directory.Exists(starting).ShouldBeTrue();
             Directory.Exists(writing).ShouldBeTrue();
 
-            Directory.SetLastWriteTimeUtc(starting, now.AddHours(-1));
-            Directory.SetLastWriteTimeUtc(writing, now.AddHours(-1));
+            processes[100] = new ProcessIdentity("test-host", now.AddSeconds(1));
             await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
 
             processes.KilledPids.Order().ShouldBe([301, 302]);
             Directory.Exists(starting).ShouldBeFalse();
             Directory.Exists(writing).ShouldBeFalse();
+        }
+        finally
+        {
+            ReadOnlyDirectory.Delete(root);
+        }
+    }
+
+    [Test]
+    public async Task Sweep_refuses_a_same_name_pid_reused_one_second_later()
+    {
+        var root = Directory.CreateTempSubdirectory("antiphon-e2e-sweep-").FullName;
+        var run = Path.Combine(root, "run-reused");
+        var now = DateTime.UtcNow;
+        var processes = new FakeProcessInspector
+        {
+            [302] = new ProcessIdentity("Antiphon.PtyHost", now.AddSeconds(1))
+        };
+        try
+        {
+            await WriteMarkerAsync(run, "owner.json", 100, now);
+            WriteManifest(run, 302, now);
+            // Include the old default location so the old tolerant sweep sees the same stale PID.
+            WriteManifest(Path.Combine(run, "logs"), 302, now);
+            Directory.SetLastWriteTimeUtc(run, now.AddDays(-1));
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
+            processes.KilledPids.ShouldBeEmpty();
+            Directory.Exists(run).ShouldBeFalse();
         }
         finally
         {
@@ -237,39 +373,36 @@ public class IsolatedSessionRunnerTeardownTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                ReadOnlyDirectory.Delete(root);
         }
     }
 
     private static RunnerSessionDto Session(Guid sessionId, int? hostPid) =>
         new(sessionId, null, DateTime.UtcNow, "Running", null, "", 0, hostPid);
 
-    private static async Task WriteRunnerMarkerAsync(string runDirectory, int pid, DateTime startedAt)
+    private static async Task WriteMarkerAsync(string runDirectory, string file, int pid, DateTime startedAt)
     {
         Directory.CreateDirectory(runDirectory);
         await File.WriteAllTextAsync(
-            Path.Combine(runDirectory, "runner.json"),
+            Path.Combine(runDirectory, file),
             JsonSerializer.Serialize(new { Pid = pid, ProcessStartTimeUtc = startedAt }));
     }
 
     private static void WriteManifest(string runDirectory, int hostPid, DateTime startedAt)
     {
-        var manifestPath = Path.Combine(
-            runDirectory,
-            "logs",
-            "pty-hosts",
-            "manifests",
-            $"{Guid.NewGuid():N}.json");
+        var directories = RunnerChildDirectories.Create(runDirectory, "logs", "pty-hosts");
+        var settings = new SessionRunnerSettings { PtyHostDir = directories.PtyHostDir };
+        var session = Guid.NewGuid();
         new PtyHostManifest
         {
-            SessionId = Guid.NewGuid(),
+            SessionId = session,
             PipeName = "test-pipe",
             HostPid = hostPid,
             HostStartTimeUtc = startedAt,
             Cols = 80,
             Rows = 24,
             CreatedAtUtc = startedAt
-        }.SaveAtomic(manifestPath);
+        }.SaveAtomic(PtyHostManifest.PathFor(settings.PtyHostManifestDir, session));
     }
 
     private sealed class FakeRunner(IReadOnlyList<RunnerSessionDto> sessions, List<string> order) : IIsolatedSessionRunnerClient
