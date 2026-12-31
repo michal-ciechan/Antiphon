@@ -59,8 +59,8 @@ public sealed class DataRetentionPolicyTests
     [Arguments(TaskRetentionMode.Off, true)]
     [Arguments(TaskRetentionMode.DryRun, true)]
     [Arguments(TaskRetentionMode.Mark, true)]
-    [Arguments(TaskRetentionMode.Delete, false)]
-    public void C2896_Mode_delete_is_refused_until_restore_exists(TaskRetentionMode mode, bool valid)
+    [Arguments(TaskRetentionMode.Delete, true)]
+    public void C2896_Every_mode_is_accepted_since_restore_exists(TaskRetentionMode mode, bool valid)
     {
         var result = new RetentionSettingsValidator().Validate(null, new RetentionSettings { TaskRetentionMode = mode });
         result.Succeeded.ShouldBe(valid);

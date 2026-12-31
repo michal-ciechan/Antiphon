@@ -28,12 +28,12 @@ public sealed class DataRetentionHostedService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // CARD-2896: mode Delete runs the mark pass and then the archived delete of due marks. RetentionSettingsValidator refuses
-        // it until the restore round trip is tested (S4), so this warns only where validation was bypassed.
+        // CARD-2896: mode Delete runs the mark pass and then the archived delete of due marks. Said once at startup so the log
+        // shows deletion is on and how to undo one; the mode stays live (Off stops it at once).
         if (_settings.TaskRetentionDays > 0 && _settings.TaskRetentionMode == TaskRetentionMode.Delete)
             _logger.LogWarning(
-                "CARD-2896: Retention:TaskRetentionMode=Delete with TaskRetentionDays={Days} archives and deletes marked task trees before restore is tested. Use Off, DryRun or Mark until restore exists.",
-                _settings.TaskRetentionDays);
+                "CARD-2896: task retention deletes: trees older than {Days} day(s) whose marks waited {GraceDays} day(s) are archived and deleted. Mode Off stops it; task-retention restore --root <id> brings a tree back (docs/task-retention.md).",
+                _settings.TaskRetentionDays, _settings.TaskRetentionGraceDays);
 
         if (_settings.SweepHours <= 0)
         {
