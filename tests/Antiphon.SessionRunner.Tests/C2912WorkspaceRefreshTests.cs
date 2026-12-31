@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -71,6 +72,9 @@ public sealed class C2912WorkspaceRefreshTests
     [Arguments("unprivileged")]
     [Arguments("git")]
     [Arguments("worktree git")]
+    [Arguments("hard link")]
+    [Arguments("mount")]
+    [Arguments("configured age")]
     public async Task Uncertain_lock_keeps_lease_and_names_file_until_next_sweep(string cause, CancellationToken ct)
     {
         using var scratch = Create();
@@ -83,7 +87,12 @@ public sealed class C2912WorkspaceRefreshTests
                 if (target == path)
                 {
                     observed = true;
-                    if (cause == "held") return new(true, [new(Environment.ProcessId, "reader", "fd")], Observer.Clear.Observation);
+                    if (cause == "held" && OperatingSystem.IsLinux())
+                    {
+                        var scan = new ProcWorkspaceSlotProcessProbe().Scan(path, ct);
+                        scan.Holders.ShouldContain(h => h.Pid == Environment.ProcessId && h.Kind == "fd");
+                        return scan;
+                    }
                     if (cause == "incomplete") return Observer.Clear with { Complete = false };
                     if (cause == "unprivileged") return new(true, []);
                 }
@@ -93,9 +102,12 @@ public sealed class C2912WorkspaceRefreshTests
             },
         };
         using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0), processes: observer);
+        if (cause == "configured age") pool.Settings.StaleGitLockMinutes = 12;
         var request = scratch.RequestA();
         var lease = await pool.LeaseAsync(request, ct);
         BlockFetch(scratch, cause == "fresh" ? 10 : 11);
+        if (cause == "hard link") NativeHardLink.Create(Path.Combine(scratch.Root, "alias"), path);
+        if (cause == "mount") pool.ReadMounts = () => [Path.GetDirectoryName(path)!];
         using (var handle = cause == "held" ? File.OpenRead(path) : null)
         {
             var result = await pool.ReleaseAsync(Settled(lease, TaskA), ct);
@@ -127,14 +139,18 @@ public sealed class C2912WorkspaceRefreshTests
         using var pool = scratch.Pool(settings);
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
-        const string message = "fatal: Could not resolve host: example.invalid";
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), message, remaining: 2));
+        const string message = "Could not resolve host: example.invalid";
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"),
+            $"fatal: unable to access 'https://private-user@example.invalid/repo': {message}", remaining: 2));
         var first = await pool.ReleaseAsync(Settled(a, TaskA), ct);
+        first.Outcome.ShouldBe("deferred");
+        Heartbeat(pool).Degraded.ShouldBeFalse();
         var second = await pool.ReleaseAsync(Settled(b, TaskB), ct);
 
         second.Outcome.ShouldBe("deferred");
         second.Detail.ShouldNotBeNull().ShouldContain("network");
         second.Detail!.ShouldContain(message);
+        second.Detail.ShouldNotContain("private-user");
         using var restarted = scratch.Pool(settings);
         Heartbeat(restarted).Degraded.ShouldBeTrue();
         var state = restarted.Ledger();
@@ -148,7 +164,7 @@ public sealed class C2912WorkspaceRefreshTests
         Heartbeat(restarted).Degraded.ShouldBeFalse();
         File.ReadAllText(Path.Combine(b.Path, "unpublished.txt")).ShouldBe("keep");
         restarted.Ledger().QuarantinedDirectories.Single(q => q.Path == b.Path).Reason.ShouldBe("dirty");
-        if (first.Outcome == "deferred") restarted.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        restarted.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
     }
 
     [Test]
@@ -194,9 +210,12 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
-    public async Task Fetch_timeout_allows_git_to_unlink_its_prepared_ref(CancellationToken ct)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fetch_stop_allows_git_to_unlink_its_prepared_ref(bool stopping, CancellationToken ct)
     {
         using var scratch = Create();
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var path = Path.Combine(scratch.Clone, ".git", Lock);
         // Pause the fetch child at a real Git ref transaction. The prepare acknowledgement
         // guarantees Git is holding its lock before the runner starts the timeout.
@@ -206,6 +225,7 @@ public sealed class C2912WorkspaceRefreshTests
             start.ArgumentList.Add("update-ref");
             start.ArgumentList.Add("--stdin");
             start.RedirectStandardInput = true;
+            start.Environment["GIT_TRACE"] = "1";
             var git = Process.Start(start)!;
             try
             {
@@ -213,6 +233,7 @@ public sealed class C2912WorkspaceRefreshTests
                 git.StandardInput.Flush();
                 git.StandardOutput.ReadLineAsync(ct).AsTask().GetAwaiter().GetResult().ShouldBe("prepare: ok");
                 File.Exists(path).ShouldBeTrue();
+                if (stopping) shutdown.Cancel();
                 return git;
             }
             catch
@@ -224,9 +245,15 @@ public sealed class C2912WorkspaceRefreshTests
             }
         }
         var service = new RunnerWorkspaceService(scratch.Clone, scratch.Work, scratch.Origin, Start, TimeSpan.FromMilliseconds(100));
-        var failure = await Should.ThrowAsync<PhoneHomeAdmissionException>(() =>
-            service.GitAsync(scratch.Clone, ct, "-c", "core.longpaths=true", "fetch", "--atomic", "--prune", "origin"));
-        failure.Message.ShouldContain("timed out");
+        var command = service.GitAsync(scratch.Clone, shutdown.Token, "-c", "core.longpaths=true", "fetch", "--atomic", "--prune", "origin");
+        if (stopping)
+            await Should.ThrowAsync<OperationCanceledException>(() => command);
+        else
+        {
+            var failure = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => command);
+            failure.Message.ShouldContain("timed out");
+            failure.Message.ShouldContain("update-ref", "retain the child's partial stderr on timeout");
+        }
         if (OperatingSystem.IsLinux()) File.Exists(path).ShouldBeFalse("Git cleans its lock on SIGTERM");
     }
 }
