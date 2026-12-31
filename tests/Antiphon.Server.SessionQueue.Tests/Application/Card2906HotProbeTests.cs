@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -27,14 +26,8 @@ public sealed class Card2906HotProbeTests
 {
     private const int FillerRows = 400;
     private static readonly DateTime At = new(2026, 12, 31, 8, 0, 0, DateTimeKind.Utc);
-    private static readonly object NoteLock = new();
 
-    private static void Note(string line)
-    {
-        Console.WriteLine(line);
-        lock (NoteLock)
-            File.AppendAllText("/tmp/card-2906-blocks.txt", line + "\n");
-    }
+    private static void Note(string line) => Console.WriteLine(line);
 
     [Test]
     [Timeout(180_000)]
@@ -296,69 +289,168 @@ public sealed class Card2906HotProbeTests
         doc.ShouldContain(HotProbeIndexes.InterruptedSentFilter);
         doc.ShouldContain(HotProbeIndexes.ReleasedSeatFilter);
         doc.ShouldContain(HotProbeIndexes.UnreleasedSlotFilter);
-        doc.ShouldContain("ACCESS SHARE");
-        doc.ShouldContain("SHARE ROW EXCLUSIVE");
-        doc.ShouldContain("SHARE UPDATE EXCLUSIVE");
-        doc.ShouldContain("lock_timeout");
-        doc.ShouldContain(HotProbeIndexes.InlineBytesSetting);
+        var section = Section(doc, "## CARD-2906 queue probe indexes");
+        section.ShouldContain("\\set app_schema public");
+        section.ShouldContain("pg_relation_size");
+        section.ShouldNotContain("pg_total_relation_size");
+        section.ShouldNotContain("antiphon.hot_probe_index_inline_bytes");
+        section.ShouldContain("60 seconds");
+        section.ShouldContain("SHARE UPDATE EXCLUSIVE");
+        var migration = File.ReadAllText(Path.Combine(
+            RepoRoot(), "server/Migrations/20261231093835_AddHotProbeIndexes.cs"));
+        migration.ShouldContain("SET LOCAL lock_timeout = '5s';");
+        migration.ShouldContain("SET LOCAL statement_timeout = '60s';");
+        migration.ShouldNotContain("SET LOCAL lock_timeout = '2s';");
+        migration.ShouldNotContain("SET LOCAL statement_timeout = '5s';");
+        HotProbeIndexes.EnsureSql.ShouldContain("pg_relation_size(target_table)");
+        HotProbeIndexes.EnsureSql.ShouldContain("1073741824");
+        HotProbeIndexes.EnsureSql.ShouldNotContain("pg_total_relation_size");
+    }
+
+    [Test]
+    [Timeout(300_000)]
+    public async Task Fifty_thousand_tasks_build_the_indexes_and_a_second_run_skips()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            var template = TaskRow();
+            template.Goal = new string('g', 1024);
+            db.AgentTasks.Add(template);
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var name in HotProbeNames)
+            await ExecuteAsync(schema.ConnectionString, $"""DROP INDEX IF EXISTS "{name}" """);
+        (await IndexPredicatesAsync(schema.ConnectionString)).Count.ShouldBe(0);
+        await MultiplyTasksAsync(schema.ConnectionString, 49_999);
+
+        var (heap, count) = await HeapAndCountAsync(schema.ConnectionString);
+        count.ShouldBe(50_000);
+        heap.ShouldBeGreaterThan(8 * 1024 * 1024, $"heap was {heap} bytes");
+        heap.ShouldBeLessThan(1024L * 1024 * 1024, $"heap was {heap} bytes");
+
+        await RunEnsureAsync(schema.ConnectionString);
+        await AssertPredicatesAsync(schema.ConnectionString);
+        var built = await IndexOidsAsync(schema.ConnectionString);
+        built.Count.ShouldBe(HotProbeNames.Length);
+
+        await RunEnsureAsync(schema.ConnectionString);
+        var skipped = await IndexOidsAsync(schema.ConnectionString);
+        foreach (var pair in built)
+            skipped[pair.Key].ShouldBe(pair.Value);
+        skipped.Count.ShouldBe(built.Count);
+        await AssertPredicatesAsync(schema.ConnectionString);
     }
 
     [Test]
     [Timeout(180_000)]
-    public async Task Startup_adopts_a_ready_index_and_refuses_a_large_table_before_the_write_lock()
+    public async Task Startup_raises_when_a_hot_probe_index_is_invalid()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var predicates = await IndexPredicatesAsync(schema.ConnectionString);
-        predicates[HotProbeIndexes.ReleasedSeatName].ShouldBe(HotProbeIndexes.ReleasedSeatFilter);
-        predicates[HotProbeIndexes.UnreleasedSlotName].ShouldBe(HotProbeIndexes.UnreleasedSlotFilter);
-        predicates[HotProbeIndexes.DeliveredSpillName].ShouldBe(HotProbeIndexes.DeliveredSpillFilter);
-        predicates[HotProbeIndexes.InterruptedSentName].ShouldBe(HotProbeIndexes.InterruptedSentFilter);
-
-        await using var holder = new NpgsqlConnection(schema.ConnectionString);
-        await holder.OpenAsync();
-        await using var held = await holder.BeginTransactionAsync();
-        await ExecuteAsync(holder, held, """LOCK TABLE "AgentTasks" IN ROW EXCLUSIVE MODE""");
-        await ExecuteAsync(holder, held, """LOCK TABLE "SessionQueuedMessages" IN ROW EXCLUSIVE MODE""");
-        var adopted = Stopwatch.StartNew();
-        await RunEnsureAsync(schema.ConnectionString, inlineBytes: 1);
-        adopted.Stop();
-        adopted.ElapsedMilliseconds.ShouldBeLessThan(1500);
-
-        await held.CommitAsync();
-        await ExecuteAsync(schema.ConnectionString, $"""DROP INDEX "{HotProbeIndexes.ReleasedSeatName}" """);
+        await ExecuteAsync(schema.ConnectionString, $"""
+            UPDATE pg_index SET indisvalid = false
+            WHERE indexrelid = to_regclass('"{HotProbeIndexes.ReleasedSeatName}"')
+            """);
+        var refused = await Should.ThrowAsync<PostgresException>(() => RunEnsureAsync(schema.ConnectionString));
+        refused.MessageText.ShouldContain("unusable");
         (await IndexPredicatesAsync(schema.ConnectionString)).ContainsKey(HotProbeIndexes.ReleasedSeatName)
-            .ShouldBeFalse();
-
-        await using var heldAgain = await holder.BeginTransactionAsync();
-        await ExecuteAsync(holder, heldAgain, """LOCK TABLE "AgentTasks" IN ROW EXCLUSIVE MODE""");
-        await ExecuteAsync(holder, heldAgain, """LOCK TABLE "SessionQueuedMessages" IN ROW EXCLUSIVE MODE""");
-        var started = Stopwatch.StartNew();
-        var refused = await Should.ThrowAsync<PostgresException>(() =>
-            RunEnsureAsync(schema.ConnectionString, inlineBytes: 1));
-        started.Stop();
-        started.ElapsedMilliseconds.ShouldBeLessThan(1500);
-        refused.MessageText.ShouldContain("inline size limit");
-        (await IndexPredicatesAsync(schema.ConnectionString)).ContainsKey(HotProbeIndexes.ReleasedSeatName)
-            .ShouldBeFalse();
-
-        await heldAgain.CommitAsync();
-        await RunEnsureAsync(schema.ConnectionString, inlineBytes: null);
-        (await IndexPredicatesAsync(schema.ConnectionString))[HotProbeIndexes.ReleasedSeatName]
-            .ShouldBe(HotProbeIndexes.ReleasedSeatFilter);
+            .ShouldBeTrue();
     }
 
-    private static async Task RunEnsureAsync(string connectionString, int? inlineBytes)
+    private static async Task RunEnsureAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var tx = await connection.BeginTransactionAsync();
-        await ExecuteAsync(connection, tx, "SET LOCAL lock_timeout = '2s'");
-        await ExecuteAsync(connection, tx, "SET LOCAL statement_timeout = '5s'");
-        if (inlineBytes is { } bytes)
-            await ExecuteAsync(connection, tx,
-                $"SET LOCAL {HotProbeIndexes.InlineBytesSetting} = '{bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)}'");
-        await ExecuteAsync(connection, tx, HotProbeIndexes.EnsureSql);
+        await ExecuteAsync(connection, tx, "SET LOCAL lock_timeout = '5s'");
+        await ExecuteAsync(connection, tx, "SET LOCAL statement_timeout = '60s'");
+        await ExecuteAsync(connection, tx, HotProbeIndexes.EnsureSql, timeoutSeconds: 70);
         await tx.CommitAsync();
+    }
+
+    private static readonly string[] HotProbeNames =
+    [
+        HotProbeIndexes.ReleasedSeatName,
+        HotProbeIndexes.UnreleasedSlotName,
+        HotProbeIndexes.DeliveredSpillName,
+        HotProbeIndexes.InterruptedSentName,
+    ];
+
+    private static async Task AssertPredicatesAsync(string connectionString)
+    {
+        var predicates = await IndexPredicatesAsync(connectionString);
+        predicates.Count.ShouldBe(HotProbeNames.Length);
+        predicates[HotProbeIndexes.ReleasedSeatName].ShouldBe(HotProbeIndexes.ReleasedSeatFilter);
+        predicates[HotProbeIndexes.UnreleasedSlotName].ShouldBe(HotProbeIndexes.UnreleasedSlotFilter);
+        predicates[HotProbeIndexes.DeliveredSpillName].ShouldBe(HotProbeIndexes.DeliveredSpillFilter);
+        predicates[HotProbeIndexes.InterruptedSentName].ShouldBe(HotProbeIndexes.InterruptedSentFilter);
+    }
+
+    private static async Task MultiplyTasksAsync(string connectionString, int extraRows)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"""
+            DO $$
+            DECLARE
+                cols text;
+                select_list text;
+            BEGIN
+                SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position),
+                       string_agg(
+                           CASE column_name
+                               WHEN 'Id' THEN 'gen_random_uuid()'
+                               WHEN 'RootTaskId' THEN 'gen_random_uuid()'
+                               ELSE quote_ident(column_name)
+                           END, ', ' ORDER BY ordinal_position)
+                INTO cols, select_list
+                FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'AgentTasks';
+
+                EXECUTE format(
+                    'INSERT INTO "AgentTasks" (%s) SELECT %s FROM "AgentTasks" CROSS JOIN generate_series(1, {extraRows})',
+                    cols, select_list);
+            END $$;
+            """, connection) { CommandTimeout = 180 };
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<(long Heap, long Count)> HeapAndCountAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT pg_relation_size(to_regclass('"AgentTasks"')), count(*) FROM "AgentTasks"
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).ShouldBeTrue();
+        return (reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    private static async Task<Dictionary<string, long>> IndexOidsAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT c.relname, c.oid
+            FROM pg_class c
+            WHERE c.relname = ANY (@names)
+            """, connection);
+        command.Parameters.AddWithValue("names", HotProbeNames);
+        var found = new Dictionary<string, long>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            found[reader.GetString(0)] = Convert.ToInt64(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+        return found;
+    }
+
+    private static string Section(string doc, string heading)
+    {
+        var start = doc.IndexOf(heading, StringComparison.Ordinal);
+        start.ShouldBeGreaterThanOrEqualTo(0);
+        var next = doc.IndexOf("\n## ", start + heading.Length, StringComparison.Ordinal);
+        return next < 0 ? doc[start..] : doc[start..next];
     }
 
     private static async Task<Dictionary<string, string>> IndexPredicatesAsync(string connectionString)
@@ -371,13 +463,7 @@ public sealed class Card2906HotProbeTests
             JOIN pg_index i ON i.indexrelid = c.oid
             WHERE c.relname = ANY (@names)
             """, connection);
-        command.Parameters.AddWithValue("names", new[]
-        {
-            HotProbeIndexes.ReleasedSeatName,
-            HotProbeIndexes.UnreleasedSlotName,
-            HotProbeIndexes.DeliveredSpillName,
-            HotProbeIndexes.InterruptedSentName,
-        });
+        command.Parameters.AddWithValue("names", HotProbeNames);
         var found = new Dictionary<string, string>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
@@ -385,9 +471,13 @@ public sealed class Card2906HotProbeTests
         return found;
     }
 
-    private static async Task ExecuteAsync(NpgsqlConnection connection, System.Data.Common.DbTransaction tx, string sql)
+    private static async Task ExecuteAsync(
+        NpgsqlConnection connection, System.Data.Common.DbTransaction tx, string sql, int timeoutSeconds = 30)
     {
-        await using var command = new NpgsqlCommand(sql, connection, (NpgsqlTransaction)tx);
+        await using var command = new NpgsqlCommand(sql, connection, (NpgsqlTransaction)tx)
+        {
+            CommandTimeout = timeoutSeconds,
+        };
         await command.ExecuteNonQueryAsync();
     }
 
