@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -234,6 +235,54 @@ public sealed class DevAspireTests
         h.Text.ShouldContain("git rev-parse HEAD failed in " + head.Root + "; refusing an unstamped AppHost build.");
         head.CliStarts.ShouldBeEmpty();
         File.Exists(head.LogPath("apphost.launch.lock")).ShouldBeFalse();
+    }
+
+    // CARD-2907: a verified install of this package-lock.json and node is not installed again.
+    [Test]
+    public void A_verified_client_install_skips_npm_install()
+    {
+        using var world = World();
+        var client = world.PathOf("client");
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
+        var host = world.Host(Variables(world));
+        ClientInstallReuse.WriteStamp(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))!);
+        var r = Run(world);
+        r.Exit.ShouldBe(0, r.Text);
+        r.Text.ShouldContain("npm install skipped");
+        world.Launches.ShouldNotContain(launch => launch.Arguments.Contains("install"));
+    }
+
+    [Test]
+    public void An_unverified_client_install_runs_npm_and_records_the_stamp()
+    {
+        using var world = World();
+        var client = world.PathOf("client");
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
+        var r = Run(world);
+        r.Exit.ShouldBe(0, r.Text);
+        world.Launches.ShouldContain(launch => launch.Arguments.Contains("install"));
+        var host = world.Host(Variables(world));
+        ClientInstallReuse.ReuseRefusal(client, ClientInstallReuse.Key(client, () => host.Probe.ToolVersion("node"))).ShouldBe("");
+    }
+
+    [Test]
+    public void The_wrapper_skips_a_build_already_stamped_for_this_head()
+    {
+        using var world = World();
+        var sha = new string('c', 40);
+        var dll = world.PathOf("Antiphon.AppHost", "bin", "Debug", "net9.0", "Antiphon.AppHost.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+        File.WriteAllText(dll, "built");
+        File.WriteAllText(world.LogPath("apphost.prebuild"), sha + "\n");
+        world.Slot = (_, _) => throw new InvalidOperationException("the prebuild already produced this head");
+        world.Tools = (_, line) => { line("Login to the dashboard at http://localhost:17205/login?t=x"); return 0; };
+        var exit = DevAspire.RunAppHost(AppHostRunOptions.Parse(["--source-revision", sha], world.Root), world.Host(), world.Files, world);
+        exit.ShouldBe(0);
+        world.Slots.ShouldBeEmpty();
+        File.ReadAllText(world.LogPath("apphost.log")).ShouldContain("build skipped: already built for " + sha + " before the server stopped");
+        world.Launches.ShouldHaveSingleItem().Arguments.ShouldBe(["run", "--no-build"]);
     }
 
     [Test]
