@@ -18786,9 +18786,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 454,
+      "classes": 455,
       "reason": "cap",
-      "owed": 429,
+      "owed": 430,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -18998,6 +18998,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
+        "HangfireJsonCompatibilityTests",
         "HeldStandingAgentChainTests",
         "HerdrLabelFollowConcurrencyTests",
         "HerdrPlacementSettingsTests",
@@ -30100,9 +30101,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 868,
+      "classes": 869,
       "reason": "cap",
-      "owed": 843,
+      "owed": 844,
       "first": [
         "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
@@ -30423,6 +30424,7 @@
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
+        "HangfireJsonCompatibilityTests",
         "HangfirePostgreSqlStorageTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
@@ -46791,6 +46793,7 @@
     {
       "path": "server/Application/Services/RunnerRetireJob.cs",
       "classes": [
+        "HangfireJsonCompatibilityTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "PhoneHomeRollingRunnerTests",
@@ -46812,6 +46815,7 @@
       "path": "server/Application/Services/RunnerSlotReconcileJob.cs",
       "classes": [
         "AgentTaskRetryLivingSessionTests",
+        "HangfireJsonCompatibilityTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "PhoneHomeDeferredKillTests",
@@ -49188,6 +49192,7 @@
       "path": "server/Application/Settings/HangfireSettings.cs",
       "classes": [
         "ExpectationWatchdogJobTests",
+        "HangfireJsonCompatibilityTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
@@ -52131,6 +52136,7 @@
     {
       "path": "server/Domain/Entities/SessionRunnerState.cs",
       "classes": [
+        "HangfireJsonCompatibilityTests",
         "Phase9RunnerRetireStoreTests",
         "Phase9RunnerStateStoreTests",
         "PhoneHomeRollingRunnerTests",
@@ -52686,6 +52692,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "ExpectationWatchdogJobTests",
+        "HangfireJsonCompatibilityTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
@@ -56026,6 +56033,7 @@
     {
       "path": "server/Infrastructure/Data/RunnerRetireStore.cs",
       "classes": [
+        "HangfireJsonCompatibilityTests",
         "Phase9RunnerRetireStoreTests",
         "PhoneHomeRunnerRetirementCycleTests",
         "SettlementLockOrderTests"
@@ -56048,6 +56056,7 @@
         "C2074IncidentCapIntentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "ExpectationWatchdogJobTests",
+        "HangfireJsonCompatibilityTests",
         "Phase9RunnerSlotStoreTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeLaunchTransportTests",
@@ -71618,7 +71627,8 @@
         "DispatchConcurrencyPolicyTests",
         "DispatchConcurrencySettingsDecisionTests",
         "DispatchConcurrencySettingsTests",
-        "DispatchConcurrencyWireTests"
+        "DispatchConcurrencyWireTests",
+        "HangfireJsonCompatibilityTests"
       ]
     },
     {
