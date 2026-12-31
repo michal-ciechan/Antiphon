@@ -58665,24 +58665,7 @@
     {
       "path": "server/Infrastructure/Review/OciImageRevisionReader.cs",
       "classes": [
-        "AttentionServiceTests",
-        "BlockedParkWireTests",
-        "BootReplyWatchPolicyTests",
-        "CallerWakePolicyTests",
-        "ChannelOutboundTerminalTranscriptUnitTests",
-        "ClaudeDialogInputGuardTests",
-        "ExitedTranscriptReleaseTests",
-        "HerdrPaneDisposalGuardedLiveTests",
-        "HerdrPaneDisposalIdentityTests",
-        "RetirementCoordinatorDrainTests",
-        "RetirementOriginControlTests",
-        "ReviewEndToEndApiTests",
-        "ReviewImageRevisionReaderTests",
-        "ReviewWalkUnitTests",
-        "ServerOutageRecoveryUnitTests",
-        "TerminalSeatReleaseTests",
-        "VerificationExecutionUnitTests",
-        "VolumeRetirementHostProofTests"
+        "ReviewImageRevisionReaderTests"
       ]
     },
     {
@@ -60021,8 +60004,22 @@
     {
       "path": "src/Antiphon.GitInProcess/GitStatusConfigAgreement.cs",
       "classes": [
+        "AbandonedLandingReconcilerTests",
+        "C2546WorkspaceSlotRecoveryTests",
+        "CardWorkTransitionServiceUnitTests",
+        "DataProtectionKeyRingStatusTests",
+        "DispatchHoldAttributionTests",
+        "GitHubCodeHostTests",
         "GitProbeConsoleTests",
-        "LibGit2VsGitWorkingTreeVerdictTests"
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LocalStoreTests",
+        "ReviewCodeOwnersTests",
+        "ReviewFinalPromptCacheHitTests",
+        "ReviewModelCacheTests",
+        "ReviewWorkflowExecutorUnitTests",
+        "RunSchedulerTests",
+        "SessionRuntimeActionRecoveryTests",
+        "StaleWorkingTranscriptWatchdogTests"
       ]
     },
     {
@@ -60267,6 +60264,7 @@
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointHeldHandleTests",
+        "CheckpointStatePublicationTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
@@ -60300,6 +60298,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointTempRootSweepTests",
         "CheckpointToolProjectContractTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWindowsAnchoredDeleteTests",
@@ -60327,6 +60326,7 @@
         "CheckpointReceiptSafetyTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointTempRootSweepTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -60366,6 +60366,7 @@
         "CheckpointLargeStampTests",
         "CheckpointOpenFlagTests",
         "CheckpointStatePublicationTests",
+        "CheckpointTempRootSweepTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
