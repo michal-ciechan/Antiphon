@@ -54,7 +54,10 @@ public static class GitProbeConsole
         return NeedsOwnConsole(shareRequested: true, windows: true, GetConsoleProcessList(new uint[1], 1));
     }
 
-    /// <summary>git's stdout and exit code, or null when it could not start, ran past 30 seconds or took a shared console's interrupt.</summary>
+    /// <summary>
+    /// git's stdout and exit code, or null when it could not start, ran past 30 seconds, took a shared console's interrupt,
+    /// or left its stdout open in a descendant.
+    /// </summary>
     internal static (string Output, int Exit)? Run(ProcessStartInfo start)
     {
         start.CreateNoWindow = NeedsOwnConsole();
@@ -71,25 +74,26 @@ public static class GitProbeConsole
             if (!process.WaitForExit(30_000))
             {
                 try { process.Kill(); } catch (InvalidOperationException) { }
-                Finish(read);
-                Finish(errors);
+                Finish(read, errors);
                 return null;
             }
+            Finish(read, errors);
+            if (!read.IsCompleted) return null;
             var output = read.GetAwaiter().GetResult();
-            Finish(errors);
             if (EndedByConsoleInterrupt(sharedConsole: OperatingSystem.IsWindows() && !start.CreateNoWindow, process.ExitCode)) return null;
             return (output, process.ExitCode);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
     }
 
-    // A reader still at work when the process is closed fails on it. git has exited, so both pipes are at their end; the
-    // limit is for one a descendant holds open. The reader's text is not used here, nor is its failure, which is observed.
-    private static void Finish(Task reader)
+    // A reader still at work when the process is closed fails on it. git has exited, so both pipes are at their end; the one
+    // limit for both is for a pipe a descendant holds open. A reader's failure is observed here and thrown by none.
+    private static void Finish(params Task[] readers)
     {
-        _ = reader.ContinueWith(static failed => _ = failed.Exception, CancellationToken.None,
+        var done = Task.WhenAll(readers);
+        _ = done.ContinueWith(static failed => _ = failed.Exception, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        Task.WaitAny([reader], TimeSpan.FromSeconds(5));
+        Task.WaitAny([done], TimeSpan.FromSeconds(5));
     }
 
     internal static bool EndedByConsoleInterrupt(bool sharedConsole, int exitCode) => sharedConsole && exitCode == StatusControlCExit;
