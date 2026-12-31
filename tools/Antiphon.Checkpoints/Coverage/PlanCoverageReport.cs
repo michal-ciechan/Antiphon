@@ -42,7 +42,8 @@ public sealed class PlanCoverageReport
         Invalid ? "invalid" : Diagnostics.Any(d => !d.Code.StartsWith("PC_", StringComparison.Ordinal)) || Pcs.Any(p => p.Status != "static-labeled") ? "findings" : "clean");
     public int ExitCode => Invalid ? 2 : Summary.Result == "clean" ? 0 : 1;
     public static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-    public string Json() => JsonSerializer.Serialize(this, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true });
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+    public string Json() => JsonSerializer.Serialize(this, JsonOptions);
     public string Text()
     {
         var b = new StringBuilder();

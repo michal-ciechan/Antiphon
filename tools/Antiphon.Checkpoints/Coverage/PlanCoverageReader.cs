@@ -7,6 +7,9 @@ namespace Antiphon.Checkpoints.Coverage;
 /// <summary>Reads promises, never commands. All coordinates refer to the original Markdown.</summary>
 public sealed class PlanCoverageReader
 {
+    // The coverage code asks through about 40 patterns, line by line; Regex keeps 15 and built the others again and again.
+    static PlanCoverageReader() => Regex.CacheSize = Math.Max(Regex.CacheSize, 128);
+
     private sealed record Row(string Id, string Text, int Line, string Test, bool Pc, int Offset = 0, string Reference = "");
     private sealed record Span(string Value, int Column, int Start, int End);
 
