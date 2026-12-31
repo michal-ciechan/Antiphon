@@ -21,13 +21,10 @@ public sealed class AppHostRestartTests
     // CARD-0427: the relaunch is the logon task's start, not a CLI child.
     private const string TaskStart = "run schtasks.exe /Run /TN " + Antiphon.Nightly.AppHost.LogonTaskName;
 
-    private static (int Exit, string Text) Run(AppHostWorld world, params string[] arguments) =>
-        Run(world, null, arguments);
-
-    private static (int Exit, string Text) Run(AppHostWorld world, BuildSlotRunner? build, params string[] arguments)
+    private static (int Exit, string Text) Run(AppHostWorld world, params string[] arguments)
     {
         var before = world.Out.ToString().Length;
-        var exit = AppHostRestart.Run(AppHostRestartOptions.Parse(arguments, world.Root), world.Host(), world, build);
+        var exit = AppHostRestart.Run(AppHostRestartOptions.Parse(arguments, world.Root), world.Host(), world);
         return (exit, world.Out.ToString()[before..] + world.Error.ToString());
     }
 
@@ -37,85 +34,6 @@ public sealed class AppHostRestartTests
         File.WriteAllText(world.LogPath("apphost.pid"), "111");
         configure?.Invoke(world);
         return world;
-    }
-
-    // CARD-2907: the AppHost build is measured and finished before the old server is stopped.
-    [Test]
-    public void The_apphost_build_runs_before_the_old_server_stops_and_records_an_unchanged_tree()
-    {
-        using var world = World();
-        var dll = world.PathOf("Antiphon.AppHost", "bin", "Debug", "net9.0", "Antiphon.AppHost.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
-        File.WriteAllText(dll, "already");
-        BuildSlotOptions? seen = null;
-        BuildSlotRunner build = (options, capture) =>
-        {
-            seen = options;
-            world.Record("slot " + options.Label);
-            capture.WriteLine("Build succeeded.");
-            return 0;
-        };
-        var r = Run(world, build, "--timeout-sec", "8");
-        r.Exit.ShouldBe(0, r.Text);
-        seen.ShouldNotBeNull();
-        seen!.Label.ShouldBe("apphost-prebuild");
-        seen.WorkingDirectory.ShouldBe(world.PathOf("Antiphon.AppHost"));
-        seen.Command.ShouldBe(["dotnet", "build", "-p:SourceRevisionId=" + AppHostWorld.Head, "-clp:PerformanceSummary"]);
-        world.IndexOf("slot").ShouldBeGreaterThanOrEqualTo(0);
-        world.IndexOf("graceful").ShouldBeGreaterThan(world.IndexOf("slot"));
-        r.Text.ShouldContain("prebuild: outputs unchanged before the server stops");
-        File.ReadAllText(world.LogPath("apphost.prebuild")).Trim().ShouldBe(AppHostWorld.Head);
-    }
-
-    [Test]
-    public void A_prebuild_that_rewrites_outputs_says_so_and_still_stops_only_after_it()
-    {
-        using var world = World();
-        var dll = world.PathOf("Antiphon.AppHost", "bin", "Debug", "net9.0", "Antiphon.AppHost.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
-        File.WriteAllText(dll, "old");
-        File.SetLastWriteTimeUtc(dll, DateTime.UtcNow.AddMinutes(-2));
-        BuildSlotRunner build = (options, capture) =>
-        {
-            world.Record("slot " + options.Label);
-            File.WriteAllText(dll, "new");
-            capture.WriteLine("Build succeeded.");
-            return 0;
-        };
-        var r = Run(world, build, "--timeout-sec", "8");
-        r.Exit.ShouldBe(0, r.Text);
-        world.IndexOf("graceful").ShouldBeGreaterThan(world.IndexOf("slot"));
-        r.Text.ShouldContain("prebuild: outputs rewritten before the server stops");
-    }
-
-    [Test]
-    public void A_failed_prebuild_kills_nothing()
-    {
-        using var world = World();
-        BuildSlotRunner build = (_, capture) =>
-        {
-            world.Record("slot apphost-prebuild");
-            capture.WriteLine("The build failed. Fix the build errors and run again.");
-            return 1;
-        };
-        var r = Run(world, build, "--timeout-sec", "8");
-        r.Exit.ShouldBe(1, r.Text);
-        r.Text.ShouldContain("dotnet build failed. Nothing was killed.");
-        world.IndexOf("graceful").ShouldBe(-1);
-        world.Count("stop-tree").ShouldBe(0);
-        world.Count(TaskStart).ShouldBe(0);
-        File.Exists(world.LogPath("apphost.prebuild")).ShouldBeFalse();
-    }
-
-    [Test]
-    public void Stop_only_does_not_build()
-    {
-        using var world = World();
-        var called = false;
-        BuildSlotRunner build = (_, _) => { called = true; return 0; };
-        var r = Run(world, build, "--stop-only");
-        r.Exit.ShouldBe(0, r.Text);
-        called.ShouldBeFalse();
     }
 
     [Test]
