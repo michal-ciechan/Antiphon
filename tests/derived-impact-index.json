@@ -4769,9 +4769,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
-      "classes": 104,
+      "classes": 105,
       "reason": "cap",
-      "owed": 79,
+      "owed": 80,
       "first": [
         "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
@@ -4831,6 +4831,7 @@
         "OrchestratorTrackerCadenceTests",
         "OutputDistillationDispatchTests",
         "PhoneHomeLaunchTransportTests",
+        "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedCodexProfileDispatchLaunchTests",
@@ -58667,6 +58668,7 @@
         "ComposerInputProbeTests",
         "FakeClaudeContractTests",
         "IncrementalSelectionSoundnessInvariantTests",
+        "PhoneHomeRollingRunnerTests",
         "RcInputOwnersMapTests",
         "RunnerClaudeAdapterEffortPromptTests",
         "RunnerClaudeAdapterTrustPromptTests",
