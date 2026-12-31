@@ -5,13 +5,41 @@ namespace Antiphon.LandGraphAudit;
 /// <summary>
 /// Guarded removal of one recorded land-graph canary directory: the former
 /// scripts/lib/land-graph-canary-removal.ps1 (Remove-RecordedCanary), with the same guards in the same order.
-/// <see cref="LandGraphAuditGate"/> calls it on the kill, tool-watchdog, timeout and exception paths. It is not a
-/// command or a script parameter and it never exits the process: a successful audit exit is only the gate after
+/// <see cref="LandGraphAuditGate"/> calls it on the kill, tool-watchdog, timeout and exception paths. The outer
+/// launcher can also recover its own bounded audit by id. A successful audit exit is only the gate after
 /// both passes approve. String tests are the script's: <c>.EndsWith('/')</c> and <c>.IndexOf("`n")</c> are the
 /// current-culture string overloads, <c>-cnotmatch</c> is a case-sensitive regex, paths compare ordinally.
 /// </summary>
 internal static class LandGraphCanaryRemoval
 {
+    // A bounded audit uses the same unique leaf for its temp record and its sibling copy.
+    // The run owns both paths. Outside writers replacing either path are unsupported.
+    internal static string RecordPath(Guid id) => Path.Combine(Path.GetTempPath(), $"antiphon-landgraph-canary-{id:N}.txt");
+
+    internal static void Recover(string repositoryRoot, Guid id)
+    {
+        var record = new FileInfo(RecordPath(id));
+        if (!record.Exists) return; // Killed before publication, or the gate finished cleanup.
+        var repo = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot)));
+        if (!repo.Exists || repo.Parent is null || record.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("invalid repository or canary record");
+
+        var expected = Path.Combine(repo.Parent.FullName, Path.GetFileNameWithoutExtension(record.Name));
+        if (string.Equals(expected, repo.FullName, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(File.ReadAllText(record.FullName), expected, StringComparison.Ordinal))
+            throw new IOException("record does not name this audit's copy");
+
+        // Publication precedes directory creation. The evaluator can also have removed the copy already.
+        if (Path.Exists(expected))
+        {
+            var attributes = File.GetAttributes(expected);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                throw new IOException("canary is not an ordinary directory");
+            DeleteTree(expected, attributes);
+        }
+        record.Delete();
+    }
+
     /// <summary>Guard names, as the script marked them (# guard:name), for <see cref="Remove"/>'s test seam.</summary>
     internal static readonly string[] Guards = ["repo-separator", "repo-directory", "name", "parent", "rebuilt", "repo-root"];
 
@@ -66,7 +94,11 @@ internal static class LandGraphCanaryRemoval
             Directory.Delete(path);
             return;
         }
+        DeleteTree(path, attributes);
+    }
 
+    private static void DeleteTree(string path, FileAttributes attributes)
+    {
         try
         {
             Directory.Delete(path, recursive: true);
