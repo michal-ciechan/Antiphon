@@ -82,8 +82,15 @@ public sealed class LandIndexCustodyTests
                 await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
+            string Owners() => WindowsLockDiagnostics.QueryFiles(
+                Directory.GetFiles(Path.Combine(repo, ".git", "antiphon", "child-locks"), "*.lock"));
+            var before = "";
             if (interruptJoin)
             {
+                before = $"gate={root.Id}/{root.StartTime.ToUniversalTime().Ticks} " +
+                    $"driver={child.Id}/{child.StartTime.ToUniversalTime().Ticks} " +
+                    $"leaf={leaf.Id}/{leaf.StartTime.ToUniversalTime().Ticks} before={Owners()}";
+                Console.WriteLine(before);
                 // Interrupt recovery after its first signal, while the driver is
                 // blocked on its child. The next server sees only a dead gate.
                 root.Kill(entireProcessTree: false);
@@ -95,6 +102,9 @@ public sealed class LandIndexCustodyTests
             var details = string.Join(", ", log.Entries.Select(e => e.Message));
             var driverAliveAtReturn = Alive(child);
             var leafAliveAtReturn = Alive(leaf);
+            if (interruptJoin && File.Exists(entries.Single()))
+                details += $" {before} driverAlive={driverAliveAtReturn} leafAlive={leafAliveAtReturn} " +
+                    $"lock={RepositoryChildLock.Read(entries.Single())} after={Owners()}";
             Alive(root).ShouldBeFalse(details);
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
