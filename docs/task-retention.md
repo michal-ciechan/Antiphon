@@ -48,8 +48,15 @@ and keeps it when something does. The log line:
 
 - *deleted*: removed, each with an archive.
 - *kept*: something started pointing at it since it was marked. Its mark is removed, and it starts again from step 2.
-- *gave way* / *timed out*: the database was busy. It is tried again next sweep.
-- *refused*: a safety check failed. Nothing of that tree was removed; the reason is in the warning above the line.
+- *gave way*: someone was writing to one of its rows. The batch is then tried tree by tree, so only the busy tree waits; the
+  line names it (*trees ...*), and it is tried again next sweep.
+- *timed out*: the transaction ran out of time. It is tried again next sweep.
+- *refused*: a safety check failed or an unexpected error happened. Nothing of that tree was removed; the warning above the line
+  says which (an error by its type only). A tree refused by a link the plan does not know (a foreign key) stays out until
+  something in it changes; one whose archive did not match what was removed loses its mark and starts again from step 2; any
+  other refused tree is tried again next sweep.
+- *stopped by errors*: three trees in a row failed with an unexpected error, so the pass stopped. The next sweep tries again; if it
+  keeps happening, set the mode to `Off` and ask.
 
 Before this slice ships its last change, `Delete` is refused at startup and as an override, so steps 1 and 2 are all you can
 take.
