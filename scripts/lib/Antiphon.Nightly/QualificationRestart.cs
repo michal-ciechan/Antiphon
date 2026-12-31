@@ -164,8 +164,13 @@ namespace Antiphon.Nightly
                         if (complete || started || carried != null) row.EvidenceReason = "seed-credit-unverified";
                     }
                     else if (carried == null || started) row.Why = "unrun";
-                    else if (Hit(row)) row.Why = "impacted";
-                    else row.PassedSha = carried.PassedSha;
+                    else if (Hit(carried)) row.Why = "impacted";
+                    else
+                    {
+                        // A skipped whole suite has no TRX to fill its empty manifest for the next restart.
+                        if (row.Classes.Length == 0) row.Classes = carried.Classes;
+                        row.PassedSha = carried.PassedSha;
+                    }
                 }
                 rows.Add(row);
             }
@@ -175,7 +180,7 @@ namespace Antiphon.Nightly
         // The carried entry an unrun chunk is: one of its suite with exactly the chunk's planned cases (CARD-2741); a chunk or
         // an entry without its cases matches none.
         private static Row CarryMatch(List<Row> carry, Row row) => row.Cases.Length == 0 ? null : carry.FirstOrDefault(c =>
-            string.Equals(c.Suite, row.Suite, StringComparison.OrdinalIgnoreCase) && string.Equals(c.Cases, row.Cases, StringComparison.Ordinal));
+            string.Equals(c.Suite, row.Suite, StringComparison.Ordinal) && string.Equals(c.Cases, row.Cases, StringComparison.Ordinal));
 
         private static List<Row> ReadCarry(string path, string oldSha)
         {
