@@ -8,6 +8,8 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class RetentionSettings
 {
+    public const string SectionName = "Retention";
+
     /// <summary>Hours after a complete recipient UserPrompt before clearing the serialized inbound envelope. Nonpositive disables the pass.</summary>
     public int ChannelInboundPayloadGraceHours { get; set; } = 24;
 

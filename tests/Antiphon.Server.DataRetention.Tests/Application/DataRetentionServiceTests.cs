@@ -1370,7 +1370,7 @@ public class DataRetentionServiceTests
         passes["WorktreeResidueHeldRows"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes["AuditArchive"].Status.ShouldBe(DataRetentionPassStatus.Completed);
         passes.Keys.ShouldBe(["CheckCompactionRecoveries", "ConfirmedPublicationIdentities", "ChannelInboundPayloads",
-            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "Tasks",
+            "Sessions", "Transcripts", "DuplicateQueueRows", "QueuedMessages", "ResolvedModalEpisodes", "TaskMarks", "Tasks",
             "SubscriptionUsageSamples", "SubscriptionQuotaObservations", "WorktreeResidueHeldRows", "AuditArchive"], ignoreOrder: false);
         passes["DuplicateQueueRows"].Status.ShouldBe(DataRetentionPassStatus.Completed, "GitHub #394: on by default, after Transcripts");
         passes.Values.Count(p => p.Status == DataRetentionPassStatus.Failed).ShouldBe(1);
