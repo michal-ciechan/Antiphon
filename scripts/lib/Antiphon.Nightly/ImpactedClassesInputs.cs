@@ -315,6 +315,8 @@ namespace Antiphon.Nightly
                     var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
+                    // A consumer can name only a nested type, without ever spelling "Tests".
+                    if (keepSources) result.Sources[relative] = text;
                     if (legacyRelease)
                     {
                         foreach (Match match in LegacyDeclaration.Matches(text)) result.Add(relative, match.Groups[1].Value);
@@ -322,7 +324,6 @@ namespace Antiphon.Nightly
                     else if (text.Contains("Tests", StringComparison.Ordinal) || text.Contains(@"\u") || text.Contains(@"\U"))
                     {
                         sources.Add((relative, text));
-                        if (keepSources) result.Sources[relative] = text;
                     }
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
@@ -476,7 +477,7 @@ namespace Antiphon.Nightly
 
         // The census fast path reads only a class header. A changed file needs a stronger
         // check before narrowing it to its own tests: helpers and hooks can share that file.
-        internal bool OnlyTests(string path)
+        internal bool OnlyTests(string path, IEnumerable<string> otherSources)
         {
             if (!ClassesByFile.TryGetValue(path, out var names) || names.Count == 0 || !Sources.TryGetValue(path, out var text)) return false;
             var root = CSharpSyntaxTree.ParseText(text, ParseOptions).GetCompilationUnitRoot();
@@ -489,7 +490,19 @@ namespace Antiphon.Nightly
                     || !type.Members.OfType<MethodDeclarationSyntax>().SelectMany(m => m.AttributeLists)
                         .SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Test")) return false;
             }
-            return !root.DescendantNodes().OfType<AttributeSyntax>().Any(a => AttributeName(a) is "Before" or "After" or "BeforeEvery" or "AfterEvery" or "ModuleInitializer");
+            if (root.DescendantNodes().OfType<AttributeSyntax>().Any(a => AttributeName(a) is "Before" or "After" or "BeforeEvery" or "AfterEvery" or "ModuleInitializer"))
+                return false;
+
+            // A test class can itself provide shared helpers. Count even comments and strings
+            // mentioning any declared type, including nested types and delegates.
+            var declared = root.DescendantNodes().Select(node => node switch
+            {
+                BaseTypeDeclarationSyntax type => type.Identifier.ValueText,
+                DelegateDeclarationSyntax type => type.Identifier.ValueText,
+                _ => null,
+            }).Where(name => name != null).Distinct(StringComparer.Ordinal);
+            var use = new Regex(@"\b(?:" + string.Join("|", declared.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
+            return !otherSources.Any(source => source == null || use.IsMatch(source));
         }
 
         private void ReadInvariantDeclarations(string relative, string text)
