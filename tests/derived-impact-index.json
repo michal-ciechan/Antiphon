@@ -60965,9 +60965,16 @@
       ]
     },
     {
+      "path": "src/Antiphon.Observability/HostedServiceStartTiming.cs",
+      "classes": [
+        "HostedServiceStartTimingTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Observability/LiveTiming.cs",
       "classes": [
         "ExternalBoundaryTests",
+        "HostedServiceStartTimingTests",
         "LiveTimingTests",
         "PhoneHomeDirectoryTests",
         "StartupEndpointTests"
