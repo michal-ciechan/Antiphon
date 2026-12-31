@@ -27,6 +27,10 @@ public static class CheckpointFileReader
     public static TimeSpan OverallDeadline(long size) => TimeSpan.FromSeconds(30 + Math.Ceiling(size / (1024d * 1024)));
     public const int ReadChunk = 256 * 1024;
 
+    /// <summary>Test only: the real time a cancelled read may take to unwind, in the setting flow only. A test whose clock is
+    /// simulated must not depend on when its reader thread gets a processor. Never set by a host.</summary>
+    internal static readonly AsyncLocal<TimeSpan?> CancelHandoff = new();
+
     public static string? Refusal(bool isRegularFile, ulong linkCount, string resolvedPath, string root) =>
         Refusal(CheckpointCleanupDefaults.Context, isRegularFile, linkCount, resolvedPath, root);
 
@@ -265,7 +269,7 @@ public static class CheckpointFileReader
                         // Let a cancellable read unwind and perform the retained-handle EOF check.
                         // This is a bounded cancellation handoff, never a join of a hung syscall.
                         // An overall expiry has no handoff allowance.
-                        var handoff = TimeSpan.FromMilliseconds(100);
+                        var handoff = CancelHandoff.Value ?? TimeSpan.FromMilliseconds(100);
                         var left = budget._overall - time.GetElapsedTime(budget._started);
                         if (left < handoff) handoff = left;
                         if (!budget._completed && handoff > TimeSpan.Zero)

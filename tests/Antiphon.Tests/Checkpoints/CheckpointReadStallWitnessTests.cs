@@ -15,6 +15,18 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class CheckpointReadStallWitnessTests
 {
+    // The simulated clock passes the silence window at once, and the reader needs a moment to say that its read returned.
+    // The caller gives a cancelled read 100 real milliseconds for that, which a busy host did not always keep. The cases
+    // about the one retry therefore hold the reader longer than that and give the caller a minute (PatientCaller).
+    private static readonly TimeSpan ReaderWithoutProcessor = TimeSpan.FromMilliseconds(200);
+
+    private static T PatientCaller<T>(Func<T> read)
+    {
+        CheckpointFileReader.CancelHandoff.Value = TimeSpan.FromMinutes(1);
+        try { return read(); }
+        finally { CheckpointFileReader.CancelHandoff.Value = null; }
+    }
+
     [Test]
     public void delivered_read_past_the_silence_window_is_still_refused()
     {
@@ -64,7 +76,7 @@ public sealed class CheckpointReadStallWitnessTests
         var reads = 0;
         f.Io.StreamFactory = () => new FirstReadSilent(payload, f.Clock, () => reads++);
 
-        var read = ReceiptFile.ReadBytes(f.Context, f.Payload);
+        var read = PatientCaller(() => ReceiptFile.ReadBytes(f.Context, f.Payload));
 
         read.ShouldBe(payload);
         reads.ShouldBe(2);
@@ -113,7 +125,7 @@ public sealed class CheckpointReadStallWitnessTests
         f.Io.Put(f.Payload, payload);
         f.Io.StreamFactory = () => new ZeroAfterStall(f.Clock);
 
-        var refused = Should.Throw<IOException>(() => ReceiptFile.Digest(f.Context, f.Payload));
+        var refused = Should.Throw<IOException>(() => PatientCaller(() => ReceiptFile.Digest(f.Context, f.Payload)));
 
         refused.Message.ShouldContain("receipt-read-refused", Case.Sensitive);
         refused.Message.ShouldContain("read-truncated: 0 of 32 bytes; retained size 32", Case.Sensitive);
@@ -262,6 +274,7 @@ public sealed class CheckpointReadStallWitnessTests
             {
                 count();
                 clock.Advance(TimeSpan.FromSeconds(4));
+                Thread.Sleep(ReaderWithoutProcessor);
                 return ValueTask.FromResult(0);
             }
             if (_reads == 2) count();
@@ -284,7 +297,11 @@ public sealed class CheckpointReadStallWitnessTests
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (++_reads == 1) clock.Advance(TimeSpan.FromSeconds(4));
+            if (++_reads == 1)
+            {
+                clock.Advance(TimeSpan.FromSeconds(4));
+                Thread.Sleep(ReaderWithoutProcessor);
+            }
             return ValueTask.FromResult(0);
         }
     }
