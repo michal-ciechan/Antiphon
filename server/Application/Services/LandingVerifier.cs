@@ -60,8 +60,8 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         new(result.Ok, result.Ok ? result.Description : result.Step + " failed", result.MemoryWait,
             result.Ok ? null : result.Step, result.Ok ? null : result.KeptOutput);
 
-    // Regeneration holds the repository lease throughout. One journal covers the probe,
-    // slot wait, build and driver so a crash between children also leaves the temp owner.
+    // Regeneration holds the repository lease throughout. Windows joins a fresh job
+    // per command. Linux keeps one journal across commands for the private temp owner.
     internal sealed class IndexObserver(string repository, Guid? taskId = null,
         Func<int?, long?, CancellationToken, Task>? record = null) : ILandingChildObserver, IDisposable
     {
@@ -107,6 +107,11 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
 
         public async Task ExitedAsync(Process child, CancellationToken ct)
         {
+            if (OperatingSystem.IsWindows())
+            {
+                _journal!.WindowsIndexExited(); // A failed join must leave _gate set.
+                _journal = null;
+            }
             _gate = null;
             if (record is not null) await record(null, null, ct);
         }
