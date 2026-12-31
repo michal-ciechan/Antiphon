@@ -2495,9 +2495,9 @@
     },
     {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
-      "classes": 33,
+      "classes": 35,
       "reason": "cap",
-      "owed": 8,
+      "owed": 10,
       "first": [
         "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
@@ -2505,8 +2505,8 @@
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "SettlementLockOrderTests",
-        "TaskSupervisionReceiptTests",
-        "VerificationRoundDeliveryTests"
+        "TaskRetentionDeletePassTests",
+        "TaskSupervisionReceiptTests"
       ],
       "owedClasses": [
         "MatrixDefaultComplexityCreateTests",
@@ -2515,7 +2515,9 @@
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "SettlementLockOrderTests",
+        "TaskRetentionDeletePassTests",
         "TaskSupervisionReceiptTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundDeliveryTests"
       ]
     },
@@ -2708,9 +2710,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Ceiling.cs",
-      "classes": 105,
+      "classes": 106,
       "reason": "cap",
-      "owed": 80,
+      "owed": 81,
       "first": [
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests",
@@ -2796,6 +2798,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
@@ -2806,9 +2809,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Model.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "WorktreeRetirementRaceTests",
         "AgentTaskCallerResolutionTests",
@@ -2888,6 +2891,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
@@ -2897,9 +2901,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 122,
+      "classes": 123,
       "reason": "cap",
-      "owed": 97,
+      "owed": 98,
       "first": [
         "MutationAdmissionTests",
         "RemotePoolFollowUpAdmissionTests",
@@ -3002,6 +3006,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundBriefTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
@@ -3281,9 +3286,9 @@
     },
     {
       "path": "server/Application/Dtos/TaskProgressDtos.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "AgentTaskReplyIntegrationTests",
         "C2441UnboundReviewAttentionTests",
@@ -3314,6 +3319,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WorktreeStartRefDispatchTests"
       ]
     },
@@ -3343,9 +3349,9 @@
     },
     {
       "path": "server/Application/Dtos/WorktreeRetirementDtos.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
         "TaskWorktreeRetirementPolicyTests",
         "TerminalRunnerSeatReleaseTests",
@@ -3353,12 +3359,14 @@
         "WorktreeResidueSweepTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TaskWorktreeRetirementPolicyTests",
         "TerminalRunnerSeatReleaseTests",
         "WorktreeResidueRecoveryTests",
@@ -3844,9 +3852,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 107,
+      "classes": 108,
       "reason": "cap",
-      "owed": 82,
+      "owed": 83,
       "first": [
         "ReviewDiffSourceTests",
         "ReviewOutOfScopeDisputeTests",
@@ -3939,7 +3947,8 @@
         "ScreensApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -4026,9 +4035,9 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 55,
+      "classes": 56,
       "reason": "cap",
-      "owed": 30,
+      "owed": 31,
       "first": [
         "ReviewWalkUnitTests",
         "DispatchCancellationTests",
@@ -4069,7 +4078,8 @@
         "ScratchCheckoutTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -4278,23 +4288,25 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewDecideSteps.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "C2272HistoricalLocalEvalTests",
         "ReviewCallCapTests",
@@ -4339,14 +4351,15 @@
         "ReviewWalkUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/Execution/ReviewSelectionSteps.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
         "ReviewPublishSummaryTests",
         "ReviewFinalPromptTests",
@@ -4367,7 +4380,8 @@
         "ReviewRegexCheckTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -4458,28 +4472,31 @@
     },
     {
       "path": "server/Application/Review/Layers/ReviewBundle.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewDtos.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
         "ReviewBackgroundLiveSettingsTests",
         "ReviewReactionsTests",
         "TeamHomeUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "ReviewBackgroundLiveSettingsTests",
@@ -4487,65 +4504,74 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TeamHomeUnitTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewEvals.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewFixVerifier.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewIntake.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewPolicyLayering.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -4994,9 +5020,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "ReceiptFailureDeliveryTests",
         "ChannelReplyDurabilityTests",
@@ -5150,15 +5176,16 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundDeliveryTests",
         "WorktreeDefaultCallerTests"
       ]
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.cs",
-      "classes": 178,
+      "classes": 179,
       "reason": "cap",
-      "owed": 153,
+      "owed": 154,
       "first": [
         "ChannelReplyDurabilityTests",
         "AgentTaskMidTurnRefineTests",
@@ -5319,6 +5346,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalSeatReleaseTests",
         "TrackerBidirectionalSyncTests",
         "VerificationRoundDeliveryTests",
@@ -8731,9 +8759,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Abandon.cs",
-      "classes": 159,
+      "classes": 160,
       "reason": "cap",
-      "owed": 134,
+      "owed": 135,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8874,6 +8902,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -8883,9 +8912,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CallerNotes.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9025,6 +9054,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9034,9 +9064,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CheckPublication.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9176,6 +9206,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9185,9 +9216,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 159,
+      "classes": 160,
       "reason": "cap",
-      "owed": 134,
+      "owed": 135,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9328,6 +9359,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9337,9 +9369,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DialogAdmission.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9479,6 +9511,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9488,9 +9521,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DispatchBrief.cs",
-      "classes": 159,
+      "classes": 160,
       "reason": "cap",
-      "owed": 134,
+      "owed": 135,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9631,6 +9664,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9640,9 +9674,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Expectations.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9784,6 +9818,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9793,9 +9828,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.FailureIncidents.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9935,6 +9970,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -9944,9 +9980,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Fold.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10086,6 +10122,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10095,9 +10132,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.LostDeliveryPages.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10237,6 +10274,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10246,9 +10284,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ParkedLooks.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10388,6 +10426,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10397,9 +10436,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Prune.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10539,6 +10578,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10548,9 +10588,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10690,6 +10730,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10699,9 +10740,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ReviewPickup.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10841,6 +10882,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10850,9 +10892,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Supervision.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10992,6 +11034,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -11001,9 +11044,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.cs",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -11148,6 +11191,7 @@
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalTaskResidueTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -11208,21 +11252,23 @@
     },
     {
       "path": "server/Application/Services/TaskCompletionNotification.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
         "PipelineSpeedIntegrationTests",
         "TerminalRunnerSeatReleaseTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ],
       "owedClasses": [
         "PipelineSpeedIntegrationTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TerminalRunnerSeatReleaseTests"
       ]
     },
@@ -12502,9 +12548,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
         "ReviewRoundsPolicyTests",
         "ReviewSummaryLayoutTests",
@@ -12604,7 +12650,8 @@
         "SettingOverridesApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -12928,9 +12975,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 384,
+      "classes": 386,
       "reason": "cap",
-      "owed": 359,
+      "owed": 361,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -13286,10 +13333,12 @@
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
         "TaskProviderWaitReaderUnitTests",
+        "TaskRetentionDeletePassTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionNoticeServiceUnitTests",
         "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TerminalRunnerSeatReservationPolicyTests",
         "TranscriptBindingIncidentTests",
         "TranscriptPromptSpanTests",
@@ -13335,9 +13384,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 610,
+      "classes": 612,
       "reason": "cap",
-      "owed": 585,
+      "owed": 587,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13897,12 +13946,14 @@
         "TaskReferenceReaderTests",
         "TaskReportFloorIndexTests",
         "TaskReportTurnSelectorUnitTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionNoticeServiceUnitTests",
         "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TaskWorktreeRetirementPolicyTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
@@ -13938,18 +13989,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 69,
+      "classes": 71,
       "reason": "cap",
-      "owed": 44,
+      "owed": 46,
       "first": [
+        "C2531HeldSyncDebtTests",
         "CheckCompactionCrashTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
         "CheckNoteDeliveryHandoffWorkerTests",
         "GrokSignInRuntimeTests",
         "Phase9MergeHelperOutcomeStoreTests",
-        "Phase9ParkAndLandNotificationStoreTests",
-        "Phase9PublicationAndDistillationStoreTests"
+        "Phase9ParkAndLandNotificationStoreTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -13963,6 +14014,7 @@
         "BlockedTaskParkReleaseTests",
         "C0747LandReceiptReplayTests",
         "C0824RefOnlyLandingTests",
+        "C2531HeldSyncDebtTests",
         "CallerWakeTests",
         "CheckCompactionContinuationUnitTests",
         "CheckCompactionCrashTests",
@@ -13993,6 +14045,7 @@
         "SettlementSyncRecoveryTests",
         "TaskCompletionRestartTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TerminalRunnerSeatReleaseTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests"
@@ -14971,9 +15024,9 @@
     },
     {
       "path": "server/Domain/Entities/RoutingPin.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
@@ -14993,14 +15046,15 @@
         "StandingSpecialistRoutingUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 243,
+      "classes": 245,
       "reason": "cap",
-      "owed": 218,
+      "owed": 220,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -15222,8 +15276,10 @@
         "TaskCompletionRestartTests",
         "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests",
+        "TaskRetentionDeletePassTests",
         "TaskSupervisionNoticeServiceUnitTests",
         "TaskSupervisionReceiptTests",
+        "TaskTreeArchiveTests",
         "TerminalRunnerSeatReleaseTests",
         "TerminalRunnerSeatReservationPolicyTests",
         "TranscriptPromptSpanTests",
@@ -15754,9 +15810,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "StandingAgentHoldCreateTests",
         "TaskPlatformDispatchTests",
@@ -15889,24 +15945,25 @@
         "TaskRetentionMarkPassTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1003,
+      "classes": 1006,
       "reason": "cap",
-      "owed": 978,
+      "owed": 981,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -16780,6 +16837,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -16846,6 +16904,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -17011,18 +17071,18 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1001,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 976,
+      "owed": 979,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -17894,6 +17954,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -17960,6 +18021,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -18017,18 +18080,18 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1001,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 976,
+      "owed": 979,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -18900,6 +18963,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -18966,6 +19030,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -19011,9 +19077,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 457,
+      "classes": 458,
       "reason": "cap",
-      "owed": 432,
+      "owed": 433,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -19438,6 +19504,7 @@
         "TaskProgressPolicyFileArmTests",
         "TaskProgressStallSweepTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -19481,18 +19548,18 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1003,
+      "classes": 1006,
       "reason": "cap",
-      "owed": 978,
+      "owed": 981,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -20366,6 +20433,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -20432,6 +20500,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -20524,18 +20594,18 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1002,
+      "classes": 1005,
       "reason": "cap",
-      "owed": 977,
+      "owed": 980,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -21408,6 +21478,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -21474,6 +21545,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -21519,18 +21592,18 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1001,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 976,
+      "owed": 979,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -22402,6 +22475,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -22468,6 +22542,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -22939,18 +23015,18 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1001,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 976,
+      "owed": 979,
       "first": [
+        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "TaskRetentionMarkPassTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -23822,6 +23898,7 @@
         "ScreensSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
+        "SeatOccupancySamplerPostgresTests",
         "SessionCompactionFactsReadTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -23888,6 +23965,8 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests",
@@ -23933,9 +24012,9 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
@@ -23985,7 +24064,8 @@
         "StandingRestartAccountingTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -24427,9 +24507,9 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelMessage.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "SlackChannelAdapterTests",
         "SlackHttpModeTests",
@@ -24447,15 +24527,16 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TeamsChannelAdapterTests",
         "TelegramResilienceTests"
       ]
     },
     {
       "path": "src/Antiphon.Messaging/ChannelReply.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
         "ReviewGateAskIdentityDeliveryTests",
         "AskActionsAdapterTests",
@@ -24507,6 +24588,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TrackerSyncNotifierTests",
         "WireContractTests",
         "WorkspaceDiskAlertIntakeTests"
@@ -24600,9 +24682,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/GrokRulesTransport.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
         "GrokRulesCompactionTests",
         "GrokRulesFailureTests",
@@ -24630,6 +24712,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },
@@ -25773,9 +25856,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/VerificationCustody.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
         "BootWedgeRelaunchParityTests",
         "PhoneHomeStandingLaunchTests",
@@ -25805,6 +25888,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationCustodyStoreTests"
       ]
     },
@@ -27941,9 +28025,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "C2440WorkspacePoolVisibilityTests",
         "DelegationWorktreeTests",
@@ -28770,6 +28854,7 @@
         "TaskPlatformDispatchTests",
         "TaskPlatformPlacementTests",
         "TaskProgressStallSweepTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -30375,18 +30460,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 873,
+      "classes": 875,
       "reason": "cap",
-      "owed": 848,
+      "owed": 850,
       "first": [
+        "TaskRetentionDeletePassTests",
         "PhoneHomeReconciliationTests",
         "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
         "CapacityLockOrderTests",
-        "PhoneHomeQueuedTurnTests",
-        "AttentionSettlementTests"
+        "PhoneHomeQueuedTurnTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -31203,9 +31288,11 @@
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSessionOwnershipTests",
         "TaskSupervisionVisibilityTests",
+        "TaskTreeArchiveTests",
         "TaskWorktreeRetirementTests",
         "TeamHomeSchemaTests",
         "TestDbFixtureIsolationTests",
@@ -34084,7 +34171,8 @@
         "AfterMergeUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -34320,7 +34408,8 @@
         "DispatchSiblingInspectionTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -34332,7 +34421,8 @@
         "ChannelReplyAttachmentReaderTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -34495,7 +34585,8 @@
         "TaskProgressPolicyFileArmTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -34804,7 +34895,8 @@
         "ReviewTriggerStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35076,7 +35168,8 @@
         "AfterMergeApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35189,7 +35282,8 @@
         "C0824RefOnlyConsumerTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35300,7 +35394,8 @@
         "AgentTuiProfileServiceTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35326,7 +35421,8 @@
         "ScheduleEventTriggerTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35463,7 +35559,8 @@
         "PublishedCardCompletionTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35605,7 +35702,8 @@
         "ScreensUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35640,7 +35738,8 @@
         "C1744G2SessionRunnerLoadTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35661,7 +35760,8 @@
         "InternalDecisionPolicyTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35961,7 +36061,8 @@
         "ScheduleSweepTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -35972,7 +36073,8 @@
         "ScreensUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -36158,6 +36260,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationCleanupPostgresTests",
         "VerificationCleanupServiceTests"
       ]
@@ -36191,6 +36294,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WorktreeCleanupJournalTests",
         "WorktreeCleanupPresentationTests",
         "WorktreeDeleteAccessProbeTests",
@@ -36749,7 +36853,8 @@
         "ScreensUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -36760,7 +36865,8 @@
         "FlowUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -37227,7 +37333,8 @@
       "classes": [
         "C394DuplicateQueueRowRetentionTests",
         "DataRetentionPolicyTests",
-        "TaskReferenceReaderTests"
+        "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests"
       ]
     },
     {
@@ -38787,7 +38894,8 @@
         "ReviewEndToEndApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -38822,7 +38930,8 @@
         "ReviewEndToEndApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -38910,7 +39019,8 @@
         "ReviewEndToEndApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -38954,7 +39064,8 @@
       "classes": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -38975,7 +39086,8 @@
         "ReviewPollingApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39086,7 +39198,8 @@
         "ReviewFixVerifierTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39152,7 +39265,8 @@
         "ReviewUnreviewedChangeTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39174,7 +39288,8 @@
         "ReviewTracePropagationTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39278,7 +39393,8 @@
         "ReviewVerifyUnitsTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39326,7 +39442,8 @@
         "ReviewEndToEndApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39578,7 +39695,8 @@
         "ReviewRuleChangesTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39744,7 +39862,8 @@
         "ReviewEndToEndApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39787,7 +39906,8 @@
         "ReviewWorkflowValidatorTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -39863,7 +39983,8 @@
         "ReviewParsedDataProducerTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40023,7 +40144,8 @@
         "ReviewEarlierApprovalTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40054,7 +40176,8 @@
         "ReviewVerifyUnitsTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40109,7 +40232,8 @@
         "ReviewLayerSelectionTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40263,7 +40387,8 @@
         "ReviewThreadVerdictTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40314,7 +40439,8 @@
         "ReviewPollingApiTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40363,7 +40489,8 @@
         "ReviewHostApprovalTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40862,7 +40989,8 @@
         "ReviewPromptChangeServiceUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40881,7 +41009,8 @@
         "ReviewProxyAnchorTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -40922,7 +41051,8 @@
         "ReviewReactionsTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -41000,7 +41130,8 @@
         "ReviewReplyJudgeTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -41023,7 +41154,8 @@
         "ReviewReplyJudgeTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -41122,7 +41254,8 @@
         "ReviewShadowCheckTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -43272,7 +43405,8 @@
         "AgentTuiProfileServiceTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -43765,6 +43899,7 @@
         "SessionStateWarmupTests",
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
@@ -44268,7 +44403,8 @@
         "CardWorktreeCleanupExecutorUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -44897,6 +45033,34 @@
       ]
     },
     {
+      "path": "server/Application/Services/DataRetentionService.TaskDelete.cs",
+      "classes": [
+        "AgentTaskLandReceiptTests",
+        "BlockedReplyReportRetentionTests",
+        "C394DuplicateQueueRowRetentionTests",
+        "CallerWakeTests",
+        "ChannelInboundRecoveryTests",
+        "ChannelOutboundRetentionTests",
+        "CheckCompactionRecoveryPersistenceTests",
+        "CompletionNoteRetentionTests",
+        "DataRetentionPolicyTests",
+        "DataRetentionServiceTests",
+        "PostLandMutationDeliveryTests",
+        "SessionRuntimeActionDeferralTests",
+        "SessionRuntimeActionRecoveryTests",
+        "SessionRuntimeActionTests",
+        "SessionStateWarmupTests",
+        "StandingResumeReceiptReadinessTests",
+        "SubscriptionUsageMonitorTests",
+        "TaskReferenceInventoryGuardTests",
+        "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
+        "WorktreeResidueCandidateRowTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/DataRetentionService.TaskMarks.cs",
       "classes": [
         "AgentTaskLandReceiptTests",
@@ -44918,7 +45082,9 @@
         "SubscriptionUsageMonitorTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -44944,7 +45110,9 @@
         "SubscriptionUsageMonitorTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -45024,7 +45192,8 @@
         "StandingBootDocumentationTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -46023,6 +46192,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "VerificationRoundBriefTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
@@ -46491,7 +46661,8 @@
         "OrchestratorInstructionsSnapshotBuilderUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -46824,7 +46995,8 @@
         "PoolProviderProjectionStampTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -46841,7 +47013,8 @@
         "ProviderEndpointSettingsUnitTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -47274,6 +47447,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WindowsGrokRoutingPolicyTests"
       ]
     },
@@ -48251,7 +48425,8 @@
         "C2682PendingSlotReleaseTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -48315,7 +48490,8 @@
         "SpecialistQualificationTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -48332,7 +48508,8 @@
         "SpecialistToolPolicyTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -49336,6 +49513,7 @@
         "SessionStateWarmupTests",
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
@@ -49922,6 +50100,7 @@
         "SessionStateWarmupTests",
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "WorktreeResidueCandidateRowTests"
       ]
@@ -51144,7 +51323,8 @@
         "DispatchBaseWarningIntentUnitTests",
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
         "ProjectCascadeForeignKeyTests",
-        "SessionStatePinQueryTests"
+        "SessionStatePinQueryTests",
+        "TaskRetentionMarkPassTests"
       ]
     },
     {
@@ -51161,7 +51341,6 @@
         "AttentionServiceTests",
         "AttentionSettlementTests",
         "C0747QueueRowExpiryTests",
-        "C2531HeldSyncDebtTests",
         "C2878PruneTests",
         "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
@@ -51174,7 +51353,8 @@
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9LandNoteExpirySweepStoreTests",
         "ReceiptScanDestinationTests",
-        "RemoteCompletionSpillTests"
+        "RemoteCompletionSpillTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -51963,7 +52143,8 @@
         "RoutingPinCandidateCreateTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -52003,7 +52184,9 @@
         "CardDiagnosisSweepTests",
         "DiagnosisEndpointTests",
         "Phase9CardDiagnosisSweepStoreTests",
-        "Phase9ChainAndDiagnoseStoreTests"
+        "Phase9ChainAndDiagnoseStoreTests",
+        "TaskRetentionDeletePassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -54041,7 +54224,8 @@
       "classes": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -54049,7 +54233,8 @@
       "classes": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -54096,6 +54281,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -54319,11 +54505,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -54447,6 +54633,7 @@
         "SessionStateWarmupTests",
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "WorkflowEngineTests",
         "WorktreeResidueCandidateRowTests"
@@ -54586,11 +54773,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -54606,7 +54793,8 @@
         "Phase9CallerWakeStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -55024,6 +55212,7 @@
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionReceiptTests",
         "WorktreeResidueCandidateRowTests"
@@ -55051,6 +55240,35 @@
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
+        "TaskRetentionMarkPassTests",
+        "TaskSupervisionReceiptTests",
+        "WorktreeResidueCandidateRowTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/DataRetentionStore.TaskDelete.cs",
+      "classes": [
+        "AgentTaskLandReceiptTests",
+        "BlockedReplyReportRetentionTests",
+        "C2878PruneTests",
+        "C394DuplicateQueueRowRetentionTests",
+        "CallerWakeTests",
+        "ChannelInboundRecoveryTests",
+        "ChannelOutboundRetentionTests",
+        "CheckCompactionRecoveryPersistenceTests",
+        "CompletionNoteRetentionTests",
+        "DataRetentionServiceTests",
+        "Phase9DataRetentionStoreTests",
+        "PostLandMutationDeliveryTests",
+        "SessionRuntimeActionDeferralTests",
+        "SessionRuntimeActionRecoveryTests",
+        "SessionRuntimeActionTests",
+        "SessionStateWarmupTests",
+        "StandingResumeReceiptReadinessTests",
+        "SubscriptionUsageMonitorTests",
+        "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionReceiptTests",
         "WorktreeResidueCandidateRowTests"
@@ -55078,6 +55296,7 @@
         "StandingResumeReceiptReadinessTests",
         "SubscriptionUsageMonitorTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskSupervisionReceiptTests",
         "WorktreeResidueCandidateRowTests"
@@ -55113,11 +55332,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -55240,7 +55459,8 @@
         "Phase9DesktopLegacyReleaseStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -55584,11 +55804,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -56016,7 +56236,8 @@
         "Phase9PublishedBranchDeletionDependentsStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -56034,7 +56255,8 @@
         "PublishedCardCompletionTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -56238,11 +56460,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -56407,7 +56629,8 @@
         "ReviewRoundReaderTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -56523,11 +56746,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -57051,11 +57274,11 @@
         "ReviewDeckSlideTests",
         "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
-        "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -57300,7 +57523,8 @@
       "classes": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -57308,7 +57532,8 @@
       "classes": [
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -57337,6 +57562,20 @@
       "path": "server/Infrastructure/Data/TaskSupervisionNoticeWriterStore.cs",
       "classes": [
         "Phase9TaskSupervisionNoticeWriterStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskTreeArchive.cs",
+      "classes": [
+        "TaskRetentionDeletePassTests",
+        "TaskTreeArchiveTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskTreeDeletePlan.cs",
+      "classes": [
+        "TaskTreeArchiveTests",
+        "TaskTreeDeletePlanTests"
       ]
     },
     {
@@ -58453,7 +58692,8 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
-        "TaskSupervisionReceiptTests"
+        "TaskSupervisionReceiptTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -61057,6 +61297,7 @@
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests",
         "TeamsChannelAdapterTests"
       ]
     },
@@ -61472,7 +61713,8 @@
         "ScratchCheckoutTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -62516,7 +62758,8 @@
         "HostTopConsumerUpgradeReplayTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -62630,7 +62873,8 @@
         "SessionReconciliationExitEvidenceTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
-        "TaskRetentionMarkPassTests"
+        "TaskRetentionMarkPassTests",
+        "TaskTreeArchiveTests"
       ]
     },
     {
@@ -66546,6 +66790,23 @@
       "path": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.DataRetention.Tests/Application/DataRetentionServiceTests.cs",
+      "classes": [
+        "AppHostRestartTests",
+        "CapacityRecoverySupervisionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "SlotResetHolderScanTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.DataRetention.Tests/Application/TaskRetentionPasses.cs",
+      "classes": [
+        "ChannelOutboundRetentionTests",
+        "CompletionNoteRetentionTests",
+        "DataRetentionServiceTests"
       ]
     },
     {
