@@ -62618,6 +62618,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/LinuxProcessIdentity.cs",
       "classes": [
+        "C2912WorkspaceRefreshTests",
         "Card1619LinuxStopIntentTests",
         "Card1653FreshLaunchIdentityTests",
         "HerdrAdoptionSweepTests",
@@ -63737,6 +63738,7 @@
     {
       "path": "src/Antiphon.SessionRunner/LinuxProcessSignal.cs",
       "classes": [
+        "C2912WorkspaceRefreshTests",
         "IsolatedSessionRunnerTeardownTests"
       ]
     },
@@ -64340,7 +64342,8 @@
       "classes": [
         "C0824WorkspaceSlotColdResetTests",
         "C0824WorkspaceSlotCustodyTests",
-        "C2682WarmRetentionTests"
+        "C2682WarmRetentionTests",
+        "C2912WorkspaceRefreshTests"
       ]
     },
     {
