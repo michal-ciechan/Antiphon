@@ -114,10 +114,10 @@
       "source": "CARD-1584: page-build cases with a fake build command, without app or browser startup, use the existing provisional 10 s per expanded metadata case. All of them together took 2.5 s on macOS. Native Windows timing is pending. The two recovered argument rows of A_source_saved_during_the_build_is_built_again_by_the_same_run keep that 10 s price. Denominator: committed expanded source census 248 total, 241 required, seven policy-excluded."
     },
     "Antiphon.E2E.Fixtures.IsolatedSessionRunnerTeardownTests": {
-      "nodes": 3,
-      "seconds": 900,
+      "nodes": 9,
+      "seconds": 2700,
       "basis": "conservative-bound",
-      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. Old_run_that_cannot_be_deleted_does_not_stop_the_sweep uses the same provisional 300 s price. Denominator: committed expanded source census 250 total, 243 required, seven policy-excluded."
+      "source": "CARD-1584 and CARD-2903 retain the provisional 300 s bound per expanded case pending release-owned Windows timing. The nine cases cover isolated process startup, recovery and teardown without browser or database setup. Expanded source census 256 total, 249 required, seven policy-excluded."
     },
     "Antiphon.E2E.Fixtures.PtyBackendEnvGuardTests": {
       "nodes": 1,
