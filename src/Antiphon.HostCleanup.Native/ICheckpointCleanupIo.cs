@@ -206,7 +206,9 @@ public interface ICheckpointCleanupIo
     // whatever name, nothing has written to it since, and it opened at that path itself: same volume and file id, size
     // and last write time, a regular file, one link, no redirected folder. identity is then what
     // FilesystemIdentityReader.Read gives for the path, from the same open. False says nothing: the caller then compares
-    // the content and reads the identity itself.
+    // the content and reads the identity itself. A writer that also puts the write time back is not seen here: the run
+    // owns its folder and an outside writer in it is unsupported (docs/project-context.md, sole ownership, CARD-2590).
+    // The creation record holds what the tool wrote, so such a file still fails the check before any deletion.
     bool HoldsWritten(string path, WrittenFile file, out FilesystemIdentity identity)
     {
         identity = default;
