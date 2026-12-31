@@ -41,8 +41,60 @@ public sealed record TaskRetentionTreeFacts(Guid RootTaskId, int Members, DateTi
 /// </summary>
 public sealed record TaskRetentionStatistics(IReadOnlyList<string> Analyzed, string? SkipReason);
 
+/// <summary>CARD-2896 S3. Why a due tree was not deleted, and whether its mark goes (it changed) or stays (it is held now).</summary>
+public sealed record TaskRetentionRefusal(string Reason, bool RemoveMark)
+{
+    /// <summary>The tree changed since it was marked: a new fingerprint means a new wait.</summary>
+    public const string Changed = "fingerprint_changed";
+    /// <summary>The tree has no task left (deleted by something else).</summary>
+    public const string Gone = "gone";
+    /// <summary>The tree's archive would hold more rows or bytes than the settings allow.</summary>
+    public const string OverLimit = "over_limit";
+}
+
+/// <summary>CARD-2896 S3. One delete transaction: the trees, the settings it runs under and the time it starts.</summary>
+public sealed record TaskRetentionDeleteBatch(IReadOnlyList<Guid> Roots, DateTime Cutoff, DateTime Now, TimeSpan LockTimeout,
+    TimeSpan TransactionLimit, int MaxTreeRows, long MaxTreeBytes, string InventoryVersion);
+
+/// <summary>
+/// CARD-2896 S3. What the delete transaction read after locking the members, for the fresh check: member to root, the facts of the
+/// fingerprint, and every reference to a member (inventory columns, existence holds and restrict holds), read for the batch alone.
+/// </summary>
+public sealed record TaskRetentionFreshBatch(IReadOnlyDictionary<Guid, Guid> MemberRoots, IReadOnlyList<TaskRetentionTreeFacts> Facts,
+    IReadOnlyList<TaskRetentionReference> References);
+
+public enum TaskRetentionBatchStatus
+{
+    /// <summary>Committed: the deleted trees are archived, the refused ones are untouched.</summary>
+    Committed,
+    /// <summary>A writer held a member row longer than the lock timeout, or a deadlock: rolled back, tried again next sweep.</summary>
+    GaveWay,
+    /// <summary>The transaction ran out of its time limit: rolled back.</summary>
+    TimedOut,
+    /// <summary>A foreign key refused a delete (23503) although the fresh check found nothing: rolled back.</summary>
+    ConstraintRefused,
+    /// <summary>What was deleted differs from what was archived, or something is left: rolled back.</summary>
+    Mismatch,
+}
+
+/// <summary>
+/// CARD-2896 S3. The outcome of one delete transaction. <see cref="Detail"/> names the constraint or the steps, never row content.
+/// </summary>
+public sealed record TaskRetentionDeleteBatchResult(TaskRetentionBatchStatus Status, string? Detail, IReadOnlyList<Guid> DeletedRoots,
+    int DeletedTasks, int Rows, long ArchiveBytes, IReadOnlyDictionary<Guid, TaskRetentionRefusal> Refused, long Milliseconds);
+
 public interface IDataRetentionStore
 {
+    /// <summary>
+    /// CARD-2896 S3. One delete transaction: locks the members of <paramref name="batch"/>' trees in Id order (FOR UPDATE, under the
+    /// lock timeout), reads the fresh facts and references for them alone, asks <paramref name="check"/> which trees must stay, then
+    /// archives the others (read back and checked), deletes them step by step comparing what each step returns with the archive,
+    /// checks that nothing is left, removes the marks of changed trees and commits. Any failure rolls everything back.
+    /// </summary>
+    Task<TaskRetentionDeleteBatchResult> DeleteTaskRetentionBatchAsync(TaskRetentionDeleteBatch batch,
+        Func<TaskRetentionFreshBatch, CancellationToken, Task<IReadOnlyDictionary<Guid, TaskRetentionRefusal>>> check, CancellationToken ct);
+    /// <summary>CARD-2896 S3. Records the constraint that refused a tree's delete; the delete leaves it out until its mark restarts.</summary>
+    Task SetTaskRetentionDeleteRefusalAsync(Guid root, string refusal, CancellationToken ct);
     /// <summary>CARD-2896 S1. Every reference and existence hold from the task reference inventory; <paramref name="cutoff"/> bounds the existence holds to tasks retention could select.</summary>
     Task<List<TaskRetentionReference>> ReadTaskRetentionReferencesAsync(DateTime cutoff, CancellationToken ct);
     /// <summary>CARD-2896 S3. What <see cref="ReadTaskRetentionReferencesAsync"/> gives for <paramref name="targets"/>, read for them alone.</summary>

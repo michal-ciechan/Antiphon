@@ -42,6 +42,22 @@ public sealed class RetentionSettings
     /// </summary>
     public int TaskRetentionCommandSeconds { get; set; } = 300;
 
+    /// <summary>
+    /// CARD-2896 S3. How long a delete transaction waits for a member row lock before it gives way to the writer holding it. It is
+    /// kept below half the server's deadlock_timeout whatever is set here. Nonpositive uses 500.
+    /// </summary>
+    public int TaskRetentionLockTimeoutMilliseconds { get; set; } = 500;
+
+    /// <summary>
+    /// CARD-2896 S3. Time limit of one delete transaction, from its first lock to its commit: each statement gets what is left as its
+    /// statement_timeout, and the transaction rolls back when it runs out. Writers that touch a locked tree wait at most this long.
+    /// Nonpositive uses 10.
+    /// </summary>
+    public int TaskRetentionTransactionSeconds { get; set; } = 10;
+
+    /// <summary>CARD-2896 S3. Task rows per delete transaction (whole trees; a bigger tree goes alone). Nonpositive uses 50.</summary>
+    public int TaskRetentionDeleteBatchTasks { get; set; } = 50;
+
     /// <summary>CARD-2896 S3. Rows one tree's archive may hold; a bigger tree stays and is reported. Nonpositive uses 20000.</summary>
     public int TaskRetentionMaxTreeRows { get; set; } = 20_000;
 

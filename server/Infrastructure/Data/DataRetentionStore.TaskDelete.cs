@@ -1,12 +1,152 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-// CARD-2896 S3. What the task retention passes need from the delete plan: its holds, members and table statistics.
+// CARD-2896 S3. What the task retention passes need from the delete plan: its holds, members, table statistics and the delete.
 public sealed partial class DataRetentionStore
 {
+    private sealed record LockedMember(Guid Id, Guid RootTaskId);
+    private sealed record ChangedRow(Guid? Member, string Row);
+
+    public async Task<TaskRetentionDeleteBatchResult> DeleteTaskRetentionBatchAsync(TaskRetentionDeleteBatch batch,
+        Func<TaskRetentionFreshBatch, CancellationToken, Task<IReadOnlyDictionary<Guid, TaskRetentionRefusal>>> check, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        long Elapsed() => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        TaskRetentionDeleteBatchResult Failed(TaskRetentionBatchStatus status, string? detail) =>
+            new(status, detail, [], 0, 0, 0, new Dictionary<Guid, TaskRetentionRefusal>(), Elapsed());
+        // The whole transaction has one time limit: the token cancels the running statement when it is spent.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(batch.TransactionLimit);
+        var token = limit.Token;
+        var roots = batch.Roots.Distinct().Order().ToArray();
+        try
+        {
+            await using var tx = await work.BeginAsync(token, joinExisting: false);
+            // The deleter gives way well before PostgreSQL would look for a deadlock.
+            var deadlock = await db.Database.SqlQueryRaw<double>(
+                """SELECT EXTRACT(EPOCH FROM current_setting('deadlock_timeout')::interval) * 1000 AS "Value" """).SingleAsync(token);
+            var lockMs = (long)Math.Max(1, Math.Min(batch.LockTimeout.TotalMilliseconds, deadlock / 2));
+            var statementMs = (long)Math.Max(1, batch.TransactionLimit.TotalMilliseconds);
+            await db.Database.ExecuteSqlRawAsync(
+                $"SELECT set_config('lock_timeout', '{lockMs}ms', true), set_config('statement_timeout', '{statementMs}ms', true)", token);
+
+            // FOR UPDATE, not FOR NO KEY UPDATE: a new child row (its foreign key takes KEY SHARE) must wait too.
+            var locked = await db.Database.SqlQueryRaw<LockedMember>(
+                    """SELECT "Id", "RootTaskId" FROM "AgentTasks" WHERE "RootTaskId" = ANY(@roots) ORDER BY "Id" FOR UPDATE""",
+                    new NpgsqlParameter("roots", roots))
+                .ToListAsync(token);
+            var memberRoots = locked.ToDictionary(m => m.Id, m => m.RootTaskId);
+
+            // The fresh check: new statements, so they see every commit before them.
+            var facts = await ReadTaskRetentionTreeFactsAsync(roots, token);
+            var references = await ReadTaskRetentionReferencesForAsync(memberRoots.Keys, batch.Cutoff, token);
+            references.AddRange(await ReadTaskRetentionRestrictHoldsAsync(roots, token));
+            var refused = new Dictionary<Guid, TaskRetentionRefusal>(await check(new(memberRoots, facts, references), token));
+            foreach (var root in roots.Where(r => !refused.ContainsKey(r) && !memberRoots.ContainsValue(r)))
+                refused[root] = new(TaskRetentionRefusal.Gone, true);
+
+            var going = memberRoots.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            var (steps, _) = Plan();
+            var trees = going.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, going, token);
+            foreach (var tree in trees.Where(t => t.RowCount > batch.MaxTreeRows || t.Bytes > batch.MaxTreeBytes))
+                refused[tree.RootTaskId] = new(TaskRetentionRefusal.OverLimit, false);
+            trees = trees.Where(t => !refused.ContainsKey(t.RootTaskId)).ToList();
+            going = going.Where(p => !refused.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+
+            if (trees.Count > 0)
+            {
+                await TaskTreeArchive.WriteAsync(db, trees, batch.InventoryVersion, batch.Now, token);
+                await DeleteArchivedAsync(steps, trees, going, token);
+            }
+            var removed = refused.Where(p => p.Value.RemoveMark).Select(p => p.Key).ToArray();
+            if (removed.Length > 0)
+                await db.TaskRetentionMarks.Where(m => removed.Contains(m.RootTaskId)).ExecuteDeleteAsync(token);
+            await tx.CommitAsync(token);
+            return new(TaskRetentionBatchStatus.Committed, null, trees.Select(t => t.RootTaskId).ToList(), going.Count,
+                trees.Sum(t => t.RowCount), trees.Sum(t => t.Bytes), refused, Elapsed());
+        }
+        catch (Exception e) when (Postgres(e)?.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected)
+        {
+            return Failed(TaskRetentionBatchStatus.GaveWay, Postgres(e)!.SqlState);
+        }
+        catch (Exception e) when (Postgres(e)?.SqlState == PostgresErrorCodes.QueryCanceled
+            || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return Failed(TaskRetentionBatchStatus.TimedOut, Postgres(e)?.SqlState ?? "transaction time limit");
+        }
+        catch (Exception e) when (Postgres(e)?.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            return Failed(TaskRetentionBatchStatus.ConstraintRefused, Postgres(e)!.ConstraintName);
+        }
+        catch (TaskTreeArchiveMismatchException e)
+        {
+            return Failed(TaskRetentionBatchStatus.Mismatch, e.Message);
+        }
+    }
+
+    /// <summary>The PostgreSQL error under an exception; EF's execution strategy wraps it.</summary>
+    private static PostgresException? Postgres(Exception? e)
+    {
+        for (; e is not null; e = e.InnerException)
+        {
+            if (e is PostgresException postgres)
+                return postgres;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Runs every step for the archived trees. What each step returns must hash like the archive, tree by tree; afterwards no step
+    /// may select anything, so a database cascade on the final task delete found nothing either.
+    /// </summary>
+    private async Task DeleteArchivedAsync(IReadOnlyList<TaskTreeDeleteStep> steps, List<TaskTreeArchiveContent> trees,
+        Dictionary<Guid, Guid> going, CancellationToken ct)
+    {
+        var manifests = trees.ToDictionary(t => t.RootTaskId, t => t.Manifest());
+        var roots = manifests.Keys.ToArray();
+        foreach (var step in steps)
+        {
+            var changed = roots.ToDictionary(r => r, _ => new List<string>());
+            while (true)
+            {
+                var rows = await db.Database.SqlQueryRaw<ChangedRow>(step.WriteSql, TaskTreeArchive.Parameters(going.Keys, roots))
+                    .ToListAsync(ct);
+                foreach (var row in rows)
+                {
+                    if (row.Member is not Guid member || !going.TryGetValue(member, out var root))
+                        throw new TaskTreeArchiveMismatchException($"Task retention step {step.Name} changed a row of no archived tree.");
+                    changed[root].Add(row.Row);
+                }
+                if (step.LeafColumn is null || rows.Count == 0)
+                    break;
+            }
+            foreach (var root in roots)
+            {
+                var done = TaskTreeArchive.Entry(changed[root]);
+                var archived = manifests[root][step.Name];
+                if (done != archived)
+                    throw new TaskTreeArchiveMismatchException(
+                        $"Task retention step {step.Name} of tree {root} changed {done.Rows} row(s); the archive holds {archived.Rows} with another hash.");
+            }
+        }
+        foreach (var step in steps)
+        {
+            var left = await db.Database.SqlQueryRaw<int>(step.CountSql, TaskTreeArchive.Parameters(going.Keys, roots)).SingleAsync(ct);
+            if (left != 0)
+                throw new TaskTreeArchiveMismatchException($"Task retention step {step.Name} still selects {left} row(s) after the delete.");
+        }
+    }
+
+    public Task SetTaskRetentionDeleteRefusalAsync(Guid root, string refusal, CancellationToken ct)
+    {
+        var value = refusal.Length <= 200 ? refusal : refusal[..200];
+        return db.TaskRetentionMarks.Where(m => m.RootTaskId == root)
+            .ExecuteUpdateAsync(m => m.SetProperty(x => x.DeleteRefusal, value), ct);
+    }
     private static readonly object PlanGate = new();
     private static (IReadOnlyList<TaskTreeDeleteStep> Steps, IReadOnlyList<TaskTreeRestrictEdge> Edges)? _plan;
 
