@@ -11,6 +11,53 @@ namespace Antiphon.SessionRunner;
 /// </summary>
 internal static class RunnerGitProcess
 {
+    // A fetch can exit on SIGTERM without waiting for remote-http and its children.
+    // Walk just this invocation before sending the signal, while ancestry is still visible.
+    internal static List<(int Pid, LinuxProcessIdentity Identity)> CaptureFetchHelpers(int fetchPid)
+    {
+        var helpers = new List<(int Pid, LinuxProcessIdentity Identity)>();
+        for (var index = -1; index < helpers.Count; index++)
+        {
+            var parent = index < 0 ? fetchPid : helpers[index].Pid;
+            var first = helpers.Count;
+            foreach (var task in Directory.EnumerateDirectories($"/proc/{parent}/task"))
+            {
+                foreach (var token in File.ReadAllText(task + "/children").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
+                        || LinuxProcessIdentity.TryRead(pid) is not { } identity) continue;
+                    // Reject a recycled child id between the children list and the identity read.
+                    var stat = File.ReadAllText($"/proc/{pid}/stat");
+                    var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                    if (fields.Length > 1 && int.TryParse(fields[1], out var ppid) && ppid == parent)
+                        helpers.Add((pid, identity));
+                }
+            }
+            // Never follow a recycled intermediate parent into another process's tree.
+            if (index >= 0 && first != helpers.Count && LinuxProcessIdentity.TryRead(parent) != helpers[index].Identity)
+                helpers.RemoveRange(first, helpers.Count - first);
+        }
+        return helpers;
+    }
+
+    internal static void StopFetchHelpers(List<(int Pid, LinuxProcessIdentity Identity)> helpers)
+    {
+        for (var i = helpers.Count - 1; i >= 0; i--)
+        {
+            var (pid, identity) = helpers[i];
+            try
+            {
+                // Bind first so even reuse after the exact kernel start-time check is safe.
+                using var signal = LinuxProcessSignal.Bind(pid);
+                if (signal is not null && LinuxProcessIdentity.TryRead(pid) == identity) signal.Send();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // Best effort for each helper, independent of siblings.
+            }
+        }
+    }
+
     // Keep the Git diagnostic but never copy a credential-bearing URL into a lease or heartbeat.
     internal static string FetchDiagnostic(string stderr)
     {

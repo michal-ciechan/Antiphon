@@ -820,8 +820,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   history, clean tree and final branch and SHA checks still apply. Local proof
   never authorizes a release or quarantine removal.
   The ledger carries the cause across restarts. See [pool observations](ops-http.md#runner-workspace-slots-card-0824-s1).
-- A Linux runner first sends SIGTERM to a cancelled Git fetch and gives Git two
-  seconds to remove its locks before the hard stop. During a failed atomic refresh
+- A Linux runner records the fetch's descendants before SIGTERM, gives Git two
+  seconds to remove its locks, then stops surviving helpers even if the parent
+  exited. A helper must still match its kernel start time and boot ID. During a failed atomic refresh
   the pool can unlink **one** exact path reported by local Git under the primary
   `.git`. Only origin tracking locks and `index.lock`, `packed-refs.lock`, `config.lock`
   and `HEAD.lock` qualify. The regular file must be older than
