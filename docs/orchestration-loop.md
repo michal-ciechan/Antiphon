@@ -3390,7 +3390,15 @@ ending its remaining processes. An unrelated long-lived process that inherits a
 descriptor can delay recovery until it exits. Outside writes to these files are
 unsupported and can invalidate the ownership proof.
 
-Windows never releases entries automatically. A held lock means the operation
+On Windows, index regeneration is the exception to manual recovery. Each SDK
+command gets a private kill-on-close job before its gate can approve a launch.
+The gate and SDK omit WindowsApps aliases from PATH because a packaged helper can
+leave the job. Under `landing.lock`, startup or admission can stop the recorded
+gate by PID and start time. Release requires both the disappearance of the named
+job and a free child lock. An older index record without a job ID, a surviving
+lock holder or an uncertain lookup keeps the journal for inspection.
+
+Other Windows entries require manual recovery. A held lock means the operation
 is live. For a free lock, the command checks the recorded PID and start time when
 available. A new intent without a PID is recoverable, as is a completed root.
 An old intent without a lock or PID needs manual inspection and removal.
