@@ -24920,14 +24920,14 @@
       "reason": "cap",
       "owed": 580,
       "first": [
+        "PhoneHomeRollingRunnerTests",
         "TranscriptSinceReadTests",
         "HerdrNamedTabPlacementTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "RunnerLaunchReadRefusalTests",
         "RunnerSessionGenerationTests",
         "CapacityAdmissionLifecycleTests",
-        "RunnerCodexCliEvidenceTests",
-        "RunnerContractMapperTranscriptEventTests"
+        "RunnerCodexCliEvidenceTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -25281,7 +25281,6 @@
         "Phase9TaskReportTurnStoreTests",
         "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TranscriptPromptSpanStoreTests",
-        "PhoneHomeBackpressureTests",
         "PhoneHomeCatchUpTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeConnectionServiceTests",
@@ -25302,6 +25301,7 @@
         "PhoneHomeReconciliationTests",
         "PhoneHomeRecoveryEligibilityTests",
         "PhoneHomeRestartResumeTests",
+        "PhoneHomeRollingRunnerTests",
         "PhoneHomeSessionReconnectTests",
         "PhoneHomeSessionRoutingTests",
         "PhoneHomeSpillTransportTests",
@@ -62193,9 +62193,9 @@
         "HerdrAlwaysOnChannelParityTests",
         "HerdrAttachTests",
         "HerdrLaunchShapeTests",
+        "PhoneHomeBackpressureTests",
         "PhoneHomeCommandDispatcherTests",
         "PhoneHomeQueuedTurnTests",
-        "PhoneHomeRollingRunnerTests",
         "PhoneHomeTranscriptIncidentTests",
         "RunnerGrokAdapterTurnCompleteTests",
         "RunnerReadJsonTests",
@@ -63065,6 +63065,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "Card1619RunnerExitTests",
         "HerdrRunnerObservationTests",
+        "PhoneHomeBackpressureTests",
         "PhoneHomeConnectionServiceTests",
         "PhoneHomeHeartbeatDeadlineTests",
         "RunnerCodexCliEvidenceTests"
