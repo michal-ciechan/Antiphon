@@ -107,10 +107,11 @@ public abstract class CheckpointTrackedBaselineFixture : CheckpointTestBase
         return path;
     }
 
+    // LF on every platform (see CheckpointCleanSourceFixture.WriteSdkProject): a CR in a fresh commit sends every source read to git.
     private protected static void Write(string root, string relative, string content)
     {
         if (relative.EndsWith(".csproj", StringComparison.Ordinal)) content = content.Replace("<PropertyGroup>", "<PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);bin-*/**</DefaultItemExcludes>", StringComparison.Ordinal);
-        WriteBytes(root, relative, Encoding.UTF8.GetBytes(content));
+        WriteBytes(root, relative, Encoding.UTF8.GetBytes(content.ReplaceLineEndings("\n")));
     }
 
     private protected string GitOut(string root, params string[] args) => _git.Git(root, args);
