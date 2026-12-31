@@ -273,13 +273,14 @@ public static class LandGraphAuditGate
             var budget = GetEvaluatorBudgetSeconds();
             // The ceiling already includes the evaluator's one startup grace. An explicit budget is exact.
             var timeoutMs = (long)budget * 1000;
-            var record = options.CanaryRecordId is Guid id
-                ? LandGraphCanaryRemoval.RecordPath(id)
-                : PsPath.Join(Path.GetTempPath(), "antiphon-landgraph-canary-record-" + Guid.NewGuid().ToString("N") + ".txt");
-            if (Path.Exists(record)) throw new AuditRefusal("canary record already exists");
+            var run = options.CanaryRecordId is Guid id ? new LandGraphCanaryRemoval.Run(_repoRoot, id) : null;
+            var record = run?.Record ?? PsPath.Join(Path.GetTempPath(), "antiphon-landgraph-canary-record-" + Guid.NewGuid().ToString("N") + ".txt");
+            if (run is null && Path.Exists(record)) throw new AuditRefusal("canary record already exists");
             var full = PsNet.Call("GetFullPath", 1, () => Path.GetFullPath(evaluatorPath));
             List<string> toolArguments = [full, "--repo", _repoRoot, "--solution", "Antiphon.sln", "--canary-record", record];
             if (options.ProjectTimings) toolArguments.Add("--project-timings");
+            // A contender that loses the reservation must never enter the cleanup block.
+            var owner = run?.Reserve();
             try
             {
                 // [int]$TimeoutMs: the script's parameter binding refused a wait past Int32.
@@ -290,7 +291,7 @@ public static class LandGraphAuditGate
                         + "\" to type \"System.Int32\". Error: \"Value was either too large or too small for an Int32.\"");
                 }
 
-                var evaluation = InvokeChild("dotnet", toolArguments, (int)timeoutMs, evaluationTimeout: true);
+                var evaluation = InvokeChild("dotnet", toolArguments, (int)timeoutMs, evaluationTimeout: true, canaryOwner: owner);
                 if (evaluation.Text.Length > 0) stdout.WriteLine(evaluation.Text.TrimEnd());
                 if (evaluation.Code == PhaseClock.Refusal && TimeoutLine(evaluation.Text) is not null) return false;
                 if (evaluation.Code != 0)
@@ -299,8 +300,8 @@ public static class LandGraphAuditGate
             }
             finally
             {
-                if (options.CanaryRecordId is Guid runId)
-                    LandGraphCanaryRemoval.Recover(_repoRoot, runId);
+                if (run != null)
+                    run.Recover(owner);
                 else
                 {
                     LandGraphCanaryRemoval.Remove(record, _repoRoot, stderr);
@@ -316,7 +317,7 @@ public static class LandGraphAuditGate
         }
 
         private ChildRun InvokeChild(string executable, IReadOnlyList<string> arguments, int timeoutMs = ChildTimeoutMilliseconds,
-            bool evaluationTimeout = false)
+            bool evaluationTimeout = false, string? canaryOwner = null)
         {
             var start = new ProcessStartInfo
             {
@@ -327,6 +328,7 @@ public static class LandGraphAuditGate
                 RedirectStandardError = true,
             };
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            if (canaryOwner != null) start.Environment[LandGraphCanaryRemoval.Run.OwnerVariable] = canaryOwner;
             // dotnet run/test parents must not steer SDK discovery in the author-time evaluator.
             foreach (var key in start.Environment.Keys.ToArray())
             {

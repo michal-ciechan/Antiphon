@@ -17,9 +17,16 @@ internal sealed class CanaryRepository : IDisposable
         _repo = repo;
         // A bounded gate supplies a record whose stem is the run's exact sibling name.
         var stem = Path.GetFileNameWithoutExtension(RecordPath);
+        if (stem is not null && IsCanaryDirectoryName(stem))
+        {
+            var run = new LandGraphCanaryRemoval.Run(repo, Guid.ParseExact(stem[DirectoryPrefix.Length..], "N"));
+            WriterLock = run.TakeForEvaluation();
+            Root = run.Copy;
+            return;
+        }
         Root = Path.Combine(
             Path.GetDirectoryName(repo) ?? throw new IOException("repository has no parent for canary evaluation"),
-            stem is not null && IsCanaryDirectoryName(stem) ? stem : DirectoryPrefix + Guid.NewGuid().ToString("N"));
+            DirectoryPrefix + Guid.NewGuid().ToString("N"));
         if (Path.Exists(Root)) throw new IOException("canary directory already exists");
     }
 
@@ -30,7 +37,11 @@ internal sealed class CanaryRepository : IDisposable
 
     public string Root { get; }
 
-    // The script reads this after a kill. The tool writes it before creating the directory.
+    // A phase deadline can return with copy workers still unwinding. Keep the handle rooted until
+    // process exit so only the gate or recovery can remove a bounded run's copy after the last writer.
+    private static FileStream? WriterLock;
+
+    // Unbounded evaluations publish the original single-path record themselves.
     internal static string? RecordPath { get; set; }
 
     // Set until Dispose. A kill skips Dispose; the process-exit hook and the script both use this path.
@@ -218,7 +229,7 @@ internal sealed class CanaryRepository : IDisposable
     private static void Publish(string root)
     {
         var record = RecordPath;
-        if (!string.IsNullOrEmpty(record))
+        if (WriterLock is null && !string.IsNullOrEmpty(record))
         {
             using var stream = new FileStream(record, FileMode.Create, FileAccess.Write, FileShare.Read);
             var bytes = Encoding.UTF8.GetBytes(root);
@@ -243,7 +254,7 @@ internal sealed class CanaryRepository : IDisposable
 
     private static void DeleteRoot(string root)
     {
-        if (!IsCanaryDirectoryName(Path.GetFileName(root))) return;
+        if (WriterLock != null || !IsCanaryDirectoryName(Path.GetFileName(root))) return;
         try
         {
             if (Directory.Exists(root)) LandGraphCanaryRemoval.DeleteOwnedDirectory(root);
