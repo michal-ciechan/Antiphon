@@ -31135,21 +31135,22 @@
     },
     {
       "path": "tests/test-execution-policy.json",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "ReleaseImpactEnvelopeTests",
         "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseSelectionHopSeedTests",
         "ReleaseTagAllocatorTests",
         "TestSelectionCatalogTests",
         "TestSelectionDependencyTests",
-        "TestSelectionExecutionTests",
-        "ReleaseGatePlatformTests"
+        "TestSelectionExecutionTests"
       ],
       "owedClasses": [
         "ReleaseGatePlatformTests",
+        "ReleaseImpactEnvelopeTests",
         "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseSelectionHopSeedTests",
@@ -69467,6 +69468,7 @@
     {
       "path": "tests/Antiphon.Tests.Release/Scripts/C2607ImpactReleaseTests.cs",
       "classes": [
+        "QualificationRestartTests",
         "ReleasePublishTests"
       ]
     },
@@ -69817,6 +69819,12 @@
       "classes": [
         "DispatchPreparationTests",
         "LinuxTestsRunTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/Nightly/NightlyRunTests.cs",
+      "classes": [
+        "QualificationRestartTests"
       ]
     },
     {
@@ -76185,6 +76193,7 @@
         "LiveLaneCensusTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
+        "QualificationRestartTests",
         "QualificationTimingCaptureTests",
         "RcFailedFirstExecutionTests",
         "RcProjectSelectionTests",
@@ -76196,7 +76205,6 @@
         "ReleaseGatePublicationAuthorityTests",
         "ReleaseGateRunTests",
         "ReleaseGateStatusTests",
-        "ReleaseImpactEnvelopeTests",
         "TestSelectionTests",
         "TimeoutAuditTests",
         "WindowsUnitPlatformAdmissionInvariantTests"
