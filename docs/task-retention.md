@@ -62,9 +62,6 @@ and keeps it when something does. The log line:
 - *stopped by errors*: the connection to the database failed for three trees in a row, so the pass stopped. The next sweep tries again; if it
   keeps happening, set the mode to `Off` and ask.
 
-Before this slice ships its last change, `Delete` is refused at startup and as an override, so steps 1 and 2 are all you can
-take.
-
 ## Stopping
 
 Set `Retention:TaskRetentionMode` to `Off`. It takes effect at once, also in the middle of a sweep: the sweep stops before its
