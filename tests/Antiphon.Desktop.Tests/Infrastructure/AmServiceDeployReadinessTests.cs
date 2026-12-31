@@ -25,6 +25,11 @@ namespace Antiphon.Tests.Infrastructure;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class AmServiceDeployReadinessTests
 {
+    // Hang bound for the verification shell process. The readiness budget inside the script
+    // (five attempts, curl --max-time 3, four 2-second sleeps) is unchanged. 45s expired
+    // under load before that budget could finish.
+    private const int VerificationShellWatchdogMilliseconds = 120_000;
+
     private const string Body = "[{\"channel\":\"telegram\"},{\"channel\":\"slack\"}]";
     private const string TargetHost = "operator@gateway.example.invalid";
     private static string Root => DelegateScriptRunner.RepoRoot;
@@ -49,8 +54,10 @@ public sealed class AmServiceDeployReadinessTests
         """;
 
     [Test]
-    public async Task RetriesUntilHttpReadyAsync()
+    [Timeout(4 * VerificationShellWatchdogMilliseconds + 60_000)]
+    public async Task RetriesUntilHttpReadyAsync(CancellationToken cancellationToken)
     {
+        _ = cancellationToken;
         AmServiceDeploy.VerifyScript(10).Replace(RetryBlock, BaselineBlock).ShouldBe(BaselineVerify.ReplaceLineEndings("\n"), "the red baseline is the pre-retry verification");
         using (var probe = new ReadinessFixture(2, "ready"))
         {
@@ -86,8 +93,10 @@ public sealed class AmServiceDeployReadinessTests
     }
 
     [Test]
-    public async Task FailsWhenHttpReadinessBudgetIsExhaustedAsync()
+    [Timeout(3 * VerificationShellWatchdogMilliseconds + 60_000)]
+    public async Task FailsWhenHttpReadinessBudgetIsExhaustedAsync(CancellationToken cancellationToken)
     {
+        _ = cancellationToken;
         foreach (var mode in new[] { "refused", "timeout", "unavailable" })
         {
             using var fixture = new ReadinessFixture(0, mode);
@@ -115,8 +124,10 @@ public sealed class AmServiceDeployReadinessTests
     }
 
     [Test]
-    public async Task SucceedsImmediatelyAndPreservesDeployContractAsync()
+    [Timeout(VerificationShellWatchdogMilliseconds + 60_000)]
+    public async Task SucceedsImmediatelyAndPreservesDeployContractAsync(CancellationToken cancellationToken)
     {
+        _ = cancellationToken;
         using var fixture = new ReadinessFixture(0, "ready");
         var run = await fixture.RunAsync("V-3");
         AssertSuccess(run, 1, 0);
@@ -131,8 +142,10 @@ public sealed class AmServiceDeployReadinessTests
     }
 
     [Test]
-    public async Task ResolvesGitToolsWithoutUsrBinOnPathAsync()
+    [Timeout(VerificationShellWatchdogMilliseconds + 60_000)]
+    public async Task ResolvesGitToolsWithoutUsrBinOnPathAsync(CancellationToken cancellationToken)
     {
+        _ = cancellationToken;
         if (!OperatingSystem.IsWindows())
             throw new TUnit.Core.Exceptions.SkipTestException("Native Windows Git tool discovery qualification");
 
@@ -231,8 +244,10 @@ public sealed class AmServiceDeployReadinessTests
     }
 
     [Test]
-    public async Task RefusesWhenNoCompleteGitInstallationExistsAsync()
+    [Timeout(VerificationShellWatchdogMilliseconds + 60_000)]
+    public async Task RefusesWhenNoCompleteGitInstallationExistsAsync(CancellationToken cancellationToken)
     {
+        _ = cancellationToken;
         if (!OperatingSystem.IsWindows())
             throw new TUnit.Core.Exceptions.SkipTestException("Native Windows Git tool discovery qualification");
 
@@ -576,7 +591,7 @@ public sealed class AmServiceDeployReadinessTests
             {
                 try { result = AmServiceDeploy.Deploy(Root, true, true, 10, TargetHost, remote.Host, new FileSystem(), remote.Seams); }
                 catch (Exception e) { outerError = e.Message; }
-            }).WaitAsync(TimeSpan.FromSeconds(300));
+            }).WaitAsync(TimeSpan.FromMilliseconds(VerificationShellWatchdogMilliseconds + 180_000));
             if (_transition is not null)
             {
                 if (File.Exists(Path.Combine(_directory, "listen-ack.txt"))) await _transition.WaitAsync(TimeSpan.FromSeconds(10));
@@ -787,7 +802,7 @@ public sealed class AmServiceDeployReadinessTests
             using var process = Process.Start(start) ?? throw new InvalidOperationException("sh did not start");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(45000))
+            if (!process.WaitForExit(VerificationShellWatchdogMilliseconds))
             {
                 process.Kill(entireProcessTree: true);
                 throw new InvalidOperationException("Verification shell watchdog expired.");
