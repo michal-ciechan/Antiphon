@@ -3362,14 +3362,14 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         // Only a full refresh can clear the warning. Try once per new lease, outside the
         // reservation loop, even when there is no pending release to drive recovery.
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (failure is not null) budget.CancelAfter(OriginRefreshTimeout);
+        budget.CancelAfter(OriginRefreshTimeout);
         if (failure is { Degraded: true } && await RefreshOriginAsync(ct) is null)
         {
             await RequireFetchedTipAsync();
             return;
         }
-        // Even a failed ref transaction may have transferred the object. If it did
-        // not, the ordinary single-branch fetch gets only the remaining budget.
+        // A failed ref transaction may still have transferred the whole commit.
+        // Otherwise the ordinary single-branch fetch gets the remaining budget.
         if (failure is not null && await HasLocalCommitAsync()) return;
 
         try
@@ -3381,6 +3381,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            if (failure is null && await HasLocalCommitAsync()) return;
             throw Refuse("Mirror fetch timed out.");
         }
         catch (PhoneHomeAdmissionException) when (failure is null)
@@ -3398,14 +3399,26 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 throw Refuse($"Fetched tip of {branch} is not {sha}.");
         }
 
-        // The server supplied a full SHA. Prove the actual object without a lazy fetch or
-        // replacement. This grants no publication evidence for releases or quarantines.
+        // A cut pack can leave the commit but not its trees or blobs. Check connectivity
+        // back to the last fetched origin refs without replacements or a lazy fetch.
         async Task<bool> HasLocalCommitAsync()
         {
             if (!IsFullSha(sha)) return false;
-            var local = await _service.InspectionGitAsync(_service.PrimaryRepository, ct,
-                "-c", "core.longpaths=true", "rev-parse", "--verify", sha + "^{commit}");
-            return local.ExitCode == 0 && local.Stdout.Trim() == sha;
+            using var inspection = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            inspection.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                var local = await _service.InspectionGitAsync(_service.PrimaryRepository, inspection.Token,
+                    "-c", "core.longpaths=true", "rev-parse", "--verify", sha + "^{commit}");
+                if (local.ExitCode != 0 || local.Stdout.Trim() != sha) return false;
+                var walk = await _service.InspectionGitAsync(_service.PrimaryRepository, inspection.Token,
+                    "-c", "core.longpaths=true", "rev-list", "--objects", "--quiet", sha, "--not", "--remotes=origin");
+                return walk.ExitCode == 0;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is OperationCanceledException or PhoneHomeAdmissionException)
+            {
+                return false;
+            }
         }
     }
 
