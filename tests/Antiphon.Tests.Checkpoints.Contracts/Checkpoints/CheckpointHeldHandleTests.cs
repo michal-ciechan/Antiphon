@@ -97,36 +97,51 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
 
     // First record wins (CheckpointCreationRegistry): a rewrite keeps the first identity and content record, so the
     // write path reads the destination's identity once and hashes it once, not on every rewrite (group-110 round 24).
+    // recognised: the platform may prove a publication without its content (ICheckpointCleanupIo.HoldsWritten, Windows).
+    // Then nothing is read at all, and the records are still what the reads would have given.
     [Test]
-    public void rewrites_read_a_recorded_destination_once()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void rewrites_read_a_recorded_destination_once(bool recognised)
     {
         var root = TempDir();
         var path = Path.Combine(root, "state.json");
-        var io = new CustodyCountingIo(path);
+        var io = new CustodyCountingIo(path, recognised);
         var context = new CheckpointCleanupContext(io, CheckpointCleanupDefaults.Context.Git);
         var write = new CheckpointWrite(context);
+        var unread = recognised && OperatingSystem.IsWindows();
 
         write.Text(path, "first", write.Under(root)).ShouldBeNull();
         var identity = context.Registry.Identity(path).ShouldNotBeNull();
         var content = write.CreationRecord(path).ShouldNotBeNull();
-        // Identity read of the published file; never zero. (A content read's own pre-open Stat on Linux is not counted.)
+        identity.ShouldBe(FilesystemIdentityReader.Read(new CheckpointNativeIo(), path));
+        content.ShouldBe("5:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("first"u8)));
+        // Identity read of the published file; zero only when it was recognised. (A content read's own pre-open Stat on
+        // Linux is not counted.)
         var probes = io.PathProbes;
-        probes.ShouldBeGreaterThan(0);
+        if (unread) probes.ShouldBe(0);
+        else probes.ShouldBeGreaterThan(0);
         var reads = io.PathReads; // content streams: the publication's verification read and the content record's hash
 
         write.Text(path, "second", write.Under(root)).ShouldBeNull();
         write.Append(path, " third", write.Under(root)).ShouldBeNull();
 
         io.PathProbes.ShouldBe(probes, "a recorded identity is not read again");
-        io.PathReads.ShouldBe(reads + 1, "only the second publication's verification reads it; a recorded content is not hashed again");
+        if (unread) io.PathReads.ShouldBe(0, "a recognised publication is not read");
+        else io.PathReads.ShouldBe(reads + 1, "only the second publication's verification reads it; a recorded content is not hashed again");
         io.PathOpens.ShouldBeGreaterThan(io.PathReads, "the recorded content is still verified on an opened handle");
         context.Registry.Identity(path).ShouldBe(identity);
         write.CreationRecord(path).ShouldBe(content);
         File.ReadAllText(path).ShouldBe("second third");
     }
 
-    private sealed class CustodyCountingIo(string path) : ForwardingNativeIo, ICheckpointCleanupIo
+    private sealed class CustodyCountingIo(string path, bool recognised) : ForwardingNativeIo, ICheckpointCleanupIo
     {
+        public override bool HoldsWritten(string target, WrittenFile file, out FilesystemIdentity identity)
+        {
+            identity = default;
+            return recognised && base.HoldsWritten(target, file, out identity);
+        }
         internal int PathProbes { get; private set; }
         internal int PathReads { get; private set; }
         internal int PathOpens { get; private set; }
