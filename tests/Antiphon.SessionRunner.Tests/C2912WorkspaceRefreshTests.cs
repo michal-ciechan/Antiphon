@@ -167,6 +167,12 @@ public sealed class C2912WorkspaceRefreshTests
         pending.ReleaseRequested.ShouldBeTrue();
         pending.LeaseGeneration.ShouldBe(b.Generation);
         state.QuarantinedDirectories.ShouldNotContain(q => q.Path == b.Path);
+        // C is fully local, but its own fetch must still succeed.
+        ScratchGit.SetRemoteUrl(scratch.Clone, Path.Combine(scratch.Root, "offline"));
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => restarted.LeaseAsync(scratch.RequestC(), ct)))
+            .Message.ShouldContain("Mirror fetch failed");
+        JsonSerializer.Serialize(restarted.Ledger()).ShouldBe(JsonSerializer.Serialize(state));
+        ScratchGit.SetRemoteUrl(scratch.Clone, scratch.Origin);
         Plant(b.Path, "unpublished.txt", "keep");
         await restarted.MaintainAsync(ct);
         Heartbeat(restarted).Degraded.ShouldBeFalse();
@@ -193,23 +199,44 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
-    public async Task Local_start_commit_covers_an_outage_but_never_overrides_a_fetched_mismatch(CancellationToken ct)
+    public async Task Blobless_refresh_then_offline_lease_preserves_the_free_slot_until_origin_returns(CancellationToken ct)
     {
         using var scratch = Create();
+        Directory.Move(scratch.Clone, Path.Combine(scratch.Root, "unused-full-clone"));
+        Git(scratch.Origin, "config", "uploadpack.allowFilter", "true");
+        Git(scratch.Root, "clone", "--no-local", "--filter=blob:none", scratch.Origin, scratch.Clone);
+        Git(scratch.Clone, "config", "remote.origin.promisor").Trim().ShouldBe("true");
+        Git(scratch.Clone, "config", "remote.origin.partialclonefilter").Trim().ShouldBe("blob:none");
         using var pool = scratch.Pool();
-        var request = scratch.RequestB() with { Sha = scratch.Base };
-        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
-            .Message.ShouldContain("Fetched tip");
-        pool.Ledger().Slots.ShouldBeEmpty();
-        ScratchGit.SetRemoteUrl(scratch.Clone, Path.Combine(scratch.Root, "offline"));
-        var lease = await pool.LeaseAsync(scratch.RequestB(), ct);
-        ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaB);
+        var free = await pool.LeaseAsync(scratch.RequestA(), ct);
+        ScratchGit.CheckoutBranch(scratch.Origin, BranchB);
+        Plant(scratch.Origin, "new.txt", "only on origin");
+        var tip = ScratchGit.CommitPath(scratch.Origin, "new.txt", "new file", "c2912");
+        var blob = Git(scratch.Origin, "rev-parse", tip + ":new.txt").Trim();
+        (await pool.ReleaseAsync(Settled(free, TaskA), ct)).Outcome.ShouldBe("released");
+        Git(scratch.Clone, "rev-parse", "refs/remotes/origin/" + BranchB).Trim().ShouldBe(tip);
+        Git(scratch.Clone, "rev-list", "--objects", "--missing=print", tip).ShouldContain("?" + blob);
+
+        var request = scratch.RequestB() with { Sha = tip };
+        var ledger = JsonSerializer.Serialize(pool.Ledger());
+        var files = Tree(free.Path);
+        Git(scratch.Clone, "config", "remote.origin.url", Path.Combine(scratch.Root, "offline"));
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct));
+        refusal.Message.ShouldContain("Mirror fetch failed");
+        JsonSerializer.Serialize(pool.Ledger()).ShouldBe(ledger);
+        Tree(free.Path).ShouldBe(files);
+
+        Git(scratch.Clone, "config", "remote.origin.url", scratch.Origin);
+        var lease = await pool.LeaseAsync(request, ct);
+        lease.Path.ShouldBe(free.Path);
+        lease.Generation.ShouldBe(free.Generation + 1);
+        Git(lease.Path, "rev-parse", "HEAD").Trim().ShouldBe(tip);
+        File.ReadAllText(Path.Combine(lease.Path, "new.txt")).ShouldBe("only on origin");
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Unrelated_lock_still_allows_fetch_of_a_missing_task_commit(bool beforeTransfer, CancellationToken ct)
+    public async Task Degraded_pool_fetches_only_the_task_branch_and_rejects_its_old_tip(CancellationToken ct)
     {
         using var scratch = Create();
         using var pool = scratch.Pool();
@@ -220,15 +247,15 @@ public sealed class C2912WorkspaceRefreshTests
         Heartbeat(pool).Degraded.ShouldBeTrue();
         ScratchGit.CheckoutBranch(scratch.Origin, BranchB);
         var tip = ScratchGit.CommitEmpty(scratch.Origin, "new task commit");
-        // A real ref transaction failure leaves its transferred objects in the clone.
-        // Also cover failure before transfer, when only the single-ref fetch can supply the SHA.
-        if (beforeTransfer)
-            scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: could not refresh all heads"));
+        var request = scratch.RequestB();
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldContain("Fetched tip");
+        pool.Ledger().Slots.ShouldHaveSingleItem().ReleaseRequested.ShouldBeTrue();
+
         scratch.Argv.Clear();
-        var lease = await pool.LeaseAsync(scratch.RequestB() with { Sha = tip }, ct);
+        var lease = await pool.LeaseAsync(request with { Sha = tip }, ct);
         ScratchGit.Head(lease.Path).ShouldBe(tip);
-        scratch.Argv.Count(args => args.Contains("--atomic")).ShouldBe(1);
-        scratch.Argv.Count(args => args.Contains("fetch") && !args.Contains("--atomic")).ShouldBe(beforeTransfer ? 1 : 0);
+        scratch.Argv.Single(args => args.Contains("fetch")).ShouldContain($"+refs/heads/{BranchB}:refs/remotes/origin/{BranchB}");
         Heartbeat(pool).Degraded.ShouldBeTrue("a narrow fetch cannot clear the full refresh warning");
         File.ReadAllText(path).ShouldBe("reserved");
         pool.Ledger().Slot(pending.SlotId)!.ReleaseRequested.ShouldBeTrue();
@@ -236,7 +263,6 @@ public sealed class C2912WorkspaceRefreshTests
 
     [Test]
     [Arguments("lease")]
-    [Arguments("lease timeout")]
     [Arguments("degraded lease")]
     [Arguments("release")]
     [Arguments("release timeout")]
@@ -268,7 +294,7 @@ public sealed class C2912WorkspaceRefreshTests
         }
         var tip = ScratchGit.CommitPath(scratch.Origin, "*", "large blobs", "c2912");
         var request = scratch.RequestB() with { Sha = tip };
-        var pause = cut is "release timeout" or "lease timeout" ? "exec sleep 30\n" : "";
+        var pause = cut == "release timeout" ? "exec sleep 30\n" : "";
         Plant(scratch.Origin, ".git/cut.sh", "\"$@\" | head -c 60000\n" + pause);
         Git(scratch.Clone, "config", "remote.origin.uploadpack", "git -c 'uploadpack.packObjectsHook=sh ./cut.sh' upload-pack");
 
@@ -281,7 +307,7 @@ public sealed class C2912WorkspaceRefreshTests
         else
         {
             var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct));
-            refusal.Message.ShouldContain(cut == "lease timeout" ? "Mirror fetch timed out" : "Mirror fetch failed");
+            refusal.Message.ShouldContain("Mirror fetch failed");
         }
         Git(scratch.Clone, "rev-parse", "--verify", tip + "^{commit}").Trim().ShouldBe(tip);
         files.Any(file => GitExit(scratch.Clone, "cat-file", "-e", tip + ":" + file).Exit != 0).ShouldBeTrue();
@@ -333,7 +359,7 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
-    public async Task Lease_retries_a_failed_quarantine_recheck_without_pending_release(CancellationToken ct)
+    public async Task Lease_after_failed_quarantine_recheck_does_not_retry_or_clear_the_warning(CancellationToken ct)
     {
         using var scratch = Create();
         var service = scratch.Service();
@@ -357,45 +383,61 @@ public sealed class C2912WorkspaceRefreshTests
         scratch.Argv.Clear();
         await executor.PrepareMirrorAsync(TaskB, ct);
         var lease = await pool.LeaseAsync(scratch.RequestB(), ct);
-        scratch.Argv.Count(args => args.Contains("--atomic")).ShouldBe(1);
-        Heartbeat(pool).Degraded.ShouldBeFalse();
+        scratch.Argv.Single(args => args.Contains("fetch")).ShouldContain($"+refs/heads/{BranchB}:refs/remotes/origin/{BranchB}");
+        Heartbeat(pool).Reason.ShouldBe("origin_refresh");
         ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaB);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(16));
+        await executor.MaintainAsync(ct);
+        Heartbeat(pool).Degraded.ShouldBeFalse();
     }
 
     [Test]
-    public async Task Two_weeks_of_origin_unavailable_rechecks_still_lease_clean_local_commits(CancellationToken ct)
+    public async Task Repeated_failed_rechecks_allow_task_fetches_but_do_not_bypass_the_disk_floor(CancellationToken ct)
     {
         using var scratch = Create();
-        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0), capacity: 14);
+        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
         await QuarantineAsync(scratch, pool, ct);
-        var offline = new GitFault((_, args) => args.Contains("fetch"), "fatal: Could not resolve host: example.invalid", int.MaxValue);
-        scratch.Faults.Add(offline);
-        for (var day = 1; day <= 14; day++)
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", int.MaxValue));
+        for (var day = 1; day <= 3; day++)
         {
             scratch.Clock.Advance(TimeSpan.FromDays(1));
             await pool.MaintainAsync(ct);
             var entry = pool.Ledger().QuarantinedDirectories.Single();
             entry.IsOpen.ShouldBeTrue();
             entry.Outcome.ShouldBe(OperatingSystem.IsLinux() ? "automatic: origin_unavailable" : "automatic: protected_removal_unsupported");
-            var before = offline.Hits;
-            var degraded = Heartbeat(pool).Degraded;
-            var request = scratch.Extra(day); // The object is local, the new task branch isn't.
+            scratch.Argv.Clear();
+            var request = scratch.Extra(day);
             var lease = await pool.LeaseAsync(request, ct);
-            if (OperatingSystem.IsLinux())
-            {
-                degraded.ShouldBe(day > 1);
-                (offline.Hits - before).ShouldBe(degraded ? 1 : 0);
-            }
+            scratch.Argv.Single(args => args.Contains("fetch")).ShouldContain($"+refs/heads/{request.Branch}:refs/remotes/origin/{request.Branch}");
+            Heartbeat(pool).Degraded.ShouldBe(OperatingSystem.IsLinux() && day > 1);
             ScratchGit.Head(lease.Path).ShouldBe(request.Sha);
             ScratchGit.HeadRef(lease.Path).ShouldBe("refs/heads/" + request.Branch);
             Git(lease.Path, "status", "--porcelain").ShouldBeEmpty();
         }
-        var missing = scratch.RequestB() with { Sha = new string('1', 40) };
-        await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(missing, ct));
-        pool.Ledger().Slots.Count.ShouldBe(14);
         scratch.Disk.Free = 1;
         (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestB(), ct)))
             .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+    }
+
+    [Test]
+    public async Task Pending_releases_hold_only_their_own_slots_until_one_healthy_sweep(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var pending = await scratch.LeaseExtras(pool, 4);
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", 4));
+        for (var i = 0; i < pending.Count; i++)
+            (await pool.ReleaseAsync(Settled(pending[i], ExtraTask(i + 1)), ct)).Outcome.ShouldBe("deferred");
+        var active = await scratch.LeaseExtras(pool, 2, first: 5);
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.Extra(7), ct)))
+            .Message.ShouldContain(WorkspaceSlotCodes.OverflowCap);
+        Heartbeat(pool).Degraded.ShouldBeTrue();
+        await pool.MaintainAsync(ct);
+        var state = pool.Ledger();
+        foreach (var slot in pending) state.Slot(slot.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        foreach (var slot in active) state.Slot(slot.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Leased);
+        state.QuarantinedDirectories.ShouldBeEmpty();
+        Heartbeat(pool).Degraded.ShouldBeFalse();
     }
 
     [Test]
@@ -457,6 +499,49 @@ public sealed class C2912WorkspaceRefreshTests
         File.ReadAllText(path).ShouldBe("other");
         result.Outcome.ShouldBe("deferred");
         result.Detail.ShouldNotBeNull().ShouldContain(".lock");
+    }
+
+    [Test]
+    public async Task Unrelated_git_survives_helper_cleanup_and_holds_off_lock_recovery(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var scratch = Create();
+        var probe = new ProcWorkspaceSlotProcessProbe();
+        var observer = new Observer
+        {
+            Inspect = root => Observer.Clear with { Holders = probe.Scan(root, ct).Holders },
+        };
+        using var pool = scratch.Pool(processes: observer);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = BlockFetch(scratch, 11);
+        using var bystander = Process.Start(new ProcessStartInfo("git", "cat-file --batch-check")
+        {
+            WorkingDirectory = scratch.Clone, RedirectStandardInput = true, RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+        try
+        {
+            bystander.StandardInput.WriteLine("HEAD");
+            (await bystander.StandardOutput.ReadLineAsync(ct)).ShouldNotBeNull().ShouldContain(scratch.Base);
+            var identity = LinuxProcessIdentity.TryRead(bystander.Id).ShouldNotBeNull();
+            RunnerGitProcess.StopFetchHelpers([
+                (bystander.Id, identity with { StartTicks = identity.StartTicks + 1 }),
+                (bystander.Id, identity with { BootId = Guid.NewGuid().ToString() }),
+            ]);
+            var result = await pool.ReleaseAsync(Settled(lease, TaskA), ct);
+            result.Outcome.ShouldBe("deferred");
+            result.Detail.ShouldNotBeNull().ShouldContain("Git active");
+            File.ReadAllText(path).ShouldBe("reserved");
+            bystander.HasExited.ShouldBeFalse();
+        }
+        finally
+        {
+            bystander.StandardInput.Close();
+            await bystander.WaitForExitAsync(CancellationToken.None);
+        }
+        await pool.MaintainAsync(ct);
+        File.Exists(path).ShouldBeFalse();
+        pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
     }
 
     [Test]

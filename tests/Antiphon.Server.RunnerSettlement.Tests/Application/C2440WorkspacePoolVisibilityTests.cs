@@ -982,6 +982,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var origin = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
         var headline = origin.Items.Single(i => i.Kind.ToString() == Kind).Headline;
         headline.ShouldContain("feat/task.lock");
+        headline.ShouldContain("leases require a successful task branch fetch");
         headline.ShouldNotContain("New slot leases blocked");
 
         await east.ReportAsync(DiskFrame(recovered: false), ct);
