@@ -51,14 +51,15 @@ internal static class LandGraphCanaryRemoval
         {
             var owner = Environment.GetEnvironmentVariable(OwnerVariable)
                 ?? throw new IOException("missing canary reservation");
-            return Open(owner);
+            Environment.SetEnvironmentVariable(OwnerVariable, null); // Not an MSBuild input.
+            return Open(owner, waitForWriter: false);
         }
 
-        private FileStream Open(string? owner)
+        private FileStream Open(string? owner, bool waitForWriter)
         {
             if (File.GetAttributes(LockPath).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("invalid canary lock");
-            var held = new FileStream(LockPath, FileMode.Open, FileAccess.Read, FileShare.None);
+            var held = Acquire(waitForWriter);
             try
             {
                 using var reader = new StreamReader(held, leaveOpen: true);
@@ -73,14 +74,14 @@ internal static class LandGraphCanaryRemoval
             catch { held.Dispose(); throw; }
         }
 
-        private FileStream WaitForWriter(string? owner)
+        private FileStream Acquire(bool waitForWriter)
         {
             var wait = Stopwatch.StartNew();
             while (true)
             {
-                try { return Open(owner); }
+                try { return new FileStream(LockPath, FileMode.Open, FileAccess.Read, FileShare.None); }
                 // EAGAIN on Linux, sharing/lock violations on Windows.
-                catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33)
+                catch (IOException ex) when (waitForWriter && (ex.HResult & 0xffff) is 11 or 32 or 33)
                 {
                     if (wait.ElapsedMilliseconds >= 1000)
                         throw new IOException($"canary in use, copy and record retained: {Copy}, {Record}", ex);
@@ -92,7 +93,7 @@ internal static class LandGraphCanaryRemoval
         internal void Recover(string? owner = null)
         {
             if (!File.Exists(Record)) return; // Killed before reservation, or already cleaned.
-            using (WaitForWriter(owner))
+            using (Open(owner, waitForWriter: true))
             {
                 if (Path.Exists(Copy))
                 {

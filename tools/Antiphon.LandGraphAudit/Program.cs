@@ -95,9 +95,6 @@ public static class Program
         if (repo is null || (solution is null && !probe))
             return Fail("usage: --repo <dir> --solution <file.sln>");
 
-        if (!string.IsNullOrEmpty(canaryRecord))
-            CanaryRepository.RecordPath = Path.GetFullPath(canaryRecord);
-
         using var watchdog = new Timer(_ =>
         {
             Console.Out.WriteLine(FormattableString.Invariant(
@@ -113,6 +110,8 @@ public static class Program
             repo = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo));
             if (!Directory.Exists(repo))
                 return Fail($"repository '{repo}' does not exist");
+
+            if (!string.IsNullOrEmpty(canaryRecord)) CanaryRepository.SetRecord(repo, canaryRecord);
 
             // This static gate runs before loading MSBuild. A matching pin is only permission
             // to continue to the unchanged evaluation checks, never sufficient for approval.
