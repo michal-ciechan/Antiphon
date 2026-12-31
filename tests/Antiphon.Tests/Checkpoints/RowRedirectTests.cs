@@ -295,17 +295,19 @@ public sealed class RowRedirectTests : CheckpointTestBase
 
     // The lookups only read the sample checkout, so they share one, and the tests that look at the same finished run share
     // that run. Each plan is imported from its text under the plan's own path; the run verb and the import verb read theirs
-    // from disk. Nothing may change either one: ReleaseShared compares every file with what was first written.
-    private static readonly CheckpointTestScope Shared = new();
+    // from disk. Nothing may change either one: ReleaseShared compares every file with what was first written. Each has a
+    // scope of its own: both can be made at the same time, and a scope is for one thread.
+    private static readonly CheckpointTestScope RepoScope = new();
+    private static readonly CheckpointTestScope RunScope = new();
     private static readonly Lazy<(string Root, string Files)> SharedRepo = new(() =>
     {
-        var root = Shared.TempDir();
+        var root = RepoScope.TempDir();
         WriteTree(root);
         return (root, Listing(root));
     });
     private static readonly Lazy<Task<RunOutcome>> SplitRun = new(async () =>
     {
-        var run = await Run(Shared.TempDir, "/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
+        var run = await Run(RunScope.TempDir, "/*/*/(StaysTests*)|(MovedTests*)/*", min: 5, (_, _) => 3);
         _splitRunFiles = Listing(run.Directory);
         return run;
     });
@@ -319,7 +321,11 @@ public sealed class RowRedirectTests : CheckpointTestBase
             if (SharedRepo.IsValueCreated) Listing(SharedRepo.Value.Root).ShouldBe(SharedRepo.Value.Files, "a test changed the shared checkout");
             if (_splitRunFiles is not null) Listing((await SplitRun.Value).Directory).ShouldBe(_splitRunFiles, "a test changed the shared run");
         }
-        finally { await Shared.DisposeAsync(); }
+        finally
+        {
+            try { await RepoScope.DisposeAsync(); }
+            finally { await RunScope.DisposeAsync(); }
+        }
     }
 
     private static string Listing(string root) => string.Join("\n", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
