@@ -114,4 +114,25 @@ public sealed class GitProbeConsoleTests
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
+
+    // git can be done before its standard error reader has started. The probe must still wait for that reader: closing the
+    // process under it failed the reader with ObjectDisposedException, seen only as an unobserved task exception.
+    [Test]
+    public void A_probe_does_not_return_before_its_error_reader_is_done()
+    {
+        var start = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("cmd.exe") { ArgumentList = { "/d", "/c", "echo said>&2" } }
+            : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", "echo said >&2" } };
+        start.UseShellExecute = false;
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        string? read = null;
+        GitProbeConsole.ErrorReader.Value = reader =>
+        {
+            Thread.Sleep(500);
+            read = reader.ReadToEnd();
+        };
+        try { GitProbeConsole.Run(start).ShouldNotBeNull().Exit.ShouldBe(0); }
+        finally { GitProbeConsole.ErrorReader.Value = null; }
+        read.ShouldNotBeNull("the reader finished, on an open process, before the probe returned").Trim().ShouldBe("said");
+    }
 }
