@@ -222,28 +222,39 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
         return Task.CompletedTask;
     }
 
-    // The base class adds every client to a plain list and disposes that list with the host. Tests that share a host
-    // create clients in parallel, so each creation takes this lock.
-    private readonly Lock _clientCreation = new();
+    // Services, Server and client creation all lazily start the host. Racing the first access can leave multiple
+    // hosts using one clone, only the last of which the factory stops before dropping it. The same lock protects
+    // the base class's plain list of clients. Requests run outside the lock.
+    private readonly Lock _factoryLock = new();
+
+    public override IServiceProvider Services
+    {
+        get { lock (_factoryLock) return base.Services; }
+    }
+
+    public new TestServer Server
+    {
+        get { lock (_factoryLock) return base.Server; }
+    }
 
     public new HttpClient CreateClient()
     {
-        lock (_clientCreation) return base.CreateClient();
+        lock (_factoryLock) return base.CreateClient();
     }
 
     public new HttpClient CreateClient(WebApplicationFactoryClientOptions options)
     {
-        lock (_clientCreation) return base.CreateClient(options);
+        lock (_factoryLock) return base.CreateClient(options);
     }
 
     public new HttpClient CreateDefaultClient(params DelegatingHandler[] handlers)
     {
-        lock (_clientCreation) return base.CreateDefaultClient(handlers);
+        lock (_factoryLock) return base.CreateDefaultClient(handlers);
     }
 
     public new HttpClient CreateDefaultClient(Uri baseAddress, params DelegatingHandler[] handlers)
     {
-        lock (_clientCreation) return base.CreateDefaultClient(baseAddress, handlers);
+        lock (_factoryLock) return base.CreateDefaultClient(baseAddress, handlers);
     }
 
     protected override IHost CreateHost(IHostBuilder builder) =>

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Channels;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -397,22 +398,47 @@ public partial class ReviewEndToEndApiTests
         return matches[^1].Groups["cid"].Value;
     }
 
-    /// <summary>Polls the run until node <paramref name="nodeId"/> of <paramref name="iteration"/> has succeeded.</summary>
-    private static async Task<JsonElement> WaitForNodeAsync(HttpClient client, string id, int iteration, string nodeId)
+    /// <summary>Wake on committed run changes. Only the HTTP detail can confirm the requested node succeeded.</summary>
+    private async Task<JsonElement> WaitForNodeAsync(HttpClient client, string id, int iteration, string nodeId)
     {
-        var deadline = DateTime.UtcNow + StepTimeout;
-        while (true)
+        var runId = Guid.Parse(id);
+        var changes = Channel.CreateBounded<bool>(1);
+        void OnChange(Guid changed)
         {
-            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
-            var node = run.GetProperty("nodes").EnumerateArray().LastOrDefault(n => n.GetProperty("iteration").GetInt32() == iteration
-                && n.GetProperty("nodeId").GetString() == nodeId && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
-            if (node.ValueKind == JsonValueKind.Object && node.GetProperty("status").GetString() == "Succeeded")
-                return run;
-            if (run.GetProperty("status").GetString() == "Failed")
-                throw new InvalidOperationException($"Run {id} failed while waiting for {nodeId} of iteration {iteration}: {Failure(run)}");
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Run {id} did not finish {nodeId} of iteration {iteration} within {StepTimeout}: {run}");
-            await Task.Delay(100);
+            if (changed == runId)
+                changes.Writer.TryWrite(true);
+        }
+
+        // CARD-2212 on loaded Linux finished the second reviewer 56s after refresh, before collate and publish.
+        // Allow roughly twice that for the whole wait, including HTTP.
+        var timeout = TimeSpan.FromMinutes(2);
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        watchdog.CancelAfter(timeout);
+        JsonElement run = default;
+        // Subscribe before the first read so a transition during a request leaves a wake-up for the next read.
+        factory.RunChanged += OnChange;
+        try
+        {
+            while (true)
+            {
+                run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", watchdog.Token);
+                var node = run.GetProperty("nodes").EnumerateArray().LastOrDefault(n => n.GetProperty("iteration").GetInt32() == iteration
+                    && n.GetProperty("nodeId").GetString() == nodeId && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
+                if (node.ValueKind == JsonValueKind.Object && node.GetProperty("status").GetString() == "Succeeded")
+                    return run;
+                if (run.GetProperty("status").GetString() == "Failed")
+                    throw new InvalidOperationException($"Run {id} failed while waiting for {nodeId} of iteration {iteration}: {Failure(run)}");
+                await changes.Reader.ReadAsync(watchdog.Token);
+            }
+        }
+        catch (OperationCanceledException ex) when (watchdog.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Run {id} did not finish {nodeId} of iteration {iteration} within {timeout}: {run}", ex);
+        }
+        finally
+        {
+            factory.RunChanged -= OnChange;
         }
     }
 }

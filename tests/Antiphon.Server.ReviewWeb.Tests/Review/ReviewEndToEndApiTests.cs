@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Realtime;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -515,6 +516,21 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
     /// <summary>The real host with the code host, decision model, reviewer agents and verifier scripted.</summary>
     public class Factory : AntiphonWebAppFactory
     {
+        internal event Action<Guid>? RunChanged;
+
+        private sealed class ObservedBus(EventBus inner, Action<Guid> changed) : IEventBus
+        {
+            public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+                inner.PublishToGroupAsync(group, eventName, payload, ct);
+
+            public async Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)
+            {
+                await inner.PublishToAllAsync(eventName, payload, ct);
+                if (eventName == ReviewService.RunChangedEvent && payload is ReviewRunChangedEvent change)
+                    changed(change.RunId);
+            }
+        }
+
         public ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true };
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedReviewer Reviewer { get; } = new();
@@ -529,6 +545,9 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.AddSingleton<EventBus>();
+            services.RemoveAll<IEventBus>();
+            services.AddSingleton<IEventBus>(sp => new ObservedBus(sp.GetRequiredService<EventBus>(), id => RunChanged?.Invoke(id)));
             services.RemoveAll<IAntiphonMessagingProducer>();
             services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut, EvidenceCut, ReviewerCut));
