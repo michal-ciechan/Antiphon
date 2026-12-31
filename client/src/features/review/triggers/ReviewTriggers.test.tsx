@@ -230,6 +230,23 @@ test('edits and locks a team policy field and shows the inherited lock', async (
   await waitFor(() => expect(writes).toEqual([{ start: 'Auto', appliesTo: 'authors', lockedFields: ['start'] }]))
 })
 
+test('GH397_keeps_a_saved_field_the_form_does_not_show_and_its_lock', async () => {
+  const writes: unknown[] = []
+  server.use(
+    http.get(`${policy}/rules/:scope/:key`, () => HttpResponse.json({ origin: { scope: 'Team', key: 'acme/payments', source: 'database', revision: 1 },
+      settings: { start: 'Auto', reviewRequests: 'off', lockedFields: ['start', 'reviewRequests'] } })),
+    http.get(`${policy}/rules/:scope/:key/inherited`, () => HttpResponse.json({ effective: {}, provenance: {}, locks: {} })),
+    http.get(`${policy}/rules/:scope/:key/revisions`, () => HttpResponse.json([])),
+    http.put(`${policy}/rules/:scope/:key`, async ({ request }) => {
+      writes.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  renderWithProviders(<TriggerRuleEditor scope="team" ruleKey="acme/payments" />)
+  await userEvent.click(await screen.findByRole('button', { name: /save/i }, MOUNT))
+  await waitFor(() => expect(writes).toEqual([{ start: 'Auto', reviewRequests: 'off', lockedFields: ['start', 'reviewRequests'] }]))
+})
+
 test('requires a nonblank reason to save a user override of an inherited lock', async () => {
   const writes = serveRule('database', true)
   const user = userEvent.setup()

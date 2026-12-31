@@ -769,6 +769,18 @@ public sealed partial class ReviewPoller(
             var reply = command.Verb == ReviewCommand.Pause ? PauseComment(true, comment.AuthorLogin, command.Steer ?? "") : changed;
             return new(reply, queued, Refused: changed == SkipReasonRequest);
         }
+        ReviewTriggerOutcome? decided = null;
+        if (command.Request is { } request)
+        {
+            // GitHub #397: a request the rules ignore gets no reply, not even about the requester's access: GitHub makes team requests
+            // from CODEOWNERS on every PR, so a reply would be a comment on every PR.
+            decided = await DecideCommandAsync();
+            if (await IgnoredRequestAsync(binding, request, decided, pr, fresh, ct) is { } ignored)
+            {
+                await RecordDecisionAsync(decisions, repo, repositoryKey, pr, CommandTrigger(), ignored, ct);
+                return new(ignored.Reason, Refused: true, Quiet: true);
+            }
+        }
         if (command.IsReviewRequest || command.IsMention && !TrustedAssociations.Contains(comment.AuthorAssociation))
         {
             // A PR's author_association belongs to its author, never to the person pressing the button. GitHub #351: a mention from
@@ -786,11 +798,8 @@ public sealed partial class ReviewPoller(
                 || asked.Kind == ReviewMentionIntentKind.RequestApproval && latest is not null && SameHead(latest.HeadSha, pr.HeadSha)))
             return new(latest is null ? ReviewMentionReplies.NoRun(options.Value.Prefix)
                 : await MentionStateReplyAsync(store, latest.Id, asked, comment.AuthorLogin, ct), latest?.Id);
-        var trigger = command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
-            ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
-        var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
-        var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
-        var outcome = Decide(enrolled, tracked, facts, trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
+        var trigger = CommandTrigger();
+        var outcome = decided ?? await DecideCommandAsync();
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
@@ -826,6 +835,18 @@ public sealed partial class ReviewPoller(
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
         {
             return new($"Not queued: {ex.Message}", Refused: true);
+        }
+
+        ReviewTriggerEvent CommandTrigger() =>
+            command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
+                ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
+
+        async Task<ReviewTriggerOutcome> DecideCommandAsync()
+        {
+            var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+            var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
+            return Decide(enrolled, tracked, facts, CommandTrigger(), rules,
+                overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
         }
     }
 
@@ -1180,7 +1201,10 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
     public const string CheckFixes = "check-fixes";
     public const string Review = "review";
     public const string Recheck = "recheck";
-    internal bool IsReviewRequest { get; init; }
+    internal bool IsReviewRequest => Request is not null;
+
+    /// <summary>GitHub #307: the review request on the code host this command stands for; null for a comment.</summary>
+    internal CodeHostReviewRequest? Request { get; init; }
 
     /// <summary>GitHub #351: a comment that addresses the bot by name (<see cref="ReviewMentions"/>): a review request with a steer.</summary>
     internal bool IsMention { get; init; }

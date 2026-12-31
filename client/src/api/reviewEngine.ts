@@ -2343,6 +2343,10 @@ export interface TriggerRuleSettings {
   reviewRequestTeams?: string[] | null
   /** GitHub #351: whether a listed team's request needs the bot in the team */
   reviewRequestTeamsMembership?: 'required' | 'not-required' | null
+  /** GitHub #397: off ignores a listed team's review requests here, without a reply. Not in the rule editor yet. */
+  reviewRequests?: 'on' | 'off' | null
+  /** GitHub #397: manual ignores the review requests GitHub makes from CODEOWNERS. Not in the rule editor yet. */
+  reviewRequestSource?: 'any' | 'manual' | null
 }
 
 export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'

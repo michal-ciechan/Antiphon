@@ -206,6 +206,7 @@ public sealed class ScriptedCodeHost : ICodeHost
                 RepositoryIdentity?.Invoke(target), pr.Labels.ToList())
             {
                 AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha, MergedByLogin = pr.MergedBy, RequestedReviewers = pr.RequestedReviewers,
+                CreatedAt = pr.CreatedAt,
             };
         }
     }
@@ -748,6 +749,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(Of(target).ReviewRequests);
 
+    public Task<IReadOnlyList<CodeHostReadyForReview>> ListReadyForReviewAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(Of(target).ReadyForReview);
+
     public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
     {
         if (BeforeListOpen is { } before)
@@ -961,6 +965,10 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<CodeHostReview> Reviews { get; } = [];
     public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; set; } = [];
     public IReadOnlyList<CodeHostReviewRequest> ReviewRequests { get; set; } = [];
+
+    /// <summary>GitHub #397: when the PR opened (null reads as unknown), and when it was marked ready for review.</summary>
+    public DateTime? CreatedAt { get; set; }
+    public IReadOnlyList<CodeHostReadyForReview> ReadyForReview { get; set; } = [];
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];

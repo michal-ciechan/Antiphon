@@ -212,7 +212,7 @@ public static class ReviewTriggerEndpoints
 
         group.MapPost("/explain", async (ExplainRequest request, ReviewTriggerSnapshot policy,
             CodeHostRouter router, IReviewTriggerStore store, IReviewStore runs, ReviewReadScope reads, ReviewViewer viewer,
-            TimeProvider time, CancellationToken ct) =>
+            ReviewPoller poller, TimeProvider time, CancellationToken ct) =>
         {
             RequireRepositoryName(request.Repo);
             if ((request.Pr is null) == (request.Facts is null) || request.Pr <= 0 || (request.Event is { } requestedEvent && !Enum.IsDefined(requestedEvent)))
@@ -278,9 +278,13 @@ public static class ReviewTriggerEndpoints
             var approvals = request.Pr is { } prNumber && !string.IsNullOrWhiteSpace(id)
                 ? await store.ApprovalEventsAsync(reads.ScopeFor(viewer), id, prNumber, ct)
                 : null;
+            // GitHub #397: what a review request or a mention would do, which the webhook's decision above does not say.
+            var requests = await poller.ExplainRequestsAsync(binding, repo, enrolled, tracked,
+                snapshot.TrackedRuns.FirstOrDefault(r => r.RepositoryId == id && r.Pr == request.Pr)?.HeadSha, facts,
+                pullRequest is null or { State: CodeHostPullRequestState.Open }, rules, overrides, ct);
             return Results.Ok(decision with
             {
-                RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id), PendingRound = pending, ApprovalEvents = approvals,
+                Requests = requests, RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id), PendingRound = pending, ApprovalEvents = approvals,
             });
         });
     }
@@ -373,9 +377,12 @@ public static class ReviewTriggerEndpoints
                 || teams.Any(team => ReviewTriggerSnapshot.NormalizeTeam(team) is null)))
             || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance)
             || !ReviewRequestTeamsMembershipModes.IsKnown(settings.ReviewRequestTeamsMembership)
-            || (settings.ReviewRequestTeamsMembership is not null && scope != ReviewTriggerScope.Instance))
+            || (settings.ReviewRequestTeamsMembership is not null && scope != ReviewTriggerScope.Instance)
+            || !ReviewRequestModes.IsKnown(settings.ReviewRequests) || !ReviewRequestSources.IsKnown(settings.ReviewRequestSource)
+            // The PR author's own rule is the narrowest, so it could undo a repo's opt-out.
+            || ((settings.ReviewRequests is not null || settings.ReviewRequestSource is not null) && scope == ReviewTriggerScope.User))
             throw new BadRequestException(
-                "Invalid review trigger settings. Commands on unenrolled repos, review request teams (org/team) and their membership rule (required or not-required) are instance settings.");
+                "Invalid review trigger settings. Commands on unenrolled repos, review request teams (org/team) and their membership rule (required or not-required) are instance settings. reviewRequests (on or off) and reviewRequestSource (any or manual) need instance, org, team or repo scope.");
         return compiled;
     }
 

@@ -97,6 +97,18 @@ public sealed record ReviewTriggerRuleSettings
     /// </summary>
     public string? ReviewRequestTeamsMembership { get; init; }
 
+    /// <summary>
+    /// GitHub #397: whether a review request for a listed team counts here: <c>on</c> (the default) or <c>off</c>, which ignores it without
+    /// a run or a reply. A request naming the bot, a mention and a comment command follow their own settings.
+    /// </summary>
+    public string? ReviewRequests { get; init; }
+
+    /// <summary>
+    /// GitHub #397: which review requests count: <c>any</c> (the default), or <c>manual</c>, which ignores the ones GitHub makes from
+    /// CODEOWNERS when a PR opens or is marked ready, so only a request a person adds starts a review.
+    /// </summary>
+    public string? ReviewRequestSource { get; init; }
+
     /// <summary>GitHub #273: a PR with more changed files than this gets no automatic start (see <see cref="SizeAction"/>).</summary>
     public int? MaxChangedFiles { get; init; }
 
@@ -126,6 +138,24 @@ public static class ReviewRequestTeamsMembershipModes
     public const string NotRequired = "not-required";
 
     public static bool IsKnown(string? value) => value is null or Required or NotRequired;
+}
+
+/// <summary>GitHub #397: whether a listed team's review requests count in a rule's scope.</summary>
+public static class ReviewRequestModes
+{
+    public const string On = "on";
+    public const string Off = "off";
+
+    public static bool IsKnown(string? value) => value is null or On or Off;
+}
+
+/// <summary>GitHub #397: which review requests count: every one, or only those a person adds.</summary>
+public static class ReviewRequestSources
+{
+    public const string Any = "any";
+    public const string Manual = "manual";
+
+    public static bool IsKnown(string? value) => value is null or Any or Manual;
 }
 
 /// <summary>GitHub #273: what an oversized PR needs before it starts.</summary>
@@ -303,7 +333,18 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null,
     [property: JsonIgnore] ReviewTriggerBudget? Budget = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTriggerPendingRound? PendingRound = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReviewTriggerDecisionSummary>? ApprovalEvents = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReviewTriggerDecisionSummary>? ApprovalEvents = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTriggerRequestOutcomes? Requests = null);
+
+/// <summary>
+/// GitHub #397: explain for the ways people ask for a review, each as a person with write access: a listed team's review request added by
+/// hand, one GitHub makes from CODEOWNERS, and a comment that mentions the bot. <see cref="StartLock"/> says when a lock makes a narrower
+/// rule's <c>start</c> count for nothing.
+/// </summary>
+public sealed record ReviewTriggerRequestOutcomes(ReviewTriggerRequestOutcome TeamRequest, ReviewTriggerRequestOutcome CodeOwnersRequest,
+    ReviewTriggerRequestOutcome Mention, string? StartLock = null);
+
+public sealed record ReviewTriggerRequestOutcome(ReviewTriggerResult Result, string Reason, ReviewRuleOrigin? DecidingRule = null);
 
 /// <summary>
 /// GitHub #308: explain for a tracked PR whose run waits for a debounced round: the head it will review, when it starts, the maximum

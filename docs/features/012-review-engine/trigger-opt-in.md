@@ -106,6 +106,26 @@ cancelled, so a 4-hour `updateDebounceSeconds` does not hold it back.
   above; `not-required` counts a request for a listed team from a person with write access even when the bot is not a
   member, so a service account need not join every CODEOWNERS team.
 
+GitHub #397 adds two fields for the requests GitHub makes itself: a CODEOWNERS line such as `* @acme/payments` requests
+the team on every PR. Both can be set at instance, org, team or repo scope and in the repo file (which, like every repo
+file setting, is not read while the repo is unenrolled); not on a user's rule, which would undo the repo's.
+
+- `reviewRequests`: `on` (the default), or `off` to ignore a listed team's review requests in that scope. No run, no
+  reply, no reaction. A request that names the bot itself, a mention and a comment command follow their own settings.
+- `reviewRequestSource`: `any` (the default), or `manual` to ignore the requests GitHub makes from CODEOWNERS, so only one
+  a person adds starts a review. GitHub does not mark its own requests. A request counts as GitHub's when a CODEOWNERS owner
+  of the changed files is requested within a minute of the PR opening, by its author, or of it being marked ready, by
+  whoever marked it. So a team the author picks by hand while opening the PR is also ignored if it owns the files; asking
+  again later counts.
+
+A team request that the rules refuse (`start: off`, a skipped PR) is also ignored without a reply. Someone who asked for the
+bot by name still gets the reason.
+
+**Taking one repo out of a team's automatic reviews.** Unenroll it and set `reviewRequests: off` on its repo rule.
+Unenrolling alone is not enough: `commandsOnUnenrolledRepos` lets requests through. Neither is the repo's `start: off`
+when the team's rule locks `start`: a lock means that a repo cannot bypass the team, in either direction. Explain says when
+that happens. A team that wants its repos to be able to opt out leaves `reviewRequests` unlocked.
+
 ## Scopes and precedence
 
 Rules exist at six scopes. Resolution runs from the least specific to the most specific, and each field takes the
@@ -351,7 +371,10 @@ any locks that applied. It is visible in three places:
 
 - The run page and the PR's row on the runs page, for example "Not reviewed: repo acme/widget is enrolled, start is
   `label` (org acme); PR has no `antiphon:review` label".
-- `POST /api/review-triggers/explain` with `{ repo, pr }` (or with facts, for what-if). It runs the resolver with
+- `POST /api/review-triggers/explain` with `{ repo, pr }` (or with facts, for what-if). Its `requests` say what a listed
+  team's review request (`teamRequest`), the same request made by GitHub from CODEOWNERS (`codeOwnersRequest`) and a mention
+  (`mention`) would do, each with its result, reason and deciding rule, and `startLock` names a lock that makes a narrower
+  rule's `start` count for nothing (GitHub #397). It runs the resolver with
   no side effects and returns every scope's contribution.
 - A refusal reply on the PR when a command is refused, as now.
 

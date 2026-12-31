@@ -615,6 +615,8 @@ public partial class GitHubCodeHostTests
             "/api/v3/repositories/501/issues/42/timeline?per_page=100&page=2" => Json(HttpStatusCode.OK, """
                 [{"event":"review_request_removed","actor":{"login":"lee"},"requested_reviewer":{"login":"robot"},"created_at":"2026-12-15T09:00:00Z"},
                  {"event":"review_requested","actor":{"login":"lee"},"requested_reviewer":{"login":"robot"},"created_at":"2026-12-15T10:00:00Z"},
+                 {"event":"ready_for_review","actor":{"login":"dana"},"created_at":"2026-12-15T10:59:58Z"},
+                 {"event":"ready_for_review","actor":null,"created_at":"2026-12-15T10:59:59Z"},
                  {"event":"review_requested","actor":{"login":"jo"},"requested_team":{"slug":"reviewers"},"created_at":"2026-12-15T11:00:00Z"}]
                 """),
             var other => throw new InvalidOperationException(other),
@@ -623,6 +625,7 @@ public partial class GitHubCodeHostTests
         var requests = await host.ListReviewRequestsAsync(Bound, default);
         var at = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
         requests.ShouldBe([new(new("robot"), "lee", at), new(new(null, "reviewers"), "jo", at.AddHours(1))]);
+        (await host.ListReadyForReviewAsync(Bound, default)).ShouldBe([new("dana", at.AddMinutes(59).AddSeconds(58))]);
         using var doc = System.Text.Json.JsonDocument.Parse(pr);
         GitHubCodeHost.ParseOpenPullRequest(doc.RootElement).RequestedReviewers.ShouldBe([new("robot"), new(null, "reviewers")]);
     }

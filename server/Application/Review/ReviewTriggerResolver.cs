@@ -187,6 +187,8 @@ public static class ReviewTriggerResolver
                     effective.ReviewRequestTeams, "reviewRequestTeams"),
                 ReviewRequestTeamsMembership = Pick(rule.Origin.Scope == ReviewTriggerScope.Instance ? s.ReviewRequestTeamsMembership : null,
                     effective.ReviewRequestTeamsMembership, "reviewRequestTeamsMembership"),
+                ReviewRequests = Pick(s.ReviewRequests, effective.ReviewRequests, "reviewRequests"),
+                ReviewRequestSource = Pick(s.ReviewRequestSource, effective.ReviewRequestSource, "reviewRequestSource"),
             };
 
             T Pick<T>(T candidate, T previous, string field)

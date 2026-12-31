@@ -107,6 +107,10 @@ internal static class ReviewTriggerRepoFile
                         ? action : throw new FormatException("Expected sizeAction to be command or label.") },
                     "reRequest" => settings with { ReRequest = Scalar(value) is var mode && ReviewReRequestModes.IsKnown(mode)
                         ? mode : throw new FormatException("Expected reRequest to be nothing or rerun.") },
+                    "reviewRequests" => settings with { ReviewRequests = Scalar(value) is var requests && ReviewRequestModes.IsKnown(requests)
+                        ? requests : throw new FormatException("Expected reviewRequests to be on or off.") },
+                    "reviewRequestSource" => settings with { ReviewRequestSource = Scalar(value) is var source && ReviewRequestSources.IsKnown(source)
+                        ? source : throw new FormatException("Expected reviewRequestSource to be any or manual.") },
                     "skipLabels" => settings with { SkipLabels = List(value) },
                     "skipAuthors" => settings with { SkipAuthors = Authors(value, "skipAuthors") },
                     "onlyAuthors" => settings with { OnlyAuthors = Authors(value, "onlyAuthors") },

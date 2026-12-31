@@ -498,7 +498,7 @@ Use the same review sign-in or header/default viewer as the other review endpoin
 | `PUT /api/review-triggers/rules/{scope}/{key}` | Replaces the scope's database settings with the supplied fields, for example `{"start":"label","optInLabel":"review-me"}`. |
 | `DELETE /api/review-triggers/rules/{scope}/{key}` | Removes the database settings at this scope and retains the revision history. |
 | `GET /api/review-triggers/rules/{scope}/{key}/revisions` | Lists database revisions with actor and timestamp. |
-| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. For an identified PR it also returns the latest 25 retained approval events. |
+| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. For an identified PR it also returns the latest 25 retained approval events. `requests` says what a team's review request, one made from CODEOWNERS and a mention would do (GitHub #397). |
 
 Use `default` for the `instance` key, the owner for `org`, the URL-encoded `org/team` for `team`,
 the code-host login for `user`, and the URL-encoded repository ID returned by the repos endpoint
@@ -2266,6 +2266,8 @@ commits immediately. This cancels the pending update debounce, even during a fou
 The usual pending status acknowledges the request. The round history and summary name the requester.
 If the head is unchanged, the trigger rule's `reRequest` (`nothing` or `rerun`) controls whether the bot replies or
 reruns, and the instance rule's `reviewRequestTeams` lists the teams whose requests count (`trigger-opt-in.md`).
+To keep a repo out of a listed team's requests, set `reviewRequests: off` on its rule; to ignore only the requests GitHub
+makes from CODEOWNERS, set `reviewRequestSource: manual` (GitHub #397). Ignored requests get no reply.
 If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
 including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
 access. The PR author's permissions do not qualify another person to request a review.

@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -163,6 +164,176 @@ public partial class ReviewPollingApiTests
             await snapshot.ReloadAsync(default);
         }
     }
+
+    /// <summary>GitHub #397: an unenrolled repo whose team locks start on: only reviewRequests: off keeps the team's requests out.</summary>
+    [Test]
+    public async Task A_repo_that_turns_team_requests_off_gets_no_run_and_no_reply_from_them()
+    {
+        const int number = 25621;
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var at = DateTime.UtcNow;
+        await using var world = await TeamRequestWorldAsync(enrolled: false,
+            new() { Start = ReviewStartMode.Off, Updates = ReviewUpdateMode.Off, ReviewRequests = ReviewRequestModes.Off });
+
+        // dana has no write access, which must not draw a reply either.
+        (await SendAsync(world.Dispatcher, TeamRequestEvent(number, "dana", "codeowners", at))).ShouldBeTrue();
+        (await SendAsync(world.Dispatcher, TeamRequestEvent(number, "lee", "by-hand", at.AddMinutes(5)))).ShouldBeTrue();
+        (await RunsByPrAsync(client, number)).ShouldBeEmpty();
+        pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+        pr.Read(p => p.Reactions.ToList()).ShouldBeEmpty();
+        var decisions = await world.Rules.DecisionsAsync(ReviewRunScope.Instance, DefaultIdentity.Key, number, null, 10, default);
+        var decision = decisions.ShouldHaveSingleItem("the store folds one head's equal results");
+        (decision.Result, decision.DecidingScope).ShouldBe(("Ignore", "Repo"));
+        decision.Reason.ShouldStartWith("Team review requests are off");
+
+        var requests = (await ExplainAsync(client, number)).GetProperty("requests");
+        requests.GetProperty("teamRequest").GetProperty("result").GetString().ShouldBe("Ignore");
+        requests.GetProperty("teamRequest").GetProperty("decidingRule").GetProperty("scope").GetString().ShouldBe("Repo");
+        requests.GetProperty("mention").GetProperty("result").GetString().ShouldBe("StartRun");
+        requests.GetProperty("startLock").GetString().ShouldBe(
+            $"start is locked by the team rule {TeamName}; the repo rule's start: off is ignored");
+
+        // One spelling, and never on the PR author's own rule, which would undo the repo's.
+        foreach (var (rule, settings) in new (string, object)[]
+            { ("org/acme", new { reviewRequests = "maybe" }), ("org/acme", new { reviewRequestSource = "bot" }), ("user/dana", new { reviewRequests = "on" }) })
+        {
+            using var refused = await client.PutAsJsonAsync($"/api/review-triggers/rules/{rule}", settings);
+            refused.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest, rule);
+        }
+
+        // Without the opt-out the same request starts a review, although the repo is unenrolled and says start: off.
+        await world.RepoRuleAsync(new() { Start = ReviewStartMode.Off, Updates = ReviewUpdateMode.Off });
+        (await ExplainAsync(client, number)).GetProperty("requests").GetProperty("teamRequest").GetProperty("result").GetString().ShouldBe("StartRun");
+        (await SendAsync(world.Dispatcher, TeamRequestEvent(number, "lee", "counts", at.AddMinutes(6)))).ShouldBeTrue();
+        await WaitForAsync(client, (await RunsByPrAsync(client, number))[number], "AwaitingFixes", 1);
+    }
+
+    /// <summary>GitHub #397: a refusal is a comment on every PR when CODEOWNERS makes the request, so only a person who named the bot gets it.</summary>
+    [Test]
+    public async Task A_start_that_is_off_answers_a_request_for_the_bot_but_not_a_team_request()
+    {
+        const int number = 25622;
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var at = DateTime.UtcNow;
+        await using var world = await TeamRequestWorldAsync(enrolled: true, new() { Start = ReviewStartMode.Off }, lockStart: false);
+
+        (await SendAsync(world.Dispatcher, TeamRequestEvent(number, "lee", "off-team", at))).ShouldBeTrue();
+        pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+        (await SendAsync(world.Dispatcher, RequestEvent(number, "lee", "robot", "off-bot", at.AddSeconds(1)))).ShouldBeTrue();
+        pr.Read(p => p.ConversationReplies.Single()).ShouldStartWith("Not reviewed: start is off");
+        (await RunsByPrAsync(client, number)).ShouldBeEmpty();
+    }
+
+    /// <summary>GitHub #397: with reviewRequestSource: manual, what GitHub requests from CODEOWNERS at open or ready time does not count.</summary>
+    [Test]
+    [Arguments(25623, false)]
+    [Arguments(25624, true)]
+    public async Task A_manual_source_ignores_codeowners_requests_and_starts_on_one_a_person_adds(int number, bool ready)
+    {
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var opened = DateTime.UtcNow.AddMinutes(-30);
+        pr.CreatedAt = ready ? opened.AddDays(-1) : opened;
+        if (ready)
+            pr.ReadyForReview = [new("lee", opened)];
+        var capabilities = factory.Host.Capabilities;
+        factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+        // A base of its own, so no other test's cached CODEOWNERS answers.
+        pr.BaseSha = pr.BaseTip = pr.MergeBase = number.ToString("x40");
+        factory.Host.FileContents[(pr.BaseSha, ".github/CODEOWNERS")] = $"* @{TeamName}";
+        try
+        {
+            await using var world = await TeamRequestWorldAsync(enrolled: true, new() { ReviewRequestSource = ReviewRequestSources.Manual });
+            (await SendAsync(world.Dispatcher, TeamRequestEvent(number, ready ? "lee" : "dana", "automatic", opened.AddSeconds(2)))).ShouldBeTrue();
+            (await RunsByPrAsync(client, number)).ShouldBeEmpty();
+            pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+            var requests = (await ExplainAsync(client, number)).GetProperty("requests");
+            requests.GetProperty("codeOwnersRequest").GetProperty("result").GetString().ShouldBe("Ignore");
+            requests.GetProperty("teamRequest").GetProperty("result").GetString().ShouldBe("StartRun");
+            requests.TryGetProperty("startLock", out var startLock).ShouldBe(startLock.ValueKind == JsonValueKind.Null);
+
+            (await SendAsync(world.Dispatcher, TeamRequestEvent(number, "lee", "by-hand", opened.AddMinutes(10)))).ShouldBeTrue();
+            await WaitForAsync(client, (await RunsByPrAsync(client, number))[number], "AwaitingFixes", 1);
+        }
+        finally
+        {
+            factory.Host.Capabilities = capabilities;
+        }
+    }
+
+    private static readonly string TeamName = $"{Repo.Split('/')[0]}/reviewers";
+
+    private sealed class TeamRequestWorld(AsyncServiceScope scope, ReviewTriggerSnapshot snapshot, ReviewTriggerDispatcher dispatcher,
+        IReviewTriggerStore rules, ScriptedCodeHost host) : IAsyncDisposable
+    {
+        public ReviewTriggerDispatcher Dispatcher => dispatcher;
+        public IReviewTriggerStore Rules => rules;
+
+        public async Task RepoRuleAsync(ReviewTriggerRuleSettings? settings)
+        {
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, settings, "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
+        }
+
+        public Task EnrollAsync(bool enrolled) =>
+            rules.SetEnrollmentAsync(Row(enrolled), default);
+
+        public Task LayerTeamAsync(string? team) => rules.SetLayerTeamAsync(Row(true), team, "ops", default);
+
+        private static ReviewTriggerRepository Row(bool enrolled) =>
+            new(ReviewHost.GitHub, DefaultIdentity.Key, Repo, Repo.Split('/')[0], enrolled, "ops", DateTimeOffset.UtcNow);
+
+        public async ValueTask DisposeAsync()
+        {
+            host.PostingLogin = null;
+            host.ContainsPullRequest = null;
+            await rules.WriteRuleAsync(ReviewTriggerScope.Instance, "default", null, "ops", DateTimeOffset.UtcNow, default);
+            await rules.WriteRuleAsync(ReviewTriggerScope.Team, TeamName, null, "ops", DateTimeOffset.UtcNow, default);
+            await LayerTeamAsync(null);
+            await EnrollAsync(true);
+            await RepoRuleAsync(null);
+            await scope.DisposeAsync();
+        }
+    }
+
+    /// <summary>The team is listed without membership and is the repo's layer team, whose rule may lock <c>start</c> on.</summary>
+    private async Task<TeamRequestWorld> TeamRequestWorldAsync(bool enrolled, ReviewTriggerRuleSettings repo, bool lockStart = true)
+    {
+        var services = factory.Services;
+        var scope = services.CreateAsyncScope();
+        var rules = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var snapshot = services.GetRequiredService<ReviewTriggerSnapshot>();
+        snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+        var world = new TeamRequestWorld(scope, snapshot, services.GetRequiredService<ReviewTriggerDispatcher>(), rules, factory.Host);
+        await rules.WriteRuleAsync(ReviewTriggerScope.Instance, "default", new()
+        {
+            ReviewRequestTeams = [TeamName], ReviewRequestTeamsMembership = ReviewRequestTeamsMembershipModes.NotRequired,
+        }, "ops", DateTimeOffset.UtcNow, default);
+        if (lockStart)
+            await rules.WriteRuleAsync(ReviewTriggerScope.Team, TeamName, new() { Start = ReviewStartMode.Auto, LockedFields = ["start"] },
+                "ops", DateTimeOffset.UtcNow, default);
+        await world.EnrollAsync(enrolled);
+        await world.LayerTeamAsync(TeamName);
+        await world.RepoRuleAsync(repo);
+        return world;
+    }
+
+    private static async Task<JsonElement> ExplainAsync(HttpClient client, int number)
+    {
+        using var response = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo = Repo, pr = number });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static ReviewWebhookEvent TeamRequestEvent(int number, string actor, string delivery, DateTime at) =>
+        new("pull_request", "review_requested", JsonSerializer.SerializeToElement(new
+        {
+            action = "review_requested", number, repository = new { id = DefaultIdentity.Id, full_name = Repo },
+            sender = new { login = actor, type = "User" }, requested_team = new { slug = TeamName.Split('/')[1] },
+            pull_request = new { number, state = "open", head = new { sha = HeadSha }, updated_at = at, author_association = "OWNER" },
+        }), $"{delivery}-{number}", false);
 
     private ScriptedPr PrepareRequest(int number)
     {

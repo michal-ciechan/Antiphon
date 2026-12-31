@@ -149,6 +149,54 @@ public sealed class ReviewTriggerResolverTests
     }
 
     [Test]
+    public void GH397_a_repo_opts_out_of_team_review_requests_without_touching_other_repos_or_the_locked_start()
+    {
+        var instance = Rule(ReviewTriggerScope.Instance, "default",
+            new() { ReviewRequestTeams = ["acme/platform"], ReviewRequestTeamsMembership = ReviewRequestTeamsMembershipModes.NotRequired });
+        var team = Rule(ReviewTriggerScope.Team, "acme/platform", new() { Start = ReviewStartMode.Auto, LockedFields = ["start"] }) with { IsLayerTeam = true };
+        var startOff = Rule(ReviewTriggerScope.Repo, "a", new() { Start = ReviewStartMode.Off });
+        var optedOut = startOff with { Settings = startOff.Settings with { ReviewRequests = ReviewRequestModes.Off } };
+
+        // An unenrolled repo's start: off loses to the team's lock, so a team request still starts a review.
+        var locked = Request(instance, team, startOff);
+        locked.Result.ShouldBe(ReviewTriggerResult.StartRun);
+        ReviewPoller.IgnoredRequest(locked, team: true, byCodeOwners: true).ShouldBeNull();
+
+        var ignored = ReviewPoller.IgnoredRequest(Request(instance, team, optedOut), team: true, byCodeOwners: false).ShouldNotBeNull();
+        ignored.Result.ShouldBe(ReviewTriggerResult.Ignore);
+        ignored.DecidingRule.ShouldBe(optedOut.Origin);
+        ignored.Reason.ShouldBe("Team review requests are off (repo a)");
+        ReviewPoller.IgnoredRequest(Request(instance, team, optedOut), team: false, byCodeOwners: false)
+            .ShouldBeNull("a person asking for the bot by name is not a team request");
+        ReviewPoller.IgnoredRequest(Request(instance, team), team: true, byCodeOwners: true).ShouldBeNull("another repo keeps the default");
+
+        // An effective start: off is a refusal: silent for a team, answered for a person who named the bot.
+        var off = Request(instance, startOff);
+        off.Result.ShouldBe(ReviewTriggerResult.Refuse);
+        ReviewPoller.IgnoredRequest(off, team: true, byCodeOwners: false).ShouldNotBeNull().Result.ShouldBe(ReviewTriggerResult.Ignore);
+        ReviewPoller.IgnoredRequest(off, team: false, byCodeOwners: false).ShouldBeNull();
+
+        static ReviewTriggerOutcome Request(params ReviewTriggerRule[] rules) =>
+            ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, Bob, ReviewTriggerEvent.Review, rules);
+    }
+
+    [Test]
+    public void GH397_a_manual_source_ignores_only_requests_made_from_codeowners()
+    {
+        var team = Rule(ReviewTriggerScope.Team, "acme/platform", new() { ReviewRequestSource = ReviewRequestSources.Manual }) with { IsLayerTeam = true };
+        var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, Bob, ReviewTriggerEvent.Review, [team]);
+        ReviewPoller.IgnoredRequest(outcome, team: true, byCodeOwners: false).ShouldBeNull();
+        ReviewPoller.IgnoredRequest(outcome, team: true, byCodeOwners: true).ShouldNotBeNull().DecidingRule.ShouldBe(team.Origin);
+        ReviewPoller.IgnoredRequest(outcome, team: false, byCodeOwners: true).ShouldNotBeNull("CODEOWNERS can name the bot itself");
+
+        var file = ReviewTriggerRepoFile.Parse("one", "triggers:\n  reviewRequests: off\n  reviewRequestSource: manual", DateTimeOffset.UnixEpoch, null);
+        file.Warnings.ShouldBeEmpty();
+        var triggers = file.Triggers.ShouldNotBeNull();
+        (triggers.ReviewRequests, triggers.ReviewRequestSource).ShouldBe((ReviewRequestModes.Off, ReviewRequestSources.Manual));
+        ReviewTriggerRepoFile.Parse("two", "triggers:\n  reviewRequests: maybe", DateTimeOffset.UnixEpoch, null).Error.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Test]
     public void GH307_re_request_is_a_rule_field_and_review_request_teams_come_only_from_the_instance_rule()
     {
         var instance = Rule(ReviewTriggerScope.Instance, "instance",

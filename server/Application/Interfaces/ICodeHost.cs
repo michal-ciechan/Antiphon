@@ -258,6 +258,10 @@ public interface ICodeHost
     Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<CodeHostReviewRequest>>([]);
 
+    /// <summary>GitHub #397: when, and by whom, the PR was marked ready for review, from its timeline.</summary>
+    Task<IReadOnlyList<CodeHostReadyForReview>> ListReadyForReviewAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReadyForReview>>([]);
+
     /// <summary>
     /// The repo's PR conversation comments (not inline review comments) created or edited at or after
     /// <paramref name="since"/>, oldest first. Comments on issues are left out. Needs
@@ -484,6 +488,9 @@ public sealed record CodeHostPullRequest(
     public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; init; } = [];
     public string? AuthorAssociation { get; init; }
 
+    /// <summary>GitHub #397: when the PR was opened, where the code host says so.</summary>
+    public DateTime? CreatedAt { get; init; }
+
     /// <summary>GitHub #239: the commit the merge made on the base branch (merged PRs only): what environments are reached by.</summary>
     public string? MergeCommitSha { get; init; }
 
@@ -551,6 +558,9 @@ public sealed record CodeHostReviewRequest(CodeHostReviewTarget Reviewer, string
     public string ClaimId(int number) => FormattableString.Invariant(
         $"review-request:{number}:{CreatedAt.Ticks}:{Actor.ToLowerInvariant()}:{Reviewer.Login?.ToLowerInvariant()}:{Reviewer.TeamSlug?.ToLowerInvariant()}");
 }
+
+/// <summary>GitHub #397: a draft PR marked ready for review.</summary>
+public sealed record CodeHostReadyForReview(string Actor, DateTime At);
 
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(

@@ -43,6 +43,15 @@ public sealed partial class ReviewTriggerSnapshot
         CachedAsync(_ownerFiles, (RepositoryCacheKey(binding), baseSha), TimeSpan.FromDays(1),
             () => ReviewCodeOwners.ReadRulesAsync(binding, baseSha, store, ct));
 
+    /// <summary>GitHub #397: the owners CODEOWNERS on the PR's base gives its changed files; null when there is no CODEOWNERS.</summary>
+    internal async Task<ReviewOwnerResolution?> CodeOwnersOfAsync(CodeHostBinding binding, CodeHostPullRequest pr, CancellationToken ct)
+    {
+        binding = binding with { Target = binding.Target with { Repository = pr.Repository } };
+        return await OwnerFileAsync(binding, pr.BaseSha, ct) is { } file
+            ? file.Resolve(PathsOf(await ChangedFilesAsync(binding, new(pr.BaseSha, pr.HeadSha), ct)))
+            : null;
+    }
+
     private static string RepositoryCacheKey(CodeHostBinding binding) =>
         binding.Target.Repository?.Key ?? $"{binding.Target.HostId}:{binding.Target.Repo}";
 

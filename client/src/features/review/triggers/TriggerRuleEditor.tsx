@@ -215,7 +215,11 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
       if (value === null || (field.type !== 'list' && value.trim() === '')) delete settings[field.key]
       else Object.assign(settings, { [field.key]: toSetting(field, value) })
     }
-    const lockedFields = visibleFields.filter((field) => locks.includes(field.key) && hasValue(field)).map(({ key }) => key)
+    const lockedFields = [
+      ...visibleFields.filter((field) => locks.includes(field.key) && hasValue(field)).map(({ key }) => key),
+      // A lock on a field this form does not show (GitHub #397) stays as it was saved.
+      ...locks.filter((key) => !fields.some((field) => field.key === key) && settings[key] != null),
+    ]
     if (lockedFields.length) settings.lockedFields = lockedFields
     else delete settings.lockedFields
     if ((scope === 'team' || scope === 'user') && appliesTo)

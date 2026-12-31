@@ -1872,23 +1872,31 @@ public sealed class GitHubCodeHost(
         return prs;
     }
 
-    public async Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct)
+    public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        ListTimelineAsync(target, "review_requested", item => ReviewWebhookEvents.ReviewRequest(item, "actor", Time(item, "created_at")), ct);
+
+    public Task<IReadOnlyList<CodeHostReadyForReview>> ListReadyForReviewAsync(CodeHostTarget target, CancellationToken ct) =>
+        ListTimelineAsync(target, "ready_for_review", item => Time(item, "created_at") is { } at
+            && item.TryGetProperty("actor", out var actor) && actor.ValueKind == JsonValueKind.Object && Text(actor, "login") is { } login
+                ? new CodeHostReadyForReview(login, at) : null, ct);
+
+    private async Task<IReadOnlyList<T>> ListTimelineAsync<T>(CodeHostTarget target, string kind, Func<JsonElement, T?> read,
+        CancellationToken ct) where T : class
     {
         var path = $"{RepoPath(target)}/issues/{RequirePr(target)}/timeline";
-        var requests = new List<CodeHostReviewRequest>();
+        var found = new List<T>();
         for (var page = 1; page <= MaxListingPages; page++)
         {
             using var doc = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "PR timeline");
             foreach (var item in doc.RootElement.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object && Text(item, "event") == "review_requested"
-                    && ReviewWebhookEvents.ReviewRequest(item, "actor", Time(item, "created_at")) is { } request)
-                    requests.Add(request);
+                if (item.ValueKind == JsonValueKind.Object && Text(item, "event") == kind && read(item) is { } entry)
+                    found.Add(entry);
             }
             if (doc.RootElement.GetArrayLength() < PageSize)
                 break;
         }
-        return requests;
+        return found;
     }
 
     /// <summary>
@@ -2265,6 +2273,7 @@ public sealed class GitHubCodeHost(
             UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
         {
             AuthorAssociation = Text(root, "author_association"),
+            CreatedAt = Time(root, "created_at"),
             RequestedReviewers = RequestedReviewers(root),
             MergeCommitSha = state == CodeHostPullRequestState.Merged ? Text(root, "merge_commit_sha") : null,
             MergedByLogin = root.TryGetProperty("merged_by", out var mergedBy) && mergedBy.ValueKind == JsonValueKind.Object
