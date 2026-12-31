@@ -51,13 +51,18 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
     internal sealed record LinuxLeaf(string ParentIdentity, ulong Mount, string Identity, string WriteStamp,
         int Kind, long Size, DateTime ModifiedUtc);
-    private sealed class InventoryBudget(bool metadataOnly)
+    private sealed class InventoryBudget(bool metadataOnly, Func<string, bool>? ignoredBuildOutput)
     {
         internal int Entries;
         internal long Bytes;
-        internal void Add(Metadata info, string path)
+        internal bool IsOutput(string directory) => metadataOnly && ignoredBuildOutput?.Invoke(directory) == true;
+
+        internal void Add(Metadata info, string path, bool inOutput = false)
         {
-            if (++Entries > 100_000 || (Bytes += info.Size) > (metadataOnly ? 20L << 30 : 1L << 30))
+            // Git-proven output still costs one entry, but a metadata walk never reads its regular bytes.
+            if (!inOutput || !info.Regular)
+                Bytes += info.Size;
+            if (++Entries > 100_000 || Bytes > (metadataOnly ? 20L << 30 : 1L << 30))
                 throw new Refusal("unproven_content", path + " (inventory limit)");
         }
     }
@@ -269,11 +274,12 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     internal static async Task<Entry[]> InventoryAsync(string root, string? expectedIdentity, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
-        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
+        Func<string, bool>? ignoredBuildOutput = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var entries = new List<Entry>(); var budget = new InventoryBudget(metadataOnly);
+        var entries = new List<Entry>(); var budget = new InventoryBudget(metadataOnly, ignoredBuildOutput);
         try
         {
             if (OperatingSystem.IsWindows())
@@ -316,8 +322,9 @@ internal static class RunnerWorkspaceNoFollowDelete
     private static async Task WalkLinuxAsync(int parent, string relative, List<Entry> entries,
         InventoryBudget budget, CancellationToken ct, bool allowLinks, bool metadataOnly, long device, ulong mount,
         Func<int, string, ulong?> readMount, Func<string, bool>? refuseEntry,
-        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false, bool inOutput = false)
     {
+        inOutput |= budget.IsOutput(relative);
         if (protectRepositories)
             RequireNoLinuxGitMetadata(parent, relative.Length == 0 ? "." : relative, allowRepositoryRoot, registration);
         if (relative.Count(c => c == Path.DirectorySeparatorChar) >= 128) throw new Refusal("unproven_content", relative);
@@ -341,7 +348,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                     metadataOnly ? listed.WriteStamp : null, metadataOnly ? listed.ModifiedUtc : null));
                 continue;
             }
-            RequireSupported(listed, rel); budget.Add(listed, rel);
+            RequireSupported(listed, rel); budget.Add(listed, rel, inOutput);
             using var handle = OpenLinuxEntry(parent, name);
             var opened = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
             if (listed != opened || readMount(handle.DangerousGetHandle().ToInt32(), "") != mount) Changed(rel);
@@ -357,7 +364,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
             else if (opened.Directory)
                 await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks, metadataOnly,
-                    device, mount, readMount, refuseEntry, protectRepositories);
+                    device, mount, readMount, refuseEntry, protectRepositories, inOutput: inOutput);
         }
     }
 
@@ -381,11 +388,11 @@ internal static class RunnerWorkspaceNoFollowDelete
     internal static async Task ValidateRemainingAsync(string root, IReadOnlyList<Entry> expected, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
         Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
-        LinkRemovals? links = null)
+        LinkRemovals? links = null, Func<string, bool>? ignoredBuildOutput = null)
     {
         var allowed = expected.ToDictionary(e => e.Path, StringComparer.Ordinal);
         foreach (var entry in await InventoryAsync(root, null, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-                     protectRepositoriesUnder, registration))
+                     protectRepositoriesUnder, registration, ignoredBuildOutput))
             if (!allowed.TryGetValue(entry.Path, out var original)
                 || original != entry && !(metadataOnly && links?.Explains(original, entry) == true))
                 Changed(entry.Path);
@@ -424,11 +431,11 @@ internal static class RunnerWorkspaceNoFollowDelete
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
         string? protectRepositoriesUnder = null, bool registration = false, bool detachBuildOutput = false,
-        LinkRemovals? links = null)
+        LinkRemovals? links = null, Func<string, bool>? ignoredBuildOutput = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-            protectRepositoriesUnder, registration, links);
+            protectRepositoriesUnder, registration, links, ignoredBuildOutput);
         if (beforeDisposition is not null)
             await beforeDisposition(ct);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);

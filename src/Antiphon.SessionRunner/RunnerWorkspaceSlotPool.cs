@@ -545,7 +545,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
         var allowance = Allowance(state, quarantine);
         var size = MeasureForTrim(slot, allowance, new(_clock, TimeSpan.FromSeconds(8), ct));
-        return new(false, size.Bytes > allowance && size.Output is { Count: > 0 } ? size.Output : null);
+        if (size.Bytes is not long bytes || size.Output is not { Count: > 0 } output)
+            return new(false);
+        if (bytes > allowance)
+            return new(false, output);
+
+        // A generous pool share can otherwise keep a whole solution's test build in one slot.
+        if (bytes <= 2L * Settings.SlotBytesEstimateGiB * GiB)
+            return new(false);
+        var tests = output.Where(path => path.StartsWith("tests/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        return new(false, tests.Count > 0 ? tests : null);
     }
 
     private async Task<string?> ResetForLeaseAsync(WorkspaceSlotRecord slot, WorkspaceSlotLeaseRequest request, bool cold, CancellationToken ct)
@@ -1525,6 +1534,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         static bool Protected(string entry) =>
             Path.GetFileName(entry).Equals(".git", StringComparison.OrdinalIgnoreCase);
 
+        static bool OutputRoot(string relative) => relative.Length == 0;
+
         var inventory = new List<(string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf,
             RunnerWorkspaceNoFollowDelete.Entry[] Entries, bool Trim)>();
         try
@@ -1554,7 +1565,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 RunnerWorkspaceNoFollowDelete.RequireInsideWorktree(candidate, path);
                 var entries = leaf.Kind == 0x4000
                     ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
-                        allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path)
+                        allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path,
+                        ignoredBuildOutput: trim ? OutputRoot : null)
                     : [];
                 inventory.Add((candidate, leaf, entries, trim));
             }
@@ -1616,7 +1628,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             BeforeCandidate?.Invoke(candidate.Path);
                             return Task.CompletedTask;
                         }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path, detachBuildOutput: candidate.Trim,
-                        links: links);
+                        links: links, ignoredBuildOutput: candidate.Trim ? OutputRoot : null);
                 else
                 {
                     if (scanEachCandidate)
@@ -1850,15 +1862,29 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private static bool IsFullSha(string value) => value.Length == 40 && value.All(Uri.IsHexDigit);
 
-    private async Task<string?> DirtAsync(string path, CancellationToken ct, bool verifyTrackedIndex = false)
+    private async Task<string?> DirtAsync(string path, CancellationToken ct, bool verifyTrackedIndex = false,
+        HashSet<string>? ignoredBuildOutput = null)
     {
         string[] statusArgs = ["status", "--porcelain=v1", "-z", "--untracked-files=all"];
         if (verifyTrackedIndex)
             statusArgs = ["-c", "core.fsmonitor=false", .. statusArgs, "--ignore-submodules=none"];
+        if (ignoredBuildOutput is not null)
+            statusArgs = [.. statusArgs, "--ignored=matching"];
         var status = await SlotGitAsync(path, ct, statusArgs);
         if (status.ExitCode != 0)
             return "status failed: " + Bound(status.Stderr);
-        if (status.Stdout.Length != 0)
+        if (ignoredBuildOutput is not null && status.Stdout.EndsWith('\0'))
+        {
+            foreach (var record in status.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!record.StartsWith("!! ", StringComparison.Ordinal))
+                    return Bound(record);
+                // Only a whole directory reported by Git counts. An ignored ancestor proves no child root.
+                if (record.Length > 4 && record.EndsWith('/') && Path.GetFileName(record[3..^1]) is "bin" or "obj")
+                    ignoredBuildOutput.Add(record[3..^1]);
+            }
+        }
+        else if (status.Stdout.Length != 0)
             return Bound(status.Stdout.Replace('\0', ' ').Trim());
         return verifyTrackedIndex
             ? await WorkspaceSlotNestedRepositories.TrackedIndexFailureAsync(SlotGitAsync, path, [], ct)
@@ -2413,11 +2439,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
-        CancellationToken ct, bool terminal = false)
+        CancellationToken ct, bool terminal = false, HashSet<string>? ignoredBuildOutput = null)
     {
         if (await PreservationRefusalAsync(owned, branch, ct, refreshOrigin: false, requiredHead, terminal) is not null)
             return "unpushed_or_history_unknown";
-        if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
+        if (MarkerIn(owned.AdminDir) is not null
+            || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true, ignoredBuildOutput) is not null)
             return "dirty_or_status_unknown";
         return null;
     }
@@ -2465,7 +2492,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return failure;
         if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
             return "unpushed_or_history_unknown";
-        if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct) is { } refusal)
+        var output = new HashSet<string>(StringComparer.Ordinal);
+        if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
             return refusal;
 
         try
@@ -2475,7 +2503,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
-        if (await DisposeScheduledWorktreeAsync(lease, ct, entry) is { } held)
+        if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains) is { } held)
             return held;
 
         await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
@@ -2485,11 +2513,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, string? pushedReason,
         CancellationToken ct)
     {
-        // CARD-2803 narrows CARD-2744. Missing worktreeRemoved is not false: only operator Pushed
-        // accepts that old proof, and only when the folder is absent under the lock below.
-        if (entry.AutoRemovalRegistration is not { } proof
-            || proof.WorktreeRemoved == false
-            || (proof.WorktreeRemoved is null && pushedReason is null))
+        // An intent alone cannot identify a registration. With proof, a no-follow absence under
+        // the repository lock can complete a legacy or interrupted worktree unlink receipt.
+        if (entry.AutoRemovalRegistration is not { } proof)
             return "worktree_removal_unconfirmed";
         var worktree = entry.Path;
         var name = Path.GetFileName(worktree);
@@ -2511,7 +2537,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         try
         {
             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
-                return proof.WorktreeRemoved is null ? "worktree_removal_unconfirmed" : "worktree_reappeared";
+                return proof.WorktreeRemoved == true ? "worktree_reappeared" : "worktree_removal_unconfirmed";
 
             var absent = RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(registration);
             if (absent && !proof.RegistrationRemovalStarted)
@@ -2638,7 +2664,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 if ((automatic && !RemovalAuthorized(quarantine)) || _fence.Held())
                     throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", quarantine.Path);
                 if (!proof.RegistrationRemovalStarted)
-                    await RecordRemovalAsync(quarantine, proof with { RegistrationRemovalStarted = true });
+                    await RecordRemovalAsync(quarantine, proof with { WorktreeRemoved = true, RegistrationRemovalStarted = true });
                 PhaseCut?.Invoke("during-quarantine-registration-removal");
             });
         PhaseCut?.Invoke("after-quarantine-registration-removal");
@@ -2650,7 +2676,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     // Only a proven slot and its exact registration may be removed. The registration
     // is removed after the descriptor-based disposal has proved the worktree is gone.
     private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
-        QuarantinedDirectoryRecord? quarantine = null)
+        QuarantinedDirectoryRecord? quarantine = null, Func<string, bool>? ignoredBuildOutput = null)
     {
         await _repository.WaitAsync(ct);
         using var activity = _activity?.EnterLease();
@@ -2662,7 +2688,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return "identity";
             var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
             var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.Path, treeLeaf.Identity, ct,
-                allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path);
+                allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path, ignoredBuildOutput: ignoredBuildOutput);
 
             // Compare Git custody after the inventory. A change between these checks
             // and unlink must still pass the held identity and inventory checks.
@@ -2697,7 +2723,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             // CARD-2688: the other names of an inode this delete removed may show the new ctime and link count.
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
-                links: new RunnerWorkspaceNoFollowDelete.LinkRemovals(),
+                links: new RunnerWorkspaceNoFollowDelete.LinkRemovals(), ignoredBuildOutput: ignoredBuildOutput,
                 beforeDisposition: async token =>
                 {
                     if (ProveOwnership(slot, requireLease).Owned != owned
