@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -98,6 +99,37 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     private const string Repository = ReleaseGateFixture.DefaultRepository;
     private const string Now = "2026-12-18T10:00:00Z";
     private static string Id(string sha) => "rc-2026-12-17.2-" + sha[..12];
+
+    [Test]
+    public void C2901_A_literal_escape_cannot_supply_the_bell_cases_result()
+    {
+        using var crossed = new World(history, direct: true) { Crossed = true };
+        crossed.Settle().CreditKind.ShouldBeEmpty();
+        crossed.Reason.ShouldBe("impact-terminal-case");
+    }
+
+    [Test]
+    public void C2901_Null_and_the_string_null_both_earn_credit()
+    {
+        using var genuine = new World(history, direct: true) { NullPair = true };
+        genuine.StageGreen("two distinct UIDs displaying Run(null)");
+    }
+
+    [Test]
+    [Arguments("missing-origin")]
+    [Arguments("non-ancestor")]
+    [Arguments("unbound-attempt")]
+    public void C2902_Unproved_chain_reopens_the_inherited_group(string defect)
+    {
+        using var w = new World(history);
+        w.StageGreen();
+        if (defect == "missing-origin") File.Delete(Path.Combine(w.OldLog, "antiphon-K.trx"));
+        if (defect == "non-ancestor") w.NonAncestor = true;
+        if (defect == "unbound-attempt") File.Delete(Path.Combine(w.Attempt, "selection-attempt.json"));
+        w.Next();
+        Doc(w.Selection)["restart"]!["run"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldContain("K2");
+        Doc(w.Carry)["chunks"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldNotContain("K2");
+    }
 
     [Test]
     public void C2607_TrxPreservesSupplementaryCharactersInCaseNames()
@@ -1097,6 +1129,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
         internal bool Decorated, OmitSelected, Invariant;
+        internal bool Crossed, NullPair;
         internal string? SkipOnlyOutcome;
         internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
@@ -1299,12 +1332,18 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         // XML cannot hold a control character or a lone surrogate: the platform's TRX writer spells each as \uXXXX.
         private const string RawA = "Run(A\u0007\ud83e\udd16)", TrxA = @"Run(A\u0007🤖)";
 
+        // Use the installed reporter as the oracle, including for two cases with identical XML names.
+        private static readonly Func<string, Guid> WriterId = Assembly.Load("Microsoft.Testing.Extensions.TrxReport")
+            .GetType("Microsoft.Testing.Extensions.TrxReport.Abstractions.TrxReportEngine", throwOnError: true)!
+            .GetMethod("GuidFromString", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
+            .CreateDelegate<Func<string, Guid>>();
+
         private static string TrxRow(string id, string display, string outcome) =>
-            $"<UnitTestResult executionId=\"{Guid.NewGuid()}\" testId=\"{id}\" testName=\"{display}\" outcome=\"{outcome}\">" +
+            $"<UnitTestResult executionId=\"{Guid.NewGuid()}\" testId=\"{WriterId(id)}\" testName=\"{display}\" outcome=\"{outcome}\">" +
             (outcome == "NotExecuted" ? "<Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output>" : "") + "</UnitTestResult>";
 
         private static string Definition(string id, string cls, string method) =>
-            $"<UnitTest id=\"{id}\"><TestMethod className=\"{cls}\" name=\"{method}\" /></UnitTest>";
+            $"<UnitTest id=\"{WriterId(id)}\"><TestMethod className=\"{cls}\" name=\"{method}\" /></UnitTest>";
 
         private static void Trx(string path, string definitions, string results, int passed, int failed = 0, int skipped = 0, string outcome = "Completed")
         {
@@ -1395,8 +1434,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     }
                     if (process) continue;
                     var terminal = new List<object>();
+                    static string Display(string? value) => $"Run({value ?? "null"})";
+                    var firstDisplay = NullPair ? Display(null) : RawA;
+                    var secondDisplay = NullPair ? Display("null") : "Run(B)";
                     void Terminal(string uid, string method, string state) => terminal.Add(new { uid, method, state, @namespace = ns, type,
-                        displayName = parameter && method == "Run" ? uid == "K" ? RawA : "Run(B)" : method });
+                        displayName = parameter && method == "Run" ? uid == "K" ? firstDisplay : secondDisplay : method });
                     if (only) Terminal(name, "Linux", "Skipped");
                     else Terminal(name, "Run", fail ? "Failed" : "Passed");
                     if (parameter) Terminal("K-B", "Run", "Passed");
@@ -1407,7 +1449,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     {
                         string Record(string uid, string argument) => NightlyDiagnosticCases.D13StateRecord(uid, type, "Run", "Passed", "")
                             .Replace("Namespace = Probe", "Namespace = Cases").Replace("DisplayName = Run,", $"DisplayName = {argument},");
-                        File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", "Run(B)"), Record("K", RawA)));
+                        File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", secondDisplay), Record("K", firstDisplay)));
                     }
                     File.SetLastWriteTimeUtc(diag, NightTime);
                     if (only)
@@ -1415,9 +1457,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                         Trx(stem + ".trx", Definition(name, cls, "Linux"), TrxRow(name, "Linux", "NotExecuted"), 0, skipped: 1, outcome: SkipOnlyOutcome!);
                         continue;
                     }
-                    Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
-                        TrxRow(name, parameter ? TrxA : "Run", fail ? "Failed" : "Passed") +
-                        (parameter ? TrxRow("second", substituteBeforeExport ? "Run(A)" : "Run(B)", "Passed") : "") +
+                    // A literal \u0007 and the real bell have the same TRX display, but occupy different UID slots.
+                    var firstUid = parameter && Crossed ? "K-literal" : name;
+                    Trx(stem + ".trx", Definition(firstUid, cls, "Run") + (parameter ? Definition("K-B", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
+                        TrxRow(firstUid, parameter ? NullPair ? "Run(null)" : TrxA : "Run", fail ? "Failed" : "Passed") +
+                        (parameter ? TrxRow("K-B", substituteBeforeExport ? "Run(A)" : secondDisplay, "Passed") : "") +
                         (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""), fail ? 0 : parameter ? 2 : 1, fail ? 1 : 0, skip ? 1 : 0);
                 }
                 if (process) continue;

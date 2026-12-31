@@ -184,7 +184,7 @@ public sealed class QualificationRestartTests
     [Test]
     public void Chained_restart_uses_the_matched_pass_classes_when_the_middle_run_skipped_the_group()
     {
-        using var world = new World();
+        using var world = new World(simulated: true);
         var origin = world.StoppedRun("origin", world.A,
             ("cold", "Fx.ColdTests", "Passed"), ("hit", "Fx.HitTests", "Passed"),
             ("unknown", "Fx.UnknownTests", "Passed"), ("changed", "Fx.ChangedTests", "Passed"),
@@ -209,6 +209,93 @@ public sealed class QualificationRestartTests
         var kept = next.Restart("skip").Single();
         JsonNode.DeepEquals(kept, passed["cold"]).ShouldBeTrue();
         JsonNode.DeepEquals(next.Carry()["chunks"]!.AsArray().Single(), kept).ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments("tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj")]
+    [Arguments("tests/Directory.Build.props")]
+    [Arguments("build/import.targets")]
+    [Arguments("global.json")]
+    [Arguments("unplaced/input.dat")]
+    public void C2902_Build_or_unplaced_input_reopens_a_skipped_suite(string path)
+    {
+        using var world = new World(simulated: true);
+        var first = world.Plan(world.StoppedGroups("origin", world.A,
+            ("observability", "all", null, ["Fx.LiveStartupIntegrationTests.Run"])), world.A, world.B, world.Impacted());
+        first.Restart("skip").Select(Id).ShouldBe(["all"]);
+        var middle = world.StoppedGroups("middle", world.B, ("observability", "all", null, ["Fx.LiveStartupIntegrationTests.Run"]));
+        File.Delete(Path.Combine(middle, "observability-all.trx"));
+        var inputs = new Dictionary<string, string>
+        {
+            ["tests/test-selection-policy.json"] = """{"sets":[]}""",
+            ["tests/impacted-classes.json"] = """{"schema":1,"kinds":[{"id":"guard","globs":["**/*.csproj","**/*.props","**/*.targets","global.json","known.txt"],"classes":["GuardTests"]}]}""",
+            ["tests/derived-impact-index.json"] = """{"schema":1,"edges":[],"cappedPaths":[],"allowlist":[]}""",
+            ["tests/Antiphon.Tests/GuardTests.cs"] = "public class GuardTests {}",
+            ["tests/Antiphon.Observability.Tests/Live.cs"] = "public class LiveStartupIntegrationTests {}",
+        };
+        var selection = QualificationRestart.Impacted(world.Repo, world.B, world.D, inputs,
+            (_, args) => new(0, args[1] == "--name-only" ? path + "\nknown.txt" : ""));
+        var impact = Path.Combine(world.Root, "selection.json");
+        File.WriteAllText(impact, selection);
+        var next = world.Plan(middle, world.B, world.D, impact, Path.Combine(first.Directory, QualificationRestart.CarryFile));
+        next.Code.ShouldBe(0, next.Err);
+        next.Restart("run").Select(Id).ShouldBe(["all"], selection);
+        next.Restart("skip").ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("duplicate")]
+    [Arguments("cold-first")]
+    [Arguments("hit-first")]
+    [Arguments("unrelated-sha")]
+    [Arguments("different-classes")]
+    [Arguments("different-chunk")]
+    [Arguments("other-run")]
+    public void C2902_Carry_requires_one_matching_pass(string variant)
+    {
+        using var world = new World(simulated: true);
+        var first = world.Plan(world.StoppedRun("origin", world.A, ("cold", "Fx.ColdTests", "Passed"),
+            ("valid", "Fx.ValidTests", "Passed")), world.A, world.B, world.Impacted());
+        var carry = first.Carry();
+        var rows = carry["chunks"]!.AsArray();
+        var cold = rows.Single(r => Id(r) == "cold")!;
+        switch (variant)
+        {
+            case "other-run": carry["sourceRunId"] = "foreign"; break;
+            case "unrelated-sha": cold["passedSha"] = world.C; break;
+            case "different-classes": cold["classes"] = new JsonArray("Fx.UnrelatedTests"); break;
+            case "different-chunk": cold["chunk"] = "never"; break;
+            default:
+                var duplicate = cold.DeepClone();
+                if (variant != "duplicate") duplicate["classes"] = new JsonArray("Fx.HitTests");
+                rows.Insert(variant == "hit-first" ? 0 : rows.Count, duplicate);
+                break;
+        }
+        var incoming = Path.Combine(world.Root, "incoming.json");
+        File.WriteAllText(incoming, carry.ToJsonString());
+        var middle = world.StoppedRun("middle", world.B, ("cold", "", null), ("valid", "", null));
+        var next = world.Plan(middle, world.B, world.D, world.Impacted("Fx.HitTests"), incoming);
+        next.Code.ShouldBe(0, next.Err);
+        next.Restart("run").Select(Id).Order().ShouldBe(variant == "other-run" ? ["cold", "valid"] : new[] { "cold" });
+        next.Carry()["chunks"]!.AsArray().Select(Id).ShouldBe(variant == "other-run" ? [] : new[] { "valid" });
+    }
+
+    [Test]
+    public void C2902_Third_restart_uses_only_the_original_pass_classes()
+    {
+        using var world = new World(simulated: true);
+        var first = world.Plan(world.StoppedRun("origin", world.A, ("drift", "Fx.HitTests", "Passed"),
+            ("same", "Fx.HitTests", "Passed"), ("kept", "Fx.ColdTests", "Passed")), world.A, world.B, world.Impacted());
+        var second = world.Plan(world.StoppedRun("middle", world.B,
+            ("drift", "Fx.ColdTests", null), ("same", "", null), ("kept", "", null)),
+            world.B, world.D, world.Impacted(), Path.Combine(first.Directory, QualificationRestart.CarryFile));
+        var last = world.Plan(world.StoppedRun("last", world.D, ("drift", "", null), ("same", "", null), ("kept", "", null)),
+            world.D, new string('e', 40), world.Impacted("Fx.HitTests"), Path.Combine(second.Directory, QualificationRestart.CarryFile));
+        last.Code.ShouldBe(0, last.Err);
+        last.Restart("run").Select(Id).Order().ShouldBe(["drift", "same"]);
+        second.Restart("run").Select(Id).ShouldBe(["drift"]);
+        var kept = last.Carry()["chunks"]!.AsArray().Single()!;
+        (Id(kept), kept["passedSha"]!.ToString(), kept["classes"]![0]!.ToString()).ShouldBe(("kept", world.A, "Fx.ColdTests"));
     }
 
     [Test]
@@ -1213,10 +1300,23 @@ public sealed class QualificationRestartTests
     {
         private readonly DateTime now = DateTime.UtcNow;
 
-        public World()
+        private readonly NightlyGit? simulatedGit;
+
+        public World(bool simulated = false)
         {
             Root = Path.Combine(Path.GetTempPath(), "qr-" + Guid.NewGuid().ToString("N"));
             Repo = Directory.CreateDirectory(Path.Combine(Root, "repo")).FullName;
+            if (simulated)
+            {
+                (A, B, C, D) = (new string('a', 40), new string('b', 40), new string('c', 40), new string('d', 40));
+                simulatedGit = (_, args) => args[0] switch
+                {
+                    "rev-parse" => new(0, args[^1][..40]),
+                    "merge-base" => new(args.Contains(C) ? 1 : 0, ""),
+                    _ => throw new InvalidOperationException(args[0]),
+                };
+                return;
+            }
             Git("init", "-q", "-b", "main");
             A = Commit("a");
             B = Commit("b");
@@ -1319,7 +1419,7 @@ public sealed class QualificationRestartTests
             if (carry != null) args.AddRange(["--carry", carry]);
             var output = new StringWriter();
             var error = new StringWriter();
-            var code = QualificationRestart.Run(args, output, error);
+            var code = QualificationRestart.Run(args, output, error, simulatedGit);
             return new PlanResult(code, output.ToString(), error.ToString(), directory);
         }
 
