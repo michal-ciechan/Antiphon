@@ -1114,17 +1114,18 @@ public sealed partial class AgentTaskDispatcher
                 siblingObservation = siblingGuard;
             }
 
-            // CARD-0710 D-5: a frozen platform is checked again before claim. A known mismatch
-            // blocks; missing or stale evidence leaves the task queued on the same runner.
-            if (await ClassifyRequiredPlatformAsync(task, ct) is { } platformGate)
+            // CARD-2904: a draining runner can already be offline. Check the proposed destination
+            // before giving up the old binding. An incompatible redirect can change on a later tick.
+            var redirect = DrainRedirectFor(task);
+            if (await ClassifyRequiredPlatformAsync(task, redirect?.RedirectTo ?? task.RunnerId, ct) is { } platformGate)
             {
-                if (platformGate.Block)
+                if (redirect is null && platformGate.Block)
                 {
                     await BlockAsync(task, platformGate.Detail, ct);
                     return;
                 }
 
-                heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
+                heldThisTick.Add((task.Id, redirect is null ? HoldKind.RunnerUnavailable : HoldKind.RunnerDraining));
                 if (await TraceHeldAsync(task, platformGate.Detail, lastHeld, ct))
                 {
                     _logger.LogInformation(
@@ -1138,7 +1139,7 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0633 D-5: a runner-bound task holds cheaply BEFORE any claim - a backoff after a
             // failed preparation, a preparation still in flight, or a runner that cannot take work.
             // Each is one deduplicated Held trace, never a Warning per tick.
-            if ((await RemoteHoldForAsync(task, ct) ?? DesktopDiskHoldFor(task)) is { } runnerHold)
+            if ((await RemoteHoldForAsync(task, redirect, ct) ?? DesktopDiskHoldFor(task)) is { } runnerHold)
             {
                 heldThisTick.Add((task.Id, runnerHold.Kind));
                 if (await TraceHeldAsync(task, runnerHold.Detail, lastHeld, ct))
@@ -1335,15 +1336,9 @@ public sealed partial class AgentTaskDispatcher
     /// <see cref="WorkspaceSlotCodes.UnknownSlot"/> is asked a bounded number of times; then the hold names
     /// <see cref="WorkspaceSlotCodes.ReleaseStuck"/> until an operator records the release.
     /// </summary>
-    private async Task<(string RunnerId, string? SlotHold)> RebindDrainingAsync(AgentTask task, string runnerId, CancellationToken ct)
+    private async Task<(string RunnerId, string? SlotHold)> RebindDrainingAsync(
+        AgentTask task, string runnerId, RunnerState state, CancellationToken ct)
     {
-        if (_runners is null || task.AgentSessionId is not null || task.SourceLandingOperationId is not null)
-            return (runnerId, null);
-        var state = _runners.DrainState(runnerId);
-        if (state is not { Draining: true } || state.RetiredAt is not null || string.IsNullOrWhiteSpace(state.RedirectTo))
-            return (runnerId, null);
-        if (!DrainRedirectEligible(state.RedirectTo))
-            return (runnerId, null);
         if (!await ReloadForDrainRebindAsync(task, ct)
             || task.Status != AgentTaskStatus.Queued
             || task.AgentSessionId is not null
@@ -1351,7 +1346,7 @@ public sealed partial class AgentTaskDispatcher
             || !string.Equals(task.RunnerId, runnerId, StringComparison.Ordinal))
             return (task.RunnerId ?? runnerId, null);
 
-        var target = state.RedirectTo;
+        var target = state.RedirectTo!;
         if (task.RemoteWorkspaceSlotId is { } slotId && task.RemoteWorkspaceSlotReleasedAt is null)
         {
             var release = await ReleaseSlotBeforeRebindAsync(task, runnerId, ct);
@@ -1496,21 +1491,24 @@ public sealed partial class AgentTaskDispatcher
         return true;
     }
 
-    private bool DrainRedirectEligible(string target)
+    private RunnerState? DrainRedirectFor(AgentTask task)
     {
-        if (_phoneHome?.IsRunnerBound(target) != true || !_phoneHome.AllowsDelegatedTasks(target) || _runners is null)
-            return false;
-        var state = _runners.DrainState(target);
-        if (state is { Draining: true } || state?.RetiredAt is not null)
-            return false;
+        if (_runners is null || task.RunnerId is not { Length: > 0 } runnerId
+            || task.AgentSessionId is not null || task.SourceLandingOperationId is not null)
+            return null;
+        var state = _runners.DrainState(runnerId);
+        if (state is not { Draining: true, RetiredAt: null, RedirectTo: { } target }
+            || _phoneHome?.AllowsDelegatedTasks(target) != true
+            || _runners.DrainState(target) is { Draining: true } or { RetiredAt: not null })
+            return null;
         try
         {
             _runners.Resolve(target);
-            return true;
+            return state;
         }
         catch (Exception ex) when (ex is ServiceUnavailableException or ConflictException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -1553,7 +1551,8 @@ public sealed partial class AgentTaskDispatcher
     /// usual. Without a runner directory the claim path's "unavailable in this process" warning
     /// still applies, so this stays silent.
     /// </summary>
-    private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
+    private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(
+        AgentTask task, RunnerState? redirect, CancellationToken ct)
     {
         // CARD-2140 S3a D-1, S3b-1 (d): the launch boundary for a direct slot. Any attempt of the task launches in its slot
         // while the slot is unreleased and unclaimed (the runner still holds the lease for the task). Once the release pass
@@ -1579,9 +1578,12 @@ public sealed partial class AgentTaskDispatcher
         // that exists only on the drained runner. The next tick rebinds and removes it.
         if (_remotePrep is not null && _remotePrep.IsInFlight(task.Id, out var since))
             return (HoldKind.RemotePrep, DispatchHoldDetails.RemoteMirrorRequested(runnerId, since));
-        (runnerId, var slotHold) = await RebindDrainingAsync(task, runnerId, ct);
-        if (slotHold is not null)
-            return (HoldKind.RunnerDraining, slotHold);
+        if (redirect is not null)
+        {
+            (runnerId, var slotHold) = await RebindDrainingAsync(task, runnerId, redirect, ct);
+            if (slotHold is not null)
+                return (HoldKind.RunnerDraining, slotHold);
+        }
         if (task.DispatchNotBeforeAt is { } notBefore && notBefore > UtcNow())
         {
             return (HoldKind.RemotePrepBackoff,
@@ -6211,7 +6213,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-0710: classify before reuse mutates the warm agent or the task.
         if (claimed.Workspace == WorkspaceMode.Shared)
         {
-            if (await ClassifyRequiredPlatformAsync(claimed, ct) is { } reuseGate)
+            if (await ClassifyRequiredPlatformAsync(claimed, claimed.RunnerId, ct) is { } reuseGate)
             {
                 if (reuseGate.Block)
                 {
@@ -7134,7 +7136,8 @@ public sealed partial class AgentTaskDispatcher
     /// Hold is missing evidence, an unrecovered runner, or a runner that no longer advertises
     /// the enforcement feature.
     /// </summary>
-    private async Task<(bool Block, string Detail)?> ClassifyRequiredPlatformAsync(AgentTask task, CancellationToken ct)
+    private async Task<(bool Block, string Detail)?> ClassifyRequiredPlatformAsync(
+        AgentTask task, string? runnerId, CancellationToken ct)
     {
         if (task.RequiredPlatform == RequiredPlatform.Any || _runners is null)
             return null;
@@ -7142,7 +7145,7 @@ public sealed partial class AgentTaskDispatcher
         try
         {
             described = await _runners.DescribeAsync(
-                string.IsNullOrWhiteSpace(task.RunnerId) ? null : task.RunnerId, ct);
+                string.IsNullOrWhiteSpace(runnerId) ? null : runnerId, ct);
         }
         catch (OperationCanceledException)
         {
@@ -7158,7 +7161,7 @@ public sealed partial class AgentTaskDispatcher
             ? RunnerPlatformWire.Windows
             : RunnerPlatformWire.Linux;
         var observed = RunnerPlatformWire.Normalize(described?.Platform);
-        var name = RunnerRequestIntent.DisplayRunnerId(task.RunnerId);
+        var name = RunnerRequestIntent.DisplayRunnerId(runnerId);
         if (observed is not null && !string.Equals(observed, want, StringComparison.Ordinal))
             return (true, $"runner_platform_mismatch: runner '{name}' is {observed} and cannot run a {task.RequiredPlatform} task.");
         if (observed is null || described is not { DispatchEligible: true })
