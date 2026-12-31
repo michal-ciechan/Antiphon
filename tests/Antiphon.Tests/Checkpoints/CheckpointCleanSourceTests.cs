@@ -9,7 +9,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No limiter: the builds are scripted; the children are short git commands on the case's own repository.
 public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
 {
 

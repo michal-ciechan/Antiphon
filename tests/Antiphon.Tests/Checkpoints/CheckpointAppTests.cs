@@ -7,7 +7,9 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// No limiter: scripted drivers and an owner reader of its own; its only children are a few of the tool's own short git reads in
+// the case's temp root, as in the unlimited CheckpointSourceExecutionTests. No build, tool process or test host. On the tool lane
+// its cases (a third of the lane's time) held back the classes that do start those.
 public sealed class CheckpointAppTests : CheckpointTestBase
 {
     [Test]
