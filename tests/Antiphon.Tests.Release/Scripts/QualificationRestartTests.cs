@@ -299,14 +299,14 @@ public sealed class QualificationRestartTests
         var path = Path.Combine(world.Root, "real-selection.json");
         File.WriteAllText(path, selection);
         var run = world.StoppedGroups("passed", world.A, groups.Select(g =>
-            (g.Suite, g.Chunk, (string?)g.Name, new[] { g.Name + ".Run" })).ToArray());
+            (g.Suite, g.Chunk, (string?)("Fx." + g.Name), new[] { "Fx." + g.Name + ".Run" })).ToArray());
         var restart = world.Plan(run, world.A, world.B, path);
         restart.Code.ShouldBe(0, restart.Err);
         var plan = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(restart.Directory, QualificationRestart.SelectionFile)));
         var policy = NightlyPlanCases.Policy().Object;
         var prepared = groups.GroupBy(g => g.Suite).Select(s => (object)new PlainObject(("id", s.Key),
             ("project", policy.Suites[s.Key].Project), ("chunks", s.Select(g => (object)new PlainObject(("id", g.Chunk),
-                ("classes", new[] { g.Name }), ("nodes", new[] { NightlyPlanCases.Node(g.Name, g.Name, "Run", g.Name + ".Run") }))).ToArray()))).ToArray();
+                ("classes", new[] { "Fx." + g.Name }), ("nodes", new[] { NightlyPlanCases.Node("Fx." + g.Name, g.Name, "Run", "Fx." + g.Name + ".Run") }))).ToArray()))).ToArray();
         var schedule = NightlyDispatch.ImpactSchedule(prepared, plan, [], [], "", null!, "", "next", "1", world.B,
             DateTime.UtcNow, _ => { }, out _);
         PsValue.AsArray(PsValue.Prop(schedule, "entries")).Select(e => NightlyPlanCases.Str(e, "chunk")).ShouldBe(expected);
