@@ -15,6 +15,47 @@ namespace Antiphon.Tests.Application;
 public sealed class LandGraphOuterTimeoutTests
 {
     [Test]
+    [Arguments("different-run")]
+    [Arguments("different-parent")]
+    [Arguments("dot-segment")]
+    [Arguments("link")]
+    [Arguments("file")]
+    public void RecoveryRefusesUnownedCopies(string variant)
+    {
+        using var fixture = NightlyFixture.Create("c2898");
+        var repo = Directory.CreateDirectory(fixture.PathOf("repo")).FullName;
+        var id = Guid.NewGuid().ToString("N");
+        var name = "antiphon-landgraph-canary-" + id;
+        var target = Directory.CreateDirectory(fixture.PathOf("target")).FullName;
+        var sentinel = Path.Combine(target, "keep");
+        File.WriteAllText(sentinel, "keep");
+        var path = variant switch
+        {
+            "different-parent" => Path.Combine(target, name),
+            "different-run" => fixture.PathOf("antiphon-landgraph-canary-" + Guid.NewGuid().ToString("N")),
+            _ => fixture.PathOf(name),
+        };
+        using var link = variant == "link" ? DirectoryLink.TryCreate(path, target).ShouldNotBeNull() : null;
+        if (variant == "file") File.WriteAllText(path, "keep");
+        else if (link is null) Directory.CreateDirectory(path);
+        File.WriteAllText(fixture.PathOf(name + ".txt"), variant == "dot-segment" ? Path.Combine(target, "..", name) : path);
+
+        var environment = LandGraphCommandHost.Environment(new Dictionary<string, string?>
+        {
+            ["TMPDIR"] = fixture.Root, ["TMP"] = fixture.Root, ["TEMP"] = fixture.Root,
+        });
+        var result = new WatchedLauncher().Run(new NightlyLaunch("dotnet",
+            [LandGraphEvaluationTests.ToolDll(), "recover-canary", repo, id], repo,
+            TimeoutMilliseconds: 30_000, Environment: environment, CaptureOutput: true));
+        result.TimedOut.ShouldBeFalse();
+        result.ExitCode.ShouldBe(1, result.LogText);
+        result.StandardErrorText.ShouldContain("canary recovery refused");
+        Path.Exists(path).ShouldBeTrue();
+        if (link is not null) DirectoryLink.IsLink(path).ShouldBeTrue();
+        File.ReadAllText(sentinel).ShouldBe("keep");
+    }
+
+    [Test]
     public async Task OuterTimeoutRemovesOnlyTheCopyAlreadyInPassTwo()
     {
         using var fixture = NightlyFixture.Create("c2898");
