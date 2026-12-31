@@ -391,9 +391,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 109,
+      "classes": 110,
       "reason": "cap",
-      "owed": 84,
+      "owed": 85,
       "first": [
         "C0824RefOnlyConsumerTests",
         "LibGit2VsGitInspectionTests",
@@ -442,6 +442,7 @@
         "InProcessObservationPinTests",
         "LandConflictResolverSpawnTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "LandMergeBranchWitnessTests",
         "LandNonCodeSkipTests",
         "LandWorkspaceTests",
@@ -493,9 +494,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 194,
+      "classes": 195,
       "reason": "cap",
-      "owed": 169,
+      "owed": 170,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -603,6 +604,7 @@
         "InterimVerificationLandGitTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "LandIndexCustodyTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
@@ -958,7 +960,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 463,
+      "classes": 464,
       "reason": "allowlist"
     },
     {
@@ -1207,19 +1209,19 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 42,
+      "classes": 43,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 26,
+      "classes": 27,
       "reason": "allowlist"
     },
     {
       "path": "README.md",
-      "classes": 165,
+      "classes": 166,
       "reason": "cap",
-      "owed": 140,
+      "owed": 141,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1298,6 +1300,7 @@
         "LandEvidenceWarningDeliveryTests",
         "LandGraphAuditCleanupTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "LandVerificationLeaseWindowTests",
         "LibGit2WorktreeAddVsGitTests",
         "LinuxOwnedGitProcessTests",
@@ -26910,9 +26913,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "ClientChecksTests",
         "ClientInstallReuseTests",
@@ -26941,6 +26944,7 @@
         "DelegateWatchScriptTests",
         "DesktopAppHostProcessLifetimeTests",
         "IncrementalSelectionSoundnessTests",
+        "LandGraphOuterTimeoutTests",
         "LinuxCompilerMeasureTests",
         "LiveLaneDiscoveryTests",
         "LiveLaneGateScanTests",
@@ -27043,20 +27047,21 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
+        "AppHostWorktreeGuardTests",
         "AutostartInstallTests",
         "BootstrapCheckTests",
         "C1744G3PhoneHomeSupervisionTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
-        "ClientChecksTests",
-        "ClientModeTests"
+        "ClientChecksTests"
       ],
       "owedClasses": [
+        "AppHostWorktreeGuardTests",
         "AutostartInstallTests",
         "BootstrapCheckTests",
         "C1744G3PhoneHomeSupervisionTests",
@@ -29754,20 +29759,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/DirectoryLink.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "ChannelReplyAttachmentReaderTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "DelegationWorktreeTests",
         "OutputCleanupTests",
         "RepoToplevelFidelityTests",
         "RunnerChildIsolationTests",
         "SettledWorktreeRemovalTests",
-        "StartRefGitDirectoryCleanupTests",
-        "TempRootSweepAnchoredDeleteTests"
+        "StartRefGitDirectoryCleanupTests"
       ],
       "owedClasses": [
+        "ChannelReplyAttachmentReaderTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "DelegationWorktreeTests",
         "OutputCleanupTests",
@@ -31031,9 +31037,9 @@
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "ClaudeVerifiedDeliveryTests",
         "CodexContractTests",
@@ -31063,6 +31069,7 @@
         "GrokDelegateDispatchTests",
         "GrokSignInRuntimeTests",
         "LandGraphCanaryToleranceTests",
+        "LandGraphOuterTimeoutTests",
         "LandingGitTests",
         "LinuxBuildSlotPhaseTests",
         "NativeLinuxPolicyExecutionTests",
@@ -33007,6 +33014,7 @@
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -33016,6 +33024,7 @@
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -45728,6 +45737,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -45736,6 +45746,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
@@ -45746,6 +45757,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -65471,6 +65483,7 @@
         "CustomBuildOutputGuardTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests",
         "StagedHelperGuardTests"
       ]
@@ -68547,6 +68560,7 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "NightlyDiscoveryParserTests",
         "NightlyPrerequisiteTests",
         "RcImpactSelectionTests",
@@ -69372,6 +69386,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationCanaryEntryTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69379,6 +69394,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationCanaryGuardTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69386,6 +69402,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationCanaryLinkTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69393,6 +69410,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationClockTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69400,6 +69418,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationEnvironmentTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69407,6 +69426,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationFailOpenTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69414,6 +69434,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationFilesystemTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69421,6 +69442,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationIgnoredItemTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69428,6 +69450,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationPinsTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69435,6 +69458,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationProbeTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69442,6 +69466,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationScriptTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69449,6 +69474,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationSolutionMembershipTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69456,6 +69482,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphEvaluationTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -69471,6 +69498,7 @@
       "path": "tests/Antiphon.Tests.Release/Application/LandGraphSdkRemovalPolicyTests.cs",
       "classes": [
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -70214,7 +70242,8 @@
       "path": "tests/Antiphon.Tests.Support.Scripts/Application/LandGraphCommandHost.cs",
       "classes": [
         "LandGraphEvaluationTests",
-        "LandGraphLandRefreshTests"
+        "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests"
       ]
     },
     {
@@ -70672,11 +70701,11 @@
         "AmServiceDeployReadinessTests",
         "AntiphonCliLauncherTests",
         "AntiphonLogsTests",
-        "AppHostWorktreeGuardTests",
         "Card0490BootDiskTests",
         "DaemonSupervisorTests",
         "DeployLocalTests",
         "LandGraphCommandTests",
+        "LandGraphOuterTimeoutTests",
         "LongPathsCheckoutScriptTests",
         "MeasureSessionStateCacheScriptTests",
         "NightlyDiscoveryParserTests",
@@ -73595,6 +73624,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -73603,6 +73633,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
@@ -74696,7 +74727,6 @@
         "C2843WorkspaceSlotMountTests",
         "C487ReadOnlyCleanupWitnessTests",
         "ChannelOutboundStorageTests",
-        "ChannelReplyAttachmentReaderTests",
         "CheckpointLargeStampTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -74705,6 +74735,7 @@
         "DirectoryLinkFixtureWindowsTests",
         "FakeLlmApiSelfTests",
         "LandGraphAuditCleanupTests",
+        "LandGraphOuterTimeoutTests",
         "LandingRemovalPolicyControlTests",
         "UnclaimedWorktreeCreationTests",
         "WorktreeGuardedCleanupTests",
@@ -75543,6 +75574,7 @@
       "classes": [
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
+        "LandGraphOuterTimeoutTests",
         "ReleaseImpactEvaluationTests"
       ]
     },
