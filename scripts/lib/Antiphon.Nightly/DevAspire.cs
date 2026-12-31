@@ -14,12 +14,12 @@
 // up the dev compose services (runbook G-1: ANTIPHON_SKIP_DEV_POSTGRES=1 leaves the desktop Postgres stopped; DevCompose),
 // runs the advisory daemon build check, removes aspire.* directories older than two hours from %TEMP%, creates logs/,
 // server/logs/, server/logs/sessions/, backups/ and C:\Antiphon\worktrees, and (without --no-build) restores the AppHost under a
-// build slot and runs npm install in client/ unless a verified install of this package.json, package-lock.json and node
-// version is already there (ClientInstallReuse, CARD-2907). It empties logs/apphost.log and starts run-apphost detached (this CLI in place
+// build slot and runs npm install in client/ unless a verified install of this package.json, package-lock.json and the
+// answer of `node --version` is already there (ClientInstallReuse, CARD-2907). An empty answer is not reused. It empties
+// logs/apphost.log and starts run-apphost detached (this CLI in place
 // when it is a published build, else from a run copy under bin-launcher, so the long-lived wrapper never holds output a build
 // writes; AppHostCli.RunCopy): the wrapper builds the AppHost under a
-// build slot stamped with HEAD (-p:SourceRevisionId; HEAD unreadable refuses), unless logs/apphost.prebuild already names
-// that HEAD and the dll is present (CARD-2907), then runs it (dotnet run --no-build), both
+// build slot stamped with HEAD (-p:SourceRevisionId; HEAD unreadable refuses), then runs it (dotnet run --no-build), both
 // outputs and the build's LIVE_TIMING line in logs/apphost.log. Its pid goes to logs/apphost.pid. dev-aspire waits up to 90 s
 // for the dashboard URL (the log's "Login to the dashboard at" line, else the Aspire.Dashboard process's listener), writes it
 // to logs/apphost-dashboard-url.txt and opens it (not with --no-browser), checks the antiphon-postgres container for 45 s and
@@ -263,8 +263,16 @@ namespace Antiphon.Nightly
                 try
                 {
                     var clientDir = files.Path.Combine(root, "client");
-                    var key = ClientInstallReuse.Key(clientDir, () => host.Probe.ToolVersion("node"));
-                    var refusal = ClientInstallReuse.ReuseRefusal(clientDir, key);
+                    var node = "";
+                    var key = ClientInstallReuse.Key(clientDir, () =>
+                    {
+                        node = NodeVersion(seams, clientDir);
+                        return node;
+                    });
+                    // Key still returns a string when node prints nothing. That answer is not a version, so it is never reused.
+                    var refusal = key != null && node.Length == 0
+                        ? "node --version was empty"
+                        : ClientInstallReuse.ReuseRefusal(clientDir, key);
                     if (refusal.Length == 0)
                     {
                         Say("client packages match package-lock.json and node; npm install skipped");
@@ -275,7 +283,7 @@ namespace Antiphon.Nightly
                         Say(refusal);
                         ClientInstallReuse.ClearStamp(clientDir);
                         npm = DevStack.Npm(host, seams, clientDir, Say, "install");
-                        if (npm == 0 && key != null)
+                        if (npm == 0 && key != null && node.Length > 0)
                         {
                             var differences = ClientInstallReuse.TreeDifferences(clientDir, 1);
                             if (differences.Count == 0) ClientInstallReuse.WriteStamp(clientDir, key);
@@ -435,11 +443,29 @@ namespace Antiphon.Nightly
             if (removed > 0) host.Out.WriteLine("  Cleaned " + removed.ToString(CultureInfo.InvariantCulture) + " old DCP temp dir(s)");
         }
 
+        /// <summary>`node --version` in the client directory: the first non-empty line, or "" when it does not run, fails, or prints nothing.</summary>
+        private static string NodeVersion(IDevStackSeams seams, string directory)
+        {
+            var version = "";
+            int code;
+            try
+            {
+                code = seams.Run(new DevStackLaunch("node", new[] { "--version" }, directory), line =>
+                {
+                    if (version.Length == 0 && !string.IsNullOrWhiteSpace(line)) version = line.Trim();
+                });
+            }
+            catch (Exception e) when (e is Win32Exception || e is InvalidOperationException || e is IOException || e is NightlyRefusal)
+            {
+                return "";
+            }
+            return code == 0 ? version : "";
+        }
+
         /// <summary>
         /// The detached wrapper (run-apphost): logs/apphost.log is created; the AppHost's build under a build slot, stamped, and
-        /// the build's LIVE_TIMING line go to it, unless restart-apphost already built this HEAD (CARD-2907), then (when the
-        /// build passed or was skipped) `dotnet run --no-build`'s output until the AppHost exits. Returns the build's code when
-        /// it failed, else the AppHost's.
+        /// the build's LIVE_TIMING line go to it, then (when the build passed) `dotnet run --no-build`'s output until the AppHost
+        /// exits. Returns the build's code when it failed, else the AppHost's.
         /// </summary>
         public static int RunAppHost(AppHostRunOptions options, NightlyHost host, IFileSystem files, IDevStackSeams seams)
         {
@@ -452,11 +478,6 @@ namespace Antiphon.Nightly
             using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
             var log = TextWriter.Synchronized(writer);
             var logHost = DevStack.WithOutput(host, log);
-            if (AppHostPrebuild.Matches(files, root, options.SourceRevision))
-            {
-                log.WriteLine("build skipped: already built for " + options.SourceRevision + " before the server stopped");
-                return DevStack.Run(seams, new DevStackLaunch("dotnet", new[] { "run", "--no-build" }, appHostDir), log.WriteLine);
-            }
             var built = 1;
             var timing = new LiveStartupPhase(logHost, "build");
             try
