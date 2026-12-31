@@ -78,8 +78,8 @@ public sealed class C1514LandingSplitBudgetTests
             var reasons = new List<string>();
             // Include the shared-host isolation check, the settings row round trip and CARD-2639's fixture
             // disk-alarm witness, the 41 ClientPageTests cases, the fixture user data path witness and the
-            // stuck other-run sweep. Windows rc still excludes seven.
-            if (nodes.Count != 250 || required.Length != 243) reasons.Add("source-census");
+            // isolated runner ownership and teardown cases. Windows rc still excludes seven.
+            if (nodes.Count != 256 || required.Length != 249) reasons.Add("source-census");
             // Independent conservative per-expanded-case bounds. 600 s is 1.72x the slowest supplied Windows
             // observation (348.1 s), not a p95.
             var bounds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
