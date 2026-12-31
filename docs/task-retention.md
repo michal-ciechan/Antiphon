@@ -1,0 +1,108 @@
+# Task retention: removing old task history, and bringing it back
+
+Antiphon keeps every delegated task, its events, its notes and the messages it sent. Over months that becomes most of the
+database. Task retention removes old task trees (a root task and every task under it) that nothing uses any more. It keeps a
+compressed copy of each removed tree (an archive), so a tree can be put back.
+
+It is **off** until you switch it on. Nothing is removed unless you take each of the steps below.
+
+## The settings
+
+Change them under **Settings → Configuration** (`/settings?tab=configuration`), or with `PUT /api/settings/overrides`
+(`{ "key": "Retention:TaskRetentionMode", "value": "DryRun", "reason": "..." }`). A change applies at once; there is no restart.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Retention:TaskRetentionDays` | 0 | How old a tree must be. A tree is as old as its newest task. 0 means never. |
+| `Retention:TaskRetentionMode` | Off | `Off`, `DryRun`, `Mark` or `Delete`. See below. |
+| `Retention:TaskRetentionGraceDays` | 30 | How long a marked tree must stay unchanged before it may be removed. |
+| `Retention:TaskRetentionArchiveDays` | 365 | How long archives are kept. 0 keeps them forever. |
+
+The sweep runs every `Retention:SweepHours` (6). Each run writes one log line per step, starting `Task retention`.
+
+## Switching it on, in this order
+
+**1. DryRun: look before anything happens.** Set `TaskRetentionDays` (for example 90) and the mode `DryRun`. Nothing is
+written. After the next sweep, the log line reads like:
+
+    Task retention DryRun: 412 tree(s) with 3810 task(s) past the window, 377 free (52428800 bytes), ...; kept most for SessionQueuedMessages=20/12, live_member=9/9
+
+- *past the window*: trees older than `TaskRetentionDays`.
+- *free*: the ones nothing points at any more. Only these can ever be removed. The bytes are an estimate.
+- *kept most for*: why the others stay. `name=A/B` means A trees are kept for that reason, and B of them only for that
+  reason. The name is the table that still points at the tree, or `live_member` (a task in it is still running),
+  `legacy_rule` (a rule kept from the old cleanup), or `restored` (it was put back recently, see below).
+
+If the numbers look wrong, set the mode back to `Off` and ask. Nothing has changed.
+
+**2. Mark: start the clock.** Set the mode `Mark`. Each free tree gets a mark. A mark is a promise: if the tree is still
+unchanged and still free after `TaskRetentionGraceDays`, it may go. If anything in the tree changes, or something starts
+pointing at it, the mark is removed or restarted. Still nothing is deleted. The log line now also says *marks new / restarted /
+removed / due*. *due* is how many trees have waited long enough.
+
+**3. Delete: remove what has waited.** Set the mode `Delete`. Each sweep marks as in step 2, then removes the due trees in small
+batches, each batch in its own short transaction. Just before removing a tree it checks again that nothing points at it,
+and keeps it when something does. The log line:
+
+    Task retention delete: 12 due mark(s), 3 transaction(s), deleted 11 tree(s) with 96 task(s) and 2210 row(s) (812345 archived bytes), kept 1, ...
+
+- *deleted*: removed, each with an archive.
+- *kept*: something started pointing at it since it was marked. Its mark is removed, and it starts again from step 2.
+- *gave way* / *timed out*: the database was busy. It is tried again next sweep.
+- *refused*: a safety check failed. Nothing of that tree was removed; the reason is in the warning above the line.
+
+Before this slice ships its last change, `Delete` is refused at startup and as an override, so steps 1 and 2 are all you can
+take.
+
+## Stopping
+
+Set `Retention:TaskRetentionMode` to `Off`. It takes effect at once, also in the middle of a sweep: the sweep stops before its
+next transaction. Nothing is half removed: each tree goes completely, or not at all. Marks stay in place, and archives stay too; they are
+not touched while the mode is `Off`.
+
+## Bringing a tree back
+
+Use the command (on Windows `scripts\antiphon.cmd`, elsewhere `scripts/antiphon`). It needs the operator token, so run it as the
+account the server runs under.
+
+    scripts\antiphon.cmd task-retention list                          the archives, newest first
+    scripts\antiphon.cmd task-retention list --root <task-id>         the archives of one tree
+    scripts\antiphon.cmd task-retention restore --root <task-id>      what would come back (changes nothing)
+    scripts\antiphon.cmd task-retention restore --root <task-id> --execute
+
+The root task id is the id of the top task of the tree. `list` shows it for every archive.
+
+Without `--execute`, restore does the whole restore and then undoes it, so what it says is exactly what would happen. With
+`--execute` it puts every row back as it was, with the same ids, in one transaction. The answer lists, for each table, how many
+rows were archived and how many came back.
+
+- Values that were cleared when the tree went (another row pointing at one of its tasks) are put back only if they are still
+  empty. If something has filled them since, the newer value stays; the answer counts those as *kept*.
+- A column added since the archive gets its default. A column removed since is listed under *droppedColumns*.
+- The archive stays, marked with when and by whom it was used (`--by <name>`, default your account name). Using it a second
+  time needs `--again`.
+
+It refuses, and changes nothing, when:
+
+- *AlreadyRestored*: this archive was used before. Add `--again` if that is really what you want.
+- *IdsExist*: one of the rows already exists again. The answer names the tables.
+- *NewerMigration*: the archive was made by a newer version of Antiphon than the database has. Upgrade first.
+- *MissingReference*: a row points at something that no longer exists (for example a session that was removed since).
+- *Mismatch* / *UnknownStep*: the archive does not match what it says it holds, or holds a table this version does not know.
+
+A tree that was put back is not marked again straight away. It counts as `restored` for one whole `TaskRetentionDays` window
+from the restore, and after that it goes through the usual mark and grace again.
+
+## Archives
+
+Archives are removed after `TaskRetentionArchiveDays`, counted from the restore when there was one. This follows the mode: in
+`Off` nothing happens, in `DryRun` and `Mark` the sweep only counts them, in `Delete` it removes them. The log line:
+
+    Task retention archives Mark: 4 older than 365 day(s), 0 deleted (counted only)
+
+To look or remove them yourself:
+
+    scripts\antiphon.cmd task-retention prune-archives               lists the archives past their days
+    scripts\antiphon.cmd task-retention prune-archives --execute     removes them (refused while the mode is Off)
+
+An archive that is removed cannot be used to bring its tree back.
