@@ -62,4 +62,19 @@
   <PropertyGroup>
     <LangVersion>13.0</LangVersion>
   </PropertyGroup>
+  <!-- CARD-2900: raise the transitive serializer floors where they enter the graph.
+       Hangfire brings Json.NET, MCP/AI and A2A bring System.Text.Json, and only
+       Aspire's StreamJsonRpc needs MessagePack 2.x. The review codec uses 3.x. -->
+  <ItemGroup Condition="'$(MSBuildProjectDirectory)' == '$(MSBuildThisFileDirectory)server'">
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+  <ItemGroup Condition="'$([System.IO.Path]::GetFileName($(MSBuildProjectDirectory)))' == 'Antiphon.Review.Extensions.Mcp'
+                     Or '$([System.IO.Path]::GetFileName($(MSBuildProjectDirectory)))' == 'Antiphon.Server.Integrations'
+                     Or '$([System.IO.Path]::GetFileName($(MSBuildProjectDirectory)))' == 'Antiphon.SessionRunner.Codex'">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup Condition="'$([System.IO.Path]::GetFileName($(MSBuildProjectDirectory)))' == 'Antiphon.AppHost'
+                     Or '$([System.IO.Path]::GetFileName($(MSBuildProjectDirectory)))' == 'Antiphon.Tests.Scripts'">
+    <PackageReference Include="MessagePack" Version="2.5.315" />
+  </ItemGroup>
 </Project>
