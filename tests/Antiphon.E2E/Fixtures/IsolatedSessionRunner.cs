@@ -1,11 +1,13 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using Antiphon.Tests.TestHelpers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 
 namespace Antiphon.E2E.Fixtures;
@@ -17,12 +19,12 @@ namespace Antiphon.E2E.Fixtures;
 internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSessionRunnerClient
 {
     private static readonly TimeSpan ReadinessBudget = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan StartupGrace = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ProcessStartTimeTolerance = TimeSpan.FromSeconds(2);
+    private const string PtyHostDirectory = "pty-hosts";
     private static readonly object CrashedRunSweepGate = new();
     private static Task? _crashedRunSweep;
     private readonly Func<int> _getRandomAvailablePort;
     private Process? _process;
+    private Uri? _cleanupAddress;
     private Task? _stdoutCopy;
     private Task? _stderrCopy;
     private readonly bool _modernPty;
@@ -50,10 +52,17 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
     public async Task StartAsync()
     {
-        var directories = RunnerChildDirectories.Create(RunDirectory, "logs", "pty-hosts");
+        var directories = RunnerChildDirectories.Create(RunDirectory, "logs", PtyHostDirectory);
         await SweepCrashedRunsOnceAsync(Path.GetDirectoryName(RunDirectory)!);
-        Directory.CreateDirectory(RunDirectory);
+        // A sweep can first see run-* at the rename. This fixture exclusively owns its
+        // files from here on, including across a failed bind. Outside writes are unsupported.
+        var staging = Path.Combine(Path.GetDirectoryName(RunDirectory)!, "." + Path.GetFileName(RunDirectory));
+        Directory.CreateDirectory(staging);
+        using (var owner = Process.GetCurrentProcess())
+            ProcessMarker.Capture(owner).Write(Path.Combine(staging, "owner.json"));
+        Directory.Move(staging, RunDirectory);
 
+        var pending = Path.Combine(RunDirectory, "starting.json");
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var port = _getRandomAvailablePort();
@@ -61,20 +70,24 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             var process = StartProcess(port, directories);
             _process = process;
 
-            // A failed bind can leave a dead pid while this directory is still needed for the retry.
-            var marker = new RunnerMarker(process.Id, process.StartTime.ToUniversalTime());
+            // The child waits on stdin until its identity is recoverable. A crash before
+            // this write closes the pipe without admitting it.
+            ProcessMarker.Capture(process).Write(pending);
+            var launch = Guid.NewGuid().ToString("N");
+            process.StandardInput.WriteLine(launch);
+            process.StandardInput.Close();
             BeforeReadiness?.Invoke(process);
-            if (await WaitUntilHealthyAsync(process))
+            var readiness = await WaitUntilHealthyAsync(process);
+            if (readiness == Readiness.Ready)
             {
-                await File.WriteAllTextAsync(Path.Combine(RunDirectory, "runner.json"), JsonSerializer.Serialize(marker));
+                File.Move(pending, Path.Combine(RunDirectory, "runner.json"));
+                _cleanupAddress = new Uri($"{BaseUrl}/{launch}/");
                 return;
             }
 
-            if (process.HasExited)
-                await DrainOutputAsync();
-            await StopProcessAsync(process);
+            await StopAsync();
             var outputTail = GetOutputTail();
-            var bindFailure = IsBindFailure(outputTail);
+            var bindFailure = readiness == Readiness.OtherListener || IsBindFailure(outputTail);
 
             if (attempt == 0 && bindFailure)
                 continue;
@@ -154,12 +167,14 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         {
             FileName = useDll ? "dotnet" : runnerPath,
             WorkingDirectory = RunDirectory,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
         if (useDll) startInfo.ArgumentList.Add(runnerDll);
+        startInfo.ArgumentList.Add("--owned-stdin");
         startInfo.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
         startInfo.Environment["SessionRunner__PtyHostLingerHours"] = "0.02";
         // The Land fixture builds Owned.csproj under a real lease, independent of desktop free memory.
@@ -177,20 +192,24 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         return process;
     }
 
-    private async Task<bool> WaitUntilHealthyAsync(Process process)
+    private enum Readiness { Ready, OtherListener, Failed }
+
+    private async Task<Readiness> WaitUntilHealthyAsync(Process process)
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
-        var deadline = DateTime.UtcNow + ReadinessBudget;
-        while (DateTime.UtcNow < deadline)
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(1) };
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < ReadinessBudget)
         {
             if (process.HasExited)
-                return false;
+                return Readiness.Failed;
 
             try
             {
                 using var response = await client.GetAsync($"{BaseUrl}/health");
                 if (response.StatusCode == HttpStatusCode.OK)
-                    return true;
+                    return response.Headers.TryGetValues("X-Antiphon-Runner-Pid", out var values)
+                        && values.SequenceEqual([process.Id.ToString()]) && !process.HasExited
+                        ? Readiness.Ready : Readiness.OtherListener;
             }
             catch (HttpRequestException)
             {
@@ -204,7 +223,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             await Task.Delay(100);
         }
 
-        return false;
+        return Readiness.Failed;
     }
 
     private static async Task CopyOutputAsync(StreamReader source, string destination)
@@ -261,9 +280,9 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         return content.Length <= maxCharacters ? content : content[^maxCharacters..];
     }
 
-    private HttpClient CreateClient() => new()
+    private HttpClient CreateClient() => new(new HttpClientHandler { AllowAutoRedirect = false })
     {
-        BaseAddress = new Uri(BaseUrl.TrimEnd('/') + "/"),
+        BaseAddress = _cleanupAddress ?? throw new HttpRequestException("No isolated runner was admitted."),
         Timeout = TimeSpan.FromSeconds(10)
     };
 
@@ -277,78 +296,100 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     /// Reaps detached hosts left by a previously crashed E2E process. This intentionally examines
     /// only the fixed E2E TestOutput/runner root; no production manifest directory is ever swept.
     /// </summary>
-    internal static Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes,
+    internal static async Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes,
         Action<string>? delete = null, TextWriter? log = null)
     {
-        if (!Directory.Exists(runnerRoot))
-            return Task.CompletedTask;
-
+        if (!Directory.Exists(runnerRoot)) return;
         delete ??= ReadOnlyDirectory.Delete;
         log ??= Console.Error;
-        foreach (var runDirectory in Directory.EnumerateDirectories(runnerRoot, "run-*", SearchOption.TopDirectoryOnly))
+        foreach (var run in Directory.EnumerateDirectories(runnerRoot, "run-*"))
         {
-            if (IsStartingOrRunning(runDirectory, processes))
-                continue;
-
-            var manifestDirectory = Path.Combine(runDirectory, "logs", "pty-hosts", "manifests");
-            if (Directory.Exists(manifestDirectory))
-            {
-                foreach (var manifestPath in Directory.EnumerateFiles(manifestDirectory, "*.json", SearchOption.TopDirectoryOnly))
-                {
-                    var manifest = PtyHostManifest.TryLoad(manifestPath);
-                    if (manifest is not null
-                        && processes.TryGet(manifest.HostPid, out var host)
-                        && Matches(host, "Antiphon.PtyHost", manifest.HostStartTimeUtc))
-                    {
-                        processes.KillTree(manifest.HostPid);
-                    }
-                }
-            }
-
-            if (!Directory.Exists(runDirectory)) continue;
             try
             {
-                delete(runDirectory);
+                var owner = ProcessMarker.Read(run, "owner.json");
+                if (owner?.IsAlive(processes) == true) continue;
+
+                var runner = ProcessMarker.Read(run, "runner.json") ?? ProcessMarker.Read(run, "starting.json");
+                // Legacy directories have no test-host identity. Never stop a live runner on that evidence.
+                if (owner is null && runner?.IsAlive(processes) == true) continue;
+                if (runner is not null)
+                    await runner.StopAsync(processes, "Antiphon.SessionRunner");
+
+                // Stop the launcher before taking the final census of detached hosts.
+                var settings = new SessionRunnerSettings { PtyHostDir = Path.Combine(run, PtyHostDirectory) };
+                if (Directory.Exists(settings.PtyHostManifestDir))
+                {
+                    foreach (var path in Directory.EnumerateFiles(settings.PtyHostManifestDir, "*.json"))
+                    {
+                        var manifest = PtyHostManifest.TryLoad(path)
+                            ?? throw new IOException($"Cannot read pty-host manifest {path}");
+                        var linux = manifest.HostIdentity is { LinuxStartTicks: long ticks } identity
+                            ? new LinuxProcessIdentity(identity.BootId, ticks) : null;
+                        var host = new ProcessMarker(manifest.HostPid, manifest.HostStartTimeUtc, linux);
+                        await host.StopAsync(processes, "Antiphon.PtyHost");
+                    }
+                }
+
+                delete(run);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+                or Win32Exception or OperationCanceledException or PlatformNotSupportedException)
             {
-                // Another run's folder. One leftover must not fault the cached sweep or the next start.
-                if (Directory.Exists(runDirectory))
-                    log.WriteLine($"left {runDirectory}: {ex.Message}");
+                // Preserve recovery evidence. One inaccessible run must not fault the cached sweep.
+                if (Directory.Exists(run)) log.WriteLine($"left {run}: {ex.Message}");
             }
         }
-        return Task.CompletedTask;
     }
 
-    private static bool IsStartingOrRunning(string runDirectory, IProcessInspector processes)
+    private sealed record ProcessMarker(int Pid, DateTime ProcessStartTimeUtc, LinuxProcessIdentity? Linux = null)
     {
-        RunnerMarker? marker;
-        try
+        public static ProcessMarker Capture(Process process) =>
+            new(process.Id, process.StartTime.ToUniversalTime(), OperatingSystem.IsLinux()
+                ? LinuxProcessIdentity.TryRead(process.Id) ?? throw new IOException("Cannot identify isolated process.")
+                : null);
+
+        public void Write(string path)
         {
-            marker = JsonSerializer.Deserialize<RunnerMarker>(File.ReadAllText(Path.Combine(runDirectory, "runner.json")));
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            marker = null;
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(this));
+            File.Move(path + ".tmp", path, overwrite: true);
         }
 
-        if (marker is { Pid: > 0 } && marker.ProcessStartTimeUtc != default)
-            return processes.TryGet(marker.Pid, out var runner)
-                && Matches(runner, "Antiphon.SessionRunner", marker.ProcessStartTimeUtc);
+        public static ProcessMarker? Read(string directory, string file)
+        {
+            try
+            {
+                var marker = JsonSerializer.Deserialize<ProcessMarker>(File.ReadAllText(Path.Combine(directory, file)));
+                return marker is { Pid: > 0, ProcessStartTimeUtc.Kind: DateTimeKind.Utc }
+                    ? marker : throw new IOException($"Invalid {file}");
+            }
+            catch (FileNotFoundException) { return null; }
+        }
 
-        // Another host may still be launching or writing its marker. Protect the whole
-        // directory, including any detached hosts, until well past both readiness attempts.
-        try { return Directory.GetLastWriteTimeUtc(runDirectory) >= DateTime.UtcNow - StartupGrace; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+        public bool IsAlive(IProcessInspector processes)
+        {
+            using var process = processes.Open(Pid, out _);
+            return Matches(process);
+        }
+
+        public async Task StopAsync(IProcessInspector processes, string expectedName)
+        {
+            using var process = processes.Open(Pid, out var name);
+            if (process is null || !Matches(process)) return;
+            if (!string.Equals(name, expectedName, StringComparison.OrdinalIgnoreCase)
+                && !(expectedName == "Antiphon.SessionRunner" && name == "dotnet")) return;
+
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await process.RequestStopAsync(budget.Token);
+            await process.WaitForExitAsync(budget.Token);
+        }
+
+        // Linux UTC conversions vary between readers. Compare kernel boot and start ticks;
+        // Windows creation FILETIME is exact on the retained process handle.
+        private bool Matches(OwnedFixtureProcess? process) =>
+            process is not null && !process.HasExited && process.Identity == (Linux is null
+                ? new FixtureProcessIdentity(Pid, ProcessStartTimeUtc.ToFileTimeUtc())
+                : new FixtureProcessIdentity(Pid, Linux.StartTicks, Linux.BootId));
     }
-
-    private static bool Matches(ProcessIdentity process, string expectedName, DateTime expectedStartTimeUtc) =>
-        string.Equals(process.Name, expectedName, StringComparison.OrdinalIgnoreCase)
-        && (process.StartTimeUtc.ToUniversalTime() - expectedStartTimeUtc.ToUniversalTime()).Duration()
-            <= ProcessStartTimeTolerance;
-
-    private sealed record RunnerMarker(int Pid, DateTime ProcessStartTimeUtc);
-
 }
 
 /// <summary>
@@ -398,50 +439,27 @@ internal interface IIsolatedSessionRunnerClient
 
 internal readonly record struct SessionHostSnapshot(Guid SessionId, int HostPid);
 
-/// <summary>A deliberately small seam so sweep tests never need to create or kill real processes.</summary>
 internal interface IProcessInspector
 {
-    bool TryGet(int pid, out ProcessIdentity process);
-    void KillTree(int pid);
+    OwnedFixtureProcess? Open(int pid, out string name);
 }
-
-internal readonly record struct ProcessIdentity(string Name, DateTime StartTimeUtc);
 
 internal sealed class SystemProcessInspector : IProcessInspector
 {
-    public bool TryGet(int pid, out ProcessIdentity identity)
+    public OwnedFixtureProcess? Open(int pid, out string name)
     {
+        name = string.Empty;
         try
         {
             using var process = Process.GetProcessById(pid);
-            if (process.HasExited)
-            {
-                identity = default;
-                return false;
-            }
-
-            identity = new ProcessIdentity(process.ProcessName, process.StartTime.ToUniversalTime());
-            return true;
+            name = process.ProcessName;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            identity = default;
-            return false;
+            return null;
         }
-    }
 
-    public void KillTree(int pid)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-            if (!process.WaitForExit(5000)) throw new IOException($"E2E host pid={pid} did not exit");
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            // The host exited between the liveness check and its cleanup tree-kill.
-        }
+        return FixtureProcessHandles.Open(pid, _ =>
+            throw new IOException($"No generation-bound signal available for pid={pid}."));
     }
 }

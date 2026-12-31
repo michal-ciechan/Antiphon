@@ -5,6 +5,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -292,7 +293,7 @@ public class IsolatedSessionRunnerTeardownTests
             await WriteMarkerAsync(writing, "owner.json", 100, now);
             WriteManifest(starting, 301, now);
             WriteManifest(writing, 302, now);
-            File.WriteAllText(Path.Combine(writing, "runner.json"), "{");
+            File.WriteAllText(Path.Combine(writing, "starting.json.tmp"), "{");
             Directory.SetLastWriteTimeUtc(starting, now.AddDays(-1));
             Directory.SetLastWriteTimeUtc(writing, now.AddDays(-1));
             await IsolatedSessionRunner.SweepCrashedRunsAsync(root, processes);
@@ -423,6 +424,8 @@ public class IsolatedSessionRunnerTeardownTests
         }
     }
 
+    private readonly record struct ProcessIdentity(string Name, DateTime StartTimeUtc);
+
     private sealed class FakeProcessInspector : IProcessInspector
     {
         private readonly Dictionary<int, ProcessIdentity> _processes = [];
@@ -434,8 +437,23 @@ public class IsolatedSessionRunnerTeardownTests
             set => _processes[pid] = value;
         }
 
-        public bool TryGet(int pid, out ProcessIdentity process) => _processes.TryGetValue(pid, out process);
+        public OwnedFixtureProcess? Open(int pid, out string name)
+        {
+            var found = _processes.TryGetValue(pid, out var process);
+            name = process.Name;
+            return found ? new Handle(new(pid, process.StartTimeUtc.ToFileTimeUtc()), KilledPids) : null;
+        }
 
-        public void KillTree(int pid) => KilledPids.Add(pid);
+        private sealed class Handle(FixtureProcessIdentity identity, List<int> killed)
+            : OwnedFixtureProcess(identity, "fake")
+        {
+            public override bool HasExited => killed.Contains(Identity.Pid);
+            public override Task RequestStopAsync(CancellationToken ct)
+            {
+                killed.Add(Identity.Pid);
+                return Task.CompletedTask;
+            }
+            public override void Dispose() { }
+        }
     }
 }
