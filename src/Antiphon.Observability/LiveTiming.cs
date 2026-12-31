@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using System.Reflection;
@@ -14,6 +15,7 @@ public sealed record StartupSnapshot(string RunId, IReadOnlyList<StartupMeasurem
 public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
 {
     public const string SourceName = "Antiphon.Live";
+    private static readonly Regex SubjectToken = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private readonly ActivitySource _source = new(SourceName);
     private readonly string _runId = Guid.NewGuid().ToString("N");
     private readonly string _sourceSha = BuildSha();
@@ -43,6 +45,28 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
         return new Phase(this, phase, name, true);
     }
 
+    /// <summary>
+    /// One hosted service's <c>StartAsync</c>. The subject is a type token. Anything else is not recorded.
+    /// These rows stay out of the startup snapshot, which is capped at 64.
+    /// </summary>
+    public Phase BeginHostedService(string? subject)
+    {
+        var accepted = subject != null && SubjectToken.IsMatch(subject);
+        return new Phase(this, "host-startup", "hosted-service", startup: false, subject: accepted ? subject : null, emit: accepted);
+    }
+
+    /// <summary>The host's private service list could not be armed. One fixed line, no snapshot row.</summary>
+    public void NoteHostedServiceSplitSkipped()
+    {
+        try
+        {
+            Volatile.Read(ref _logger).LogInformation(
+                "LIVE_TIMING phase={Phase} operation={Operation} outcome={Outcome}",
+                "host-startup", "hosted-service", "skipped");
+        }
+        catch { /* Telemetry must not change startup. */ }
+    }
+
     public Phase BeginExternal(ExternalOperation operation)
     {
         var (phase, name) = ExternalLabels(operation);
@@ -53,7 +77,7 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
     {
         var (phase, name) = ExternalLabels(operation);
         var activity = Start(phase, name, duration);
-        Finish(phase, name, duration.TotalMilliseconds, succeeded, false, activity);
+        Finish(phase, name, duration.TotalMilliseconds, succeeded, false, activity, subject: null, emit: true);
     }
 
     private static (string Phase, string Name) ExternalLabels(ExternalOperation operation) => operation switch
@@ -81,10 +105,15 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
         catch { return null; } // A listener cannot replace the application result.
     }
 
-    private void Finish(string phase, string operation, double elapsedMs, bool succeeded, bool startup, Activity? activity)
+    private void Finish(string phase, string operation, double elapsedMs, bool succeeded, bool startup, Activity? activity, string? subject, bool emit)
     {
+        if (!emit)
+        {
+            try { activity?.Dispose(); } catch { /* Best effort. */ }
+            return;
+        }
         var outcome = succeeded ? "completed" : "failed-or-canceled";
-        if (startup)
+        if (startup && subject == null)
             lock (_gate)
             {
                 if (_startup.Count == 64) _startup.Dequeue();
@@ -92,6 +121,7 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
             }
         try
         {
+            if (subject != null) activity?.SetTag("subject", subject);
             activity?.SetTag("outcome", outcome);
             activity?.SetTag("elapsed.ms", elapsedMs);
             activity?.SetStatus(succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
@@ -101,7 +131,10 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
         try
         {
             var sink = Volatile.Read(ref _logger);
-            if (startup)
+            if (subject != null)
+                sink.LogInformation("LIVE_TIMING run={RunId} phase={Phase} operation={Operation} subject={Subject} elapsedMs={ElapsedMs} outcome={Outcome}",
+                    _runId, phase, operation, subject, elapsedMs, outcome);
+            else if (startup)
                 sink.LogInformation("LIVE_TIMING run={RunId} phase={Phase} operation={Operation} elapsedMs={ElapsedMs} outcome={Outcome}",
                     _runId, phase, operation, elapsedMs, outcome);
             else if (elapsedMs > 1000)
@@ -149,13 +182,15 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
         private readonly string _phase;
         private readonly string _operation;
         private readonly bool _startup;
+        private readonly string? _subject;
+        private readonly bool _emit;
         private readonly long _start = Stopwatch.GetTimestamp();
         private readonly Activity? _activity;
         private int _state; // 0 incomplete, 1 complete, 2 disposed incomplete, 3 disposed complete
-        internal Phase(LiveTiming owner, string phase, string operation, bool startup)
+        internal Phase(LiveTiming owner, string phase, string operation, bool startup, string? subject = null, bool emit = true)
         {
-            _owner = owner; _phase = phase; _operation = operation; _startup = startup;
-            _activity = owner.Start(phase, operation);
+            _owner = owner; _phase = phase; _operation = operation; _startup = startup; _subject = subject; _emit = emit;
+            _activity = emit ? owner.Start(phase, operation) : null;
         }
         public void Complete() => Interlocked.CompareExchange(ref _state, 1, 0);
         public void Dispose()
@@ -166,7 +201,7 @@ public sealed class LiveTiming(ILogger<LiveTiming> logger) : IDisposable
                 var previous = Interlocked.CompareExchange(ref _state, state + 2, state);
                 if (previous == state)
                 {
-                    _owner.Finish(_phase, _operation, Stopwatch.GetElapsedTime(_start).TotalMilliseconds, state == 1, _startup, _activity);
+                    _owner.Finish(_phase, _operation, Stopwatch.GetElapsedTime(_start).TotalMilliseconds, state == 1, _startup, _activity, _subject, _emit);
                     return;
                 }
                 state = previous;

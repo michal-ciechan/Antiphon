@@ -45,6 +45,23 @@ public sealed class LiveTimingTests
     }
 
     [Test]
+    public void A_hosted_service_row_is_logged_and_kept_out_of_the_startup_snapshot()
+    {
+        var log = new CaptureLogger();
+        using var timing = new LiveTiming(log);
+        using (var scope = timing.BeginHostedService("SessionStateWarmupService"))
+            scope.Complete();
+        using (var ignored = timing.BeginHostedService("not a type"))
+            ignored.Complete();
+        timing.ReadStartup().Phases.ShouldBeEmpty();
+        var row = log.Rows.ShouldHaveSingleItem();
+        row.Level.ShouldBe(LogLevel.Information);
+        row.Text.ShouldContain("hosted-service");
+        row.Text.ShouldContain("SessionStateWarmupService");
+        row.Text.ShouldContain("completed");
+    }
+
+    [Test]
     public void V2_Incomplete_scope_is_failed_and_disposal_is_idempotent()
     {
         var log = new CaptureLogger();

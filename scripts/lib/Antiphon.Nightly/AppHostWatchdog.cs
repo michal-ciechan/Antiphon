@@ -124,7 +124,7 @@ namespace Antiphon.Nightly
         /// Invoke-AppHostRestartCaptured: runs restart-apphost (its default options) on a host whose output is captured, and
         /// returns the exit, its name and the last tailLines non-blank lines (stdout, then stderr).
         /// </summary>
-        public static AppHostRestartCapture CaptureRestart(string root, NightlyHost host, IAppHostPlatform platform, int tailLines = 40)
+        public static AppHostRestartCapture CaptureRestart(string root, NightlyHost host, IAppHostPlatform platform, int tailLines = 40, BuildSlotRunner build = null)
         {
             var output = new StringWriter(CultureInfo.InvariantCulture);
             var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -134,7 +134,7 @@ namespace Antiphon.Nightly
                 Trace = host.Trace, Variables = host.Variables, Sleep = host.Sleep, Qualification = host.Qualification,
             };
             int code;
-            try { code = AppHostRestart.Run(new AppHostRestartOptions { RepoRoot = root }, captured, platform); }
+            try { code = AppHostRestart.Run(new AppHostRestartOptions { RepoRoot = root }, captured, platform, build); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)
             {
                 return new AppHostRestartCapture(-1, "-1", new[] { e.Message });
