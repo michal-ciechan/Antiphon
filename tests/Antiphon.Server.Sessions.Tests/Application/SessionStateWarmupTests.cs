@@ -175,6 +175,47 @@ public class SessionStateWarmupTests
     }
 
     [Test]
+    public async Task Startup_returns_while_pins_are_unread_and_a_cold_reader_still_sees_the_session_working()
+    {
+        PausedPinLoader? loader = null;
+        await using var f = await SessionStateTestFixture.CreateAsync(decorate: inner => loader = new(inner));
+        await using (var db = f.Db())
+        {
+            var now = DateTime.UtcNow;
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = f.SessionId, Sequence = 1, Kind = "UserPrompt",
+                Text = "synthetic work", Timestamp = now, CreatedAt = now
+            });
+            await db.SaveChangesAsync();
+        }
+        f.Capture.Clear();
+        _ = f.Store;
+        var warmup = new Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService(f.Store,
+            NullLogger<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>.Instance);
+        var started = warmup.StartAsync(default);
+        try
+        {
+            await loader!.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // The web host is registered after this service. StartAsync has to return while the pin
+            // read is still outstanding, or listen waits out the whole warm.
+            started.IsCompleted.ShouldBeTrue();
+            (await f.Store.IsWorkingAsync(f.SessionId, default)).ShouldBeTrue();
+            var cold = await f.Store.ReadAsync(f.SessionId, default);
+            cold.Working.ShouldBeTrue();
+            cold.Count.ShouldBe(1);
+            cold.LastKind.ShouldBe("UserPrompt");
+        }
+        finally
+        {
+            loader!.Release.TrySetResult();
+            try { await started.WaitAsync(TimeSpan.FromSeconds(20)); }
+            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
+            await warmup.StopAsync(default);
+        }
+    }
+
+    [Test]
     public async Task Warmup_stops_after_three_failed_sessions_and_the_next_pass_loads_the_rest()
     {
         var clock = new AdvancingClock();
@@ -726,6 +767,23 @@ public class SessionStateWarmupTests
             finally { Interlocked.Decrement(ref _active); }
         }
         public Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => inner.LoadPinnedIdsAsync(ct);
+    }
+
+    /// <summary>Holds the pin read so a caller can observe that startup did not wait for it.</summary>
+    private sealed class PausedPinLoader(ISessionStateLoader inner) : ISessionStateLoader
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<IReadOnlyDictionary<Guid, SessionStateSnapshot>> LoadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+            inner.LoadAsync(ids, ct);
+
+        public async Task<IReadOnlyList<Guid>> LoadPinnedIdsAsync(CancellationToken ct)
+        {
+            Reached.TrySetResult();
+            await Release.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            return await inner.LoadPinnedIdsAsync(ct);
+        }
     }
 
     /// <summary>Any statement that includes the bad session waits for the release and then times out.</summary>
