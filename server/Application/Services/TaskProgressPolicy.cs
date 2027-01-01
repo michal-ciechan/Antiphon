@@ -92,12 +92,17 @@ internal static class TaskProgressPolicy
             && !await store.IsWorkingAsync(sessionId, ct))
             return null;
 
+        // A file or commit this recent rules a stall out whatever the transcript says, so do not read it.
+        var stallStart = now - TimeSpan.FromMinutes(stall.StallMinutes);
+        if (workspace?.LastFileChangeAt > stallStart || workspace?.LastCommitAt > stallStart)
+            return null;
+
         var lookBack = TimeSpan.FromMinutes(Math.Max(stall.LookBackMinutes, stall.StallMinutes));
         var windowStart = now - lookBack;
         if (windowStart < dispatched)
             windowStart = dispatched;
 
-        var rows = (await store.LoadTranscriptAsync(sessionId, ct))
+        var rows = (await store.LoadTranscriptAsync(sessionId, dispatched, ct))
             .Select(t => new ProgressRow(t.Sequence, t.Kind, t.ToolName, t.ToolInput, t.Text, t.At))
             .ToList();
 

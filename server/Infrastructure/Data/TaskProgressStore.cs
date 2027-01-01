@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -9,15 +10,16 @@ public sealed class TaskProgressStore(AppDbContext db) : ITaskProgressStore
     public async Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct) =>
         (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "taskprogresspolicy.evaluateasync"))[sessionId];
 
-    public Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(Guid sessionId, CancellationToken ct) =>
+    public Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(
+        Guid sessionId, DateTime since, CancellationToken ct) =>
         db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
+            .Where(t => t.AgentSessionId == sessionId && (t.Timestamp ?? t.CreatedAt) >= since)
             .Select(t => new TaskProgressTranscriptRow(
                 t.Sequence,
                 t.Kind,
                 t.ToolName,
-                t.ToolInput,
-                t.Text,
+                t.Kind == TranscriptKinds.ToolCall ? t.ToolInput : null,
+                t.Kind == TranscriptKinds.ToolResult || t.Kind == TranscriptKinds.AssistantText ? t.Text : null,
                 t.Timestamp ?? t.CreatedAt))
             .ToListAsync(ct);
 

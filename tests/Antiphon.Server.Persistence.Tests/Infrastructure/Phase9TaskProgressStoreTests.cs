@@ -33,6 +33,16 @@ public sealed class Phase9TaskProgressStoreTests
             },
             new TranscriptEntry
             {
+                Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = 3, Kind = TranscriptKinds.UserPrompt,
+                Uuid = Guid.NewGuid().ToString("N"), Text = "a long prompt", CreatedAt = at.AddMinutes(4),
+            },
+            new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = 4, Kind = TranscriptKinds.AssistantText,
+                Uuid = Guid.NewGuid().ToString("N"), Text = "before the task", Timestamp = at.AddSeconds(119), CreatedAt = at.AddMinutes(9),
+            },
+            new TranscriptEntry
+            {
                 Id = Guid.NewGuid(), AgentSessionId = other.Id, Sequence = 1, Kind = TranscriptKinds.ToolCall,
                 Uuid = Guid.NewGuid().ToString("N"), CreatedAt = at,
             });
@@ -48,11 +58,12 @@ public sealed class Phase9TaskProgressStoreTests
         db.ChangeTracker.Clear();
 
         var store = new TaskProgressStore(db);
-        (await store.LoadTranscriptAsync(session.Id, default)).OrderBy(r => r.Sequence).ToList().ShouldBe(
+        (await store.LoadTranscriptAsync(session.Id, at.AddMinutes(2), default)).OrderBy(r => r.Sequence).ToList().ShouldBe(
             new List<Antiphon.Server.Application.Interfaces.TaskProgressTranscriptRow>
             {
                 new(1, TranscriptKinds.ToolCall, "Read", "{}", null, at.AddMinutes(2)),
                 new(2, TranscriptKinds.ToolResult, null, null, "result", at.AddMinutes(3)),
+                new(3, TranscriptKinds.UserPrompt, null, null, null, at.AddMinutes(4)),
             }, "the clock is the timestamp, else the created time");
         (await store.ListSupervisionPromptSequencesAsync(session.Id, default)).ShouldBe([7L]);
         (await store.CountPendingDelegationsAsync(session.Id, default)).ShouldBe(2);

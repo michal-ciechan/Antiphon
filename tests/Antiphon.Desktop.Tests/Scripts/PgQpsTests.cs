@@ -208,7 +208,7 @@ public sealed class PgQpsTests
 
         run.Exit.ShouldBe(PgQps.Done, run.Output);
         var texts = fake.Launcher.Launches.Skip(2).Select(l => l.Arguments[^1]).ToArray();
-        texts.Select(sql => sql[(sql.LastIndexOf('(') + 1)..sql.LastIndexOf(')')].Split(',').Length).ShouldBe([500, 500, 1]);
+        texts.Select(sql => sql[(sql.LastIndexOf('{') + 1)..sql.LastIndexOf('}')].Split(',').Length).ShouldBe([500, 500, 1]);
         JsonDocument.Parse(run.Lines[0]).RootElement.GetProperty("operations")[0].GetProperty("calls").GetInt64().ShouldBe(1001);
     }
 
@@ -420,7 +420,7 @@ public sealed class PgQpsTests
                 Clock.Advance(TimeSpan.FromSeconds(4));
                 return Second + "\n";
             }
-            var ids = sql[(sql.LastIndexOf('(') + 1)..sql.LastIndexOf(')')].Split(',');
+            var ids = sql[(sql.LastIndexOf('{') + 1)..sql.LastIndexOf('}')].Split(',');
             return string.Join("\n", ids.Select(id => id + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Texts.GetValueOrDefault(id, "-- bulk\nSELECT 1"))))) + "\n";
         }
     }

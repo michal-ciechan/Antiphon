@@ -1,6 +1,7 @@
 -- CARD-1987. One counter snapshot for scripts/pg-qps.ps1 and DbRateSampler.
 -- Column order is the contract: VersionNum, Version, Dealloc, StatsReset,
 -- QueryId, Calls, TotalExecMs, Rows. Text is the section after the split.
+-- Its ids are one array: a list would be another statement to track for every length.
 SELECT current_setting('server_version_num') AS "VersionNum",
        current_setting('server_version') AS "Version",
        i.dealloc::text AS "Dealloc",
@@ -19,4 +20,4 @@ SELECT s.queryid::text AS "QueryId",
 FROM pg_stat_statements(true) AS s
 WHERE s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
   AND s.toplevel
-  AND s.queryid IN (/*IDS*/)
+  AND s.queryid = ANY ('{/*IDS*/}'::bigint[])

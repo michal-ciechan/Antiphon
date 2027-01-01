@@ -12,8 +12,11 @@ public interface ITaskProgressStore
     /// </summary>
     Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct);
 
-    /// <summary>Every transcript row of the session with its fingerprint columns and its clock (timestamp, else created).</summary>
-    Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(Guid sessionId, CancellationToken ct);
+    /// <summary>
+    /// The session's transcript rows since a time, by their clock (timestamp, else created). Tool input comes with tool
+    /// calls and text with tool results and assistant text: the columns their fingerprints use.
+    /// </summary>
+    Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(Guid sessionId, DateTime since, CancellationToken ct);
 
     /// <summary>The prompt sequences that confirmed a supervision notice delivered to this session.</summary>
     Task<List<long>> ListSupervisionPromptSequencesAsync(Guid sessionId, CancellationToken ct);

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -147,6 +148,27 @@ public sealed class TaskProgressPolicyUnitTests
         stall.EscalateToErrorAfterMinutes.ShouldBe(90);
     }
 
+    [Test]
+    [Arguments(10, null, 0)]
+    [Arguments(null, 10, 0)]
+    [Arguments(45, 45, 1)]
+    [Arguments(null, null, 1)]
+    public async Task A_recent_file_or_commit_answers_without_the_transcript(
+        int? fileMinutesAgo, int? commitMinutesAgo, int transcriptReads)
+    {
+        var scenario = new Scenario();
+        var task = scenario.SeedTask(dispatchedMinutesAgo: 50);
+        scenario.SeedLoop(rows: 14, spanMinutes: 40);
+
+        var verdict = await scenario.EvaluateAsync(task, workspace: new WorkspaceProgressArm(
+            true, Ago(fileMinutesAgo), Ago(commitMinutesAgo), SharedCheckout: false));
+
+        (verdict is null).ShouldBe(transcriptReads == 0);
+        scenario.Store.TranscriptReads.ShouldBe(transcriptReads);
+
+        static DateTime? Ago(int? minutes) => minutes is int m ? DateTime.UtcNow.AddMinutes(-m) : null;
+    }
+
     private sealed class Scenario
     {
         private long _seq;
@@ -198,9 +220,10 @@ public sealed class TaskProgressPolicyUnitTests
         }
 
         public Task<TaskProgressPolicy.Verdict?> EvaluateAsync(
-            AgentTask task, DelegationSettings? settings = null, bool? knownWorking = null) =>
+            AgentTask task, DelegationSettings? settings = null, bool? knownWorking = null,
+            WorkspaceProgressArm? workspace = null) =>
             TaskProgressPolicy.EvaluateAsync(
                 Store, task, DateTime.UtcNow, settings ?? new DelegationSettings(), CancellationToken.None,
-                knownWorking: knownWorking);
+                workspace, knownWorking);
     }
 }

@@ -14,6 +14,7 @@ internal sealed class InMemoryTaskProgressStore : ITaskProgressStore
     public int PendingDelegations { get; set; }
     public bool Working { get; set; } = true;
     public int WorkingReads { get; private set; }
+    public int TranscriptReads { get; private set; }
 
     public Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct)
     {
@@ -21,8 +22,12 @@ internal sealed class InMemoryTaskProgressStore : ITaskProgressStore
         return Task.FromResult(Working);
     }
 
-    public Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(Guid sessionId, CancellationToken ct) =>
-        Task.FromResult(Rows.ToList());
+    public Task<List<TaskProgressTranscriptRow>> LoadTranscriptAsync(
+        Guid sessionId, DateTime since, CancellationToken ct)
+    {
+        TranscriptReads++;
+        return Task.FromResult(Rows.Where(row => row.At >= since).ToList());
+    }
 
     public Task<List<long>> ListSupervisionPromptSequencesAsync(Guid sessionId, CancellationToken ct) =>
         Task.FromResult(SupervisionPromptSequences.ToList());

@@ -10,7 +10,8 @@ namespace Antiphon.Server.Infrastructure.Data;
 public sealed class DbRateWindow
 {
     public const int RingMinutes = 1440;
-    public const int MaxLabels = 2000;
+    /// <summary>Above <c>pg_stat_statements.max</c> (5,000), or the sampler asks for the texts that do not fit in every minute.</summary>
+    public const int MaxLabels = 10_000;
     public const int MaxStatementsPerMinute = 15;
     public const int MaxOperationsPerMinute = 32;
     public const int MaxSitesPerMinute = 16;
@@ -62,7 +63,7 @@ public sealed class DbRateWindow
     {
         lock (_gate)
         {
-            Remember(texts);
+            Remember(texts, snapshot);
             if (_previous is null)
             {
                 _previous = snapshot;
@@ -122,9 +123,17 @@ public sealed class DbRateWindow
         }
     }
 
-    private void Remember(IReadOnlyDictionary<long, string>? texts)
+    private void Remember(IReadOnlyDictionary<long, string>? texts, PgssSnapshot snapshot)
     {
         if (texts is null || texts.Count == 0) return;
+        if (_labels.Count + texts.Count > MaxLabels)
+        {
+            // Statements that PostgreSQL has dropped make room for the ones it lists now.
+            var listed = snapshot.Rows.Select(row => row.QueryId).ToHashSet();
+            foreach (var id in _labels.Keys.Where(id => !listed.Contains(id)).ToArray())
+                _labels.Remove(id);
+        }
+
         foreach (var id in texts.Keys.OrderBy(id => id))
         {
             if (_labels.ContainsKey(id)) continue;

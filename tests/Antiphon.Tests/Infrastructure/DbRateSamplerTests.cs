@@ -113,9 +113,9 @@ public class DbRateSamplerTests
         const string secret = "c1987secretvalue";
         var texts = new Dictionary<long, string>();
         texts[1] = "ALTER ROLE bob PASSWORD '" + secret + "'";
-        for (long id = 2; id <= 2000; id++)
+        for (long id = 2; id <= DbRateWindow.MaxLabels; id++)
             texts[id] = "-- rt.n" + id.ToString(CultureInfo.InvariantCulture) + "\nSELECT " + id.ToString(CultureInfo.InvariantCulture);
-        texts[2001] = "-- rt.leak\nSELECT token FROM accounts";
+        texts[DbRateWindow.MaxLabels + 1] = "-- rt.leak\nSELECT token FROM accounts";
         var rows = new PgssRow[texts.Count];
         var index = 0;
         foreach (var id in texts.Keys.OrderBy(id => id))
@@ -125,19 +125,38 @@ public class DbRateSamplerTests
         var after = new PgssRow[rows.Length];
         for (var i = 0; i < rows.Length; i++)
         {
-            var calls = rows[i].QueryId == 2001 ? 100000 : 1;
+            var calls = rows[i].QueryId == DbRateWindow.MaxLabels + 1 ? 100000 : 1;
             after[i] = Row(rows[i].QueryId, calls, calls, calls);
         }
         window.Observe(Start.AddMinutes(1), new PgssSnapshot(0, "", after), texts);
-        window.LabelCount.ShouldBe(2000);
+        window.LabelCount.ShouldBe(DbRateWindow.MaxLabels);
         window.CachedLabel(1).ShouldBe(PgStatLabel.Redacted);
-        window.CachedLabel(2001).ShouldBeNull();
+        window.CachedLabel(DbRateWindow.MaxLabels + 1).ShouldBeNull();
         var report = window.Report(60, Start.AddMinutes(1));
         report.Top.ByCalls[0].Label.ShouldBe(PgStatLabel.Redacted);
         var json = JsonSerializer.Serialize(report);
         json.Contains(secret, StringComparison.Ordinal).ShouldBeFalse();
         json.Contains("rt.leak", StringComparison.Ordinal).ShouldBeFalse();
         json.Contains("token", StringComparison.Ordinal).ShouldBeFalse();
+        await Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task Labels_of_dropped_statements_make_room_for_new_ones()
+    {
+        var texts = new Dictionary<long, string>();
+        for (long id = 1; id <= DbRateWindow.MaxLabels; id++)
+            texts[id] = "SELECT " + id.ToString(CultureInfo.InvariantCulture);
+        var window = new DbRateWindow();
+        window.Observe(Start, Snap(0, "", texts.Keys.Select(id => Row(id, 0, 0, 0)).ToArray()), texts);
+
+        const long added = DbRateWindow.MaxLabels + 1;
+        window.Observe(Start.AddMinutes(1), Snap(0, "", Row(7, 1, 1, 1), Row(added, 1, 1, 1)),
+            new Dictionary<long, string> { [added] = "SELECT new" });
+
+        window.CachedLabel(added).ShouldBe("SELECT new");
+        window.CachedLabel(7).ShouldBe("SELECT 7");
+        window.LabelCount.ShouldBe(2);
         await Task.CompletedTask;
     }
 
