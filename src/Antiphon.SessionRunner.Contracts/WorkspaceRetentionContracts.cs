@@ -160,8 +160,10 @@ public sealed record TempSweepCandidate(
 /// <summary>CARD-1677 S2. Names that match no registered family, by normalized prefix: reported, never touched.</summary>
 public sealed record TempSweepUnregistered(string Prefix, int Count, long Bytes, bool BytesComplete);
 
-/// <summary>CARD-2915. Eligible entries of one family, including those this tick did not remove.</summary>
-public sealed record TempSweepFamilyTotal(string Family, int Count, long Bytes);
+/// <summary>Found is the age-filtered inventory before holder and final owner checks.
+/// Only successful decisions within this tick's limits contribute to WouldRemoveNow.</summary>
+public sealed record TempSweepFamilySummary(string Family, int FoundCount, long FoundBytes,
+    int WouldRemoveNowCount, long WouldRemoveNowBytes);
 
 public sealed record PhoneHomeTempSweepResponse(
     string Mode,
@@ -174,4 +176,4 @@ public sealed record PhoneHomeTempSweepResponse(
     string? Reason = null,
     string? Detail = null,
     string? Root = null,
-    IReadOnlyList<TempSweepFamilyTotal>? Families = null);
+    IReadOnlyList<TempSweepFamilySummary>? Families = null);
