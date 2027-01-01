@@ -260,21 +260,22 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         "\nexport C1008_OPERATION_STARTED=1700000000\nexport C1609_PROOF_NONCE=" + Nonce +
         "\nexport C1609_PROOF_INVENTORY=" + Inventory + "\n";
 
-    internal async Task<(int Exit, string Output)> Apply(Proof proof, string extra)
-    {
-        Host.ShouldNotBeNull();
-        var controlRoot = Path.Combine(Root, "control-" + ++sequence);
-        var callback = await Coordinator(proof, controlRoot, null, LiveControl());
-        var binding = "export C1609_EXCHANGE=1 C1609_EXCHANGE_PROOF_ROOT=" + Q(controlRoot) + "\n";
-        return await Host.Run("retire-temp-runner", binding + extra, control: callback);
-    }
+    internal Task<(int Exit, string Output)> Apply(Proof proof, string extra) =>
+        RunCoordinated(proof, extra, dryRun: false);
 
-    internal async Task<(int Exit, string Output)> Preview(Proof proof, string extra = "", int extraGates = 0, Func<Task>? beforeControl = null)
+    private async Task<(int Exit, string Output)> RunCoordinated(Proof proof, string extra, bool dryRun,
+        Func<Task>? beforeControl = null, Func<string, string>? transform = null)
     {
         Host.ShouldNotBeNull();
         var controlRoot = Path.Combine(Root, "control-" + ++sequence);
         var callback = await Coordinator(proof, controlRoot, beforeControl, LiveControl());
         var binding = "export C1609_EXCHANGE=1 C1609_EXCHANGE_PROOF_ROOT=" + Q(controlRoot) + "\n";
+        return await Host.Run("retire-temp-runner", binding + extra, dryRun, sourceTransform: transform, control: callback);
+    }
+
+    internal async Task<(int Exit, string Output)> Preview(Proof proof, string extra = "", int extraGates = 0, Func<Task>? beforeControl = null)
+    {
+        Host.ShouldNotBeNull();
         Func<string, string>? transform = extraGates == 0 ? null : source => source.Replace(
             "            c1609_write_ready_receipt || c1008_refuse RecycleReceiptUnavailable",
             string.Concat(Enumerable.Repeat("            c1609_publication_gate ready || c1008_refuse RecycleGitAuditUnknown\n", extraGates)) +
@@ -287,7 +288,7 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         var priorInventories = Directory.Exists(inventoryRoot)
             ? Directory.GetFiles(inventoryRoot, "inventory-*.out").ToHashSet(StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
-        var result = await Host.Run("retire-temp-runner", binding + extra, dryRun: true, sourceTransform: transform, control: callback);
+        var result = await RunCoordinated(proof, extra, dryRun: true, beforeControl, transform);
         Host.Removed.ShouldBeEmpty("preview never removes volumes");
         var text = result.Output;
         if (File.Exists(auditPath) && File.GetLastWriteTimeUtc(auditPath) != auditStamp)
