@@ -153,8 +153,18 @@ public sealed partial class ControlledLandingGitContractTests
         }
         else if (change == "broken-link") File.Delete(Path.Combine(source, ".git"));
         else if (change == "other-checkout") await git(at.Repository, "worktree", "add", source + "-other", at.SourceRef[11..]);
-        else if (change == "remote-rewritten") await git(at.Remote, "update-ref", at.TargetRef, at.Seed);
-        else if (change == "remote-deleted") await git(at.Remote, "update-ref", "-d", at.TargetRef);
+        else if (change == "remote-rewritten")
+        {
+            await git(at.Remote, "update-ref", at.TargetRef, at.Seed);
+            (await git(at.Remote, "rev-parse", at.TargetRef)).Trim().ShouldBe(at.Seed);
+        }
+        else if (change == "remote-deleted")
+        {
+            await git(at.Remote, "update-ref", "-d", at.TargetRef);
+            // Many logic tests prove a publication by asking the remote; the local branch must not answer.
+            await Should.ThrowAsync<Exception>(() => git(at.Remote, "rev-parse", at.TargetRef));
+            (await git(at.Repository, "rev-parse", at.TargetRef)).ShouldNotBeEmpty();
+        }
         else if (change == "pin-deleted") await git(at.Repository, "update-ref", "-d", at.Pins + "/source");
         else if (change == "target-reset") await git(at.Repository, "reset", "--hard", at.Seed);
         else if (change == "target-advance") await git(at.Repository, "commit", "--allow-empty", "-m", "local only");

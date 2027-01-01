@@ -140,6 +140,9 @@ public sealed class AgentTaskLandRemovalMatrixTests
         receipt.Cleanup.ShouldBe(LandCleanupStatus.Refused);
         File.Delete(report);
         await h.RepostAsync(); // Queue while evidence is valid; admission must judge the altered input.
+        Guid? requestId;
+        await using (var db = h.CreateContext())
+            requestId = (await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId)).CurrentLandRequestId.ShouldNotBeNull();
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
         var foreign = Path.Combine(h.Fixture.Root, "foreign");
         Directory.CreateDirectory(foreign);
@@ -152,7 +155,7 @@ public sealed class AgentTaskLandRemovalMatrixTests
         (await h.RunQueuedAsync()).ShouldBe(LandRunResult.Held);
 
         await using var after = h.CreateContext();
-        var request = await after.AgentTaskLandRequests.SingleAsync(r => r.IsPending);
+        var request = await after.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
         request.State.ShouldBe(LandRequestState.Held);
         request.HoldReasonCode.ShouldBe(GitIndexLock.HeldCode);
         request.HoldDetail.ShouldContain(GitIndexLock.PathErrorReason);
@@ -160,7 +163,8 @@ public sealed class AgentTaskLandRemovalMatrixTests
         (await after.AgentTaskEvents.AnyAsync(x => x.LandRequestId == request.Id && x.IsLandTerminal)).ShouldBeFalse();
         (await after.AgentTaskLandings.SingleAsync(o => o.Id == receipt.Id)).Mode.ShouldBe(receipt.Mode);
         h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("remove") || a.Contains("rebase") || a[0] == "push");
-        (await File.ReadAllTextAsync(Path.Combine(foreign, "new.txt"))).ShouldBe("new work\n");
+        File.GetAttributes(h.Fixture.Source).HasFlag(FileAttributes.ReparsePoint).ShouldBeTrue("the link itself stays");
+        (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"))).ShouldBe("new work\n");
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
