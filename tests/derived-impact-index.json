@@ -1220,9 +1220,9 @@
     },
     {
       "path": "README.md",
-      "classes": 167,
+      "classes": 168,
       "reason": "cap",
-      "owed": 142,
+      "owed": 143,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1295,6 +1295,7 @@
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
+        "ImpactedClassesSelectorTests",
         "InterimVerificationLandGitTests",
         "InterimVerificationLandGuardTests",
         "InterimVerificationPolicyTests",
@@ -7008,9 +7009,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
@@ -7036,6 +7037,7 @@
         "CheckpointSourceApprovalTests",
         "CustomBuildOutputGuardTests",
         "DispatchHeldAttentionTests",
+        "ImpactedClassesSelectorTests",
         "LandIndexCustodyTests",
         "LandRestartReplayTests",
         "RepositoryLeaseWaitersWiringTests",
@@ -31978,6 +31980,12 @@
       ]
     },
     {
+      "path": "client/eslint.config.js",
+      "classes": [
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
       "path": "client/index.html",
       "classes": [
         "ReleaseImageProofTests"
@@ -31986,9 +31994,16 @@
     {
       "path": "client/package-lock.json",
       "classes": [
+        "ImpactedClassesSelectorTests",
         "RcInputManifestTests",
         "ReviewFileClassifierTests",
         "ReviewSizeTests"
+      ]
+    },
+    {
+      "path": "client/package.json",
+      "classes": [
+        "ImpactedClassesSelectorTests"
       ]
     },
     {
@@ -32035,6 +32050,12 @@
       "path": "client/src/features/review/checks/GateReasons.tsx",
       "classes": [
         "TrackedPathCaseCollisionInvariantTests"
+      ]
+    },
+    {
+      "path": "client/src/lint.gate.test.ts",
+      "classes": [
+        "ImpactedClassesSelectorTests"
       ]
     },
     {

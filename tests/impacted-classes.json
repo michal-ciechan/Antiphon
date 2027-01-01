@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207, CARD-2422",
+  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207, CARD-2422, CARD-0612",
   "cache": "none",
   "maximumStaleness": 0,
   "kinds": [
@@ -1162,6 +1162,19 @@
         "TimeoutProcessContractTests"
       ],
       "windows": "only"
+    },
+    {
+      "id": "client-lint-gate",
+      "globs": [
+        "client/**/*.ts",
+        "client/**/*.tsx",
+        "client/eslint.config.js",
+        "client/package.json",
+        "client/package-lock.json"
+      ],
+      "classes": [
+        "ClientLintGateTests"
+      ]
     }
   ]
 }
