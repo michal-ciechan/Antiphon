@@ -14355,9 +14355,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 166,
+      "classes": 167,
       "reason": "cap",
-      "owed": 141,
+      "owed": 142,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandAdoptionTests",
@@ -14481,6 +14481,7 @@
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationWorktreeTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectServiceTests",
@@ -37597,7 +37598,8 @@
       "path": "server/Application/Interfaces/ICardFileRepository.cs",
       "classes": [
         "CardFilePrivacyRecoveryTests",
-        "CardFileSyncAdmissionTests"
+        "CardFileSyncAdmissionTests",
+        "ProjectListCardFileWarningTests"
       ]
     },
     {
@@ -44786,6 +44788,7 @@
         "CardTaskFileServiceTests",
         "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -44797,6 +44800,7 @@
         "CardTaskFileServiceTests",
         "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "WorktreeDefaultCallerTests"
       ]
     },
