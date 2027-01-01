@@ -125,14 +125,18 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         _index["keep.txt"] = "seed\n";
         _targetFiles["keep.txt"] = "seed\n";
         _targetIndex["keep.txt"] = "seed\n";
+        const string ignore = ".antiphon/\n.claude/\nbin-*/\nobj/\n";
+        foreach (var checkout in new[] { Repository, Source }) File.WriteAllText(Path.Combine(checkout, ".gitignore"), ignore);
+        _files[".gitignore"] = _index[".gitignore"] = _targetFiles[".gitignore"] = _targetIndex[".gitignore"] = ignore;
         // The ownership sentinel is tracked in the real fixture too. Omitting it from
         // the index makes the late-untracked census correctly refuse this fake tree.
         var owner = TaskId.ToString("N") + "\n";
         _files["fixture-owner.txt"] = _index["fixture-owner.txt"] = owner;
         _targetFiles["fixture-owner.txt"] = _targetIndex["fixture-owner.txt"] = owner;
         _objects[SeedSha] = new Commit(SeedSha, [], IndexTree(Source));
-        _worktrees[Source] = new Worktree(Source, SourceRef, SeedSha);
+        // Git lists the main worktree first.
         _worktrees[Repository] = new Worktree(Repository, TargetRef, SeedSha);
+        _worktrees[Source] = new Worktree(Source, SourceRef, SeedSha);
         WriteHeadFiles();
     }
 
@@ -332,7 +336,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (_observations == 1 && OnFirstRemoteObservation is not null) await OnFirstRemoteObservation();
         if (_observations == 2 && OnSecondRemoteObservation is not null) await OnSecondRemoteObservation();
         var fetch = await RunAsync(repository,
-            ["fetch", "--no-tags", "--no-write-fetch-head", _endpoint, $"{destination.FullRef}:{observationRef}/pin"], ct);
+            ["fetch", "--no-tags", "--no-write-fetch-head", _endpoint, $"{destination.FullRef}:{observationRef}/{Guid.NewGuid():N}"], ct);
         if (!fetch.Succeeded) return new(null, false, "remote_fetch_failed");
         var observed = _remoteTarget;
         var ancestry = await RunAsync(repository, ["merge-base", "--is-ancestor", sourceSha, observed], ct);
@@ -391,10 +395,11 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     }
 
     /// <summary>CARD-0711: move the observed target tip to a child of itself.</summary>
-    public string AdvanceRemoteTarget()
+    public string AdvanceRemoteTarget(string? path = null, string content = "")
     {
         var sha = NextOid();
-        _objects[sha] = new Commit(sha, [_remoteTarget], _objects[_remoteTarget].Tree);
+        var tree = _objects[_remoteTarget].Tree;
+        _objects[sha] = new Commit(sha, [_remoteTarget], path is null ? tree : tree.SetItem(path, new TrackedFile("100644", content)));
         _remoteTarget = sha;
         return sha;
     }
@@ -721,7 +726,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args[0] == "symbolic-ref") return SymbolicRef(repository, args);
         if (args[0] == "show-ref") return ShowRef(args);
         if (args[0] == "for-each-ref") return ForEachRef(args);
-        if (args[0] == "status") return new(0, StatusOutput(IsSource(repository)), "");
+        if (args[0] == "status") return new(0, StatusOutput(IsSource(repository), untrackedFiles: !args.Contains("--untracked-files=no")), "");
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "list") return WorktreeList();
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "remove") return WorktreeRemove(args);
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "lock")
@@ -785,14 +790,11 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Contains("merge") && args.Contains("--ff-only"))
         {
             var sha = args[^1];
-                _targetHead = sha;
-                _refs[TargetRef] = sha;
-                _worktrees[Repository] = _worktrees[Repository] with { Head = sha };
-                if (_files.TryGetValue("feature.txt", out var feature))
-                {
-                    _targetFiles["feature.txt"] = feature;
-                    File.WriteAllText(Path.Combine(Repository, "feature.txt"), feature);
-                }
+            if (!IsAncestor(_targetHead, sha)) return new(128, "", "git_exit_128");
+            CheckOutTarget(_objects[_targetHead].Tree, _objects[sha].Tree);
+            _targetHead = sha;
+            _refs[TargetRef] = sha;
+            _worktrees[Repository] = _worktrees[Repository] with { Head = sha };
             return new(0, "", "");
         }
         if (args[0] == "diff")
@@ -899,7 +901,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             case ["rev-parse", .., var revision] when revision is "HEAD" or "HEAD^{commit}":
                 return new(0, tree.Head + "\n", "");
             case ["symbolic-ref", "-q", "HEAD"]:
-                return new(1, "", "");
+                return new(1, "", "git_exit_1");
             case ["status", ..]:
                 return new(0, "", "");
             case ["reset", "--hard", var sha]:
@@ -918,12 +920,62 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Contains("rebase"))
         {
             var onto = args[^1];
-            var rebased = NextOid();
-            _objects[rebased] = new Commit(rebased, [onto], _objects[tree.Head].Tree);
-            Move(rebased);
-            return new(0, "", "") { RebaseHeadSha = rebased };
+            // Nothing to replay: Git keeps the commit, or moves to the base when the base already has it.
+            if (!IsAncestor(onto, tree.Head))
+            {
+                if (IsAncestor(tree.Head, onto)) Move(onto);
+                else
+                {
+                    var merged = Replay(tree.Head, onto);
+                    var rebased = NextOid();
+                    _objects[rebased] = new Commit(rebased, [onto], merged);
+                    Move(rebased);
+                }
+            }
+            return new(0, "", "") { RebaseHeadSha = tree.Head };
         }
         throw Unsupported(args);
+    }
+
+    /// <summary>The tree of <paramref name="onto"/> with the changes <paramref name="head"/> made since they parted. Two
+    /// different changes of one path would be a conflict, which a test injects; this model never decides one.</summary>
+    private ImmutableDictionary<string, TrackedFile> Replay(string head, string onto)
+    {
+        var fork = head;
+        while (!IsAncestor(fork, onto)) fork = _objects[fork].Parents[0];
+        var (before, ours, theirs) = (_objects[fork].Tree, _objects[head].Tree, _objects[onto].Tree);
+        var result = theirs;
+        foreach (var path in before.Keys.Union(ours.Keys, StringComparer.Ordinal))
+        {
+            var (was, now, there) = (before.GetValueOrDefault(path), ours.GetValueOrDefault(path), theirs.GetValueOrDefault(path));
+            if (now == was || now == there) continue;
+            if (there != was) throw new InvalidOperationException($"ControlledLandingGit does not model a rebase conflict: {path}");
+            result = now is null ? result.Remove(path) : result.SetItem(path, now);
+        }
+        return result;
+    }
+
+    private void CheckOutTarget(ImmutableDictionary<string, TrackedFile> before, ImmutableDictionary<string, TrackedFile> after)
+    {
+        foreach (var path in before.Keys.Union(after.Keys, StringComparer.Ordinal))
+        {
+            if (before.GetValueOrDefault(path) == after.GetValueOrDefault(path)) continue;
+            var disk = Path.Combine(Repository, path);
+            if (after.TryGetValue(path, out var file))
+            {
+                _targetFiles[path] = _targetIndex[path] = file.Content;
+                _targetIndexModes[path] = file.Mode;
+                Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
+                File.WriteAllText(disk, file.Content);
+            }
+            else
+            {
+                _targetFiles.Remove(path);
+                _targetIndex.Remove(path);
+                _targetIndexModes.Remove(path);
+                File.Delete(disk);
+            }
+        }
     }
 
     private LandingGitResult RevParse(string repository, IReadOnlyList<string> args)
@@ -949,7 +1001,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             var branch = IsSource(repository) ? _sourceBranch : _targetBranch;
             return new(0, branch + "\n", "");
         }
-        return new(1, "", "");
+        return new(1, "", "git_exit_1");
     }
 
     private LandingGitResult ShowRef(IReadOnlyList<string> args)
@@ -1042,7 +1094,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         return new(0, "", "");
     }
 
-    private string StatusOutput(bool source)
+    private string StatusOutput(bool source, bool untrackedFiles = true)
     {
         var files = source ? _files : _targetFiles;
         var index = source ? _index : _targetIndex;
@@ -1057,7 +1109,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             if (live != staged) sb.Append(" M ").Append(path).Append('\0');
             else if (staged != content) sb.Append("M  ").Append(path).Append('\0');
         }
-        foreach (var path in Directory.Exists(root)
+        foreach (var path in untrackedFiles && Directory.Exists(root)
                      ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
                      : [])
         {
@@ -1071,7 +1123,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 && Path.GetFileName(rel) is not ("keep.txt" or "fixture-owner.txt" or "feature.txt"))
                 sb.Append("?? ").Append(rel).Append('\0');
         }
-        foreach (var path in untracked.Keys) sb.Append("?? ").Append(path).Append('\0');
+        if (untrackedFiles) foreach (var path in untracked.Keys) sb.Append("?? ").Append(path).Append('\0');
         foreach (var (path, content) in index)
             if (!files.ContainsKey(path) || files[path] != content)
                 if (!sb.ToString().Contains(path, StringComparison.Ordinal))

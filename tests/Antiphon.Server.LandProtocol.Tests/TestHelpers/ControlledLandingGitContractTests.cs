@@ -1,0 +1,126 @@
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Infrastructure.Git;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.TestHelpers;
+
+/// <summary>
+/// Holds <see cref="ControlledLandingGit"/> to real Git. Each case runs one land twice, on a real repository and on the
+/// model, and compares every question the landing code asked and every answer it got, in order. A question the model does
+/// not know, a wrong answer and a question asked only once all fail here. The landing logic itself is tested on the model;
+/// this is the place that needs real Git, so a change to our Git code or to Git itself shows up in these cases.
+/// </summary>
+[Category("Integration")]
+[ParallelLimiter<GitProcessSpawnLimit>]
+public sealed partial class ControlledLandingGitContractTests
+{
+    [Test]
+    [Arguments("clean")]
+    [Arguments("target-moved")]
+    [Arguments("dirty")]
+    [Arguments("locked")]
+    public async Task The_model_answers_a_land_as_real_git_does(string shape)
+    {
+        var id = Guid.NewGuid();
+        var real = await RealAsync(shape, id);
+        var model = await ModelAsync(shape, id);
+
+        for (var i = 0; i < Math.Max(real.Count, model.Count); i++)
+            if (real.ElementAtOrDefault(i) != model.ElementAtOrDefault(i))
+                throw new ShouldAssertException($"call {i + 1} of {real.Count} (model: {model.Count}) differs"
+                    + $"\nreal : {real.ElementAtOrDefault(i)}\nmodel: {model.ElementAtOrDefault(i)}"
+                    + $"\nafter: {real.ElementAtOrDefault(i - 1)}");
+        real.Count.ShouldBeGreaterThan(100, "the recorder must see the whole land");
+    }
+
+    private static async Task<List<string>> RealAsync(string shape, Guid id)
+    {
+        await using var h = new LandingSafetyHarness(taskId: id);
+        List<(string, object?)> calls = [];
+        h.GitOverride = LandingGitRecorder.Wrap<ILandingGit>(h.Fixture.Git, h.Fixture.Root, calls);
+        await h.InitializeAsync();
+        await h.AddSourceAsync();
+        if (shape == "target-moved") await h.Fixture.PushIndependentAsync("stranger");
+        if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "loose.txt"), "loose\n");
+        if (shape == "locked") await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "lock", h.Fixture.Source);
+        return await LinesAsync(h.RunAsync(), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
+    }
+
+    private static async Task<List<string>> ModelAsync(string shape, Guid id)
+    {
+        await using var h = new LandingProtocolHarness(taskId: id);
+        List<(string, object?)> calls = [];
+        var git = LandingGitRecorder.Wrap<ILandingGit>(h.Git, h.Git.Root, calls);
+        h.ConfigureServices = s => s.AddSingleton(git);
+        await h.InitializeAsync();
+        // The harness gives the removal its Git directly, past the recorder.
+        h.Worktrees.Removal = new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
+            h.Services.GetRequiredService<IWorktreeRemovalEvidence>(), h.Services.GetRequiredService<WorktreeGuardedCleanup>(),
+            h.Services.GetRequiredService<WorktreeIgnoredContentGate>());
+        await h.AddSourceAsync();
+        if (shape == "target-moved") h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n");
+        if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Git.Source, "loose.txt"), "loose\n");
+        if (shape == "locked") h.Git.LockSource();
+        return await LinesAsync(h.RunAsync(), calls, h.Git.Root, h.Git.SeedSha, id);
+    }
+
+    private static async Task<List<string>> LinesAsync<T>(Task<T> land, List<(string Question, object? Answer)> calls,
+        string root, string seed, Guid id)
+    {
+        string result;
+        try { result = $"{await land}"; }
+        catch (Exception error) { result = $"throws {error.GetType().Name}: {error.Message}"; }
+        var names = new LandingGitRecorder.Names(root, new Dictionary<string, string>
+            { [seed] = "<seed>", [id.ToString("N")] = "<task>", [id.ToString()] = "<task>" });
+        List<string> lines = [];
+        foreach (var (question, answer) in calls.ToArray())
+        {
+            // Counters of the real implementation, not an answer of Git.
+            if (question.StartsWith(nameof(ILandingGit.BeginOperationScope), StringComparison.Ordinal)) continue;
+            lines.Add(Comparable(question, question + " => " + await LandingGitRecorder.AnswerAsync(answer), names));
+        }
+        lines.Add(names.Apply("RESULT " + result));
+        return lines;
+    }
+
+    /// <summary>What may differ, each with its reason. Everything else must be equal.</summary>
+    private static string Comparable(string question, string line, LandingGitRecorder.Names names)
+    {
+        // Lists of refs are sorted by random names, so they are compared as sets with one name for all observation pins.
+        var refs = question.Contains("\"for-each-ref\"", StringComparison.Ordinal) || question.StartsWith("UpdateRefsAsync", StringComparison.Ordinal);
+        if (refs) line = ObservationPin().Replace(line, "-observed/<pin>");
+        line = names.Apply(line);
+        if (refs) line = Sorted(line, RefEntry());
+        // Git lists the main worktree first and the linked ones in the order the disk gives.
+        if (question.Contains("RegistrationsAsync", StringComparison.Ordinal) || question.Contains("\"worktree\" \"list\"", StringComparison.Ordinal))
+            line = Sorted(line, LinkedWorktree());
+        // Git's words for people ("HEAD is now at ..."). The product reads them, and whether Git wrote to standard error, only
+        // for commands that read; the commands that change something run owned.
+        if (question.StartsWith("RunOwnedAsync", StringComparison.Ordinal) || question.StartsWith("PushOwnedAsync", StringComparison.Ordinal))
+            line = WordsForPeople().Replace(line, "");
+        // Git picks the name of a worktree's administrative directory itself and adds digits when it is taken.
+        line = AdministrativeDirectory().Replace(line, m => m.Value.EndsWith("/source", StringComparison.Ordinal) ? m.Value : "/.git/worktrees/<name>");
+        return line;
+    }
+
+    /// <summary>The entries of a list in a fixed order, each on the place of another one.</summary>
+    private static string Sorted(string line, Regex entry)
+    {
+        var sorted = new Queue<string>(entry.Matches(line).Select(m => m.Value).Order(StringComparer.Ordinal));
+        return entry.Replace(line, _ => sorted.Dequeue());
+    }
+
+    [GeneratedRegex("-observed/[0-9a-f]{32}")]
+    private static partial Regex ObservationPin();
+    [GeneratedRegex("refs/antiphon/[^ ,]+,? [^␊)]+")]
+    private static partial Regex RefEntry();
+    [GeneratedRegex("LandingRegistration\\{Path=\"<root>/trees/[^}]*\\}|worktree <root>/trees/.*?␀␀")]
+    private static partial Regex LinkedWorktree();
+    [GeneratedRegex(" (Output=\"[^\"]*\"|WroteStandardError=(True|False))")]
+    private static partial Regex WordsForPeople();
+    [GeneratedRegex("/\\.git/worktrees/[^/\"]+")]
+    private static partial Regex AdministrativeDirectory();
+}
