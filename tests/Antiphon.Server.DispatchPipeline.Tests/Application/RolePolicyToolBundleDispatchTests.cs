@@ -534,6 +534,13 @@ public sealed class RolePolicyToolBundleDispatchTests
         clock.Advance(step > TimeSpan.Zero ? step + TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(1));
     }
 
+    internal static void AssertFailureNoteDigest(AgentTask task, string? contentDigest, string path)
+    {
+        task.CompletionNoteQueuedAt.ShouldNotBeNull(path);
+        task.CompletionNoteDigest.ShouldBe(DelegationNoteDigest.Compute(task.FailureReason), path);
+        contentDigest.ShouldBe(task.CompletionNoteDigest, path);
+    }
+
     internal static async Task AssertDeliveredOnceAsync(
         BridgeQueueHarness recipient, Guid taskId, Guid rowId, string path)
     {
@@ -551,9 +558,7 @@ public sealed class RolePolicyToolBundleDispatchTests
         row.Body.ShouldContain(UnknownKey);
 
         var task = await ReadTaskAsync(recipient.ConnectionString, taskId);
-        task.CompletionNoteQueuedAt.ShouldNotBeNull(path);
-        task.CompletionNoteDigest.ShouldBe(DelegationNoteDigest.Compute(task.FailureReason), path);
-        row.ContentDigest.ShouldBe(task.CompletionNoteDigest, path);
+        AssertFailureNoteDigest(task, row.ContentDigest, path);
 
         var prompt = (await NotePromptsAsync(recipient.ConnectionString, recipient.SessionId)).ShouldHaveSingleItem(path);
         prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt, path);
