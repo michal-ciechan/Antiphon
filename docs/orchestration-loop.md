@@ -2183,7 +2183,9 @@ Keep task checkpoints in the assigned checkout. Review, Interim and snapshot res
 
 For publication only, use a detached checkout of `origin/master`. Cherry-pick the content commits,
 run `scripts/antiphon regenerate-derived-impact-index` once and commit any change, then `scripts/antiphon land-graph-audit --check`.
-Use `build-slot` for one warm build and the affected tests. On success fetch master, rebase only the detached checkout if master moved,
+Use `build-slot` for one warm build and the affected tests. A push that changes lint inputs of the client
+needs a green `npm run lint` in `client/` first, because the landing gate is not passed. A red lint on
+master stops every later client landing. On success fetch master, rebase only the detached checkout if master moved,
 push `git push origin HEAD:refs/heads/master` fast-forward only and report the SHA. Never force, skip hooks, rewrite published history
 or push tags, release refs or any branch besides the task branch and master.
 
