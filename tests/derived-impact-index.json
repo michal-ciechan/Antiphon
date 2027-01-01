@@ -495,9 +495,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 198,
+      "classes": 199,
       "reason": "cap",
-      "owed": 173,
+      "owed": 174,
       "first": [
         "CheckpointSourceStateTests",
         "DelegationWorktreeTests",
@@ -580,6 +580,7 @@
         "CheckpointCleanSourceBuildContractTests",
         "CheckpointColdBuildTests",
         "CheckpointCrossShaParityTests",
+        "CheckpointRepeatBuildIsolationTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShapeConflictTests",
         "CheckpointSourceStateTests",
@@ -1213,12 +1214,12 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 43,
+      "classes": 44,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 27,
+      "classes": 28,
       "reason": "allowlist"
     },
     {
@@ -29867,9 +29868,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 98,
+      "classes": 97,
       "reason": "cap",
-      "owed": 73,
+      "owed": 72,
       "first": [
         "CheckpointOrFilterTests",
         "CheckpointProcessIdentityTests",
@@ -29892,7 +29893,6 @@
         "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
-        "CheckpointRepeatBuildIsolationTests",
         "CheckpointRepeatConfigurationTests",
         "CheckpointRepeatDocumentationTests",
         "CheckpointRepeatHostTests",
@@ -29958,18 +29958,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 101,
+      "classes": 100,
       "reason": "cap",
-      "owed": 76,
+      "owed": 75,
       "first": [
         "CheckpointOrFilterTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptProcessContractTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
-        "CheckpointRepeatBuildIsolationTests",
         "CheckpointRepeatConfigurationTests",
-        "CheckpointRepeatDocumentationTests"
+        "CheckpointRepeatDocumentationTests",
+        "CheckpointRunOwnershipTests"
       ],
       "owedClasses": [
         "C1981LeaseTempDriverTests",
@@ -29987,7 +29987,6 @@
         "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
-        "CheckpointRepeatBuildIsolationTests",
         "CheckpointRepeatConfigurationTests",
         "CheckpointRepeatDocumentationTests",
         "CheckpointRepeatHostTests",
@@ -30331,21 +30330,22 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
+        "CheckpointRepeatBuildIsolationTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
         "CheckpointSourceGitBoundsTests",
         "CheckpointSourceStateTests",
-        "CheckpointStepDeadlineProcessContractTests",
-        "CheckpointStepDeadlineTests"
+        "CheckpointStepDeadlineProcessContractTests"
       ],
       "owedClasses": [
         "CheckpointLaneCensusTests",
+        "CheckpointRepeatBuildIsolationTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
@@ -75621,6 +75621,7 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTrackedBaselineFixture.cs",
       "classes": [
+        "CheckpointRepeatBuildIsolationTests",
         "CheckpointTrackedBaselineBuildContractTests",
         "CheckpointTrackedBaselineTests"
       ]
@@ -75630,6 +75631,7 @@
       "classes": [
         "CheckpointCleanSourceBuildContractTests",
         "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointRepeatBuildIsolationTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointWarmCompilerTests"
       ]
