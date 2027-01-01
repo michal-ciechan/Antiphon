@@ -79,13 +79,28 @@ function IdentityLoginEditor({ initial, onSave }: { initial: string; onSave: (lo
  * who can edit saves a GitHub login; GitHub sign-in has no input. Missing review data still opens today's menu.
  */
 export function UserMenu({ fallback }: { fallback: ReactNode }) {
-  const status = useQuery({ queryKey: reviewAuthKeys.status, queryFn: getReviewAuthStatus, staleTime: 5 * 60_000, retry: false })
-  const viewer = useReviewMe()
+  // CARD-2933: only the sign-in check runs with the page, and it is asked fresh on mount, focus and menu open. The
+  // viewer and identity reads wait for the menu's first open; the avatar's people/avatars reads run only for a
+  // signed-in person (SignedInAvatar).
+  const status = useQuery({
+    queryKey: reviewAuthKeys.status,
+    queryFn: getReviewAuthStatus,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+  const [opened, setOpened] = useState(false)
+  const onOpen = () => {
+    setOpened(true)
+    void status.refetch()
+  }
+  const viewer = useReviewMe({ enabled: opened })
   const identities = useQuery({
     queryKey: reviewEngineKeys.identities,
     queryFn: () => reviewApi().getIdentities(),
     staleTime: 5 * 60_000,
     retry: false,
+    enabled: opened,
   })
   const queryClient = useQueryClient()
   const save = useMutation({
@@ -96,13 +111,11 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
     },
   })
   const data = status.data
-  // GitHub #289: the header shows the signed-in person as their avatar (chosen icon or alias, on their colour).
-  const look = usePersonLook(data?.login ?? '', data?.displayName)
   const savedLogin = identities.data?.items[0]?.login ?? ''
   const signInMode = data?.mode === 'GitHub' || data?.mode === 'Oidc'
   if (!data || !signInMode || !data.signedIn || !data.login)
     return (
-      <Menu position="bottom-end" withArrow>
+      <Menu position="bottom-end" withArrow onOpen={onOpen}>
         <Menu.Target>
           <UnstyledButton aria-label="User menu" data-testid="user-menu">
             {fallback}
@@ -110,7 +123,8 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         </Menu.Target>
         <Menu.Dropdown>
           <IdentityFacts viewer={viewer.data} />
-          {identities.data?.canEdit ? (
+          {/* A refreshing or failed identity read hides the editor rather than offering the previous viewer's login. */}
+          {identities.data?.canEdit && identities.isSuccess && !identities.isFetching ? (
             <IdentityLoginEditor initial={savedLogin} onSave={(login) => save.mutate(login)} />
           ) : null}
           <ByoaKeysItem />
@@ -120,10 +134,10 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
     )
   const name = data.displayName ?? data.login
   return (
-    <Menu position="bottom-end" withArrow>
+    <Menu position="bottom-end" withArrow onOpen={onOpen}>
       <Menu.Target>
         <UnstyledButton aria-label={`Signed in as ${data.login}`} data-testid="user-menu">
-          <AvatarDisc look={look} size={26} />
+          <SignedInAvatar login={data.login} displayName={data.displayName} />
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -159,4 +173,11 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
       </Menu.Dropdown>
     </Menu>
   )
+}
+
+/** GitHub #289: the header shows the signed-in person as their avatar (chosen icon or alias, on their colour). Its own
+ * component so the people and avatar reads run only for a signed-in person; until they load the disc shows the alias. */
+function SignedInAvatar({ login, displayName }: { login: string; displayName?: string | null }) {
+  const look = usePersonLook(login, displayName)
+  return <AvatarDisc look={look} size={26} />
 }

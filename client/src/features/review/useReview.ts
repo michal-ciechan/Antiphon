@@ -157,8 +157,13 @@ export function useReviewWorkflowPolicy(runId: string, revisionId: string | null
  * or `Review:DefaultViewerLogin` until identity lands); in fake mode it is the banner's "Viewing
  * as" person. Gate permissions come from each gate's `viewerCanDecide`, not from this.
  */
-export function useReviewMe() {
-  return useQuery({ queryKey: reviewEngineKeys.me, queryFn: () => reviewApi().getMe(), staleTime: isHttp() ? 5 * 60_000 : 0 })
+export function useReviewMe(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: reviewEngineKeys.me,
+    queryFn: () => reviewApi().getMe(),
+    staleTime: isHttp() ? 5 * 60_000 : 0,
+    enabled: options.enabled ?? true,
+  })
 }
 
 /** Manual intake (`POST /api/review-runs`); the caller navigates to the new run. */
