@@ -96,7 +96,7 @@ public sealed class C2917PromisorHistoryTests
         Git(path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaA);
         scratch.Argv.Count(a => a.Contains("log")).ShouldBe(2);
         result.Pushed.ShouldBeFalse();
-        result.Refusal.ShouldContain(chain[0]);
+        result.Refusal.ShouldNotBeNull().ShouldContain(chain[0]);
         result.UnpublishedCommits.ShouldBeNull();
     }
 
@@ -112,7 +112,7 @@ public sealed class C2917PromisorHistoryTests
         var result = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA, TaskSettled: true), ct);
         result.Outcome.ShouldBe("quarantined", result.Detail);
         var entry = pool.Ledger().QuarantinedDirectories.Single();
-        entry.Detail.ShouldContain("commit " + original + " is not on origin");
+        entry.Error.ShouldContain("commit " + original + " is not on origin");
         scratch.Argv.Count(a => a.Contains("fetch") && a.Contains(original)).ShouldBe(1);
     }
 
@@ -132,7 +132,7 @@ public sealed class C2917PromisorHistoryTests
         var result = await service.PublishAsync(new(path, BranchA, scratch.ShaA, scratch.ShaA, false), ct);
         result.Pushed.ShouldBeFalse();
         result.UnpublishedCommits.ShouldBeNull();
-        if (local) result.Refusal.ShouldContain(absent);
+        if (local) result.Refusal.ShouldNotBeNull().ShouldContain(absent);
         else result.Refusal.ShouldBe("inspection_unavailable");
         scratch.Argv.Count(a => a.Contains("fetch") && a.Contains(absent)).ShouldBe(local ? 1 : 0);
         Git(path, "rev-parse", "HEAD").Trim().ShouldBe(tip);
