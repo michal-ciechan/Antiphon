@@ -530,6 +530,34 @@ public sealed class C1677TempSweepServerTests
     }
 
     [Test]
+    public async Task Dry_run_names_each_family_with_count_and_bytes()
+    {
+        await using var w = await World.StartAsync();
+        w.Settings.TempSweep.Enabled = true;
+        w.Reply = new PhoneHomeTempSweepResponse(TempSweepModes.DryRun,
+            [new TempSweepCandidate("clr-debug-pipe-9-1-in", "dotnet-ipc", TempSweepCodes.WouldRemove)],
+            [],
+            Root: "/tmp",
+            Families:
+            [
+                new TempSweepFamilyTotal("dotnet-ipc", 200, 0),
+                new TempSweepFamilyTotal("session-ansi", 2, 8),
+            ]);
+        await w.TickAsync();
+        var rows = await w.TempRowsAsync();
+        // TempRowsAsync orders by path only. The two family totals share /tmp, so compare a stable order.
+        rows.Select(r => (r.Path, r.Outcome, r.ReasonCode, r.Branch))
+            .OrderBy(r => r.Path, StringComparer.Ordinal)
+            .ThenBy(r => r.Branch, StringComparer.Ordinal)
+            .ShouldBe(
+            [
+                ("/tmp", "Held", "family_total", "temp:dotnet-ipc;count=200;bytes=0"),
+                ("/tmp", "Held", "family_total", "temp:session-ansi;count=2;bytes=8"),
+                ("/tmp/clr-debug-pipe-9-1-in", "Preview", TempSweepCodes.WouldRemove, "temp:dotnet-ipc;bytes=0"),
+            ]);
+    }
+
+    [Test]
     public async Task Configured_ansi_root_is_preserved_in_the_residue_row()
     {
         await using var w = await World.StartAsync();
