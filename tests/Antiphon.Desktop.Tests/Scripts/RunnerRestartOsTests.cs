@@ -64,10 +64,11 @@ public sealed class RunnerRestartOsTests
         public void Control(string operation, RunnerProcessIdentity? identity) => OnControl(operation, identity);
     }
 
-    private static NightlyHost Host(NightlyFixture fixture, QualificationTestHost? trees = null, INightlyLauncher? launcher = null, Action<TimeSpan>? sleep = null) => new()
+    private static NightlyHost Host(NightlyFixture fixture, QualificationTestHost? trees = null, INightlyLauncher? launcher = null,
+        Action<TimeSpan>? sleep = null, FakeProcessTable? processes = null) => new()
     {
         Clock = new FakeTimeProvider(NightlyFixture.DefaultNow), Git = new FakeGit().Run, Launcher = launcher ?? new RecordingLauncher(),
-        Processes = new FakeProcessTable(), Probe = new FakeHostProbe(), Out = fixture.Out, Error = fixture.Error, Trace = TextWriter.Null,
+        Processes = processes ?? new FakeProcessTable(), Probe = new FakeHostProbe(), Out = fixture.Out, Error = fixture.Error, Trace = TextWriter.Null,
         Qualification = trees ?? new QualificationTestHost(),
         Sleep = sleep ?? Thread.Sleep,
     };
@@ -373,11 +374,12 @@ public sealed class RunnerRestartOsTests
         var ready = appHostOwnsRunner || scenario == "ready-after-install";
         var started = false;
         var stopped = new List<int>();
+        var processes = new FakeProcessTable();
         var table = new Dictionary<int, RunnerProcessIdentity>();
         var task = new RecordingLauncher(_ =>
         {
             ready.ShouldBeTrue();
-            table.ContainsKey(appHostPid).ShouldBeFalse("Ready can precede AppHost launcher exit");
+            processes.IsAlive(appHostPid).ShouldBeFalse("Ready can precede AppHost launcher exit");
             File.ReadAllText(state).Trim().ShouldBe("running");
             File.Exists(pid).ShouldBeFalse();
             started = true;
@@ -391,8 +393,8 @@ public sealed class RunnerRestartOsTests
             stopped.ShouldBe([16]);
             File.ReadAllText(state).Trim().ShouldBe("stopped");
             table.Remove(appHostPid);
-        });
-        var processes = (FakeProcessTable)host.Processes;
+            processes.Exit(appHostPid);
+        }, processes);
         var expected = fixture.PathOf("src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.exe");
         void Add(int id, string path, int parent, DateTime start)
         {
