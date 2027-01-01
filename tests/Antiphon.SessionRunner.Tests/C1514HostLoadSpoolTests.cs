@@ -171,6 +171,48 @@ public class C1514HostLoadSpoolTests(C1514HostLoadFixture fixture)
             if (reader is not null) await reader.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
+
+    /// <summary>
+    /// CARD-2914. An ordinary sample reaches the file without an fsync. The cursor stays at the
+    /// last durable boundary until the capture service stops, which flushes the open chunk.
+    /// A torn last line is still a gap (see <see cref="PartialTailIsQuarantined"/>).
+    /// </summary>
+    [Test]
+    public async Task OrdinaryAppendDefersDiskFlushUntilStop()
+    {
+        var path = fixture.PrivatePath();
+        var settings = C1514HostLoadFixture.Config(path);
+        var clock = new FakeTimeProvider(C1514HostLoadFixture.T0);
+        var spool = new HostLoadSpool(path, settings, clock);
+        using var capture = new HostLoadCaptureService(Options.Create(settings), clock, new UnknownAuthority(),
+            NullLogger<HostLoadCaptureService>.Instance, open: () => spool);
+        await capture.StartAsync(CancellationToken.None);
+        try
+        {
+            await C1514HostLoadFixture.EventuallyAsync(() =>
+            {
+                try { capture.ReadHistory(null, 1); return true; }
+                catch (IOException) { return false; }
+            });
+            spool.Append(C1514HostLoadFixture.Sample(spool));
+            CursorNext(path).ShouldBe(0);
+            await capture.StopAsync(CancellationToken.None);
+            CursorNext(path).ShouldBe(1);
+            var reopened = new HostLoadSpool(path, settings, clock);
+            var page = reopened.ReadHistory(null, 120);
+            page.Samples.Count.ShouldBe(1);
+            page.Gaps.ShouldBeEmpty();
+            page.Complete.ShouldBeTrue();
+        }
+        finally { await capture.StopAsync(CancellationToken.None); }
+    }
+
+    private static long CursorNext(string path)
+    {
+        using var ledger = JsonDocument.Parse(File.ReadAllText(Path.Combine(path, "cursor.json")));
+        return ledger.RootElement.GetProperty("next").GetInt64();
+    }
+
     private sealed class MissingCpu : IProcessCpuProbe { public TimeSpan? TryGetTotalCpuTime(int pid, DateTime startedAt) => null; }
     private sealed class UnknownAuthority : IHostAdmissionSnapshotReader
     { public Task<HostAdmissionSnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(HostAdmissionSnapshot.Unknown()); }
