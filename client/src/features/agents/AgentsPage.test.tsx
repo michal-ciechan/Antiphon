@@ -287,7 +287,16 @@ describe('AgentsPage', () => {
   })
 
   it('a deep link to a stopped task worker keeps it as the page context selection from its loaded detail (CARD-2932)', async () => {
-    const workerDetail: AgentDetailDto = { ...agentDetail, id: 'agent-task', name: 'task-1a2b3c4d', slug: 'task-1a2b3c4d', status: 'Stopped' }
+    // The server's detail carries the queue and no queueLength.
+    const { queueLength: _omitted, ...detailWithoutLength } = agentDetail
+    void _omitted
+    const workerDetail = {
+      ...detailWithoutLength, id: 'agent-task', name: 'task-1a2b3c4d', slug: 'task-1a2b3c4d', status: 'Stopped',
+      queue: [{
+        cardId: 'card-9', boardId: 'board-1', boardName: 'Delivery', identifier: 'CARD-0009', title: 'Queued behind it',
+        importance: 'Normal', urgency: 'Normal', queuePosition: 1, activeWorkflowRunId: null, workflowStatus: null, currentStageName: null,
+      }],
+    } as AgentDetailDto
     server.use(...agentHandlers([agentSummary], workerDetail))
     window.history.pushState({}, '', '/agents?agent=agent-task')
     try {
@@ -296,7 +305,7 @@ describe('AgentsPage', () => {
       await waitFor(() => {
         const contribution = useByoaContextStore.getState().page?.contribution
         expect(contribution?.ids).toEqual({ agentId: 'agent-task' })
-        expect(contribution?.selection?.[0]).toMatchObject({ id: 'agent-task', label: 'task-1a2b3c4d' })
+        expect(contribution?.selection?.[0]).toMatchObject({ id: 'agent-task', label: 'task-1a2b3c4d', fields: { queueLength: 1 } })
       })
       expect(useByoaContextStore.getState().page?.contribution.title).toBe('Agents: task-1a2b3c4d')
     } finally {

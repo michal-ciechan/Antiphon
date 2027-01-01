@@ -87,10 +87,11 @@ export function AgentsPage() {
     () => new Map((boards.data ?? []).map((board) => [board.id, board.projectId])),
     [boards.data],
   )
-  // CARD-2932: a deep link to a stopped task worker is not in the light list; its loaded detail stands in for it.
+  // CARD-2932: a deep link to a stopped task worker is not in the light list; its loaded detail stands in for it. The detail
+  // sends its queue, not a queue length (review round 2).
   const selectedSummary: AgentSummaryDto | null =
     (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId) ??
-    (selected.data?.id === effectiveSelectedAgentId ? selected.data : null) ??
+    (selected.data?.id === effectiveSelectedAgentId ? { ...selected.data, queueLength: selected.data.queue.length } : null) ??
     null
   const selectedProjectId = projectIdByBoard.get(selectedSummary?.boardId ?? '')
   const readinessQuery = useProjectReadinessList(selectedProjectId ? [selectedProjectId] : [])
