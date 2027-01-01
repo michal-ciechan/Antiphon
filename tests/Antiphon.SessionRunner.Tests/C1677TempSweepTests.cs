@@ -41,7 +41,7 @@ public sealed class C1677TempSweepTests
                 {
                     Probed.Add(path);
                     return Present.Contains(path);
-                }, retiringRoot: "/work/worktrees-retiring");
+                }, retiringRoot: Root + "/worktrees-retiring");
 
         /// <summary>An entry with <paramref name="files"/> files written <paramref name="age"/> ago (directories too).</summary>
         public string Entry(string name, TimeSpan age, int files = 3, int size = 64)
@@ -462,10 +462,11 @@ public sealed class C1677TempSweepTests
         var name = "claude-1654/-work-worktrees-task-a1677001";
         var path = s.Entry(name, TimeSpan.FromHours(49));
         s.Age(s.Tmp + "/claude-1654", TimeSpan.FromHours(49));
+        var work = s.Root.Replace('\\', '/');
         if (shape == "mirror-present")
-            s.Present.Add("/work/worktrees/task-a1677001");
+            s.Present.Add(work + "/worktrees/task-a1677001");
         if (shape == "retiring-present")
-            s.Present.Add("/work/worktrees-retiring/task-a1677001.*");
+            s.Present.Add(work + "/worktrees-retiring/task-a1677001.*");
         var flags = new Dictionary<string, bool> { [RunnerTempSweep.ClaudeScratch] = shape != "flag-off" };
         var response = await s.Sweep().SweepAsync(Request(families: flags), ct);
         switch (shape)
@@ -480,7 +481,7 @@ public sealed class C1677TempSweepTests
             default:
                 Single(response, name).Verdict.ShouldBe(TempSweepCodes.Removed, Single(response, name).Detail);
                 Directory.Exists(path).ShouldBeFalse();
-                s.Probed.ShouldBe(["/work/worktrees/task-a1677001", "/work/worktrees-retiring/task-a1677001.*"]);
+                s.Probed.ShouldBe([work + "/worktrees/task-a1677001", work + "/worktrees-retiring/task-a1677001.*"]);
                 break;
         }
         Directory.Exists(s.Tmp + "/claude-1654").ShouldBeTrue();

@@ -13,6 +13,7 @@ internal sealed class TempSweepTick(PhoneHomeTempSweepRequest request, TempSweep
     private readonly Dictionary<string, TempSweepFamilySummary> _families = new(StringComparer.Ordinal);
     private readonly List<TempSweepCandidate> _acted = [];
     private readonly List<TempSweepCandidate> _kept = [];
+    private readonly List<TempSweepCandidate> _evidenceKept = [];
     private readonly int _maxEntries = Math.Min(request.MaxEntries, limits.MaxEntries);
     private readonly long _maxBytes = Math.Min(request.MaxBytes, limits.MaxBytes);
     private int? _emptyAttemptsLeft;
@@ -55,7 +56,7 @@ internal sealed class TempSweepTick(PhoneHomeTempSweepRequest request, TempSweep
         return true;
     }
 
-    internal void Record(TempSweepCandidate row)
+    internal void Record(TempSweepCandidate row, bool evidence = false)
     {
         if (row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
         {
@@ -67,16 +68,20 @@ internal sealed class TempSweepTick(PhoneHomeTempSweepRequest request, TempSweep
                 WouldRemoveNowCount = family.WouldRemoveNowCount + 1,
                 WouldRemoveNowBytes = family.WouldRemoveNowBytes + row.Bytes,
             };
+            return;
         }
-        else if (_kept.Count < limits.MaxReportedKept)
-            _kept.Add(row);
+        // Each listing has its own detail allowance. A full evidence report must
+        // still leave room for registered-family refusal reasons.
+        var kept = evidence ? _evidenceKept : _kept;
+        if (kept.Count < limits.MaxReportedKept)
+            kept.Add(row);
         else
             Truncated = true;
     }
 
     internal PhoneHomeTempSweepResponse Report(string root, IReadOnlyList<TempSweepUnregistered> unregistered,
         bool authorityLost = false) =>
-        new(Request.Mode, [.. _acted, .. _kept], unregistered, Complete && !authorityLost, Truncated,
+        new(Request.Mode, [.. _acted, .. _evidenceKept, .. _kept], unregistered, Complete && !authorityLost, Truncated,
             _acted.Count, _bytes, Reason: authorityLost ? "retention_authority_unavailable" : null, Root: root,
             Families: _families.Values.OrderBy(row => row.Family, StringComparer.Ordinal).ToArray());
 }

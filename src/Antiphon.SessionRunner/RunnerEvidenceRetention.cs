@@ -47,7 +47,7 @@ internal sealed class RunnerEvidenceRetention(
         foreach (var candidate in Inventory())
         {
             if (await EvaluateAsync(candidate, deferred: false, ct) is { } row)
-                tick.Record(row);
+                tick.Record(row, evidence: true);
         }
 
         IEnumerable<Candidate> Inventory()
@@ -102,7 +102,7 @@ internal sealed class RunnerEvidenceRetention(
                 break;
             }
             if (await EvaluateAsync(candidate, deferred: true, ct) is { } row)
-                tick.Record(row);
+                tick.Record(row, evidence: true);
         }
     }
 
