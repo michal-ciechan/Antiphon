@@ -16,14 +16,24 @@ public sealed class SessionWorkingPublisher(IEventBus events, ILogger<SessionWor
 {
     public const string EventName = "SessionWorkingChanged";
 
-    private readonly Channel<Guid> _queue = Channel.CreateBounded<Guid>(new BoundedChannelOptions(1024)
+    /// <summary>Hints waiting to be sent; one more is refused.</summary>
+    public const int Capacity = 1024;
+
+    // Wait mode with TryWrite never blocks and, unlike DropWrite (whose TryWrite answers true for a dropped item), answers
+    // false for a hint the full queue refuses.
+    private readonly Channel<Guid> _queue = Channel.CreateBounded<Guid>(new BoundedChannelOptions(Capacity)
     {
-        FullMode = BoundedChannelFullMode.DropWrite,
+        FullMode = BoundedChannelFullMode.Wait,
         SingleReader = true,
     });
 
-    /// <summary>Queues the hint; false when the queue is full (dropped).</summary>
-    public bool TryNotify(Guid sessionId) => _queue.Writer.TryWrite(sessionId);
+    /// <summary>Queues the hint without waiting; false when the queue is full and the hint is dropped.</summary>
+    public bool TryNotify(Guid sessionId)
+    {
+        if (_queue.Writer.TryWrite(sessionId)) return true;
+        logger?.LogDebug("SessionWorkingChanged for {SessionId} was dropped: {Capacity} hints are waiting", sessionId, Capacity);
+        return false;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
