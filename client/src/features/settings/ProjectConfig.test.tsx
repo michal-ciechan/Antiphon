@@ -132,6 +132,33 @@ it('submits commitOnSettle only when the operator changes the select', async () 
   await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ commitOnSettle: 'Off' })))
 })
 
+it.each([
+  { stored: 'Off', effective: false, global: true, shown: 'Off', inherit: 'Inherit (on)' },
+  { stored: 'On', effective: true, global: false, shown: 'On', inherit: 'Inherit (off)' },
+] as const)(
+  'labels Inherit from the global commit default when the project is $stored',
+  async ({ stored, effective, global, shown, inherit }) => {
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json([{
+        ...project,
+        commitOnSettle: stored,
+        effectiveCommitOnSettle: effective,
+        globalCommitOnSettle: global,
+      }])),
+      http.get('/api/boards', () => HttpResponse.json([])),
+      http.get('/api/github/repos', () => HttpResponse.json([])),
+      http.get('/api/projects/readiness', () => HttpResponse.json([emptyReadiness])),
+      http.get('/api/projects/:id/api-keys', () => HttpResponse.json([])),
+    )
+    renderWithProviders(<ProjectConfig />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit project' }))
+    const commitSelect = screen.getByRole('textbox', { name: 'Commit on settle' })
+    expect(commitSelect).toHaveValue(shown)
+    await userEvent.click(commitSelect)
+    expect(await screen.findByRole('option', { name: inherit })).toBeInTheDocument()
+  },
+)
+
 function seedWorkspaceProject(projectValue: ProjectDto, put: (body: unknown) => void) {
   server.use(
     http.get('/api/projects', () => HttpResponse.json([projectValue])),

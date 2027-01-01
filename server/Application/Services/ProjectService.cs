@@ -544,6 +544,7 @@ public class ProjectService
             RepositoryVisibility = entity.RepositoryVisibility,
             CommitOnSettle = CommitOnSettlePolicyResolver.FormatProjectValue(entity.CommitOnSettle),
             EffectiveCommitOnSettle = entity.CommitOnSettle ?? _delegation.CommitOnSettle,
+            GlobalCommitOnSettle = _delegation.CommitOnSettle,
             DefaultWorkerWorkspace = entity.DefaultWorkerWorkspace?.ToString(),
             GlobalDefaultWorkerWorkspace = _delegation.DefaultWorkerWorkspace.ToString(),
             EffectiveWorkerWorkspace = (entity.DefaultWorkerWorkspace ?? _delegation.DefaultWorkerWorkspace).ToString(),

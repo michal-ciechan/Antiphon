@@ -22,6 +22,8 @@ public record ProjectDto(
     public string? CommitOnSettle { get; init; }
     /// <summary>Resolved project-or-global switch. True means settlement will try to commit.</summary>
     public bool EffectiveCommitOnSettle { get; init; }
+    /// <summary>Global Delegation:CommitOnSettle, shown by Inherit even when this project overrides it.</summary>
+    public bool GlobalCommitOnSettle { get; init; }
     /// <summary>Configured override; null inherits the global setting.</summary>
     public string? DefaultWorkerWorkspace { get; init; }
     /// <summary>Global setting used when the project override is cleared.</summary>
