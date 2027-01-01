@@ -965,7 +965,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 465,
+      "classes": 466,
       "reason": "allowlist"
     },
     {
@@ -3070,10 +3070,10 @@
       "first": [
         "CardServiceTrackerPushUnitTests",
         "DiagnosisEndpointTests",
+        "ReviewSignInApiTests",
         "WorktreeDefaultCallerTests",
         "CardDoneWorktreeCleanupTests",
         "CardGrillApiTests",
-        "ReviewSignInApiTests",
         "ScheduleCardActionTests",
         "AgentSessionLaunchFailureTests"
       ],
@@ -13112,13 +13112,13 @@
       "owed": 366,
       "first": [
         "PolicyRefreshServiceUnitTests",
+        "ReviewSignInApiTests",
         "ServerOutageRecoveryUnitTests",
         "SessionDeliveryProfileUnitTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
-        "StandingRestartAccountingTests",
-        "AgentSessionLaunchFailureTests"
+        "StandingRestartAccountingTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -13521,9 +13521,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 617,
+      "classes": 618,
       "reason": "cap",
-      "owed": 592,
+      "owed": 593,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
