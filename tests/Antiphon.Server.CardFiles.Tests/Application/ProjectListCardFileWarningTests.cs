@@ -72,19 +72,20 @@ public class ProjectListCardFileWarningTests
         await using var world = new CardFilePrivacyWorld();
         await world.InitializeAsync();
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        using var cache = new ProjectCardFileWarningCache(Options.Create(new ProjectsSettings()), time, refresh: null);
+        var lookup = new CardFileBoardLookup();
+        using var cache = new ProjectCardFileWarningCache(Options.Create(new ProjectsSettings()), time, refresh: null, boardLookup: lookup);
         await using var db = world.Db();
         var files = new CardTaskFileService(new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), world.Gate,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), NullLogger<CardTaskFileService>.Instance,
             new CardFileRepository(new GitProcessGate(), Options.Create(new GitSettings()), NullLogger<CardFileRepository>.Instance),
-            Options.Create(new CardFileSyncSettings { Enabled = true, IntervalSeconds = 0 }), projectWarnings: cache);
+            Options.Create(new CardFileSyncSettings { Enabled = true, IntervalSeconds = 0 }), boardLookup: lookup);
         var service = Service(db, files, cache);
 
         var first = (await service.GetAllAsync(default)).Single(p => p.Id == world.ProjectId).CardFileWarnings;
         first.ShouldNotContain("card_files_ignore_missing");
         await File.WriteAllTextAsync(Path.Combine(world.Repo.Path, ".gitignore"), "# nothing\n");
 
-        // Every project, board and card-visibility write calls this after saving.
+        // Every project, board and card-visibility write calls this after saving; it invalidates the shared board lookup.
         files.InvalidateBoardLookups();
 
         var after = (await service.GetAllAsync(default)).Single(p => p.Id == world.ProjectId).CardFileWarnings;

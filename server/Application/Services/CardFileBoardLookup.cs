@@ -21,14 +21,23 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
 
     public long Reinspection { get { lock (_lock) return _reinspection; } }
 
+    /// <summary>
+    /// CARD-2928: raised after every <see cref="Invalidate"/>. The project list's remembered card-file warnings listen here, the
+    /// one place every BoardChanged event and every project, board and card-visibility write passes.
+    /// </summary>
+    public event Action? Invalidated;
+
     public long Invalidate()
     {
+        long generation;
         lock (_lock)
         {
             _snapshot = null;
             _cleanOptedOut.Clear();
-            return ++_generation;
+            generation = ++_generation;
         }
+        Invalidated?.Invoke();
+        return generation;
     }
 
     internal void NoteCleanOptedOut(Guid boardId, long generation, long reinspection)

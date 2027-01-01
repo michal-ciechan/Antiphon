@@ -19,7 +19,6 @@ public sealed partial class CardTaskFileService
     private readonly IUnitOfWork _work;
     private readonly ISetBasedWriter _writer;
     private readonly CardFileBoardLookup _boardLookup;
-    private readonly ProjectCardFileWarningCache? _projectWarnings;
     private readonly CardTaskFileSyncGate _gate;
     private readonly IGitWorkspace _git;
     private readonly ICardFileRepository _repository;
@@ -35,8 +34,7 @@ public sealed partial class CardTaskFileService
         ILogger<CardTaskFileService> logger,
         ICardFileRepository repository,
         IOptions<CardFileSyncSettings>? settings = null,
-        CardFileBoardLookup? boardLookup = null,
-        ProjectCardFileWarningCache? projectWarnings = null)
+        CardFileBoardLookup? boardLookup = null)
     {
         _store = store;
         _work = work;
@@ -47,7 +45,6 @@ public sealed partial class CardTaskFileService
         _logger = logger;
         _syncSettings = settings?.Value ?? new CardFileSyncSettings();
         _repository = repository;
-        _projectWarnings = projectWarnings;
     }
 
     public async Task<IReadOnlyList<CardFileSyncBoardResult>> SyncAllAsync(
@@ -257,13 +254,7 @@ public sealed partial class CardTaskFileService
         };
     }
 
-    // CARD-2928: every project, board and card-visibility write that changes the board lookup also drops the project list's
-    // remembered card-file warnings.
-    public void InvalidateBoardLookups()
-    {
-        _boardLookup.Invalidate();
-        _projectWarnings?.Clear();
-    }
+    public void InvalidateBoardLookups() => _boardLookup.Invalidate();
 
     /// <summary>Reinspect opted-out boards in one repository and remove restored card files.</summary>
     public async Task SweepRepositoryAsync(string repositoryPath, CancellationToken ct)

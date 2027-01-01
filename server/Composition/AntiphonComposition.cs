@@ -1057,7 +1057,8 @@ internal static class AntiphonComposition
         });
         builder.Services.AddScoped<ICardTaskFileStore, CardTaskFileStore>();
         builder.Services.AddScoped<CardTaskFileService>();
-        // CARD-2928: the project list's remembered card-file warnings; the background check works one project out in its own scope.
+        // CARD-2928: the project list's remembered card-file warnings; the background check works one project out in its own scope,
+        // and every CardFileBoardLookup invalidation (each BoardChanged, each project, board and card-visibility write) drops them.
         builder.Services.AddSingleton(sp =>
         {
             var scopes = sp.GetRequiredService<IServiceScopeFactory>();
@@ -1070,7 +1071,8 @@ internal static class AntiphonComposition
                     var files = scope.ServiceProvider.GetRequiredService<CardTaskFileService>();
                     return await files.ProjectWarningsAsync(projectId, false, ct);
                 },
-                sp.GetService<ILogger<ProjectCardFileWarningCache>>());
+                sp.GetService<ILogger<ProjectCardFileWarningCache>>(),
+                sp.GetRequiredService<CardFileBoardLookup>());
         });
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ProjectCardFileWarningCache>());
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
