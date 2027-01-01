@@ -34,7 +34,7 @@ Each takes at most one day. Files below are under `src/Antiphon.SessionRunner/` 
 
 **Automatic disposal proof.** Use `CheckAndRemoveSettledQuarantineAsync` with auto-release enabled, clear qualification fence and use gate, inactive exact path, matching registration, directory, lease and task. Require complete empty holder scan, published HEAD, recorded HEAD, ORIG_HEAD, refs, both reflog sides, branch history and autostashes, clean index and tree, nested custody, evidence retention and bounded no-follow inventory. In S2 pass this admission to `DisposeScheduledWorktreeAsync` to drop duplicate Git checks. Keep idle retirement's independent admission.
 
-**Limits.** S1 checks at most four least-recently checked rows per active 15 min pass, at most one unpushed. Test rotation with a fake clock. Keep 1/2/4 min holder delays, 100-directory default and max(20 GiB, 10%) floor. Overflow requires two estimates above floor and active plus open bytes ≤ budget less one estimate. Compare unique holds, bytes, age and refresh causes for 24 h after activation. Disable auto-release on unsafe disposal.
+**Limits.** S1 checks at most four least-recently checked rows per active 15 min pass, at most one unpushed. S3 raises the unpushed limit to three within those four after review `86a46c21` measured five Git calls per unsuccessful history check. Test rotation with a fake clock. Keep 1/2/4 min holder delays, 100-directory default and max(20 GiB, 10%) floor. Overflow requires two estimates above floor and active plus open bytes ≤ budget less one estimate. Compare unique holds, bytes, age and refresh causes for 24 h after activation. Disable auto-release on unsafe disposal.
 
 ## Known issues
 

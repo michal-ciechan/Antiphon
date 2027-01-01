@@ -860,12 +860,21 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   full recorded HEAD and successful worktree lock qualifies for an automatic check.
   Older rows without this grant remain manual regardless of age or error text.
   At startup and on activity after 15 minutes, the runner checks up to four rows,
-  least recently checked first, including at most one `unpushed` row. The runner
+  least recently checked first, including at most three `unpushed` rows. The runner
   never pushes a rescue ref. Only fresh proof of the entire history above, exact
   directory and lease ownership, clear use and qualification gates, an empty holder
   scan, clean index and tree, nested custody, evidence retention and the bounded
   no-follow inventory allow automatic `Pushed` removal. The successor lease stays
   in place. Remote refs may move after the check.
+- CARD-2923. A checkpoint normally leaves `antiphon-build-output.lock` in the
+  root of the worktree registration. Quarantine removal can include that file
+  only when the runner opens it without following links, proves it is regular,
+  empty, on the same mount and has one link, and takes a nonblocking exclusive
+  `flock`. The runner holds the descriptor through journalled disposal and
+  reacquires it on recovery if the file remains. It never unlinks the lock
+  separately. Shared and exclusive holders, holder tokens, other locks, modules
+  and uncertain probes keep the quarantine open. Outside writes after admission
+  are unsupported and can invalidate the proof.
 - CARD-2908. Linux quarantine disposal after publication and the Linux trim above
   exclude regular file lengths inside whole Git-ignored `bin/` and `obj/` roots
   from the metadata inventory byte charge. The walk still checks every entry,

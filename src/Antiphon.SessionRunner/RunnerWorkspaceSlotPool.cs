@@ -30,6 +30,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     private const long GiB = 1024L * 1024 * 1024;
     private const int ErrorLimit = 4096;
     private const int QuarantineChecksPerPass = 4;
+    private const int HistoryChecksPerPass = 3;
+    private const string CheckpointOutputLock = "antiphon-build-output.lock";
     private const int ResetIncompleteScanRetries = 2;
     private const string AutomaticQuarantineReason = "automatic settled-task recheck";
     private static readonly Regex SlotLeaf = new(@"^(?<id>ws-(?<n>[0-9]{2,}))(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
@@ -2404,16 +2406,16 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             .Where(IsAutoRecheckable)
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At);
         var remaining = QuarantineChecksPerPass;
-        var checkedHistory = false;
+        var remainingHistory = HistoryChecksPerPass;
         foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
             // Skip additional history rows without spending the remaining checks on them.
             if (entry.Reason == "unpushed")
             {
-                if (_ledger.IsDirect || checkedHistory)
+                if (_ledger.IsDirect || remainingHistory == 0)
                     continue;
-                checkedHistory = true;
+                remainingHistory--;
             }
             string? held;
             try
@@ -2517,6 +2519,9 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return "origin_unavailable";
             if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
                 return "unpushed_or_history_unknown";
+            // Acquire before restoring a partially deleted tree. The same descriptor covers
+            // the removal intent, worktree unlink and journalled registration removal.
+            using var checkpoint = HoldCheckpointLock(owned.AdminDir);
             // A started removal has already deleted tracked files. Restore only paths that are
             // absent: -f would overwrite a file a person wrote back. The exit code is not a
             // decision. core.hooksPath keeps a repository hook from running; checkout-index has
@@ -2534,12 +2539,13 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
-            if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains) is { } held)
+            if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains, checkpoint) is { } held)
                 return held;
 
             await CloseQuarantineAsync(entry, "Pushed", pushedReason ?? AutomaticQuarantineReason, automatic: pushedReason is null);
             return null;
         }
+        catch (RunnerWorkspaceNoFollowDelete.Refusal ex) { return ex.Reason; }
         finally
         {
             Volatile.Write(ref _quarantineRemoval, 0);
@@ -2600,6 +2606,11 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                     return "registration_changed";
                 proof = proof with { Leaf = current, Entries = entries };
             }
+
+            // A partially removed registration may already have lost the lock with the other entries.
+            using var checkpoint = absent ? null : HoldCheckpointLock(registration);
+            if (!absent && ProtectedRegistration(proof.Entries, checkpoint))
+                return "registration_busy_or_protected";
 
             // Include the recorded branch and its reflog even when HEAD is detached or already unlinked.
             if (await PreservationRefusalAsync(new Owned(_service.PrimaryRepository, registration), entry.Branch, ct,
@@ -2712,10 +2723,29 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     private static bool RegistrationNamesWorktree(string pointer, string registration, string worktree) =>
         !string.IsNullOrWhiteSpace(pointer) && Path.GetFullPath(pointer.Trim(), registration) == Path.Combine(worktree, ".git");
 
+    private static RunnerWorkspaceNoFollowDelete.LinuxLock? HoldCheckpointLock(string registration)
+    {
+        try { return RunnerWorkspaceNoFollowDelete.HoldLinuxEmptyLock(Path.Combine(registration, CheckpointOutputLock)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException
+            or EntryPointNotFoundException or DllNotFoundException)
+        {
+            throw new RunnerWorkspaceNoFollowDelete.Refusal("registration_busy_or_protected", registration);
+        }
+    }
+
+    // The only exception is the root checkpoint file whose inode we hold exclusively.
+    // Holder tokens are independent evidence of a build, even without the main lock.
+    private static bool ProtectedRegistration(RunnerWorkspaceNoFollowDelete.Entry[] entries,
+        RunnerWorkspaceNoFollowDelete.LinuxLock? checkpoint) =>
+        entries.Any(file => file.Path == "modules" || file.Path.EndsWith(".holder", StringComparison.Ordinal)
+            || file.Path.EndsWith(".lock", StringComparison.Ordinal)
+                && (file.Path != CheckpointOutputLock || checkpoint is null || file.Identity != checkpoint.Identity));
+
     // Only a proven slot and its exact registration may be removed. The registration
     // is removed after the descriptor-based disposal has proved the worktree is gone.
     private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
-        QuarantinedDirectoryRecord? quarantine = null, Func<string, bool>? ignoredBuildOutput = null)
+        QuarantinedDirectoryRecord? quarantine = null, Func<string, bool>? ignoredBuildOutput = null,
+        RunnerWorkspaceNoFollowDelete.LinuxLock? checkpoint = null)
     {
         await _repository.WaitAsync(ct);
         using var activity = _activity?.EnterLease();
@@ -2751,7 +2781,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             {
                 if (adminEntries.Length > 256)
                     return "registration_inventory_limit";
-                if (adminEntries.Any(file => file.Path == "modules" || file.Path.EndsWith(".lock", StringComparison.Ordinal)))
+                if (ProtectedRegistration(adminEntries, checkpoint))
                     return "registration_busy_or_protected";
                 var pointer = RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(owned.AdminDir + "/gitdir");
                 if (!RegistrationNamesWorktree(pointer, owned.AdminDir, owned.Path))
