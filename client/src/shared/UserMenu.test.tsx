@@ -90,7 +90,64 @@ describe('the header user menu identity', () => {
     await user.clear(input)
     await user.type(input, 'flast-other')
     await user.click(screen.getByTestId('user-menu-identity-save'))
-    await expect.poll(() => puts).toEqual([{ login: 'flast-other' }])
+    await expect.poll(() => puts).toEqual([{ login: 'flast-other', identity: 'first.last' }])
+  })
+})
+
+describe('CARD-2933 review: the identity editor belongs to the person signed in', () => {
+  const otherIdentities = { identity: 'other.person', canEdit: true, items: [{ host: 'github', login: 'other-gh', updatedAt: '2026-12-11T00:00:00Z' }] }
+
+  test("a person changed in another tab gets their own editor on the next open, never the previous one's text", async () => {
+    let who: 'a' | 'b' = 'a'
+    const puts: unknown[] = []
+    server.use(
+      http.get('/api/review-auth/status', () => HttpResponse.json({ ...none, login: who === 'a' ? 'flast-mine' : 'other-gh' })),
+      http.get('/api/review-me', () => HttpResponse.json(who === 'a' ? meUser : { ...meUser, login: 'other-gh', identity: 'other.person' })),
+      http.get('/api/me/identities', () => HttpResponse.json(who === 'a' ? identities : otherIdentities)),
+      http.put('/api/me/identities', async ({ request }) => { puts.push(await request.json()); return HttpResponse.json(otherIdentities) }),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    await user.click(screen.getByTestId('user-menu'))
+    const first = await screen.findByTestId('user-menu-identity-login')
+    expect(first).toHaveValue('flast-mine')
+    await user.clear(first)
+    await user.type(first, 'typed-for-a')
+    await user.keyboard('{Escape}')
+
+    who = 'b'
+    await user.click(screen.getByTestId('user-menu'))
+    await waitFor(() => expect(screen.getByTestId('user-menu-identity')).toHaveTextContent('other.person'))
+    const input = await screen.findByTestId('user-menu-identity-login')
+    await waitFor(() => expect(input).toHaveValue('other-gh'))
+    await user.click(screen.getByTestId('user-menu-identity-save'))
+    await expect.poll(() => puts).toEqual([{ login: 'other-gh', identity: 'other.person' }])
+  })
+
+  test('a save the server refuses because the person changed writes nothing and says so', async () => {
+    let refused = false
+    let puts = 0
+    server.use(
+      auth(none),
+      http.get('/api/review-me', () => HttpResponse.json(meUser)),
+      http.get('/api/me/identities', () => HttpResponse.json(refused ? otherIdentities : identities)),
+      http.put('/api/me/identities', () => {
+        puts++
+        refused = true
+        return HttpResponse.json({ title: 'The signed-in person changed', code: 'identity_changed' }, { status: 409 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    await user.click(screen.getByTestId('user-menu'))
+    const input = await screen.findByTestId('user-menu-identity-login')
+    await user.clear(input)
+    await user.type(input, 'typed-for-a')
+    await user.click(screen.getByTestId('user-menu-identity-save'))
+
+    expect(await screen.findByTestId('user-menu-identity-changed')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('user-menu-identity-login')).toHaveValue('other-gh'))
+    expect(puts).toBe(1)
   })
 })
 

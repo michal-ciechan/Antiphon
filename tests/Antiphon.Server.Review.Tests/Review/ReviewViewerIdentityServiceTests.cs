@@ -77,6 +77,23 @@ public class ReviewViewerIdentityServiceTests
     }
 
     [Test]
+    public void A_save_for_the_identity_the_editor_showed_is_stored_and_one_for_another_identity_is_refused()
+    {
+        // CARD-2933 review: the person changed in another tab while this page still showed A's editor.
+        var (service, store, _) = Subject();
+
+        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", "first.last")).Items.Single().Login.ShouldBe("flast-mine");
+        var refused = Should.Throw<ConflictException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "someone-else", "Other.Person")));
+
+        refused.StatusCode.ShouldBe(409);
+        refused.Code.ShouldBe("identity_changed");
+        store.Upserts.ShouldBe(1);
+        store.Row!.Login.ShouldBe("flast-mine");
+        Should.Throw<ConflictException>(() => service.Put(new ReviewViewerIdentityUpdate(null, null, "Other.Person")));
+        store.Deletes.ShouldBe(0);
+    }
+
+    [Test]
     public void An_empty_login_clears_the_row()
     {
         var (service, store, catalog) = Subject();

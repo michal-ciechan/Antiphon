@@ -13,8 +13,12 @@ public sealed record ReviewViewerIdentityItemDto(string Host, string Login, Date
 /// <summary>The signed-in viewer's own saved logins. <see cref="CanEdit"/> is false for GitHub sign-in and a BYOA key.</summary>
 public sealed record ReviewViewerIdentitiesDto(string Identity, bool CanEdit, IReadOnlyList<ReviewViewerIdentityItemDto> Items);
 
-/// <summary>The body of <c>PUT /api/me/identities</c>. A null, missing or whitespace <see cref="Login"/> clears the row.</summary>
-public sealed record ReviewViewerIdentityUpdate(string? Host, string? Login);
+/// <summary>
+/// The body of <c>PUT /api/me/identities</c>. A null, missing or whitespace <see cref="Login"/> clears the row. CARD-2933 review:
+/// <see cref="Identity"/>, when sent, is the identity the editor showed; another signed-in identity is refused (409), so a page
+/// still holding one person's editor never writes for the next.
+/// </summary>
+public sealed record ReviewViewerIdentityUpdate(string? Host, string? Login, string? Identity = null);
 
 /// <summary>
 /// GitHub #97: the signed-in viewer saves or clears their own GitHub login. The key is <see cref="ReviewViewer.Identity"/>.
@@ -40,6 +44,10 @@ public sealed class ReviewViewerIdentityService(
     public ReviewViewerIdentitiesDto Put(ReviewViewerIdentityUpdate update)
     {
         RefuseUnlessEditable();
+        if (update.Identity is not null && !string.Equals(update.Identity, viewer.Identity, StringComparison.OrdinalIgnoreCase))
+            throw new ConflictException(
+                "The signed-in person changed since this login was shown; read it again before saving.",
+                "identity_changed");
         var host = ResolveHost(update.Host);
         var login = update.Login?.Trim();
         if (string.IsNullOrEmpty(login))
