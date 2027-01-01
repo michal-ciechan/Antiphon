@@ -55,6 +55,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public string TargetRef { get; }
     public Guid TaskId { get; }
     public string SeedSha { get; }
+    public string Endpoint => _endpoint;
     public string Fingerprint { get; }
     public List<string[]> Trace { get; } = [];
     public List<string[]> OwnedTrace { get; } = [];
@@ -750,6 +751,12 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             File.WriteAllText(Path.Combine(path, ".git"), "gitdir: " + added.Admin + "\n");
             _worktrees[path] = new Worktree(path, "", added.Head);
             WriteHeadFiles();
+            return new(0, "", "");
+        }
+        if (args is ["reset", "--hard", var reset] && !IsSource(repository) && !IsRemote(repository))
+        {
+            CheckOutTarget(_objects[_targetHead].Tree, _objects[reset].Tree);
+            SetHead(repository, reset);
             return new(0, "", "");
         }
         if (args[0] == "ls-remote")

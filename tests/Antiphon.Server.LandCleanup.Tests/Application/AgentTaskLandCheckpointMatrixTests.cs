@@ -8,24 +8,23 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
+/// <summary>A land interrupted at each saved step and resumed, on the in-memory Git; no case starts a process.</summary>
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
-[Category("Slow")]
 public sealed class AgentTaskLandCheckpointMatrixTests
 {
     [Test]
     public async Task C448_C09_ResumedTargetCannotAdoptAnEarlierAncestor()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "--allow-empty", "-m", "recorded target before");
-        await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", "origin", h.Fixture.TargetRef);
+        await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", h.Git.Endpoint, h.Git.TargetHead + ":" + h.Git.TargetRef);
         // CARD-0688 D-4 / I-9: the resumable checkpoint before the push is Verified (no target-advance phase), and
         // the rebase base is the recorded, observed remote target T0; the local target is not a precondition.
         h.Fault.Phase = LandPhase.Verified;
         h.Fault.AfterCommit = true;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         before.TargetBeforeSha.ShouldNotBe(h.Fixture.SeedSha);
         // This target is an ancestor of P, so a generic fast-forward guard cannot mask
@@ -61,7 +60,7 @@ public sealed class AgentTaskLandCheckpointMatrixTests
     [Arguments("C09", "target")]
     public async Task C448_V15_ChangedRecoveryPreparationNeverAdoptsNewWork(string cut, string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         if (cut == "C03")
@@ -83,11 +82,11 @@ public sealed class AgentTaskLandCheckpointMatrixTests
             // CARD-0688 D-4: C09's target-advance intent collapses onto Verified, the last checkpoint before the push.
             h.Fault.Phase = cut switch { "C02" => LandPhase.Inspected, "C07" => LandPhase.Prepared, _ => LandPhase.Verified };
             h.Fault.AfterCommit = true;
-            await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+            await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         }
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         if (change == "pin")
-            await h.Fixture.RequiredAsync(h.Fixture.Repository, "update-ref", before.RecoveryRefPrefix + "/source", h.Fixture.SeedSha);
+            h.Git.SetPin(before.RecoveryRefPrefix + "/source", h.Git.SeedSha);
         else
             await h.Fixture.RequiredAsync(change == "source" ? h.Fixture.Source : h.Fixture.Repository,
                 "commit", "--allow-empty", "-m", "new recovery writer");
@@ -143,14 +142,14 @@ public sealed class AgentTaskLandCheckpointMatrixTests
         // CARD-0688 D-4: schema 3 never writes the target-advance phases; C09 collapses onto Verified and C10 onto
         // PushStarted (the resumable pre-publication phase).
         phase = phase switch { LandPhase.TargetAdvanceStarted => LandPhase.Verified, LandPhase.LocalTargetAdvanced => LandPhase.PushStarted, _ => phase };
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "--allow-empty", "-m", "new target base");
-        await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", "origin", h.Fixture.TargetRef);
+        await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", h.Git.Endpoint, h.Git.TargetHead + ":" + h.Git.TargetRef);
         h.Fault.Phase = phase;
         h.Fault.AfterCommit = committed;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         h.Fault.Triggered.ShouldBeTrue();
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         var calls = h.Verifier.Calls;
@@ -171,7 +170,7 @@ public sealed class AgentTaskLandCheckpointMatrixTests
         {
             new AgentTaskLandingState().HasPublication(after).ShouldBeTrue();
             after.Cleanup.ShouldBe(LandCleanupStatus.Complete);
-            after.VerifiedSourceSha.ShouldNotBe(source, "the real rebase must distinguish original S from prepared P");
+            after.VerifiedSourceSha.ShouldNotBe(source, "the rebase must distinguish original S from prepared P");
             h.Verifier.Calls.ShouldBe(calls + (cut is "C02" or "C04" or "C07" ? 1 : 0));
             if (cut is not ("C02" or "C04")) h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("rebase"));
             h.Fixture.Git.Trace.Count(a => a[0] == "push").ShouldBe(cut is "C13" or "C15" or "C21" ? 0 : 1);
@@ -202,22 +201,17 @@ public sealed class AgentTaskLandCheckpointMatrixTests
     [Arguments("C17", "destination")]
     public async Task C448_V19_EveryPublicationRecoveryCutRejectsCrossedCoordinates(string cut, string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
         var commandCut = cut is "C12" or "C16" or "C17";
         if (commandCut)
         {
             var fired = false;
-            if (cut == "C16") h.Fixture.Git.AfterUnregister = _ =>
-            {
-                fired = true;
-                throw new InterruptedBoundary();
-            };
             h.Fixture.Git.AfterCommand = (_, args, result) =>
             {
                 if (!fired && result.Succeeded && (cut switch
-                    { "C12" => args[0] == "push", "C16" => false,
+                    { "C12" => args[0] == "push", "C16" => args.Contains("worktree") && args.Contains("remove"),
                       _ => args[0] == "update-ref" && args.Contains("-d") }))
                 { fired = true; throw new InterruptedBoundary(); }
                 return Task.CompletedTask;
@@ -225,7 +219,6 @@ public sealed class AgentTaskLandCheckpointMatrixTests
             await Should.ThrowAsync<OperationCanceledException>(() => h.RunAsync());
             fired.ShouldBeTrue();
             h.Fixture.Git.AfterCommand = null;
-            h.Fixture.Git.AfterUnregister = null;
         }
         else
         {
@@ -233,14 +226,14 @@ public sealed class AgentTaskLandCheckpointMatrixTests
             h.Fault.Phase = cut switch { "C09" => LandPhase.Verified, "C10" => LandPhase.PushStarted,
                 "C11" => LandPhase.PushStarted, "C13" or "C14" => LandPhase.PublicationConfirmed, _ => LandPhase.CleanupStarted };
             h.Fault.AfterCommit = cut != "C13";
-            await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+            await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
             h.Fault.Triggered.ShouldBeTrue();
         }
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         var aside = WorktreeSetAside.SetAsidePath(h.Fixture.Source);
         if (cut is "C16" or "C17")
         {
-            h.Fixture.Git.RegistrationDrops.ShouldHaveSingleItem().ShouldBe(h.Fixture.Source);
+            h.Git.Trace.Where(a => a.Contains("worktree") && a.Contains("remove")).ShouldHaveSingleItem()[^1].ShouldBe(h.Git.Source);
             Directory.Exists(before.GitDirectory).ShouldBeFalse();
             (await h.Fixture.Git.RegistrationsAsync(h.Fixture.Repository, default))
                 .ShouldNotContain(r => LandingGit.PathsEqual(r.Path, h.Fixture.Source));
@@ -256,7 +249,7 @@ public sealed class AgentTaskLandCheckpointMatrixTests
                 WorktreeSetAside.Read(before.CommonDirectory, h.Fixture.Source).ShouldBeNull();
             }
         }
-        await h.Fixture.RequiredAsync(h.Fixture.Repository, "branch", "equal-sha-alternative", source);
+        h.Git.SetPin("refs/heads/equal-sha-alternative", source);
         await using (var db = h.CreateContext())
         {
             var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
