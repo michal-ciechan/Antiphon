@@ -43,6 +43,7 @@ import {
   useAllBoardDetails,
   useBoard,
   useBoards,
+  useCard,
   useCreateBoard,
   useCreateCard,
   useSyncTracker,
@@ -56,6 +57,7 @@ import { CardModal } from './CardModal'
 import { ShapeStrip } from './ShapeStrip'
 import { StatePager } from './StatePager'
 import { WorkflowEditor } from './WorkflowEditor'
+import { useOlderColumnCards } from './useOlderColumnCards'
 import {
   IMPORTANCES,
   type BoardFilter,
@@ -116,8 +118,18 @@ export function BoardPage() {
       .flatMap((item) => item.columns.flatMap((column) => column.cards))
       .find((card) => card.id === selectedCardId) ?? null
   }, [allBoards.data, selectedCardId])
+  // The summary sends a terminal column's newest cards only, so a link to an older card (or one "Show older" loaded)
+  // is fetched on its own.
+  const loadedBoard = id ? board : allBoards.data
+  const unloadedCard = useCard(
+    selectedCardId ?? undefined,
+    !!selectedCardId && !!loadedBoard && !selectedCard && !selectedAllCard,
+  ).data
+  const linkedCard = unloadedCard?.id === selectedCardId ? unloadedCard : null
+  const drawerCard = selectedCard ?? (board && linkedCard?.boardId === board.id ? linkedCard : null)
+  const allDrawerCard = selectedAllCard ?? (!id ? linkedCard : null)
   // GitHub #113: the board, its column counts and the selected card, for the header's BYOA drawer.
-  useByoaPageContext(boardContribution(board ?? null, selectedCard ?? selectedAllCard, showArchived))
+  useByoaPageContext(boardContribution(board ?? null, drawerCard ?? allDrawerCard, showArchived))
 
   const boardOptions = useMemo(
     () => [
@@ -162,9 +174,9 @@ export function BoardPage() {
           />
           <CardModal
             boardId={board.id}
-            card={selectedCard}
+            card={drawerCard}
             columns={board.columns}
-            opened={!!selectedCard}
+            opened={!!drawerCard}
             onClose={closeCard}
           />
           <WorkflowEditor
@@ -174,10 +186,10 @@ export function BoardPage() {
           />
         </>
       )}
-      {!board && selectedAllCard && (
+      {!board && allDrawerCard && (
         <CardModal
-          boardId={selectedAllCard.boardId}
-          card={selectedAllCard}
+          boardId={allDrawerCard.boardId}
+          card={allDrawerCard}
           columns={[]}
           opened
           onClose={closeCard}
@@ -360,7 +372,7 @@ function SyncTrackerButton({ boardId, compact = false }: { boardId: string; comp
  * scale (feature 011 §5).
  */
 function BoardShapeView({
-  board,
+  board: summaryBoard,
   isMobile,
   onOpenCard,
 }: {
@@ -376,6 +388,8 @@ function BoardShapeView({
 
   const selectedState = searchParams.get('state')
   const showArchived = searchParams.get('archived') === '1'
+  // Terminal columns arrive with their newest cards; "Show older" pages the rest in and merges them into `board`.
+  const { board, showOlder, loadingColumns } = useOlderColumnCards(summaryBoard, showArchived)
   const importances = useMemo(
     () => (searchParams.get('imp') ?? '')
       .split(',')
@@ -592,6 +606,8 @@ function BoardShapeView({
           onOpenCard={onOpenCard}
           expandedBands={expandedBands}
           onToggleBand={toggleBand}
+          onShowOlder={showOlder}
+          loadingColumns={loadingColumns}
         />
       </Box>
     )
@@ -637,6 +653,8 @@ function BoardShapeView({
               onOpenCard={onOpenCard}
               expandedBands={expandedBands}
               onToggleBand={toggleBand}
+              onShowOlder={showOlder}
+              olderLoading={loadingColumns.has(selected.columnId)}
             />
           </Box>
         )
@@ -656,6 +674,8 @@ function BoardShapeView({
                 onOpenCard={onOpenCard}
                 expandedBands={expandedBands}
                 onToggleBand={toggleBand}
+                onShowOlder={showOlder}
+                olderLoading={loadingColumns.has(state.columnId)}
               />
             ))}
           </Stack>
@@ -698,6 +718,10 @@ function AllCardsBoard({
       isTerminal: column.isTerminal,
       maxConcurrentSessions: null,
       cards: allCards.filter((card) => card.status === column.cardStatus),
+      // Terminal columns arrive with each board's newest cards; the count is every board's real one.
+      cardCount: boards.reduce((total, item) => total + item.columns
+        .filter((boardColumn) => boardColumn.cardStatus === column.cardStatus)
+        .reduce((sum, boardColumn) => sum + (boardColumn.cardCount ?? boardColumn.cards.length), 0), 0),
     }))
   }, [boards])
 

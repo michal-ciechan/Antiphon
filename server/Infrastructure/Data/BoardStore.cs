@@ -63,6 +63,51 @@ public sealed class BoardStore(AppDbContext db) : IBoardStore
                 .ThenInclude(c => c.ExternalIssueRef)
             .FirstOrDefaultAsync(b => b.Id == id, ct);
 
+    public async Task<BoardSummaryGraph?> LoadSummaryGraphAsync(Guid id, bool includeArchived, int terminalCards, CancellationToken ct)
+    {
+        var board = await db.Boards
+            .AsNoTracking()
+            .Include(b => b.Project)
+            .Include(b => b.Columns)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(b => b.Id == id, ct);
+        if (board is null) return null;
+
+        var cards = BoardCards(id, includeArchived);
+        var counts = await cards
+            .GroupBy(c => c.BoardColumnId)
+            .Select(g => new { ColumnId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
+        var terminal = board.Columns.Where(c => c.IsTerminal).Select(c => c.Id).ToList();
+        var loaded = await WithCardGraph(cards.Where(c => !terminal.Contains(c.BoardColumnId))).ToListAsync(ct);
+        foreach (var columnId in terminal)
+            loaded.AddRange(await WithCardGraph(IBoardStore.NewestFirst(cards.Where(c => c.BoardColumnId == columnId)).Take(terminalCards))
+                .ToListAsync(ct));
+        board.Cards = loaded;
+        return new BoardSummaryGraph(board, counts);
+    }
+
+    public async Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
+        Guid boardId, Guid columnId, bool includeArchived, int skip, int take, CancellationToken ct)
+    {
+        var cards = BoardCards(boardId, includeArchived).Where(c => c.BoardColumnId == columnId);
+        var total = await cards.CountAsync(ct);
+        var page = await WithCardGraph(IBoardStore.NewestFirst(cards).Skip(skip).Take(take)).ToListAsync(ct);
+        return (page, total);
+    }
+
+    private IQueryable<Card> BoardCards(Guid boardId, bool includeArchived) =>
+        db.Cards.AsNoTracking().Where(c => c.BoardId == boardId && (includeArchived || c.ArchivedAt == null));
+
+    // The navigations ToCardDto reads, as separate queries: one joined query multiplies every card by its sessions.
+    private static IQueryable<Card> WithCardGraph(IQueryable<Card> cards) =>
+        cards
+            .Include(c => c.AgentSessions)
+            .Include(c => c.AssignedAgent)
+            .Include(c => c.ActiveWorkflowRun)!.ThenInclude(r => r!.CurrentStage)
+            .Include(c => c.ExternalIssueRef)
+            .AsSplitQuery();
+
     public Task<bool> ExistsAsync(Guid id, CancellationToken ct) =>
         db.Boards.AsNoTracking().AnyAsync(b => b.Id == id, ct);
 

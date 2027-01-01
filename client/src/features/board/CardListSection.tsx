@@ -1,4 +1,4 @@
-import { Badge, Box, Group, Stack, Text, UnstyledButton } from '@mantine/core'
+import { Badge, Box, Button, Group, Stack, Text, UnstyledButton } from '@mantine/core'
 import { TbChevronDown, TbChevronRight } from 'react-icons/tb'
 import type { BoardColumnDto } from '../../api/boards'
 import { BAND_THRESHOLD, emptyStateMessage, quadrantBands, quadrantLabel, type StateShape } from './boardShapeModel'
@@ -19,6 +19,9 @@ interface CardListSectionProps {
   expandedBands: ReadonlySet<string>
   onToggleBand: (bandKey: string) => void
   layout?: 'row' | 'stacked'
+  /** Loads the next page of the cards this state has not loaded (`state.unloadedCount`), newest first. */
+  onShowOlder?: (columnId: string) => void
+  olderLoading?: boolean
 }
 
 export function CardListSection({
@@ -34,6 +37,8 @@ export function CardListSection({
   expandedBands,
   onToggleBand,
   layout = 'row',
+  onShowOlder,
+  olderLoading = false,
 }: CardListSectionProps) {
   const banded = state.cards.length > BAND_THRESHOLD
   const bands = banded ? quadrantBands(state.cards) : []
@@ -89,6 +94,20 @@ export function CardListSection({
       )
       : list(state.cards)
 
+  const showOlder = onShowOlder && state.unloadedCount > 0 && (
+    <Group justify="center" py={6}>
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        loading={olderLoading}
+        onClick={() => onShowOlder(state.columnId)}
+        data-testid={`show-older-${state.stateKey}`}
+      >
+        Show older · {state.unloadedCount} more
+      </Button>
+    </Group>
+  )
+
   return (
     <Box data-testid={`board-column-${state.stateKey}`} mb={collapsible ? 4 : 0}>
       {collapsible
@@ -113,6 +132,7 @@ export function CardListSection({
         )
         : null}
       {(!collapsible || expanded) && body}
+      {(!collapsible || expanded) && showOlder}
     </Box>
   )
 }

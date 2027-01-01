@@ -62,8 +62,13 @@ export interface StateShape {
   /** Cards left after the query/importance/urgent/label filters, lowest rank first. */
   cards: CardDto[]
   filteredCount: number
-  /** Cards in this state before any filter — the `m` of `n of m`. */
+  /** Cards in this state before any filter — the `m` of `n of m`. Counts the cards the summary view did not send. */
   totalCount: number
+  /**
+   * Cards in this state the page has not loaded: a terminal column arrives with only its newest cards. Filters see the
+   * loaded cards only; unfiltered, `filteredCount` includes these so every count on screen is the real one.
+   */
+  unloadedCount: number
   /** Count per importance over the FILTERED cards, Critical-first. */
   importanceMix: number[]
   criticalCount: number
@@ -174,6 +179,7 @@ export function buildBoardShape(
     .sort((a, b) => a.columnOrder - b.columnOrder)
     .map<StateShape>((column) => {
       const cards = orderCards(column.cards.filter((card) => cardMatchesFilter(card, filter)))
+      const unloadedCount = Math.max(0, (column.cardCount ?? column.cards.length) - column.cards.length)
       const importanceMix = IMPORTANCES.map((importance) =>
         cards.filter((card) => card.importance === importance).length)
       const criticalCount = importanceMix[0] ?? 0
@@ -191,8 +197,9 @@ export function buildBoardShape(
         isActive: column.isActive,
         isTerminal: column.isTerminal,
         cards,
-        filteredCount: cards.length,
-        totalCount: column.cards.length,
+        filteredCount: cards.length + (isFilterActive(filter) ? 0 : unloadedCount),
+        totalCount: column.cards.length + unloadedCount,
+        unloadedCount,
         importanceMix,
         criticalCount,
         oldest,

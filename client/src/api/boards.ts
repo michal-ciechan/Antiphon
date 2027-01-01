@@ -49,6 +49,25 @@ export interface BoardColumnDto {
   isTerminal: boolean
   maxConcurrentSessions: number | null
   cards: CardDto[]
+  /**
+   * The summary view's count of the column's cards, including those it did not send: a terminal column (Done, Canceled)
+   * sends only its newest cards. Absent on the full view, where `cards` is the whole column.
+   */
+  cardCount?: number
+}
+
+/** A page of one column's cards, newest first, in the summary projection. `nextSkip` is null on the last page. */
+export interface BoardColumnCardsDto {
+  cards: CardDto[]
+  total: number
+  nextSkip: number | null
+}
+
+/** The board page's "Show older": one page of a column's cards, newest first, from `skip`. */
+export function fetchColumnCards(boardId: string, columnId: string, skip: number, take: number, includeArchived: boolean) {
+  const query = new URLSearchParams({ skip: String(skip), take: String(take) })
+  if (includeArchived) query.set('includeArchived', 'true')
+  return apiGet<BoardColumnCardsDto>(`/boards/${boardId}/columns/${columnId}/cards?${query}`)
 }
 
 /** CARD-0544. Per-role permission to request an Interim round; FullOnly by default. */
@@ -564,6 +583,9 @@ export const boardKeys = {
   all: ['boards'] as const,
   detail: (id: string) => ['boards', id] as const,
   detailSummary: (id: string) => ['boards', id, 'summary'] as const,
+  /** Under `detail(id)`, so every board invalidation refetches the older pages a "Show older" loaded too. */
+  columnCards: (id: string, columnId: string, includeArchived: boolean, skip: number) =>
+    ['boards', id, 'column-cards', columnId, includeArchived, skip] as const,
   /**
    * The archived-inclusive board is a SIBLING of `detail`, not a variant of it: the two payloads
    * differ and must not share a cache entry. Nesting it under `['boards', id]` is what keeps every
