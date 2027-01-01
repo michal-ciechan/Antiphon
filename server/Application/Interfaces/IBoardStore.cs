@@ -58,12 +58,13 @@ public interface IBoardStore
             || ((c.CompletedAt ?? c.CreatedAt) == before.At && c.Id.CompareTo(before.Id) < 0));
 
     /// <summary>
-    /// CARD-2931 review round 2: a column's membership version, its card count and latest card update. Any card joining,
-    /// leaving (moved, archived, restored) or changing in the column changes it, so a "Show older" page read under another
-    /// version than the summary's belongs to a different column than the one shown.
+    /// CARD-2931 review round 3: a column's membership version, its card count and a fingerprint of its members (the sum of
+    /// 64-bit hashes of each card id seeded with its sort time, computed in the statement that counts them). Any card joining, leaving
+    /// (moved, archived, restored) or moving in the order changes it, whatever the time stamps say, so a "Show older" page
+    /// read under another version than the summary's belongs to a different column than the one shown. (Round 2 used the
+    /// newest update time, which a sync writing an older time stamp could leave equal while the members changed.)
     /// </summary>
-    public static string ColumnVersion(int count, DateTime? latestUpdate) =>
-        $"{count}_{(latestUpdate is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc).Ticks : 0)}";
+    public static string ColumnVersion(int count, string? fingerprint) => $"{count}_{fingerprint ?? "empty"}";
 }
 
 /// <summary>One "Show older" page: its cards, the column's count and version, and the next page's cursor (null when none is left).</summary>

@@ -929,6 +929,61 @@ describe('older terminal cards', () => {
     expect(screen.queryByRole('button', { name: /Show older/ })).toBeNull()
   })
 
+  it('drops a page held across a member swap with the same count, and shows B not A (CARD-2931 review round 3)', async () => {
+    // A tracker sync finished B with an older time stamp while A was archived: count and cursor stay, only the member
+    // fingerprint in the version changes. The held answer with A, released after the replacement, must not show A.
+    const swapped = card({ id: 'card-7', identifier: 'CARD-0007', boardColumnId: 'column-done', status: 'Done', title: 'Finished by the tracker', completedAt: '2025-12-01T00:00:00Z' })
+    let summary = summaryAt('3_fingerprint-with-a', 3)
+    const held = deferred()
+    const pageQueries: string[] = []
+    server.use(
+      http.get('/api/boards/board-1', () => HttpResponse.json(summary)),
+      ...boardHandlers(),
+      http.get('/api/boards/board-1/columns/column-done/cards', async ({ request }) => {
+        pageQueries.push(new URL(request.url).searchParams.get('before') ?? '')
+        if (pageQueries.length === 1) {
+          await held.promise
+          return HttpResponse.json({ cards: [older[0], older[1]], total: 3, next: null, pageSize: 2, version: '3_fingerprint-with-a' })
+        }
+        return HttpResponse.json({ cards: [swapped, older[1]], total: 3, next: null, pageSize: 2, version: '3_fingerprint-with-b' })
+      }),
+    )
+    const { queryClient } = renderBoardRoute('/boards/board-1?state=done')
+    await screen.findByRole('article', { name: 'CARD-0004 Shipped already' })
+
+    await userEvent.click(screen.getByRole('button', { name: /Show older · 2 more/ }))
+    await waitFor(() => expect(pageQueries).toHaveLength(1))
+    summary = summaryAt('3_fingerprint-with-b', 3)
+    await act(() => queryClient.invalidateQueries({ queryKey: boardKeys.detailSummary('board-1'), exact: true }))
+    expect(await screen.findByRole('article', { name: 'CARD-0007 Finished by the tracker' })).toBeInTheDocument()
+    held.release()
+
+    await waitFor(() => expect(pageQueries).toEqual(['cursor-after-4', 'cursor-after-4']))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByRole('article', { name: 'CARD-0007 Finished by the tracker' })).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'CARD-0005 Shipped last month' })).toBeNull()
+    expect(screen.getByRole('article', { name: 'CARD-0006 Shipped last year' })).toBeInTheDocument()
+  })
+
+  it('re-reads the summary at most once per 2 seconds while the column keeps changing (CARD-2931 review round 3)', async () => {
+    // Every page answers under a newer version than the summary it was asked under, as with cards changing all the time.
+    let summaries = 0
+    server.use(
+      http.get('/api/boards/board-1', () => HttpResponse.json(summaryAt(`v${++summaries}`, 3))),
+      ...boardHandlers(),
+      http.get('/api/boards/board-1/columns/column-done/cards', () =>
+        HttpResponse.json({ cards: [older[0]], total: 3, next: null, pageSize: 1, version: `v${summaries + 1}` })),
+    )
+    renderBoardRoute('/boards/board-1?state=done')
+    await screen.findByRole('article', { name: 'CARD-0004 Shipped already' })
+    await userEvent.click(screen.getByRole('button', { name: /Show older · 2 more/ }))
+
+    await waitFor(() => expect(summaries).toBe(2))
+    await new Promise((resolve) => setTimeout(resolve, 1_200))
+    expect(summaries).toBe(2)
+    await waitFor(() => expect(summaries).toBe(3), { timeout: 2_000 })
+  }, 10_000)
+
   it('hides Show older when the server says no card is left, whatever the count says (CARD-2931 review round 2)', async () => {
     server.use(
       ...boardHandlers(summaryAt('v1', 9)),
