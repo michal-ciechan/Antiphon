@@ -40,7 +40,7 @@ internal static class ChannelOutboundTerminalTranscript
             foreach (var entry in page)
             {
                 var match = stored.FirstOrDefault(t => (entry.Uuid is null ? t.Sequence == entry.Sequence : t.Uuid == entry.Uuid)
-                    && t.Kind == entry.Kind && t.Text == entry.Text && t.ToolInput == entry.ToolInput
+                    && t.Kind == entry.Kind && TranscriptEnvironment.MatchesPayload(entry, t.Text, t.ToolInput)
                     && t.StopReason == entry.StopReason && t.IsApiError == entry.IsApiError);
                 if (match is null) return null;
                 matchedSequences.Add(match.Sequence);
