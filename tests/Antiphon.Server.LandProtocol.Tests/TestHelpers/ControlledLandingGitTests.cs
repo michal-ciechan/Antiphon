@@ -6,6 +6,21 @@ namespace Antiphon.Tests.TestHelpers;
 [Category("Unit")]
 public sealed class ControlledLandingGitTests
 {
+    /// <summary>A logic test proves a publication by reading the remote; after a deletion that must fail, not repeat the last answer.</summary>
+    [Test]
+    public async Task A_branch_deleted_on_the_remote_can_no_longer_be_read()
+    {
+        using var git = new ControlledLandingGit();
+        git.RemoteTarget.ShouldBe(git.SeedSha);
+        await git.RequiredAsync(git.Remote, "update-ref", "-d", git.TargetRef);
+        Should.Throw<InvalidOperationException>(() => git.RemoteTarget);
+        await Should.ThrowAsync<InvalidOperationException>(() => git.RequiredAsync(git.Remote, "rev-parse", git.TargetRef));
+        await git.RequiredAsync(git.Remote, "update-ref", git.TargetRef, git.SeedSha);
+        git.RemoteTarget.ShouldBe(git.SeedSha);
+        git.RemoteSourceMissing = true;
+        Should.Throw<InvalidOperationException>(() => { git.AssertRemoteSourceAsync(); });
+    }
+
     [Test]
     [Arguments("")]
     [Arguments("stash")]
