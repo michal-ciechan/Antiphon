@@ -51,6 +51,9 @@ function ChannelRow({ channel }: { channel: ChatChannelDto }) {
   const update = useUpdateChannel()
 
   const agentOptions = (agents ?? []).map((a) => ({ value: a.id, label: a.name }))
+  // CARD-2932: the list leaves out stopped task workers; a channel still bound to one keeps it as its shown choice.
+  if (channel.agentId && !agentOptions.some((option) => option.value === channel.agentId))
+    agentOptions.push({ value: channel.agentId, label: channel.agentName ?? channel.agentId })
 
   const onAgentChange = (agentId: string | null) => {
     update.mutate(

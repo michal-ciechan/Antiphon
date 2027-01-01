@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentTaskSummaryDto } from '../../../api/agentTasks'
 import { stubApi } from '../../../stories/support/stubApi'
 import { CHROME_ROUTES } from '../../../shared/chromeSeed'
 import { MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
@@ -8,7 +9,8 @@ import { COCKPIT_ROUTES, keyOfJob } from './cockpitSeed'
 vi.mock('../../agents/FilesReviewPanel',
   () => ({ FilesReviewPanel: ({ agentId }: { agentId: string }) => <div data-testid="files-panel">{agentId}</div> }))
 vi.mock('../../agents/SessionTranscriptPanel', () => ({
-  SessionTranscriptPanel: ({ sessionId }: { sessionId: string }) => <div data-testid="chat-panel">{sessionId}</div>,
+  SessionTranscriptPanel: ({ sessionId, withComposer }: { sessionId: string; withComposer?: boolean }) =>
+    <div data-testid="chat-panel" data-composer={String(Boolean(withComposer))}>{sessionId}</div>,
 }))
 
 let restore: () => void
@@ -52,5 +54,21 @@ describe('the cockpit', () => {
     expect(pane.getByTestId('chat-panel')).toBeInTheDocument()
     await userEvent.click(pane.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(screen.getByTestId('cockpit-overview')).toBeInTheDocument())
+  })
+
+  it("keeps a card's older worker: its name and transcript come from the job when neither list holds it (CARD-2932)", async () => {
+    restore()
+    const tasks = COCKPIT_ROUTES['GET /api/agent-tasks'] as { items: AgentTaskSummaryDto[] }
+    const worker = tasks.items.find((task) => task.title === 'Webhook signature check')!
+    restore = stubApi({ ...COCKPIT_ROUTES, ...CHROME_ROUTES, ...COCKPIT_ROUTES,
+      'GET /api/agent-tasks': { ...tasks, items: tasks.items.filter((task) => task !== worker) } })
+    window.history.replaceState(null, '', `/cockpit?job=${encodeURIComponent(keyOfJob(26))}`)
+    show()
+    const pane = within(await screen.findByTestId('job-pane', {}, MOUNT))
+    expect(await pane.findByTestId('chat-panel')).toHaveTextContent(worker.agentSessionId!)
+    expect(pane.getByTestId('job-head')).toHaveTextContent(worker.agentName!)
+    // The worker finished: its transcript has no message box, and the job reads as a report.
+    expect(pane.getByTestId('chat-panel')).toHaveAttribute('data-composer', 'false')
+    expect(pane.queryByText('Brief and events')).not.toBeInTheDocument()
   })
 })

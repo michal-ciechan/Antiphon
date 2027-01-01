@@ -9,6 +9,7 @@ import { fireEvent } from '@testing-library/react'
 import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { AgentCard, AgentsPage } from './AgentsPage'
+import { useByoaContextStore } from '../byoa/byoaContext'
 
 vi.mock('@mantine/notifications', () => ({
   notifications: {
@@ -283,6 +284,24 @@ describe('AgentsPage', () => {
     expect(await screen.findByText('task-1a2b3c4d')).toBeInTheDocument()
     expect(queries).toContain('')
     expect(new URLSearchParams(window.location.search).get('workers')).toBe('all')
+  })
+
+  it('a deep link to a stopped task worker keeps it as the page context selection from its loaded detail (CARD-2932)', async () => {
+    const workerDetail: AgentDetailDto = { ...agentDetail, id: 'agent-task', name: 'task-1a2b3c4d', slug: 'task-1a2b3c4d', status: 'Stopped' }
+    server.use(...agentHandlers([agentSummary], workerDetail))
+    window.history.pushState({}, '', '/agents?agent=agent-task')
+    try {
+      renderWithProviders(<AgentsPage />)
+
+      await waitFor(() => {
+        const contribution = useByoaContextStore.getState().page?.contribution
+        expect(contribution?.ids).toEqual({ agentId: 'agent-task' })
+        expect(contribution?.selection?.[0]).toMatchObject({ id: 'agent-task', label: 'task-1a2b3c4d' })
+      })
+      expect(useByoaContextStore.getState().page?.contribution.title).toBe('Agents: task-1a2b3c4d')
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
   })
 
   it('renders agent roster with queue length and no badge for quiet states', async () => {

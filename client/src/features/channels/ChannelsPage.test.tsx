@@ -45,6 +45,17 @@ describe('ChannelsPage', () => {
     expect(screen.getByText(/↩/)).toBeInTheDocument()
   })
 
+  it('a channel bound to an agent the list leaves out still shows that agent (CARD-2932)', async () => {
+    server.use(
+      http.get('/api/channels', () =>
+        HttpResponse.json([channel({ agentId: 'agent-task', agentName: 'task-1a2b3c4d' })]),
+      ),
+      http.get('/api/agents', () => HttpResponse.json([])),
+    )
+    renderWithProviders(<ChannelsPage />)
+    expect(await screen.findByDisplayValue('task-1a2b3c4d')).toBeInTheDocument()
+  })
+
   it('omits the reply stamp when the agent has never replied', async () => {
     server.use(
       http.get('/api/channels', () =>

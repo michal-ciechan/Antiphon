@@ -6,7 +6,7 @@ import { TbArrowLeft, TbFiles, TbLayoutKanban, TbLayoutSidebarRight, TbListDetai
 import { Link } from 'react-router'
 import type { AgentSummaryDto } from '../../../api/agents'
 import { useAgentFiles } from '../../../api/review'
-import { useAgentTask, type AgentTaskDetailDto } from '../../../api/agentTasks'
+import { useAgentTask, type AgentTaskDetailDto, type AgentTaskStatus } from '../../../api/agentTasks'
 import { cardNumber } from '../../../shared/cardIdentifier'
 import { RenderedMarkdown } from '../../../shared/RenderedMarkdown'
 import type { FileViewMode } from '../../agents/filesReviewModel'
@@ -58,6 +58,8 @@ function Head({ job, agent, detail, now, narrow, onBack, onOpenFull }: {
 }) {
   const check = job?.item.group === 'Running' || job?.item.humanReason === 'Question' ? lastCheck(detail) : null
   const full = agent?.liveSession?.contextFullness
+  // CARD-2932: the agent list leaves out stopped task workers; the job still carries its worker's name.
+  const workerName = agent?.name ?? job?.task?.agentName ?? job?.item.worker?.agentName ?? job?.item.agentName ?? null
   return (
     <Paper withBorder px="xs" py={6} style={{ flexShrink: 0 }} data-testid="job-head">
       <Group gap={8} wrap="nowrap" align="flex-start">
@@ -73,7 +75,7 @@ function Head({ job, agent, detail, now, narrow, onBack, onOpenFull }: {
       <Group gap="4px 10px" mt={2} pl={34}>
         {job && narrow && <JobClock job={job} />}
         {job && <JobFacts job={job} words />}
-        {job && agent && <Fact icon={TbTerminal2} says={`Agent ${agent.name}`}>{agent.name}</Fact>}
+        {job && workerName && <Fact icon={TbTerminal2} says={`Agent ${workerName}`}>{workerName}</Fact>}
         {!job && agent && <AgentFacts agent={agent} words />}
         {job && full != null && <ContextShare full={full} />}
         {job?.taskId && <ChangeLinksLine taskId={job.taskId} />}
@@ -135,8 +137,14 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
   const narrow = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false }) ?? false
   const query = useAgentTask(job?.taskId ?? null)
   const detail = query.data
-  const settled = job?.task ? isSettled(job.task.status) : false
-  const sessionId = agent ? (agent.liveSession?.id ?? agent.persistentSessionId) : (job?.task?.agentSessionId ?? null)
+  // CARD-2932: a task older than the task list's window is not on the job; its detail and the card's worker still know its status.
+  const status = job?.task?.status ?? detail?.summary.status ?? job?.item.worker?.status
+    ?? (job?.item.source === 'Delegation' ? (job.item.state as AgentTaskStatus) : null)
+  const settled = status ? isSettled(status) : false
+  // CARD-2932: a job whose worker the agent list leaves out, or whose task is older than the task list, still has the worker's
+  // session on the job itself.
+  const jobSessionId = job?.task?.agentSessionId ?? job?.item.worker?.agentSessionId ?? job?.item.agentSessionId ?? null
+  const sessionId = agent ? (agent.liveSession?.id ?? agent.persistentSessionId ?? jobSessionId) : jobSessionId
   const [picked, setPicked] = useState<View | null>(null)
   const start: View = narrow && sessionId && !settled ? 'live' : agent && !settled && !narrow ? 'files' : 'brief'
   const view = picked ?? start
