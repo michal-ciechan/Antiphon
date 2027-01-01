@@ -35029,6 +35029,7 @@
         "DispatchConcurrencyAdmissionTests",
         "DispatchConcurrencyPipelineTests",
         "DispatchConcurrencyPolicyTests",
+        "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9DispatchAndDecisionStoreTests",
         "TaskCeilingHoldTests"
       ]
@@ -54878,6 +54879,7 @@
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.Queries.cs",
       "classes": [
         "DispatchFailureTextTests",
+        "Phase9AgentTaskDispatcherPartialsStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
@@ -54888,6 +54890,7 @@
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.cs",
       "classes": [
         "DispatchFailureTextTests",
+        "Phase9AgentTaskDispatcherPartialsStoreTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
