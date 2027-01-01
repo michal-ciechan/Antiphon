@@ -7,7 +7,6 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Unit")]
-[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class LandBuildTargetTests
 {
     [Test]
@@ -43,6 +42,7 @@ public sealed class LandBuildTargetTests
     [Arguments("Database.sqlproj|App/App.csproj", "Database.sqlproj")]
     [Arguments("build.proj|App.csproj", "build.proj")]
     [Arguments("App.esproj", "App.esproj")]
+    [ParallelLimiter<ProcessSpawnLimit>] // The only case that starts dotnet build.
     public async Task Root_folder_matches_dotnet_build(string files, string selected)
     {
         var paths = files.Split('|');
@@ -79,6 +79,7 @@ public sealed class LandBuildTargetTests
         process.Start();
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
+        // dotnet build is killed with its tree if it has not exited in 60 seconds.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException)

@@ -33,6 +33,8 @@ internal static partial class AssemblyHooks
         // Its two cases build real repositories. The other cases of the class start no process and do not wait.
         RequireMethodLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandApprovalRecoveryTests),
             nameof(AgentTaskLandApprovalRecoveryTests.C494_GuardsAreScopedToTheirOwnOperation));
+        RequireMethodLimiter<ProcessSpawnLimit>(typeof(LandBuildTargetTests),
+            nameof(LandBuildTargetTests.Root_folder_matches_dotnet_build));
         return WebTestAssemblyBootstrap.InitializeAsync(context);
     }
 
