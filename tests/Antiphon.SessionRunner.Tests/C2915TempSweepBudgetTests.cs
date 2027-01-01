@@ -146,6 +146,24 @@ public sealed class C2915TempSweepBudgetTests
     }
 
     [Test]
+    public async Task Evidence_details_cannot_displace_a_registered_refusal(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        foreach (var name in new[] { "task-01234567", "task-89abcdef" })
+            Directory.CreateDirectory(Path.Combine(scratch.Root, "evidence", name));
+        var clone = "antiphon-d3005598-land.bIYSW6";
+        scratch.Entry(clone, TimeSpan.FromDays(3));
+
+        var response = await Sweep(scratch, new TempSweepLimits { MaxReportedKept = 1 })
+            .SweepAsync(Request(false) with { Evidence = new([], 168, []) }, ct);
+
+        Single(response, clone).Reason.ShouldBe("owner_not_terminal");
+        response.Candidates.Count(row => row.Family == RunnerEvidenceRetention.Receipts).ShouldBe(1);
+        response.Truncated.ShouldBeTrue();
+        response.Complete.ShouldBeTrue();
+    }
+
+    [Test]
     public async Task Held_empty_entries_exhaust_the_pass_without_probing_the_whole_backlog(CancellationToken ct)
     {
         using var scratch = new Scratch();
