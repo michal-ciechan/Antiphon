@@ -1381,8 +1381,12 @@ isolates each item and reports errors after processing the remaining batch.
   and outside the state gate. Queue lock -> state gate is permitted; the inverse is forbidden.
   Ingestion and retention refuse ambient/shared transactions that would publish before commit.
   Retention holds the gate through deletion and reseed; session deletion yields Missing.
-  Board and project cascade deletion acquires those sessions' gates in id order, holds them
-  across the outer commit, and reseeds through the same mutation. A commit that does not land
+  Board and project cascade deletion acquires session gates in id order before opening the
+  transaction. It locks cards, then board columns, then boards, each in id order, with
+  `FOR UPDATE` so foreign-key checks for new sessions and cards wait (CARD-0720). A card
+  move takes its card before its target column, and a card insert checks its column before
+  its board. A new card or a changed session set releases the transaction and gates before
+  retry. The gates stay held across commit and reseed. A commit that does not land
   leaves the cached snapshot untouched. A commit whose outcome is unknown reloads, so a landed
   delete cannot stay Ready.
 
