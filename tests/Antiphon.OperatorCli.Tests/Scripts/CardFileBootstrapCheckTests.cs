@@ -58,4 +58,44 @@ public class CardFileBootstrapCheckTests
         }
         finally { listener.Close(); }
     }
+
+    [Test]
+    public async Task A_project_that_cannot_be_read_keeps_the_other_projects_warnings_and_says_the_inspection_is_incomplete()
+    {
+        // CARD-2928 review: B deleted between the list and its read (404) dropped A's and C's warnings.
+        var url = EphemeralHttpListener.BindLoopback(out var bound); using var listener = bound;
+        var answers = new Dictionary<string, (int Status, string Body)>
+        {
+            ["/api/projects"] = (200, "[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"}]"),
+            ["/api/projects/a"] = (200, "{\"cardFileWarnings\":[\"warning_of_a\"]}"),
+            ["/api/projects/b"] = (404, "{\"title\":\"Project not found\"}"),
+            ["/api/projects/c"] = (200, "{\"cardFileWarnings\":[\"warning_of_c\"]}"),
+        };
+        var requests = new List<string>();
+        var pump = Task.Run(async () => {
+            foreach (var _ in answers)
+            {
+                var request = await listener.GetContextAsync();
+                var path = request.Request.Url!.AbsolutePath;
+                requests.Add(path);
+                var (status, body) = answers[path];
+                request.Response.StatusCode = status;
+                request.Response.ContentType = "application/json"; await request.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(body)); request.Response.Close();
+            }
+        });
+        try
+        {
+            var platform = new BootstrapCheckOs(NightlyHost.Production(TextWriter.Null, TextWriter.Null), new MockFileSystem(),
+                _ => throw new InvalidOperationException("the probe never runs the stack check"));
+            var line = await Task.Run(() => BootstrapCheck.CardFiles(url.TrimEnd('/'), platform)).WaitAsync(TimeSpan.FromSeconds(30));
+            await pump.WaitAsync(TimeSpan.FromSeconds(30));
+
+            requests.ShouldBe(["/api/projects", "/api/projects/a", "/api/projects/b", "/api/projects/c"]);
+            line.Status.ShouldBe("WARN");
+            line.Detail.ShouldContain("warning_of_a");
+            line.Detail.ShouldContain("warning_of_c");
+            line.Detail.ShouldContain("inspection incomplete: 1 of 3 projects could not be read");
+        }
+        finally { listener.Close(); }
+    }
 }

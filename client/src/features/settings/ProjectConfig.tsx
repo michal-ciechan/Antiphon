@@ -755,12 +755,14 @@ function ProjectBoardsCell({ boards }: { boards: BoardSummaryDto[] }) {
 
 /**
  * CARD-2928: the project list answers without the card-file Git checks, so the dialog asks for this project's warnings
- * (GET /projects/{id}, today's checks, always fresh) and shows them when the answer arrives.
+ * (GET /projects/{id}, today's checks, read on every open) and shows them when the answer arrives. Review: while a read runs,
+ * a cached answer from an earlier open is withheld (isPending is false then; isFetching is not), and a failed read shows
+ * the failure, never the old result.
  */
 function CardFileWarnings({ projectId }: { projectId: string | undefined }) {
-  const project = useProject(projectId)
+  const project = useProject(projectId, { fresh: true })
   if (!projectId) return null
-  if (project.isPending) return <Text size="sm" c="dimmed" data-testid="card-file-warnings-checking">Checking card-file setup…</Text>
+  if (project.isFetching) return <Text size="sm" c="dimmed" data-testid="card-file-warnings-checking">Checking card-file setup…</Text>
   if (project.isError || project.data?.cardFileWarnings == null)
     return <Text size="sm" c="orange" data-testid="card-file-warnings-unavailable">Card-file setup could not be checked.</Text>
   return (
