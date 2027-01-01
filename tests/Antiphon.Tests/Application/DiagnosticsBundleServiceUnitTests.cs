@@ -26,6 +26,20 @@ public sealed class DiagnosticsBundleServiceUnitTests
     private static readonly DateTime At = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
+    public async Task Console_keeps_task_branches_and_masks_keys_after_letters_underscores_and_escaped_newlines()
+    {
+        const string branch = "feat/card-task-deadbeef";
+        const string key = "sk-ant-api03-test-fixture";
+        var entry = new ConsoleEntry(At, "error", $"{branch} data{key} _{key}\n{key}");
+
+        using var stream = await Service(new FakeStore()).BuildAsync(new BugReportRequest(Console: [entry]), null, default);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var console = JsonDocument.Parse(Read(zip, "console.json"));
+
+        console.RootElement[0].GetProperty("message").GetString().ShouldBe($"{branch} datask-*** _sk-***\nsk-***");
+    }
+
+    [Test]
     public async Task Session_and_transcript_sections_write_the_store_rows_under_the_projection_names()
     {
         var agent = Guid.NewGuid();

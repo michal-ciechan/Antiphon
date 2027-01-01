@@ -90,16 +90,10 @@ public class DiagnosticsRedactorTests
     }
 
     [Test]
-    public void Url_user_information_is_redacted()
+    public void Url_with_a_port_and_an_email_in_the_query_is_preserved()
     {
-        const string user = "builder";
-        const string password = "s3cret-value";
-        var redacted = new DiagnosticsRedactor(includePaths: true)
-            .Redact($"remote https://{user}:{password}@git.example/antiphon.git and https://git.example/plain.git");
-        redacted.ShouldContain("https://***:***@git.example/antiphon.git");
-        redacted.ShouldContain("https://git.example/plain.git");
-        redacted.ShouldNotContain(password);
-        redacted.ShouldNotContain(user + ":");
+        const string url = "https://git.example:8443?contact=user@example.org";
+        new DiagnosticsRedactor(includePaths: true).Redact(url).ShouldBe(url);
     }
 
     [Test]

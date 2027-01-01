@@ -26,6 +26,41 @@ public sealed class PreDispatchFailureDeliveryTests
     private const string UnknownKey = "tool-does-not-exist";
 
     [Test]
+    public async Task Field_only_worktree_refusal_reaches_the_complete_caller_prompt(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var parent = await CreateParentAsync(new()
+        {
+            ConnectionString = schema.ConnectionString, PreserveDatabaseOnDispose = true,
+        });
+        await using var db = parent.CreateObserverContext();
+        // The bridge directory is not a Git tree. Its refusal carries repoPath only in Errors.
+        var task = await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Code, parent.SessionId);
+        task.Workspace = WorkspaceMode.Worktree;
+        task.RepoPath = parent.TempRoot;
+        await db.SaveChangesAsync(ct);
+
+        await using var provider = BuildProvider(schema.ConnectionString, new RecordingSink(), UnknownKey,
+            parent, new FakeTimeProvider(DateTimeOffset.UtcNow), checkEnabled: false);
+        await TickAsync(provider, ct);
+        await RecoverAsync(provider, ct);
+        await parent.Queue.FlushStrandedQueuesAsync(ct);
+        await RecoverAsync(provider, ct);
+
+        var failed = await db.AgentTaskEvents.SingleAsync(
+            e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Failed, ct);
+        var reason = failed.Detail.ShouldNotBeNull();
+        reason.ShouldContain("repoPath: Path must be a git working tree.");
+        var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == task.Id, ct);
+        note.SourceEventId.ShouldBe(failed.Id);
+        note.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
+        note.ParentSessionId.ShouldBe(parent.SessionId);
+        note.ContentDigest.ShouldBe(DelegationNoteDigest.Compute(reason));
+        note.Body.ShouldContain(reason);
+        await AssertReceiptAsync(parent, note, task.Id, ct);
+    }
+
+    [Test]
     [Timeout(120_000)]
     public async Task Pre_dispatch_failed_commit_keeps_the_caller_obligation(CancellationToken ct)
     {
@@ -500,6 +535,7 @@ public sealed class PreDispatchFailureDeliveryTests
     {
         await using var db = parent.CreateObserverContext();
         var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == debt.Id, ct);
+        row.AgentSessionId.ShouldBe(parent.SessionId);
         row.SourceTaskId.ShouldBe(debt.TaskId);
         row.ConversationKey.ShouldBe($"task:{rootTaskId:N}");
         row.ContentDigest.ShouldBe(debt.ContentDigest);
@@ -511,6 +547,7 @@ public sealed class PreDispatchFailureDeliveryTests
         prompt.Sequence.ShouldBeGreaterThan(row.LastDeliveryBaselineSequence.ShouldNotBeNull());
         parent.Adapter.SubmittedBodies.Count(b => PromptSubmissionMatch.IsCompleteIn(debt.Body, b)).ShouldBe(1);
         var confirmed = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == debt.Id, ct);
+        confirmed.QueueMessageId.ShouldBe(row.Id);
         confirmed.State.ShouldBe(LandNotificationState.Confirmed);
         confirmed.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
     }
