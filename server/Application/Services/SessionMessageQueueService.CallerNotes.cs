@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -54,6 +55,16 @@ public sealed partial class SessionMessageQueueService
             return null;
         }
     }
+
+    /// <summary>
+    /// True for a row <see cref="AcknowledgeCallerNotesAsync"/> marked received: delivered although it was never typed.
+    /// Every typed row has an attempt and a start or baseline, so no other path leaves this shape.
+    /// </summary>
+    internal static bool IsCollected(SessionQueuedMessage row) => row is
+    {
+        Status: QueuedMessageStatus.Sent, DeliveryVerdict: DeliveryVerdict.Delivered, DeliveryAttempts: 0,
+        LastDeliveryStartedAt: null, LastDeliveryBaselineSequence: null,
+    };
 
     /// <summary>Lease and return the oldest page of the session's collectable notes.</summary>
     public async Task<CallerNotePageDto> CollectCallerNotesAsync(Guid sessionId, int limit, CancellationToken ct)

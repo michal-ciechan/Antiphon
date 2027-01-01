@@ -1543,6 +1543,14 @@ isolates each item and reports errors after processing the remaining batch.
   complete `UserPrompt` can confirm an earlier uncertain attempt. Offset commit, queue insertion,
   SentAt, screen redraw and Running status do not decide it.
 
+- **A land note its caller collected is received (CARD-2941).** `delegate inbox` (CARD-2719)
+  prints a page of the caller's own held notes and only then acknowledges it. The
+  acknowledgement commits the row as Sent and Delivered with no attempt, start or baseline;
+  no typed row has that shape. The land note then closes as Confirmed, without a prompt
+  sequence, when the row belongs to the note's own session and carries the note's key,
+  digest and whole text. A page that was not acknowledged stays Pending and closes nothing.
+  A typed row still needs its complete prompt.
+
 - **Channel journal payload retention follows a committed receipt (CARD-0768).** The retention
   sweep clears `ChannelInbound.EnvelopeJson` only after a complete recipient `UserPrompt` past
   the original attempt floor and 24 hours from that transcript row's server `CreatedAt`

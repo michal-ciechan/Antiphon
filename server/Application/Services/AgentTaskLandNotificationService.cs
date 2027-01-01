@@ -273,6 +273,17 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 await uow.SaveAsync(ct);
                 return;
             }
+            if (CollectedByCaller(note, row, deliveredTo))
+            {
+                // CARD-2941. The caller's session printed this note and acknowledged it, as a completion report is
+                // received (CARD-2719). Nothing was typed, so there is no prompt to name.
+                note.ConfirmedAt = now;
+                note.State = LandNotificationState.Confirmed;
+                note.LastErrorCode = null;
+                await uow.SaveAsync(ct);
+                scanCache?.Invalidate(note.Id);
+                return;
+            }
             if (end && linkedBeforeThisPass && row.Status == QueuedMessageStatus.Pending
                 && row.DeliveryAttempts == 0 && await store.CurrentEndAsync(note.Id, ct) is null)
             {
@@ -584,7 +595,9 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             : await store.MessageBySourceNotificationAsync(note.Id, ct);
         if (row is { Status: QueuedMessageStatus.Pending, DeliveryAttempts: > 0 }) return ExpiryOutcome.TypedPending;
         // A typed row whose receipt is already stored is confirmed by the ordinary reconcile, not expired.
-        if (row is { Status: QueuedMessageStatus.Sent } && await HasStoredReceiptAsync(note, row, ct))
+        // So is a row the caller collected.
+        if (row is { Status: QueuedMessageStatus.Sent } && (CollectedByCaller(note, row, CollectingSession(note, row))
+            || await HasStoredReceiptAsync(note, row, ct)))
             return ExpiryOutcome.ReceiptPresent;
         if (!apply) return ExpiryOutcome.WouldSettle;
         if (row is { Status: QueuedMessageStatus.Pending }
@@ -629,6 +642,20 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         }
         return false;
     }
+
+    /// <summary>
+    /// The session that owns the note collected this very row, and the page carried the note's whole text. A page that
+    /// was not acknowledged leaves the row Pending, and a shortened or redirected text is no receipt of this note.
+    /// </summary>
+    private static bool CollectedByCaller(AgentTaskLandNotification note, SessionQueuedMessage row, Guid? session) =>
+        SessionMessageQueueService.IsCollected(row)
+        && row.AgentSessionId == session
+        && row.SourceLandNotificationId == note.Id
+        && row.ContentDigest == note.ContentDigest
+        && (row.RemoteSpillBody ?? row.Body) == note.Body;
+
+    private static Guid? CollectingSession(AgentTaskLandNotification note, SessionQueuedMessage row) =>
+        ReceiptScanTarget.FollowsCarriedCompletion(note, row) ? row.AgentSessionId : note.ParentSessionId;
 
     private static bool FailurePointer(AgentTaskLandNotification note, SessionQueuedMessage row) =>
         note.Kind == LandNotificationKind.DeliveryFailure

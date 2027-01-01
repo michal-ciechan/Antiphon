@@ -189,6 +189,78 @@ public sealed class AgentTaskLandQueuedReceiptTests
         fx.Harness.Adapter.Inputs.ShouldBeEmpty();
     }
 
+    [Test]
+    [Timeout(180_000)]
+    [Arguments(LandNotificationKind.Outcome)]
+    [Arguments(LandNotificationKind.Held)]
+    [Arguments(LandNotificationKind.DeliveryFailure)]
+    public async Task A_land_note_its_caller_collected_is_confirmed_after_the_acknowledgement(LandNotificationKind kind)
+    {
+        await using var fx = await ReceiptFixture.OpenAsync(kind);
+
+        var page = await fx.Harness.Queue.CollectCallerNotesAsync(fx.Harness.SessionId, 50, CancellationToken.None);
+        page.Notes.Select(n => (n.Id, n.Body)).ShouldBe([(fx.Note.QueueMessageId!.Value, fx.Note.Body)]);
+        await fx.ReconcileAsync();
+        (await fx.ReloadAsync()).State.ShouldBe(LandNotificationState.AwaitingReceipt,
+            "a page that was handed out but not acknowledged is no receipt");
+
+        (await fx.Harness.Queue.AcknowledgeCallerNotesAsync(fx.Harness.SessionId, [fx.Note.QueueMessageId!.Value],
+            page.LeaseUntil!.Value, CancellationToken.None)).Received.Count.ShouldBe(1);
+        await fx.ReconcileAsync();
+
+        var saved = await fx.ReloadAsync();
+        saved.State.ShouldBe(LandNotificationState.Confirmed);
+        saved.ConfirmedAt.ShouldNotBeNull();
+        saved.ConfirmingPromptSequence.ShouldBeNull("no prompt was typed");
+        saved.LastErrorCode.ShouldBeNull();
+        fx.Harness.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    public async Task An_aged_land_note_its_caller_collected_is_confirmed_and_not_expired()
+    {
+        await using var fx = await ReceiptFixture.OpenAsync(LandNotificationKind.Outcome);
+        await fx.CollectAsync();
+        fx.Note.CreatedAt = DateTime.UtcNow.AddDays(-60);
+        await fx.Db.SaveChangesAsync();
+
+        await fx.ReconcileAsync();
+
+        (await fx.ReloadAsync()).State.ShouldBe(LandNotificationState.Confirmed);
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    [Arguments("shortened")]
+    [Arguments("typed")]
+    [Arguments("started")]
+    [Arguments("baseline")]
+    [Arguments("other-digest")]
+    [Arguments("no-verdict")]
+    public async Task A_row_that_is_not_this_whole_note_collected_is_no_receipt(string difference)
+    {
+        await using var fx = await ReceiptFixture.OpenAsync(LandNotificationKind.Outcome);
+        await fx.CollectAsync();
+        var row = await fx.Db.SessionQueuedMessages.SingleAsync(m => m.Id == fx.Note.QueueMessageId);
+        switch (difference)
+        {
+            case "shortened": row.Body = row.Body[..200]; break;
+            case "typed": row.DeliveryAttempts = 1; break;
+            case "started": row.LastDeliveryStartedAt = DateTime.UtcNow; break;
+            case "baseline": row.LastDeliveryBaselineSequence = 10; break;
+            case "other-digest": row.ContentDigest = new string('0', 64); break;
+            case "no-verdict": row.DeliveryVerdict = null; break;
+        }
+        await fx.Db.SaveChangesAsync();
+
+        await fx.ReconcileAsync();
+
+        var saved = await fx.ReloadAsync();
+        saved.State.ShouldBe(LandNotificationState.AwaitingReceipt);
+        saved.ConfirmedAt.ShouldBeNull();
+    }
+
     private sealed class ReceiptFixture : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
@@ -260,6 +332,14 @@ public sealed class AgentTaskLandQueuedReceiptTests
             row.LastDeliveryStartedAt = started;
             row.DeliveryVerdict = null;
             await Db.SaveChangesAsync();
+        }
+
+        public async Task CollectAsync()
+        {
+            var page = await Harness.Queue.CollectCallerNotesAsync(Harness.SessionId, 50, CancellationToken.None);
+            var ack = await Harness.Queue.AcknowledgeCallerNotesAsync(Harness.SessionId,
+                page.Notes.Select(n => n.Id).ToList(), page.LeaseUntil!.Value, CancellationToken.None);
+            ack.Received.ShouldBe([Note.QueueMessageId!.Value]);
         }
 
         public async Task<SessionQueuedMessage> QueueRowAsync() =>
