@@ -307,6 +307,38 @@ public sealed class RunnerRestartOsTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Hard_restart_refuses_unproven_ownership_before_any_change(bool stalePid)
+    {
+        using var fixture = NightlyFixture.Create("runner-restart-os");
+        Directory.CreateDirectory(fixture.PathOf("logs"));
+        var supervisor = fixture.PathOf("logs", "session-runner.supervisor.pid");
+        if (stalePid) File.WriteAllText(supervisor, "40848");
+        var service = fixture.PathOf("logs", "session-runner.service.pid");
+        File.WriteAllText(service, "69828");
+        var trees = new QualificationTestHost();
+        var task = new RecordingLauncher();
+        var seams = new RunnerProcessSeams
+        {
+            Identity = pid => new RunnerProcessIdentity(pid, "2026-12-19T01:00:00.0000000Z", "Antiphon.PtyHost.exe"),
+            ListeningOwner = _ => 1234,
+            IdsByName = _ => [],
+        };
+        using var http = LoopbackHttpStub.Start(("/health", 200));
+        var platform = Platform(fixture, Host(fixture, trees, task), http.Port, seams);
+        var result = RunnerRestart.Restart(new RunnerRestartOptions { Hard = true, TimeoutSec = 1 }, platform, fixture.Out);
+
+        trees.Stops.ShouldBeEmpty("a PID file is not proof of ownership");
+        task.Launches.ShouldBeEmpty();
+        File.Exists(fixture.PathOf("logs", "session-runner.state")).ShouldBeFalse();
+        File.Exists(supervisor).ShouldBe(stalePid);
+        File.ReadAllText(service).ShouldBe("69828");
+        result.Outcome.ShouldBe("action-failed");
+        result.Error.ShouldContain("install-autostart --no-apphost");
+    }
+
+    [Test]
     public void Controls_write_the_state_delete_the_pids_and_start_the_logon_task()
     {
         using var fixture = NightlyFixture.Create("runner-restart-os");
