@@ -160,8 +160,8 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
         psi.Environment["TMPDIR"] = sandbox;
         psi.Environment["TEMP"] = sandbox;
         psi.Environment["TMP"] = sandbox;
-        // The host puts a socket into its temp directory, and on macOS the path of a socket has at most 103 bytes.
-        if (OperatingSystem.IsMacOS()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = "/tmp";
+        using var sockets = SocketFolder.Create();
+        if (sockets is not null) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = sockets.Path;
         psi.Environment["TUNIT_MAX_PARALLEL_TESTS"] = "1";
         psi.Environment["C804_LIFECYCLE_ROOTS"] = inventory;
         psi.Environment["C804_LIFECYCLE_CHILD_PID"] = childPid;
@@ -180,6 +180,22 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
             ? TrxReport.Parse(Path.Combine(results, "run.trx")).Results.Select(result => (result.Name.Split('.')[^1], result.Outcome)).ToList() : [];
         return new HostRun(process.ExitCode, output, roots, [.. roots.Where(root => Directory.Exists(root.Path))],
             outcomes, childJoined);
+    }
+
+    /// <summary>
+    /// A short folder for the host's sockets, removed with the run. The path of a Unix socket has at most 103 bytes, and
+    /// the one the TRX report opens in the sandbox of a build slot had 104; macOS' own temp folder is longer still.
+    /// </summary>
+    private sealed class SocketFolder : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(OperatingSystem.IsMacOS() ? "/tmp" : System.IO.Path.GetTempPath(),
+            "c804-" + Guid.NewGuid().ToString("N")[..8]);
+
+        private SocketFolder() => Directory.CreateDirectory(Path);
+
+        public static SocketFolder? Create() => OperatingSystem.IsWindows() ? null : new SocketFolder();
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
     }
 
     private static bool Gone(int pid)
