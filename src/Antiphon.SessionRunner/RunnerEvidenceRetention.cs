@@ -13,15 +13,10 @@ internal sealed class RunnerEvidenceRetention(
     Func<Guid?, string, CancellationToken, Task>? authorize, RunnerTempSweepDispositionJournal? dispositions,
     CancellationToken cancellation)
 {
-    internal int SlotReceiptAgeDays { get; set; } = 7;
+    internal int SlotReceiptAgeDays { get; init; } = 7;
     internal const string Receipts = "task-evidence";
     internal const string Heavy = "task-evidence-heavy";
     internal const string Diagnostics = "dotnet-ipc";
-    private readonly WorkspaceSlotWalk _deadline = new(clock, TimeSpan.FromMinutes(5), cancellation);
-    private readonly DateTime _now = clock.GetUtcNow().UtcDateTime;
-    private readonly HashSet<string> _exemptions = tick.Request.Evidence!.Exemptions.ToHashSet(StringComparer.Ordinal);
-    private readonly List<Candidate> _empty = [];
-    private bool Expired => tick.Expired || _deadline.Expired;
     private const string SlotReceipts = "retained";
     private static readonly string[] Roots = ["evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence", SlotReceipts];
     private static readonly Regex EvidenceName = new(@"^task-(?<id>[0-9a-f]{8}|[0-9a-f]{32})\z", RegexOptions.CultureInvariant);
@@ -38,6 +33,12 @@ internal sealed class RunnerEvidenceRetention(
 
     private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null);
 
+    private readonly WorkspaceSlotWalk _deadline = new(clock, TimeSpan.FromMinutes(5), cancellation);
+    private readonly DateTime _now = clock.GetUtcNow().UtcDateTime;
+    private readonly HashSet<string> _exemptions = tick.Request.Evidence!.Exemptions.ToHashSet(StringComparer.Ordinal);
+    private readonly List<Candidate> _empty = [];
+    private bool Expired => tick.Expired || _deadline.Expired;
+
     internal async Task SweepAsync(IReadOnlyList<string> tempNames, CancellationToken ct)
     {
         var settings = tick.Request.Evidence!;
@@ -45,8 +46,6 @@ internal sealed class RunnerEvidenceRetention(
         var fullIds = settings.Owners.ToHashSet();
         foreach (var candidate in Inventory())
         {
-            if (!tick.CanList(_deadline))
-                break;
             if (await EvaluateAsync(candidate, deferred: false, ct) is { } row)
                 tick.Record(row);
         }
@@ -68,10 +67,21 @@ internal sealed class RunnerEvidenceRetention(
                         ? Guid.TryParseExact(id, "N", out var parsed) && fullIds.Contains(parsed) ? parsed : null
                         : owners[id].Take(2).ToArray() is [var unique] ? unique : null;
                     foreach (var entry in EvidenceCandidates(root, leaf, path, owner, settings.Emergency))
+                    {
+                        if (!tick.CanList(_deadline)) yield break;
                         yield return entry;
+                    }
                 }
             }
 
+            // The listing shares one root. A selected pipe still gets the full path
+            // and descriptor checks in the final pass.
+            if (!tick.CanList(_deadline)) yield break;
+            if (!RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(tempRoot))
+            {
+                tick.Complete = false;
+                yield break;
+            }
             foreach (var leaf in tempNames)
             {
                 if (!tick.CanList(_deadline)) yield break;
@@ -108,7 +118,7 @@ internal sealed class RunnerEvidenceRetention(
             return Keep("owner_not_terminal");
         if (candidate.Pid is { } pid && !PidDead(pid))
             return Keep(TempSweepCodes.LiveProcess);
-        if (!RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(candidate.Root))
+        if ((candidate.Pid is null || deferred) && !RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(candidate.Root))
             return Keep("outside_scope");
 
         try
@@ -135,11 +145,16 @@ internal sealed class RunnerEvidenceRetention(
             var entries = directory
                 ? await InventoryAsync(candidate.Path, leaf.Identity, ct, allowLinks: true, metadataOnly: true,
                     refuseEntry: path => IsProtectedName(Path.GetFileName(path))) : [];
-            if (entries.Length > 0 && entries.Any(entry => ownerUid(Path.Combine(candidate.Path, entry.Path)) != runnerUid))
-                return Keep(TempSweepCodes.ForeignOwner);
-            var newest = entries.Length == 0 ? leaf.ModifiedUtc : entries.Where(entry => !entry.Directory).Select(entry => entry.ModifiedUtc)
-                .Max() ?? entries.Select(entry => entry.ModifiedUtc ?? leaf.ModifiedUtc).Append(leaf.ModifiedUtc).Max();
-            var size = entries.Length == 0 ? leaf.Size : leaf.Size + entries.Sum(entry => entry.Size);
+            var newest = leaf.ModifiedUtc;
+            var size = leaf.Size;
+            if (entries.Length > 0)
+            {
+                if (entries.Any(entry => ownerUid(Path.Combine(candidate.Path, entry.Path)) != runnerUid))
+                    return Keep(TempSweepCodes.ForeignOwner);
+                newest = entries.Where(entry => !entry.Directory).Select(entry => entry.ModifiedUtc)
+                    .Max() ?? entries.Select(entry => entry.ModifiedUtc ?? leaf.ModifiedUtc).Append(leaf.ModifiedUtc).Max();
+                size += entries.Sum(entry => entry.Size);
+            }
             if (newest > _now - minimumAge)
                 return Keep(TempSweepCodes.TooYoung, size, newest);
             if (!deferred)
