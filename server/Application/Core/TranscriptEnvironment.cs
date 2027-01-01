@@ -1,44 +1,100 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>Mask credential assignments without reformatting the surrounding prompt or tool input.</summary>
 internal static partial class TranscriptEnvironment
 {
     internal const string CutMarker = "…[truncated]";
 
-    private const string Name = @"(?:[a-z0-9_]+_(?:token|secret|password|credentials?)|(?:[a-z0-9_]+_)?(?:api|private|access)_key|x-antiphon-task-token)";
-    private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    // These rows carry the typed body. SessionMessageQueueStore.ConfirmCandidates compares it in full.
+    internal static SessionRunnerTranscriptEvent ForStorage(SessionRunnerTranscriptEvent source)
+    {
+        if (source.Kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt)
+            return source;
 
-    [GeneratedRegex(@"\A" + Name + @"\z", Options)]
+        var text = source.Kind == TranscriptKinds.ToolResult && GrokQuestionTool.IsConfirmingResult(source.ToolName, source.Text)
+            ? source.Text : Mask(source.Text);
+        var input = MaskToolInput(source.ToolInput);
+        return text == source.Text && input == source.ToolInput ? source : source with { Text = text, ToolInput = input };
+    }
+
+    // Older rows have the original payload. Only project the runner side, never mask a stored mismatch.
+    internal static bool MatchesPayload(SessionRunnerTranscriptEvent source, string? text, string? input)
+    {
+        if (source.Text == text && source.ToolInput == input) return true;
+        var stored = ForStorage(source);
+        return stored.Text == text && stored.ToolInput == input;
+    }
+
+    private const string Name = @"(?:[A-Z_][A-Z0-9_]*_(?:TOKEN|SECRET|PASSWORD|CREDENTIALS?)|(?:[A-Z_][A-Z0-9_]*_)?(?:API|PRIVATE|ACCESS)_KEY)";
+
+    [GeneratedRegex(@"\A" + Name + @"\z")]
     private static partial Regex SecretName();
 
     internal static bool IsSecretName(string name) => SecretName().IsMatch(name);
 
-    // Shell assignments, JSON fields (also in clipped output) and PowerShell's Name/Value table.
-    // A quoted JSON key must introduce a string. Keep opening quotes and leave closing quotes
-    // in place. Shell references and the review brief's printf placeholder carry no value.
-    [GeneratedRegex("""((?:\b|(?<=\\n))""" + Name + """
-        (?: \\?" \s* : \s* (?=\\?") | '? [ \t]* [=:] [ \t]* | [ \t]{2,} | \t ))
-        (?:
-            (?<quote>") (?: [^"\\\r\n] | \\. )+
-          | (?<quote>') [^'\r\n]+
-          | (?<quote>\\") (?: [^"\\\r\n] | \\[^"] )+
-          | (?! \$[a-z_{] | %s\\n ) [^\s"'\\;,}\]]+
-        )
-        """, Options | RegexOptions.IgnorePatternWhitespace)]
+    // Keep quotes (even when the closing quote was cut off), references and printf placeholders.
+    private const string Value = """(?!["']?\$[a-zA-Z_{]|%s\\n)(?:(")(?:[^"\\\r\n]|\\.)+|(')[^'\r\n]+|[^\s"'\\;,}\]]+)""";
+
+    [GeneratedRegex("""(\b""" + Name + """(?:=|"\s*:\s*(?=")))""" + Value)]
     private static partial Regex Assignment();
 
+    // Display also covers legacy rows, headers and PowerShell Name/Value tables.
+    [GeneratedRegex("""(\b(?:""" + Name + """|X-Antiphon-Task-Token)(?:"\s*:\s*(?=")|[ \t]*[=:][ \t]*|[ \t]{2,}|\t))""" + Value,
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DisplayAssignment();
+
     [return: NotNullIfNotNull(nameof(text))]
-    internal static string? Mask(string? text)
+    internal static string? Mask(string? text, bool display = false)
     {
         if (text is null || (!text.Contains('_') && !text.Contains("X-Antiphon-", StringComparison.OrdinalIgnoreCase)))
             return text;
 
-        const string replacement = "$1$2***";
+        var pattern = display ? DisplayAssignment() : Assignment();
+        const string replacement = "$1$2$3***";
         return text.EndsWith(CutMarker, StringComparison.Ordinal)
-            ? Assignment().Replace(text[..^CutMarker.Length], replacement) + CutMarker
-            : Assignment().Replace(text, replacement);
+            ? pattern.Replace(text[..^CutMarker.Length], replacement) + CutMarker
+            : pattern.Replace(text, replacement);
+    }
+
+    private static string? MaskToolInput(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return input;
+        try
+        {
+            // Copy untouched JSON verbatim, including duplicate properties. Only decode and replace string values.
+            var bytes = Encoding.UTF8.GetBytes(input);
+            var reader = new Utf8JsonReader(bytes);
+            using var output = new MemoryStream();
+            var start = 0;
+            var secret = false;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    var value = reader.GetString()!;
+                    var masked = secret && !string.IsNullOrWhiteSpace(value) ? "***" : Mask(value);
+                    if (masked != value)
+                    {
+                        output.Write(bytes, start, (int)reader.TokenStartIndex - start);
+                        JsonSerializer.Serialize(output, masked);
+                        start = (int)reader.BytesConsumed;
+                    }
+                }
+                secret = reader.TokenType == JsonTokenType.PropertyName && IsSecretName(reader.GetString()!);
+            }
+            if (start == 0) return input;
+            output.Write(bytes, start, bytes.Length - start);
+            return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+        }
+        catch (JsonException)
+        {
+            return Mask(input); // plain command or clipped JSON
+        }
     }
 }

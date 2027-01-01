@@ -235,8 +235,8 @@ internal sealed class ReviewCliTranscript(
     internal static JsonNode Redact(JsonNode node) => node switch
     {
         JsonObject obj => new JsonObject(obj.Select(field => KeyValuePair.Create(
-            field.Key, TranscriptEnvironment.IsSecretName(field.Key)
-                || field.Key.ToLowerInvariant() is "authorization" or "password" or "token"
+            field.Key, field.Key.ToLowerInvariant() is "authorization" or "password" or "api_key" or "token" or "access_token" or "refresh_token"
+                || (TranscriptEnvironment.IsSecretName(field.Key) && !string.IsNullOrWhiteSpace(Text(field.Value)))
                 ? JsonValue.Create("***") : field.Value is null ? null : Redact(field.Value)))),
         JsonArray array => new JsonArray(array.Select(item => item is null ? null : Redact(item)).ToArray()),
         JsonValue value when value.TryGetValue<string>(out var text) => JsonValue.Create(Redactor.Redact(TranscriptEnvironment.Mask(text))),

@@ -1267,7 +1267,7 @@ public sealed partial class AgentSessionRuntime
         row.Uuid is not null ? row.Uuid == e.Uuid && row.Kind == e.Kind : e.Uuid is null
             && row.Sequence == e.Sequence && row.Kind == e.Kind && row.ParentUuid == e.ParentUuid
             && row.Timestamp == (e.Timestamp is { } time ? SessionGeneration.Normalize(time.UtcDateTime) : null)
-            && row.Role == e.Role && row.Text == e.Text && row.ToolName == e.ToolName && row.ToolInput == e.ToolInput
+            && row.Role == e.Role && row.ToolName == e.ToolName && TranscriptEnvironment.MatchesPayload(e, row.Text, row.ToolInput)
             && row.ToolUseId == e.ToolUseId && row.ToolIsError == e.ToolIsError && row.StopReason == e.StopReason
             && row.ApiCallId == e.ApiCallId && row.InputTokens == e.InputTokens && row.OutputTokens == e.OutputTokens
             && row.CacheReadTokens == e.CacheReadTokens && row.CacheCreationTokens == e.CacheCreationTokens
@@ -1609,16 +1609,10 @@ public sealed partial class AgentSessionRuntime
                 var storedSeq = e.Sequence > maxSeq ? e.Sequence : maxSeq + 1;
                 maxSeq = storedSeq;
 
-                // Compute replay identities from the source, then mask both the row and the
-                // original used for the deferred UI delta (including individual-row fallback).
-                var source = originalEntries[sourceIndex];
-                var text = TranscriptEnvironment.Mask(source.Text);
-                var input = TranscriptEnvironment.Mask(source.ToolInput);
-                if (text != source.Text || input != source.ToolInput)
-                {
-                    source = source with { Text = text, ToolInput = input };
+                // Replay identity uses the original. The row and deferred UI delta share the stored form.
+                var source = TranscriptEnvironment.ForStorage(originalEntries[sourceIndex]);
+                if (!ReferenceEquals(source, originalEntries[sourceIndex]))
                     e = Sanitize(source);
-                }
 
                 var row = new TranscriptEntry
                 {
