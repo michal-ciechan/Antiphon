@@ -751,10 +751,10 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<List<Guid>> ListDueDeliveryFailureIdsAsync(DateTime now, CancellationToken ct) =>
         db.AgentTaskLandNotifications.AsNoTracking()
             .Where(n => n.Kind == LandNotificationKind.DeliveryFailure
-                && n.State != LandNotificationState.Confirmed
-                && n.State != LandNotificationState.NotRequired
-                && n.State != LandNotificationState.LegacyUnverified
-                && n.State != LandNotificationState.Canceled
+                && (n.State == LandNotificationState.Queued
+                    || n.State == LandNotificationState.RetryPending
+                    || n.State == LandNotificationState.AwaitingReceipt
+                    || n.State == LandNotificationState.DestinationUnavailable)
                 && n.NextAttemptAt <= now)
             .OrderBy(n => n.NextAttemptAt).ThenBy(n => n.Id)
             .Select(n => n.Id).Take(128).ToListAsync(ct);

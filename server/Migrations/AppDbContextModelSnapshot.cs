@@ -1631,8 +1631,8 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("ActiveLandingId");
 
                     b.HasIndex("AgentId")
-                        .HasDatabaseName("IX_AgentTasks_AgentId")
-                        .HasFilter("\"RequestedModelAlias\" IS NOT NULL");
+                        .HasDatabaseName("IX_AgentTasks_AgentId_Assigned")
+                        .HasFilter("(\"AgentId\" IS NOT NULL)");
 
                     b.HasIndex("AgentSessionId")
                         .HasDatabaseName("IX_AgentTasks_AgentSessionId");
@@ -1656,6 +1656,10 @@ namespace Antiphon.Server.Migrations
                         .HasFilter("\"OutboundDeliveryId\" IS NOT NULL");
 
                     b.HasIndex("OwnerLogin");
+
+                    b.HasIndex("ParentSessionId")
+                        .HasDatabaseName("IX_AgentTasks_ParentSessionId")
+                        .HasFilter("(\"ParentSessionId\" IS NOT NULL)");
 
                     b.HasIndex("ParentTaskId")
                         .HasDatabaseName("IX_AgentTasks_ParentTaskId");

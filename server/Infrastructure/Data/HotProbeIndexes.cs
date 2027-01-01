@@ -31,7 +31,20 @@ public static class HotProbeIndexes
     public const string CompletionHoldFilter =
         "((\"Status\" = 0) AND (\"DeliveryAttempts\" = 0) AND (\"SourceTaskId\" IS NOT NULL) AND (\"ContentDigest\" IS NOT NULL) AND (\"HoldUntil\" IS NOT NULL))";
 
+    /// <summary>The tasks of a pool agent. The dispatcher asks for them several times in every tick.</summary>
+    public const string TaskAgentName = "IX_AgentTasks_AgentId_Assigned";
+    public const string TaskAgentFilter = "(\"AgentId\" IS NOT NULL)";
+
+    /// <summary>The tasks a session started.</summary>
+    public const string TaskParentName = "IX_AgentTasks_ParentSessionId";
+    public const string TaskParentFilter = "(\"ParentSessionId\" IS NOT NULL)";
+
     // Keep each published migration's index list independent.
+    public static string EnsureTaskOwnerSql { get; } = Build([
+        Spec("AgentTasks", TaskAgentName, TaskAgentFilter, ["\"AgentId\""], ["uuid_ops"]),
+        Spec("AgentTasks", TaskParentName, TaskParentFilter, ["\"ParentSessionId\""], ["uuid_ops"]),
+    ]);
+
     public static string EnsureCompletionHoldSql { get; } = Build([
         Spec("SessionQueuedMessages", CompletionHoldName, CompletionHoldFilter,
             ["\"AgentSessionId\"", "\"HoldUntil\""], ["uuid_ops", "timestamptz_ops"]),
