@@ -1788,8 +1788,13 @@ isolates each item and reports errors after processing the remaining batch.
   the runner has accepted a Launch, the end of its phone-home connection ends only the wait for the
   answer: the launch goes on, the reconnect does not wait for it, `Get` shows it as `Starting`, and a
   re-send of the same generation waits for it and is answered with its session. A connection that ends
-  before that leaves the launch unaccepted. The launch holds the runner's mutation lock (a Linux custody
-  placement its place in the order), so a request that waits for its turn behind it leaves with its connection,
+  before that leaves the launch unaccepted. Under the mutation lock, admission reserves the session,
+  workspace and capacity through publication or failed-start cleanup (CARD-2924). Writing the session's
+  generation and starting the runtime happen outside the lock. Ordinary launches in disjoint folders
+  can then proceed together if seats are free. The same session, overlapping workspaces, custody placement
+  and workspace mutations including release and reset stay ordered. The runner logs the step times when
+  admission holds the lock or the subsequent start takes over five seconds. A request waiting for its
+  turn leaves with its connection,
   not executed and not answered: the server sees a transport loss, and a lost `KillGeneration` stays
   owed by its intent and is sent again. Only these end an accepted
   launch: `KillGeneration` for its generation or `ReleaseSlot` for its session, on any connection, from
@@ -1977,8 +1982,8 @@ isolates each item and reports errors after processing the remaining batch.
   proof. Natural completion requires that proof, root exit from the original
   PTY connection, fenced zero accounting and drained output. Ordinary reads
   leave processes running. Historical accepted receipt bytes remain replayable.
-  Phone-home admission checks capacity and records the accepted generation and recent
-  workspace use under the mutation lock. Pending Linux placement then releases that lock so
+  Phone-home admission checks capacity, reserves the launch and records recent workspace use
+  under the mutation lock. The generation is durable before process creation. Pending Linux placement releases that lock so
   a `ReleaseSlot` for another session can progress through its own runtime gate.
   The pending launch still orders other launches, workspace mutations and releases
   of its own session until registration or failed-start cleanup finishes (CARD-2084).

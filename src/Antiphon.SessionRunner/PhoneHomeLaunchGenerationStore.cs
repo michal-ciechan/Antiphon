@@ -23,14 +23,15 @@ public sealed class PhoneHomeLaunchGenerationStore
 
     private const string Extension = ".generation";
     private readonly string? _directory;
-    private readonly ConcurrentDictionary<Guid, DateTime> _accepted = new();
-
-    // CARD-0683: the newest generation below the watermark, which a withdrawal goes back to. Memory
-    // only: a launch of this process is the only thing that can be withdrawn.
-    private readonly Dictionary<Guid, DateTime> _below = [];
-
-    // A stop records from outside the dispatcher's mutation lock.
-    private readonly object _gate = new();
+    // Starts and stops serialize on the session whose file they change. A slow fsync
+    // must not block a different session's admission or stop.
+    private readonly ConcurrentDictionary<Guid, Watermark> _watermarks = new();
+    private sealed class Watermark
+    {
+        public DateTime? Accepted;
+        // CARD-0683: the newest generation to restore if this process withdraws a start.
+        public DateTime? Below;
+    }
 
     public PhoneHomeLaunchGenerationStore(string? directory)
     {
@@ -44,12 +45,13 @@ public sealed class PhoneHomeLaunchGenerationStore
     /// <summary>The accepted watermark for <paramref name="sessionId"/>, or null when none was recorded.</summary>
     public DateTime? Read(Guid sessionId)
     {
-        lock (_gate) return ReadUnderGate(sessionId);
+        var mark = _watermarks.GetOrAdd(sessionId, static _ => new());
+        lock (mark) return ReadUnderGate(sessionId, mark);
     }
 
-    private DateTime? ReadUnderGate(Guid sessionId)
+    private DateTime? ReadUnderGate(Guid sessionId, Watermark mark)
     {
-        if (_accepted.TryGetValue(sessionId, out var cached))
+        if (mark.Accepted is { } cached)
             return cached;
         if (_directory is null)
             return null;
@@ -59,7 +61,7 @@ public sealed class PhoneHomeLaunchGenerationStore
         var text = File.ReadAllText(path).Trim();
         if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var stored))
             throw new InvalidDataException($"Launch generation watermark '{path}' is unreadable.");
-        return _accepted.GetOrAdd(sessionId, SessionGeneration.Normalize(stored));
+        return mark.Accepted = SessionGeneration.Normalize(stored);
     }
 
     /// <summary>
@@ -69,25 +71,26 @@ public sealed class PhoneHomeLaunchGenerationStore
     public void Record(Guid sessionId, DateTime generation)
     {
         var normalized = SessionGeneration.Normalize(generation);
-        lock (_gate)
+        var mark = _watermarks.GetOrAdd(sessionId, static _ => new());
+        lock (mark)
         {
-            if (ReadUnderGate(sessionId) is { } current)
+            if (ReadUnderGate(sessionId, mark) is { } current)
             {
                 var order = SessionGeneration.Compare(current, normalized);
                 if (order == 0)
                     return;
                 var older = order > 0 ? normalized : current;
-                if (!_below.TryGetValue(sessionId, out var below) || SessionGeneration.Compare(older, below) > 0)
-                    _below[sessionId] = older;
+                if (mark.Below is not { } below || SessionGeneration.Compare(older, below) > 0)
+                    mark.Below = older;
                 if (order > 0)
                     return;
             }
 
-            Write(sessionId, normalized);
+            Write(sessionId, normalized, mark);
         }
     }
 
-    private void Write(Guid sessionId, DateTime normalized)
+    private void Write(Guid sessionId, DateTime normalized, Watermark mark)
     {
         if (_directory is not null)
         {
@@ -102,7 +105,7 @@ public sealed class PhoneHomeLaunchGenerationStore
             File.Move(tmp, path, overwrite: true);
         }
 
-        _accepted[sessionId] = normalized;
+        mark.Accepted = normalized;
     }
 
     /// <summary>
@@ -111,20 +114,21 @@ public sealed class PhoneHomeLaunchGenerationStore
     /// </summary>
     public void Withdraw(Guid sessionId, DateTime generation)
     {
-        lock (_gate)
+        var mark = _watermarks.GetOrAdd(sessionId, static _ => new());
+        lock (mark)
         {
-            if (!SessionGeneration.Equal(ReadUnderGate(sessionId), generation))
+            if (!SessionGeneration.Equal(ReadUnderGate(sessionId, mark), generation))
                 return;
-            if (_below.TryGetValue(sessionId, out var older))
+            if (mark.Below is { } older)
             {
-                Write(sessionId, older);
-                _below.Remove(sessionId);
+                Write(sessionId, older, mark);
+                mark.Below = null;
                 return;
             }
 
             if (_directory is not null)
                 File.Delete(PathFor(sessionId));
-            _accepted.TryRemove(sessionId, out _);
+            mark.Accepted = null;
         }
     }
 
