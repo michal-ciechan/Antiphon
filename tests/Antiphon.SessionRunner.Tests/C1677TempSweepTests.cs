@@ -366,7 +366,7 @@ public sealed class C1677TempSweepTests
     [Arguments("antiphon-pty-hosts")]
     [Arguments("antiphon-pty-<hex>")]
     [Arguments("CoreFxPipe_x")]
-    [Arguments("dotnet-diagnostic-1-2-socket")]
+    [Arguments("dotnet-diagnostic-1-socket")]
     [Arguments(".X11-unix")]
     [Arguments("systemd-private-x")]
     [Arguments("node-compile-cache")]

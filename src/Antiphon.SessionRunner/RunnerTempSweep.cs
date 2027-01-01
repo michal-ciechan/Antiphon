@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Antiphon.SessionRunner.Contracts;
@@ -51,6 +52,8 @@ public sealed record TempSweepLimits(int MaxEntries = 200, long MaxBytes = 21_47
 /// <c>unregistered</c> (count and bytes per normalized prefix) and never touched. DryRun never deletes.
 /// Deletion goes through <see cref="RunnerWorkspaceNoFollowDelete"/> (descriptor-relative, never follows a
 /// link: an inner symlink is unlinked itself). Any doubt keeps the entry with a reason.
+/// A <c>dotnet-diagnostic-{pid}-{start}-socket</c> leaf is the one denied prefix that can be removed,
+/// and only when the named process is gone and this network namespace has no listener for it.
 /// </summary>
 public sealed class RunnerTempSweep
 {
@@ -63,6 +66,7 @@ public sealed class RunnerTempSweep
     public const string MasterClone = "master-clone";
     public const string RcCheckout = "rc-checkout";
     public const string CardWt = "card-wt";
+    internal const string DiagnosticSocket = "dotnet-diagnostic-socket";
     private const int DotnetSdkEmptyUid = 1654;
 
     /// <summary>
@@ -163,6 +167,11 @@ public sealed class RunnerTempSweep
 
     private static readonly string[] DeniedPrefixes = ["antiphon-pty-", "CoreFxPipe_", "dotnet-diagnostic-", "clr-debug-pipe-", ".X", "systemd-"];
 
+    // Not registered and not a request switch. The name is still denied unless every gate below admits it.
+    private static readonly TempFamily DiagnosticSocketFamily = new(DiagnosticSocket,
+        @"^dotnet-diagnostic-(?<pid>[1-9][0-9]{0,9})-(?<start>[0-9]{1,20})-socket\z",
+        null, null, "dotnet-diagnostic-1-1-socket");
+
     private static readonly Regex HexRun = new("[0-9a-f]{8,}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DigitRun = new(@"(?<![A-Za-z0-9])[0-9]+(?![A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex RandomName = new(@"^(?:MSBuildTemp)?[A-Za-z0-9]{6}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -237,6 +246,12 @@ public sealed class RunnerTempSweep
 
     /// <summary>Test seam (review 12ba9a25 A-2): runs between the delete-time inventory and the validated delete.</summary>
     internal Action<string>? AfterDeleteInventory { get; set; }
+
+    /// <summary>Null reads this boot's id and the start ticks in the socket name.</summary>
+    internal Func<int, long, LinuxChildState>? DiagnosticProcess { get; set; }
+
+    /// <summary>True when this namespace lists the path, false when the table was read and the path is absent, null when the table cannot be read. Null reads <c>/proc/net/unix</c>.</summary>
+    internal Func<string, bool?>? DiagnosticListener { get; set; }
 
     internal Func<int, string, ulong?> ReadMountId { get; set; } = TempSweepNative.MountId;
     internal Func<TempSweepAuthorityCheck, CancellationToken, Task<TempSweepAuthorityStatus>>? CheckExecutionAsync { get; set; }
@@ -357,9 +372,37 @@ public sealed class RunnerTempSweep
         }
         names.Sort(StringComparer.Ordinal);
 
+        string? bootId = null;
+        var bootRead = false;
+        string? BootId()
+        {
+            if (!bootRead)
+            {
+                bootRead = true;
+                bootId = ReadDiagnosticBootId();
+            }
+            return bootId;
+        }
+
+        HashSet<string>? unixPaths = null;
+        var unixRead = false;
+        bool? Listener(string path)
+        {
+            if (DiagnosticListener is not null)
+                return DiagnosticListener(path);
+            if (!unixRead)
+            {
+                unixRead = true;
+                unixPaths = ReadUnixListenerPaths();
+            }
+            return unixPaths?.Contains(path);
+        }
+
         foreach (var name in names)
         {
             ct.ThrowIfCancellationRequested();
+            if (TryAdmitDiagnosticSocket(name, now, request, BootId, Listener, Keep, eligible))
+                continue;
             var containerFamilies = _families.Where(f => f.Container == name).ToList();
             if (containerFamilies.Count > 0)
             {
@@ -654,6 +697,136 @@ public sealed class RunnerTempSweep
         return _scratchPolicy is null ? "scratch_audit_unknown" : await _scratchPolicy.CheckAsync(facts.Path, ct);
     }
 
+    /// <summary>
+    /// A matching socket is admitted only as a socket owned by this runner, whose named process is dead or
+    /// reused, with no listener in this network namespace. Anything else is kept. A name that does not parse
+    /// falls through to the prefix deny. <c>/proc/net/unix</c> is this namespace; a same-uid listener in another
+    /// namespace is not in that table.
+    /// </summary>
+    private bool TryAdmitDiagnosticSocket(string name, DateTime now, PhoneHomeTempSweepRequest request,
+        Func<string?> bootId, Func<string, bool?> listener, Action<TempSweepCandidate> keep, List<Facts> eligible)
+    {
+        if (!OperatingSystem.IsLinux())
+            return false;
+        var match = DiagnosticSocketFamily.Regex.Match(name);
+        if (!match.Success
+            || !int.TryParse(match.Groups["pid"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
+            || !long.TryParse(match.Groups["start"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
+            return false;
+
+        var path = _tempRoot + "/" + name;
+        void Kept(string reason, long bytes = 0, DateTime? newest = null, string? detail = null) =>
+            keep(new TempSweepCandidate(name, DiagnosticSocket, TempSweepCodes.Kept, reason, bytes, newest, Detail: detail));
+
+        if (request.Evidence is { } evidence && RunnerEvidenceRetention.IsExempt(path, evidence.Exemptions))
+        {
+            Kept("exempt");
+            return true;
+        }
+
+        RunnerWorkspaceNoFollowDelete.LinuxLeaf leaf;
+        try { leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId); }
+        catch (Exception ex) when (ex is RunnerWorkspaceNoFollowDelete.Refusal or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Kept(TempSweepCodes.UnprovenContent, detail: ex.GetType().Name);
+            return true;
+        }
+        if (leaf.Kind != 0xC000)
+        {
+            Kept(TempSweepCodes.UnprovenContent, detail: "not-a-socket");
+            return true;
+        }
+
+        var owner = _ownerUid(path);
+        if (owner is null)
+        {
+            Kept(TempSweepCodes.OwnerUnknown, leaf.Size, leaf.ModifiedUtc);
+            return true;
+        }
+        if (owner != _runnerUid)
+        {
+            Kept(TempSweepCodes.ForeignOwner, leaf.Size, leaf.ModifiedUtc);
+            return true;
+        }
+
+        var state = DiagnosticProcess?.Invoke(pid, start) ?? ObserveDiagnosticProcess(pid, start, bootId());
+        if (state == LinuxChildState.Alive)
+        {
+            Kept(TempSweepCodes.LiveProcess, leaf.Size, leaf.ModifiedUtc);
+            return true;
+        }
+        if (state != LinuxChildState.Dead && state != LinuxChildState.Reused)
+        {
+            Kept(TempSweepCodes.UnprovenContent, leaf.Size, leaf.ModifiedUtc, state.ToString());
+            return true;
+        }
+
+        var listening = listener(path);
+        if (listening is null)
+        {
+            Kept(TempSweepCodes.UnprovenContent, leaf.Size, leaf.ModifiedUtc, "listener-table");
+            return true;
+        }
+        if (listening.Value)
+        {
+            Kept(TempSweepCodes.LiveProcess, leaf.Size, leaf.ModifiedUtc);
+            return true;
+        }
+
+        if (leaf.ModifiedUtc > now - TimeSpan.FromHours(request.MinAgeHours))
+        {
+            Kept(TempSweepCodes.TooYoung, leaf.Size, leaf.ModifiedUtc);
+            return true;
+        }
+
+        eligible.Add(new Facts(name, path, DiagnosticSocketFamily, true, leaf.Size, leaf.ModifiedUtc, null, leaf));
+        return true;
+    }
+
+    private static LinuxChildState ObserveDiagnosticProcess(int pid, long start, string? boot)
+    {
+        if (boot is null)
+            return LinuxChildState.Unknown;
+        return LinuxProcessIdentity.ObserveJournal(pid, FormattableString.Invariant($"{boot}/{start}"));
+    }
+
+    private static string? ReadDiagnosticBootId()
+    {
+        try
+        {
+            var text = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
+            return Guid.TryParseExact(text, "D", out _) ? text : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // One read per sweep. A path is the remainder after Num, RefCount, Protocol, Flags, Type, St, and Inode.
+    private static HashSet<string>? ReadUnixListenerPaths()
+    {
+        try
+        {
+            var paths = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var line in File.ReadLines("/proc/net/unix"))
+            {
+                var parts = line.Split(' ', 8, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 8 || parts[0] == "Num")
+                    continue;
+                var socketPath = parts[7];
+                if (socketPath.Length == 0 || socketPath[0] is '@' or '\0')
+                    continue;
+                paths.Add(socketPath);
+            }
+            return paths;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     internal static bool IsDenied(string name) =>
         DeniedExact.Contains(name, StringComparer.OrdinalIgnoreCase)
         || DeniedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
@@ -891,7 +1064,8 @@ public sealed class RunnerTempSweep
                 {
                     if (facts.LinuxLeaf is { } leaf)
                     {
-                        if (leaf.Kind != 0x8000 || leaf.Size != facts.Bytes || leaf.ModifiedUtc != facts.Newest)
+                        var expectedKind = facts.Family.Id == DiagnosticSocket ? 0xC000 : 0x8000;
+                        if (leaf.Kind != expectedKind || leaf.Size != facts.Bytes || leaf.ModifiedUtc != facts.Newest)
                             throw new RunnerWorkspaceNoFollowDelete.Refusal(TempSweepCodes.ChangedSinceInventory, facts.Path);
                         await DisposeAsync(async () =>
                         {

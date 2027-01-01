@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "fb772ac150fea57d9c4c907aff4e6ecfb94e379a38c52f99f759a0aa10336564",
+  "policyHash": "e68a4a5404c09c4b746d551a646edf77a8ec302f22655f3e04427807ccc6e2ee",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1619,6 +1619,15 @@
           "owner": "CARD-1677",
           "runsOn": "test-linux",
           "until": "2027-03-09"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2914DiagnosticSocketSweepTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: a dead dotnet-diagnostic socket is removed only after a Linux pid, start-time and listener check. The case remains required on Linux.",
+          "owner": "CARD-2914",
+          "runsOn": "test-linux",
+          "until": "2027-04-01"
         },
         {
           "suite": "session-runner",

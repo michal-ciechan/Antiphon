@@ -30,7 +30,7 @@ public sealed class C2914DiagnosticSocketSweepTests
         var response = await Run(root.Dir, execute: true, ct);
         var candidate = C1677TempSweepTests.Single(response, name);
         candidate.Verdict.ShouldBe(TempSweepCodes.Removed, candidate.Detail);
-        candidate.Family.ShouldBe("dotnet-diagnostic-socket");
+        candidate.Family.ShouldBe(RunnerTempSweep.DiagnosticSocket);
         Present(path).ShouldBeFalse();
         response.Removed.ShouldBe(1);
     }
@@ -45,7 +45,7 @@ public sealed class C2914DiagnosticSocketSweepTests
         var candidate = C1677TempSweepTests.Single(response, name);
         candidate.Verdict.ShouldBe(TempSweepCodes.WouldRemove, candidate.Detail);
         Present(path).ShouldBeTrue();
-        response.Removed.ShouldBe(0);
+        response.Removed.ShouldBe(1);
     }
 
     [Test]
@@ -82,6 +82,26 @@ public sealed class C2914DiagnosticSocketSweepTests
             var response = await Run(root.Dir, execute: true, ct);
             Kept(response, name, TempSweepCodes.LiveProcess, path);
         }
+    }
+
+    [Test]
+    public async Task Unknown_process_socket_is_kept(CancellationToken ct)
+    {
+        using var root = new Root();
+        var name = Name(DeadPid(), 1);
+        var (path, _) = root.Socket(name, TimeSpan.FromHours(49));
+        var response = await Run(root.Dir, execute: true, ct, process: (_, _) => LinuxChildState.Unknown);
+        Kept(response, name, TempSweepCodes.UnprovenContent, path);
+    }
+
+    [Test]
+    public async Task Unreadable_listener_table_keeps_the_socket(CancellationToken ct)
+    {
+        using var root = new Root();
+        var name = Name(DeadPid(), 1);
+        var (path, _) = root.Socket(name, TimeSpan.FromHours(49));
+        var response = await Run(root.Dir, execute: true, ct, listener: _ => null);
+        Kept(response, name, TempSweepCodes.UnprovenContent, path);
     }
 
     [Test]
@@ -137,7 +157,12 @@ public sealed class C2914DiagnosticSocketSweepTests
     public async Task Names_outside_the_socket_pattern_stay_denied(CancellationToken ct)
     {
         using var root = new Root();
-        string[] names = ["dotnet-diagnostic-nope", "dotnet-diagnostic-0-1-socket", "dotnet-diagnostic-1-socket", "clr-debug-pipe-1-2-in"];
+        string[] names =
+        [
+            "dotnet-diagnostic-nope", "dotnet-diagnostic-0-1-socket", "dotnet-diagnostic-1-socket",
+            "dotnet-diagnostic-9999999999-1-socket", "dotnet-diagnostic-1-99999999999999999999-socket",
+            "clr-debug-pipe-1-2-in",
+        ];
         foreach (var name in names)
         {
             var path = root.Dir + "/" + name;
@@ -164,11 +189,16 @@ public sealed class C2914DiagnosticSocketSweepTests
     }
 
     private static Task<PhoneHomeTempSweepResponse> Run(string dir, bool execute, CancellationToken ct,
-        FakeHolderScan? holders = null, Func<string, int?>? owner = null, IReadOnlyList<TempFamily>? families = null)
+        FakeHolderScan? holders = null, Func<string, int?>? owner = null, IReadOnlyList<TempFamily>? families = null,
+        Func<int, long, LinuxChildState>? process = null, Func<string, bool?>? listener = null)
     {
         var sweep = new RunnerTempSweep(dir, families ?? RunnerTempSweep.RegisteredFamilies, holders ?? new FakeHolderScan(),
             path => (owner ?? (_ => C1677TempSweepTests.Uid))(path.Replace('\\', '/')), C1677TempSweepTests.Uid,
-            new FakeTimeProvider(C1677TempSweepTests.Now), new TempSweepLimits(), _ => false);
+            new FakeTimeProvider(C1677TempSweepTests.Now), new TempSweepLimits(), _ => false)
+        {
+            DiagnosticProcess = process,
+            DiagnosticListener = listener,
+        };
         return sweep.SweepAsync(C1677TempSweepTests.Request(execute), ct);
     }
 
