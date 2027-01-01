@@ -50,6 +50,7 @@ public sealed class AgentTaskLandRemovalControlledTests
         var seen = 0;
         string? file = null;
         var index = "";
+        var retained = source;
         h.Git.BeforeInspection = async () =>
         {
             if (++seen != reading) return;
@@ -57,7 +58,10 @@ public sealed class AgentTaskLandRemovalControlledTests
             {
                 case "detach": await h.Git.RequiredAsync(h.Git.Source, "checkout", "--detach"); break;
                 case "switch": await h.Git.RequiredAsync(h.Git.Source, "checkout", "-b", "new-owner"); break;
-                case "advance": await h.Git.RequiredAsync(h.Git.Source, "commit", "--allow-empty", "-m", "new owner"); break;
+                case "advance":
+                    await h.Git.RequiredAsync(h.Git.Source, "commit", "--allow-empty", "-m", "new owner");
+                    (retained = h.Git.SourceHead).ShouldNotBe(source);
+                    break;
                 case "metadata":
                     await using (var db = h.CreateContext())
                     {
@@ -89,8 +93,7 @@ public sealed class AgentTaskLandRemovalControlledTests
         (await h.Git.RequiredAsync(h.Git.Source, "ls-files", "--stage", "-z")).ShouldBe(index);
         LandingGit.ParseRegistrations(await h.Git.RequiredAsync(h.Git.Repository, "worktree", "list", "--porcelain", "-z"))
             .ShouldContain(r => LandingGit.PathsEqual(r.Path, h.Git.Source));
-        if (change == "advance") h.Git.SourceHead.ShouldNotBe(source);
-        else h.Git.SourceHead.ShouldBe(source);
+        h.Git.SourceHead.ShouldBe(retained);
         (await h.OperationAsync())!.RemoteConfirmedAt.ShouldBe(op.RemoteConfirmedAt);
         await h.Git.AssertRemoteSourceAsync();
     }
