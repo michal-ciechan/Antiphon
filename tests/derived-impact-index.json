@@ -14777,19 +14777,19 @@
       "reason": "cap",
       "owed": 27,
       "first": [
+        "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
         "ComplexityRoutingWalkTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DelegationCapabilityTests",
         "GitHubReviewPickupAdmissionTests",
-        "HeldModelEscalationTests",
-        "HeldStandingAgentChainTests"
+        "HeldModelEscalationTests"
       ],
       "owedClasses": [
-        "AgentTaskReplyIntegrationTests",
         "CapacityRecoveryServiceUnitTests",
         "CommandScheduleTests",
+        "ComplexityDispatcherTests",
         "ComplexityEffectiveHttpTests",
         "ComplexityRoutingWalkTests",
         "DefaultRunnerPinTests",
@@ -52568,6 +52568,7 @@
       "path": "server/Domain/Entities/ModelAvailabilityHold.cs",
       "classes": [
         "AgentControlServiceIntegrationTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskRetryLivingSessionTests",
         "ApiErrorRecoveryServiceTests",
         "AttentionServiceTests",
@@ -52582,7 +52583,6 @@
         "CodexDelegateDispatchTests",
         "ComplexityChainServiceTests",
         "ComplexityCreateTests",
-        "ComplexityDispatcherTests",
         "HerdrSupervisionBackoffTests",
         "ModelAvailabilityCreateTests",
         "ModelAvailabilityManualTests",
