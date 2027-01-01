@@ -50,6 +50,20 @@ public static class ObservabilityComposition
             builder.Services.AddSingleton<OperationCosts>();
             builder.Services.AddHostedService(sp => sp.GetRequiredService<OperationCosts>());
             builder.Services.AddSingleton<IStartupFilter, RequestCostFilter>();
+            builder.Services.ConfigureOpenTelemetryMeterProvider((services, metrics) =>
+            {
+                var scope = services.GetRequiredService<IMeterFactory>();
+                metrics.AddMeter(OperationCosts.MeterName, "Microsoft.AspNetCore.Hosting")
+                    .AddView(instrument => instrument.Meter.Name switch
+                    {
+                        OperationCosts.MeterName or "Microsoft.AspNetCore.Hosting" when instrument.Meter.Scope != scope
+                            => MetricStreamConfiguration.Drop,
+                        "Microsoft.AspNetCore.Hosting" when instrument.Name == "http.server.request.duration"
+                            => new MetricStreamConfiguration { TagKeys = ["method", "route", "status_class"] },
+                        "Microsoft.AspNetCore.Hosting" => MetricStreamConfiguration.Drop,
+                        _ => null
+                    });
+            });
         }
 
         // The 404 fallback and the BYOA gate read the owned prefixes; /metrics is one only while it is served.
@@ -89,12 +103,6 @@ public static class ObservabilityComposition
                     .AddMeter(ReviewArtifactPruner.MeterName, GitHubCodeHost.MeterName)
                     .AddMeter(ReviewTraceOtlpExporter.MeterName, Antiphon.Server.Infrastructure.Store.LocalStore.MeterName,
                 ReviewTriggerMetrics.MeterName);
-                if (costs)
-                    metrics.AddMeter(OperationCosts.MeterName, "Microsoft.AspNetCore.Hosting")
-                        .AddView(instrument => instrument.Meter.Name != "Microsoft.AspNetCore.Hosting" ? null
-                            : instrument.Name == "http.server.request.duration"
-                                ? new MetricStreamConfiguration { TagKeys = ["method", "route", "status_class"] }
-                                : MetricStreamConfiguration.Drop);
                 if (prometheus)
                     metrics.AddPrometheusExporter();
             });
