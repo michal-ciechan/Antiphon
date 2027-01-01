@@ -712,7 +712,7 @@ public static class DelegationReportFormatter
             Your final message is the entire distillation the caller receives. Nothing else from this
             session is forwarded.
 
-            Keep the signal in at most 12 bullets, one fact each. No heading, no preamble, no
+            Keep the signal in at most 6 bullets, one fact each. No heading, no preamble, no
             sign-off. Copy every identifier and number. A blocked or failed report stays blocked
             or failed in your first bullet. If the report has a `--- next stage ---` block, copy
             `next:` and `handoff:` verbatim.

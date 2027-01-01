@@ -575,13 +575,15 @@ public class InstructionBundleTests
         OutputDistillation.Contract.ShouldContain(
             "NEVER investigate. Do not read files, run commands or search. USE NO TOOLS — you have none,");
         OutputDistillation.Contract.ShouldContain(
-            "Bullets only, one fact each, at most 12. No heading, no preamble, no sign-off. Nothing after");
+            "Bullets only, one fact each, at most 6. No heading, no preamble, no sign-off. Nothing after");
         OutputDistillation.Contract.ShouldContain(
             "NEVER drop `next:` or `handoff:` from a `--- next stage ---` block present in the report.");
+        OutputDistillation.OutputFormatReminder.ShouldContain("at most 6 bullets");
         OutputDistillation.OutputFormatReminder.ShouldContain("never `blocked`");
-        DelegationReportFormatter.DistillReportingContract(
-            Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), 20_000)
-            .ShouldContain("--- next stage ---");
+        var distillReporting = DelegationReportFormatter.DistillReportingContract(
+            Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), 20_000);
+        distillReporting.ShouldContain("at most 6 bullets");
+        distillReporting.ShouldContain("--- next stage ---");
     }
 
     [Test]
@@ -589,6 +591,7 @@ public class InstructionBundleTests
     {
         var id = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         var reporting = DelegationReportFormatter.DistillReportingContract(id, 20_000);
+        reporting.ShouldContain("at most 6 bullets");
         reporting.ShouldContain("Never emit a `blocked` report token");
         reporting.ShouldContain(DelegationReportFormatter.ReportToken(id, "done"));
         reporting.ShouldContain(DelegationReportFormatter.ReportToken(id, "failed"));
