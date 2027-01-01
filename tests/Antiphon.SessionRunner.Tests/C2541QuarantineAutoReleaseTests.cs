@@ -417,6 +417,8 @@ public sealed class C2541QuarantineAutoReleaseTests
     [Arguments("logs")]
     [Arguments("test.trx")]
     [Arguments("test.log")]
+    [Arguments("test.log.1")]
+    [Arguments("build.binlog")]
     [Arguments(".git")]
     [Arguments("not-ignored")]
     public async Task C2923_Trim_refuses_the_whole_protected_root(string kind, CancellationToken ct)
@@ -432,7 +434,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         if (kind == "link") File.CreateSymbolicLink(path + "/src/P/obj/link", outside);
         else if (kind == "hardlink") Antiphon.Tests.TestHelpers.NativeHardLink.Create(path + "/src/P/obj/link", outside);
         else if (kind == "not-ignored") File.AppendAllText(path + "/.gitignore", "!src/P/obj/\n");
-        else Plant(path, "src/P/obj/" + kind + (kind is "test.trx" or "test.log" ? "" : "/private"));
+        else Plant(path, "src/P/obj/" + kind + (kind is "test.trx" or "test.log" or "test.log.1" or "build.binlog" ? "" : "/private"));
         var kept = Tree(path);
         Plant(path, "src/Q/bin/out", "build");
         scratch.Clock.Advance(TimeSpan.FromMinutes(61));
@@ -569,6 +571,36 @@ public sealed class C2541QuarantineAutoReleaseTests
         pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: unproven_content");
         File.Exists(lease.Path + "/src/P/bin/sparse").ShouldBeTrue();
         File.Exists(lease.Path + "/src/P/obj/sparse").ShouldBeTrue();
+    }
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    public async Task C2923_Trim_published_reset_held_by_a_debug_pipe(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        var fifo = Path.Combine(lease.Path, ".antiphon", "clr-debug-pipe");
+        Directory.CreateDirectory(Path.GetDirectoryName(fifo)!);
+        using (var mkfifo = System.Diagnostics.Process.Start(
+                   new System.Diagnostics.ProcessStartInfo("mkfifo", [fifo]) { UseShellExecute = false })!)
+        {
+            await mkfifo.WaitForExitAsync(ct);
+            mkfifo.ExitCode.ShouldBe(0);
+        }
+        Plant(lease.Path, "src/Q/bin/out");
+        scratch.Clock.Advance(TimeSpan.FromHours(2));
+        await pool.MaintainAsync(ct);
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.IsOpen.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        row.Outcome.ShouldBe("automatic: unproven_content");
+        Path.Exists(fifo).ShouldBeTrue();
+        Directory.Exists(lease.Path + "/src/Q/bin").ShouldBeFalse();
+        TrimmedBytes(pool).ShouldBe(1);
     }
 
     private static long? TrimmedBytes(RunnerWorkspaceSlotPool pool)
