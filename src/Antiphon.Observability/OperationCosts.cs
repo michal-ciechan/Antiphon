@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -60,9 +61,26 @@ public sealed class OperationCosts(IMeterFactory meters, TimeProvider clock, ILo
         return Task.CompletedTask;
     }
 
-    private void Publish() => logger.LogInformation("Request costs {Routes} Queries {Queries}", _routes.Drain(), _queries.Drain());
+    private void Publish(bool stopping = false)
+    {
+        var routes = _routes.Drain();
+        var queries = _queries.Drain();
+        if (stopping && routes.Count == 0 && queries.Count == 0) return;
+        if (!stopping)
+            logger.LogInformation("Request costs {Routes} Queries {Queries}",
+                CostWindow.Top(routes), CostWindow.Top(queries));
+        // All rows and mergeable distributions survive rotation and restarts, including rows outside the top 15.
+        logger.LogInformation("Request cost data v1 {Data}", JsonSerializer.Serialize(new
+        {
+            End = clock.GetUtcNow(), Routes = routes, Queries = queries
+        }));
+    }
 
-    public Task StopAsync(CancellationToken cancellationToken) => _timer?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (_timer is not null) await _timer.DisposeAsync();
+        Publish(stopping: true);
+    }
 
     public void Dispose() => _timer?.Dispose();
 }
@@ -85,7 +103,7 @@ internal sealed class CostWindow
         }
     }
 
-    public string Drain()
+    public Dictionary<string, Totals> Drain()
     {
         Dictionary<string, Totals> completed;
         lock (_gate)
@@ -93,36 +111,39 @@ internal sealed class CostWindow
             completed = _totals;
             _totals = new(StringComparer.Ordinal);
         }
-        return string.Join(" | ", completed.OrderByDescending(row => row.Value.Milliseconds)
-            .ThenBy(row => row.Key, StringComparer.Ordinal).Take(15).Select(row => $"{row.Key} {row.Value}"));
+        return completed;
     }
 
-    private sealed class Totals
+    public static string Top(Dictionary<string, Totals> completed) =>
+        string.Join(" | ", completed.OrderByDescending(row => row.Value.Milliseconds)
+            .ThenBy(row => row.Key, StringComparer.Ordinal).Take(15).Select(row => $"{row.Key} {row.Value}"));
+
+    internal sealed class Totals
     {
         // Sparse upper bounds, millisecond resolution to 100 ms and two significant digits thereafter.
-        private readonly Dictionary<int, long> _buckets = new();
+        public Dictionary<int, long> Buckets { get; } = new();
         private long _count;
-        private long _bytes;
-        private double _max;
+        public long Bytes { get; private set; }
+        public double Max { get; private set; }
         public double Milliseconds { get; private set; }
 
         public void Add(double ms, long bytes)
         {
             _count++;
-            _bytes += bytes;
+            Bytes += bytes;
             Milliseconds += ms;
-            _max = Math.Max(_max, ms);
+            Max = Math.Max(Max, ms);
             var step = 1;
             while (step < 10_000_000 && ms > 100d * step) step *= 10;
             var bucket = (int)Math.Ceiling(Math.Min(ms, 1_000_000_000) / step) * step;
-            _buckets[bucket] = _buckets.GetValueOrDefault(bucket) + 1;
+            Buckets[bucket] = Buckets.GetValueOrDefault(bucket) + 1;
         }
 
         public override string ToString()
         {
             var remaining = _count - _count / 20;
-            var p95 = _buckets.OrderBy(b => b.Key).First(b => (remaining -= b.Value) <= 0).Key;
-            return FormattableString.Invariant($"count={_count} meanMs={Milliseconds / _count:0.##} p95Ms={Math.Min(p95, _max):0.##} maxMs={_max:0.##} bytes={_bytes}");
+            var p95 = Buckets.OrderBy(b => b.Key).First(b => (remaining -= b.Value) <= 0).Key;
+            return FormattableString.Invariant($"count={_count} meanMs={Milliseconds / _count:0.##} p95Ms={Math.Min(p95, Max):0.##} maxMs={Max:0.##} bytes={Bytes}");
         }
     }
 }
