@@ -2,7 +2,7 @@ import { HttpResponse, delay, http } from 'msw'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Route, Routes } from 'react-router'
 import { boardKeys, type BoardDetailDto, type CardDto } from '../../api/boards'
-import { pasteInto, renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
+import { act, pasteInto, renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { BoardPage } from './BoardPage'
 
@@ -751,8 +751,9 @@ describe('the mobile state pager', () => {
 describe('older terminal cards', () => {
   function cappedBoard(): BoardDetailDto {
     const detail = structuredClone(board)
-    // The summary sent Done's newest card and says the column holds three.
+    // The summary sent Done's newest card, says the column holds three and where its older cards start.
     detail.columns[3].cardCount = 3
+    detail.columns[3].olderBefore = 'cursor-after-4'
     return detail
   }
 
@@ -767,7 +768,7 @@ describe('older terminal cards', () => {
       ...boardHandlers(cappedBoard()),
       http.get('/api/boards/board-1/columns/column-done/cards', ({ request }) => {
         pageQueries.push(new URL(request.url).search)
-        return HttpResponse.json({ cards: older, total: 3, nextSkip: null })
+        return HttpResponse.json({ cards: older, total: 3, next: null, pageSize: 200 })
       }),
     )
     renderBoardRoute('/boards/board-1?state=done')
@@ -781,7 +782,47 @@ describe('older terminal cards', () => {
     expect(await screen.findByRole('article', { name: 'CARD-0005 Shipped last month' })).toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'CARD-0006 Shipped last year' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Show older/ })).toBeNull()
-    expect(pageQueries).toEqual(['?skip=1&take=200'])
+    // The server picks the page size; the client only says where to go on from.
+    expect(pageQueries).toEqual(['?before=cursor-after-4'])
+  })
+
+  it('goes on from each page\'s own cursor and asks a failed page again instead of skipping it (CARD-2931 review F1, F2)', async () => {
+    const pageQueries: string[] = []
+    let failures = 1
+    server.use(
+      ...boardHandlers(cappedBoard()),
+      http.get('/api/boards/board-1/columns/column-done/cards', ({ request }) => {
+        const before = new URL(request.url).searchParams.get('before')
+        pageQueries.push(before ?? '')
+        if (before === 'cursor-after-4' && failures-- > 0) return HttpResponse.json({ title: 'busy' }, { status: 503 })
+        return before === 'cursor-after-4'
+          ? HttpResponse.json({ cards: [older[0]], total: 3, next: 'cursor-after-5', pageSize: 1 })
+          : HttpResponse.json({ cards: [older[1]], total: 3, next: null, pageSize: 1 })
+      }),
+    )
+    renderBoardRoute('/boards/board-1?state=done')
+    await screen.findByRole('article', { name: 'CARD-0004 Shipped already' })
+
+    await userEvent.click(screen.getByRole('button', { name: /Show older · 2 more/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Could not load, try again · 2 more/ }))
+    expect(await screen.findByRole('article', { name: 'CARD-0005 Shipped last month' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Show older · 1 more/ }))
+    expect(await screen.findByRole('article', { name: 'CARD-0006 Shipped last year' })).toBeInTheDocument()
+    expect(pageQueries).toEqual(['cursor-after-4', 'cursor-after-4', 'cursor-after-5'])
+  })
+
+  it('keeps Show older and says how many cards a filter looked at when none of the loaded ones match (CARD-2931 review F4)', async () => {
+    setViewport(true)
+    const detail = cappedBoard()
+    detail.columns[3].cards = detail.columns[3].cards.map((item) => ({ ...item, importance: 'Low' as const }))
+    server.use(...boardHandlers(detail))
+    renderBoardRoute('/boards/board-1?state=done&imp=Critical')
+
+    expect(await screen.findByTestId('filter-scope-done')).toHaveTextContent('No match in the 1 newest of 3')
+    expect(screen.getByRole('button', { name: /Show older · 2 more/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('state-empty-done')).toBeNull()
+    setViewport(false)
   })
 
   it('opens a linked card the summary did not send by fetching it on its own', async () => {
@@ -790,6 +831,27 @@ describe('older terminal cards', () => {
       http.get('/api/cards/card-6', () => HttpResponse.json(older[1])),
     )
     renderBoardRoute('/boards/board-1?card=card-6')
+
+    const cardPage = await screen.findByTestId('card-detail-page')
+    expect(within(cardPage).getByRole('heading', { name: 'Shipped last year' })).toBeInTheDocument()
+  })
+
+  it('on one board fetches a linked card a cached All view still holds but this board no longer sends (CARD-2931 review F5)', async () => {
+    const stale = cappedBoard()
+    stale.columns[3].cards = [...stale.columns[3].cards, older[1]]
+    let summaries = 0
+    server.use(
+      http.get('/api/boards/board-1', () => HttpResponse.json(summaries++ === 0 ? stale : cappedBoard())),
+      ...boardHandlers(cappedBoard()),
+      http.get('/api/cards/card-6', () => HttpResponse.json(older[1])),
+    )
+    renderBoardRoute('/boards')
+    expect(await screen.findByText('Shipped last year')).toBeInTheDocument()
+
+    act(() => {
+      window.history.pushState({}, '', '/boards/board-1?card=card-6')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
 
     const cardPage = await screen.findByTestId('card-detail-page')
     expect(within(cardPage).getByRole('heading', { name: 'Shipped last year' })).toBeInTheDocument()

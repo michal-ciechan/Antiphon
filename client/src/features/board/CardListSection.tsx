@@ -22,6 +22,8 @@ interface CardListSectionProps {
   /** Loads the next page of the cards this state has not loaded (`state.unloadedCount`), newest first. */
   onShowOlder?: (columnId: string) => void
   olderLoading?: boolean
+  /** The last "Show older" page failed: the button asks for the same page again. */
+  olderFailed?: boolean
 }
 
 export function CardListSection({
@@ -39,6 +41,7 @@ export function CardListSection({
   layout = 'row',
   onShowOlder,
   olderLoading = false,
+  olderFailed = false,
 }: CardListSectionProps) {
   const banded = state.cards.length > BAND_THRESHOLD
   const bands = banded ? quadrantBands(state.cards) : []
@@ -56,12 +59,13 @@ export function CardListSection({
     />
   )
 
+  // With older cards not loaded, "no match" covers only the loaded ones: the scope line under the list says that instead.
   const body = state.cards.length === 0
-    ? (
+    ? (filtered && state.unloadedCount > 0 ? null : (
       <Text size="sm" c="dimmed" px="xs" py="sm" data-testid={`state-empty-${state.stateKey}`}>
         {emptyStateMessage(state, filtered)}
       </Text>
-    )
+    ))
     : banded
       ? (
         <Stack gap={2}>
@@ -94,18 +98,30 @@ export function CardListSection({
       )
       : list(state.cards)
 
-  const showOlder = onShowOlder && state.unloadedCount > 0 && (
-    <Group justify="center" py={6}>
-      <Button
-        size="compact-xs"
-        variant="subtle"
-        loading={olderLoading}
-        onClick={() => onShowOlder(state.columnId)}
-        data-testid={`show-older-${state.stateKey}`}
-      >
-        Show older · {state.unloadedCount} more
-      </Button>
-    </Group>
+  // CARD-2931 review F4: a filter sees only the loaded cards, so say how many it looked at, and keep "Show older" while
+  // cards are left, even when none of the loaded ones match.
+  const loadedCount = state.totalCount - state.unloadedCount
+  const showOlder = state.unloadedCount > 0 && (
+    <Stack gap={2} align="center" py={6}>
+      {filtered && (
+        <Text size="xs" c="dimmed" data-testid={`filter-scope-${state.stateKey}`}>
+          {state.cards.length === 0 ? 'No match' : `${state.cards.length} ${state.cards.length === 1 ? 'match' : 'matches'}`}
+          {' in the '}{loadedCount.toLocaleString()} newest of {state.totalCount.toLocaleString()}
+        </Text>
+      )}
+      {onShowOlder && (
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color={olderFailed ? 'red' : undefined}
+          loading={olderLoading}
+          onClick={() => onShowOlder(state.columnId)}
+          data-testid={`show-older-${state.stateKey}`}
+        >
+          {olderFailed ? 'Could not load, try again' : 'Show older'} · {state.unloadedCount.toLocaleString()} more
+        </Button>
+      )}
+    </Stack>
   )
 
   return (

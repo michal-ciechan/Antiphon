@@ -58,10 +58,20 @@ public sealed record BoardColumnDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? CardCount { get; init; }
+
+    /// <summary>
+    /// CARD-2931: summary view only, on a terminal column with cards left out: the cursor after its last sent card, the
+    /// <c>before</c> of the first "Show older" page.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OlderBefore { get; init; }
 }
 
-/// <summary>A page of one column's cards, newest first, in the summary projection; <c>NextSkip</c> is null on the last page.</summary>
-public sealed record BoardColumnCardsDto(IReadOnlyList<CardDto> Cards, int Total, int? NextSkip);
+/// <summary>
+/// A page of one column's cards, newest first, in the summary projection. <c>Next</c> is the cursor after its last card, the
+/// next page's <c>before</c>, null on the last page; <c>PageSize</c> is the size the server used.
+/// </summary>
+public sealed record BoardColumnCardsDto(IReadOnlyList<CardDto> Cards, int Total, string? Next, int PageSize);
 
 public sealed record CardDto(
     Guid Id,
