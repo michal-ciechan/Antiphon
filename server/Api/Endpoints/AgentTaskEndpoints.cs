@@ -751,15 +751,15 @@ public static class AgentTaskEndpoints
         ?? throw new ForbiddenException("Held notes are read with the session's own token (ANTIPHON_TASK_TOKEN); this credential names no session.");
 
     /// <summary>
-    /// GET remains a public status read. An absent or stale delegation token simply means this
-    /// poll cannot be attributed to a receiving session.
+    /// GET remains a public status read. A stale or settled caller cannot acknowledge a report.
     /// </summary>
     internal static async Task<AgentTaskService.Caller?> ResolvePollingCallerAsync(
         HttpContext http, AgentTaskService service, CancellationToken ct)
     {
         try
         {
-            return await ResolveCallerAsync(http, service, ct);
+            var caller = await ResolveCallerAsync(http, service, ct);
+            return caller.Task is { } task && AgentTaskService.IsSettled(task.Status) ? null : caller;
         }
         catch (ForbiddenException)
         {

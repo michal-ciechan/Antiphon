@@ -87,6 +87,33 @@ public sealed class TaskTokenWriteTests(TaskTokenWriteTests.Factory factory)
     }
 
     [Test]
+    public async Task Manual_session_and_capability_callers_keep_their_existing_write_path()
+    {
+        var (session, sessionHash) = AgentTaskService.NewToken();
+        var (capability, capabilityHash) = AgentTaskService.NewToken();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = Guid.NewGuid(), Status = SessionStatus.Running, DelegationTokenHash = sessionHash,
+            DefinitionName = "test-raw", Cwd = Path.GetTempPath(), StartedAt = DateTime.UtcNow,
+        });
+        db.DelegationCapabilities.Add(new DelegationCapability
+        {
+            Id = Guid.NewGuid(), Name = "reports", TokenHash = capabilityHash,
+            RootsJson = JsonSerializer.Serialize(new[] { Path.GetTempPath() }), CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        foreach (var token in new[] { null, session, capability })
+        {
+            var (child, _) = await SeedAsync(AgentTaskStatus.Succeeded);
+            using var client = token is null ? factory.CreateClient() : Client(token);
+            using var response = await client.PostAsync($"/api/agent-tasks/{child.Id}/read", null);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+    }
+
+    [Test]
     public async Task Retry_replaces_the_credential_and_a_continued_assignment_can_reuse_it()
     {
         var (task, previous) = await SeedAsync(AgentTaskStatus.Failed);
