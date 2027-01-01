@@ -1,0 +1,153 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Antiphon.Nightly;
+using Antiphon.Observability;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Composition;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR.Protocol;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+using Npgsql;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Api;
+
+[Category("Unit")]
+public sealed class RequestCostReportTests
+{
+    [Test]
+    public async Task Hour_and_day_merge_distributions_before_ranking(CancellationToken ct)
+    {
+        var log = new Messages();
+        var clock = new FakeTimeProvider();
+        await using var app = await StartAsync(clock, log, true, ct);
+        var costs = app.Services.GetRequiredService<OperationCosts>();
+        void Record(int ms)
+        {
+            costs.BeginRequest();
+            costs.EndRequest("GET", "/items/{id}", "2xx", TimeSpan.FromMilliseconds(ms), 8);
+            costs.Command("session-state.seed", TimeSpan.FromMilliseconds(3), 1);
+        }
+
+        Record(50);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        clock.Advance(TimeSpan.FromMinutes(30));
+        Record(30);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        for (var i = 0; i < 19; i++) Record(10);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        var lines = log.Lines.Select(l => $"[INF] {l} {{}}").ToArray();
+        using var hour = new StringWriter();
+        RequestCostReport.Print(lines, "hour", clock.GetUtcNow(), hour).ShouldBe(0);
+        hour.ToString().ShouldContain("GET /items/{id}\t20\t220\t11\t10\t30\t160");
+        hour.ToString().ShouldContain("session-state.seed\t20\t60\t3\t3\t3");
+        using var day = new StringWriter();
+        RequestCostReport.Print(lines, "day", clock.GetUtcNow(), day).ShouldBe(0);
+        day.ToString().ShouldContain("GET /items/{id}\t21\t270\t12.86\t30\t50\t168");
+        RequestCostReport.Print(lines, "day", clock.GetUtcNow().AddDays(1), TextWriter.Null).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task SignalR_counts_serialized_frames_and_folds_unknown_targets_without_exposing_payloads(CancellationToken ct)
+    {
+        await using var app = await StartAsync(new(), new(), true, ct);
+        var json = app.Services.GetRequiredService<IHubProtocol>();
+        var message = new InvocationMessage("BoardChanged", [new { title = "private-data-λ" }]);
+        var expected = new JsonHubProtocol().GetMessageBytes(message).ToArray();
+        json.GetMessageBytes(message).ToArray().ShouldBe(expected);
+        var buffer = new ArrayBufferWriter<byte>();
+        json.WriteMessage(message, buffer);
+        buffer.WrittenSpan.ToArray().ShouldBe(expected);
+        json.GetMessageBytes(new InvocationMessage("private-name", []));
+        json.GetMessageBytes(new InvocationMessage("private-another", []));
+        using var client = app.GetTestClient();
+        var text = await client.GetStringAsync("/metrics", ct);
+        text.ShouldNotContain("private-");
+        var lines = text.Split('\n');
+        lines.Single(l => l.StartsWith("antiphon_signalr_messages_total{") && l.Contains("event=\"BoardChanged\"")).ShouldEndWith(" 2");
+        lines.Single(l => l.StartsWith("antiphon_signalr_bytes_total{") && l.Contains("event=\"BoardChanged\"")).ShouldEndWith($" {2 * expected.Length}");
+        lines.Single(l => l.StartsWith("antiphon_signalr_messages_total{") && l.Contains("event=\"other\"")).ShouldEndWith(" 2");
+
+        var clock = new FakeTimeProvider();
+        var disabled = new Messages();
+        await using var off = await StartAsync(clock, disabled, false, ct);
+        off.Services.GetRequiredService<IHubProtocol>().GetMessageBytes(message).ToArray().ShouldBe(expected);
+        using var other = off.GetTestClient();
+        await other.GetStringAsync("/batch", ct);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        var scrape = await other.GetStringAsync("/metrics", ct);
+        scrape.ShouldNotContain("antiphon_signalr");
+        scrape.ShouldNotContain("antiphon_response_bytes");
+        disabled.Lines.ShouldNotContain(l => l.StartsWith("Request costs "));
+    }
+
+    [Test]
+    [NotInParallel] // The CPU counter belongs to the test process.
+    public async Task Accelerated_in_memory_load_fits_one_percent_of_one_core(CancellationToken ct)
+    {
+        // Charge the entire test process, including HTTP client, server, serialization, scrape and GC.
+        var clock = new FakeTimeProvider();
+        await using var app = await StartAsync(clock, new(), true, ct);
+        using var client = app.GetTestClient();
+        await client.GetStringAsync("/batch", ct);
+        (await client.GetStringAsync("/metrics", ct)).ShouldContain("antiphon_signalr_messages_total");
+        const int seconds = 100;
+        const int requestsPerSecond = 20;
+        using var process = Process.GetCurrentProcess();
+        var start = process.TotalProcessorTime;
+        for (var i = 0; i < seconds * requestsPerSecond; i++)
+            await client.GetStringAsync("/batch", ct);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        await client.GetStringAsync("/metrics", ct);
+        var cpu = (process.TotalProcessorTime - start).TotalMilliseconds;
+        Console.WriteLine($"CARD-2939 CPU ms={cpu} modeledSeconds={seconds} requests/s={requestsPerSecond} commands/s=240");
+        cpu.ShouldBeLessThan(seconds * 10d);
+    }
+
+    private static async Task<WebApplication> StartAsync(FakeTimeProvider clock, Messages log, bool enabled, CancellationToken ct)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders().AddProvider(log);
+        builder.Configuration["Observability:RequestCosts:Enabled"] = enabled.ToString();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<DbCommandMetrics>();
+        builder.Services.AddSignalR();
+        builder.AddAntiphonOpenTelemetry();
+        var app = builder.Build();
+        app.MapAntiphonMetrics();
+        app.MapGet("/batch", (IHubProtocol json, DbCommandMetrics db) =>
+        {
+            using var pass = app.Services.GetService<BackgroundCosts>()?.Start("sample");
+            using var connection = new NpgsqlConnection();
+            using var command = new NpgsqlCommand("-- session-state.seed\nSELECT 1", connection);
+            var end = new CommandExecutedEventData(null!, (_, _) => "", connection, command, null,
+                DbCommandMethod.ExecuteScalar, Guid.Empty, Guid.Empty, 1, false, false, clock.GetUtcNow(),
+                TimeSpan.FromMilliseconds(1), CommandSource.Unknown);
+            for (var i = 0; i < 12; i++) db.ScalarExecuted(command, end, 1);
+            return Results.Bytes(json.GetMessageBytes(new InvocationMessage("BoardChanged", [new { value = 42 }])).ToArray());
+        });
+        await app.StartAsync(ct);
+        return app;
+    }
+
+    private sealed class Messages : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Information;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Enqueue(formatter(state, exception));
+    }
+}
