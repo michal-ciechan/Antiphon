@@ -1,5 +1,6 @@
 using Antiphon.Checkpoints;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -344,6 +345,193 @@ public sealed class C2541QuarantineAutoReleaseTests
         Directory.Exists(lease.Path).ShouldBeFalse();
         await restarted.MaintainAsync(ct);
         AssertClosedOnce(restarted, intent.DirId);
+    }
+
+    private const string LinuxTrim = "CARD-2923 Linux phone-home trim requires no-follow inventory and flock";
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    public async Task C2923_Trim_private_history_keeps_everything_except_proved_output(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        using var pool = scratch.Pool();
+        var (lease, commit) = await QuarantineHistoryAsync(scratch, pool, true, ct, build: true);
+        var successor = await pool.LeaseAsync(scratch.RequestB(), ct);
+        var before = Tree(successor.Path);
+        var path = lease.Path;
+        var registration = GitDir(path);
+        Plant(path, "a.txt", "stash this");
+        Git(path, "stash", "push", "--", "a.txt");
+        Plant(path, "a.txt", "working change");
+        Plant(path, "private.txt", "only copy");
+        Plant(path, "src/Q/bin", "tracked file");
+        Plant(path, "src/Q/obj/staged", "tracked inside output");
+        Git(path, "add", "-f", "--", "src/Q/bin", "src/Q/obj/staged");
+        Plant(path, "src/Q/obj/ignored");
+        foreach (var evidence in new[] { Report, "TestResults/r.trx", "session.log", "logs/status", "scratch/bin/notes",
+                     "src/P/bin-old/data", "client/dist/bin/asset", "src/P/node_modules/lib", ".antiphon/src/P/bin/note" })
+            Plant(path, evidence);
+        var kept = Tree(path);
+        var refs = ScratchGit.RefListing(scratch.Clone);
+        var log = File.ReadAllText(Path.Combine(registration, "logs", "HEAD"));
+        log.ShouldContain(commit);
+        var index = Git(path, "ls-files", "--stage");
+        Plant(path, "src/P/bin/Debug/result.dll", "build");
+        Plant(path, "src/P/obj/assets", "obj");
+        scratch.Clock.Advance(TimeSpan.FromHours(1));
+        await pool.MaintainAsync(ct);
+        Directory.Exists(path + "/src/P/bin").ShouldBeTrue();
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        Directory.Exists(path + "/src/P/bin").ShouldBeFalse();
+        Directory.Exists(path + "/src/P/obj").ShouldBeFalse();
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        row.Outcome.ShouldBe("automatic: unpushed_or_history_unknown");
+        TrimmedBytes(pool).ShouldBe(8);
+        row.Bytes.ShouldBe(scratch.Disk.Physical.Measure(path, new(scratch.Clock, TimeSpan.FromSeconds(8), ct)).Bytes!.Value);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        TrimmedBytes(pool).ShouldBe(8);
+        pool.Ledger().QuarantinedDirectories.Single().Bytes.ShouldBe(row.Bytes);
+        Tree(path).ShouldBe(kept);
+        Git(path, "ls-files", "--stage").ShouldBe(index);
+        ScratchGit.RefListing(scratch.Clone).ShouldBe(refs);
+        File.ReadAllText(Path.Combine(registration, "logs", "HEAD")).ShouldBe(log);
+        Git(path, "cat-file", "-t", commit).Trim().ShouldBe("commit");
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+        AssertLeased(pool, successor);
+        Tree(successor.Path).ShouldBe(before);
+    }
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    [Arguments("link")]
+    [Arguments("hardlink")]
+    [Arguments("node_modules")]
+    [Arguments(".antiphon")]
+    [Arguments("TestResults")]
+    [Arguments("logs")]
+    [Arguments("test.trx")]
+    [Arguments("test.log")]
+    [Arguments(".git")]
+    [Arguments("not-ignored")]
+    public async Task C2923_Trim_refuses_the_whole_protected_root(string kind, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        using var pool = scratch.Pool();
+        var (lease, _) = await QuarantineHistoryAsync(scratch, pool, true, ct);
+        var path = lease.Path;
+        var outside = scratch.Root + "/outside";
+        File.WriteAllText(outside, "private");
+        Plant(path, "src/P/obj/also-keep");
+        if (kind == "link") File.CreateSymbolicLink(path + "/src/P/obj/link", outside);
+        else if (kind == "hardlink") Antiphon.Tests.TestHelpers.NativeHardLink.Create(path + "/src/P/obj/link", outside);
+        else if (kind == "not-ignored") File.AppendAllText(path + "/.gitignore", "!src/P/obj/\n");
+        else Plant(path, "src/P/obj/" + kind + (kind is "test.trx" or "test.log" ? "" : "/private"));
+        var kept = Tree(path);
+        Plant(path, "src/Q/bin/out", "build");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(61));
+        await pool.MaintainAsync(ct);
+        Directory.Exists(path + "/src/Q/bin").ShouldBeFalse();
+        Tree(path).ShouldBe(kept);
+        File.ReadAllText(outside).ShouldBe("private");
+        TrimmedBytes(pool).ShouldBe(5);
+    }
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    [Arguments("blocked-or-parked")]
+    [Arguments("holder")]
+    [Arguments("build")]
+    [Arguments("token")]
+    [Arguments("disabled")]
+    [Arguments("fence")]
+    [Arguments("legacy")]
+    [Arguments("stale")]
+    public async Task C2923_Trim_requires_settled_owner_and_exclusive_use(string reason, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        var fence = scratch.Root + "/fence";
+        using var pool = scratch.Pool(Settings(s => s.RcFencePath = fence));
+        // Blocked owners, including parked ones, never grant TaskSettled, even with no holder.
+        var (lease, _) = await QuarantineHistoryAsync(scratch, pool, reason != "blocked-or-parked", ct, build: true);
+        Plant(lease.Path, "src/P/bin/out");
+        if (reason == "holder") scratch.Processes.Holders = _ => [new WorkspaceSlotHolder(7, "fixture", "cwd")];
+        if (reason == "token") Plant(GitDir(lease.Path), "antiphon-build-output.test.holder");
+        if (reason == "disabled") pool.Settings.AutoReleaseVerifiedQuarantines = false;
+        if (reason == "fence") File.WriteAllText(fence, "held");
+        if (reason is "legacy" or "stale")
+        {
+            using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+            var state = ledger.Read();
+            state.QuarantinedDirectories.Single().SettledLeaseGeneration = reason == "legacy" ? null : lease.Generation + 1;
+            ledger.Write(state);
+        }
+        using var held = reason == "build"
+            ? File.Open(Path.Combine(GitDir(lease.Path), WorktreeOutputLock.FileName), FileMode.Open, FileAccess.Read, FileShare.Read)
+            : null;
+        scratch.Clock.Advance(TimeSpan.FromHours(2));
+        await pool.MaintainAsync(ct);
+        File.ReadAllText(lease.Path + "/src/P/bin/out").ShouldBe("x");
+        pool.Ledger().QuarantinedDirectories.Single().IsOpen.ShouldBeTrue();
+        TrimmedBytes(pool).ShouldBeNull();
+    }
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    [Arguments("during")]
+    [Arguments("before-quarantine-trim-receipt")]
+    public async Task C2923_Trim_restart_reproves_and_counts_once(string cut, CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        using var pool = scratch.Pool();
+        var (lease, _) = await QuarantineHistoryAsync(scratch, pool, true, ct, build: true);
+        Plant(lease.Path, "src/P/bin/a", "aa");
+        Plant(lease.Path, "src/P/bin/b", "bb");
+        Plant(lease.Path, Report, "evidence");
+        var file = Path.Combine(GitDir(lease.Path), WorktreeOutputLock.FileName);
+        var files = 0;
+        pool.BeforeTrimEntry = name =>
+        {
+            if (cut != "during" || !File.Exists(name) || ++files != 2) return;
+            Should.Throw<IOException>(() => File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read).Dispose());
+            throw new InvalidOperationException(cut);
+        };
+        pool.PhaseCut = phase => { if (phase == cut) throw new InvalidOperationException(cut); };
+        scratch.Clock.Advance(TimeSpan.FromHours(2));
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
+        TrimmedBytes(pool).ShouldBeNull();
+        using var restarted = scratch.Pool();
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await restarted.StartAsync(ct);
+            TrimmedBytes(restarted).ShouldBeNull();
+            if (cut == "during") Directory.GetFiles(lease.Path + "/src/P/bin").Length.ShouldBe(1);
+        }
+        for (var i = 0; i < 2; i++)
+        {
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await restarted.MaintainAsync(ct);
+            Directory.Exists(lease.Path + "/src/P/bin").ShouldBeFalse();
+            TrimmedBytes(restarted).ShouldBe(4);
+            File.ReadAllText(Path.Combine(lease.Path, Report)).ShouldBe("evidence");
+            restarted.Ledger().QuarantinedDirectories.Single().IsOpen.ShouldBeTrue();
+        }
+    }
+
+    private static long? TrimmedBytes(RunnerWorkspaceSlotPool pool)
+    {
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ledger.LedgerPath));
+        return json.RootElement.GetProperty("quarantinedDirectories")[0].TryGetProperty("trimmedOutputBytes", out var value)
+            ? value.GetInt64() : null;
     }
 
     private static async Task<(WorkspaceSlotLease Lease, string Commit)> QuarantineHistoryAsync(
