@@ -965,7 +965,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 466,
+      "classes": 465,
       "reason": "allowlist"
     },
     {
@@ -34810,12 +34810,6 @@
       ]
     },
     {
-      "path": "server/Application/Core/CapacityRecoveryGrantOrder.cs",
-      "classes": [
-        "CapacityRecoveryPolicyTests"
-      ]
-    },
-    {
       "path": "server/Application/Core/CardFilePreCommitSweep.cs",
       "classes": [
         "CardFileBoardLookupTests"
@@ -44678,7 +44672,6 @@
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryPersistenceTests",
-        "CapacityRecoveryPolicyTests",
         "CapacityRecoveryQueueTests",
         "CapacityRecoveryRefusalTests",
         "CapacityRecoveryServiceUnitTests",
@@ -55417,7 +55410,6 @@
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CapacityRecoveryPersistenceTests",
-        "CapacityRecoveryPolicyTests",
         "CapacityRecoveryRefusalTests",
         "CapacityRecoveryTaskTests",
         "CapacityRecoveryTranscriptTests",
