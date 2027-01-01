@@ -188,6 +188,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public void DetachTarget()
     {
         _targetDetached = true;
+        _worktrees[Repository] = _worktrees[Repository] with { Branch = "" };
         WriteHeadFiles();
     }
 
@@ -570,6 +571,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["worktree", "list", "--porcelain", "-z"] => true,
             ["worktree", "remove", "--registration-only", var path] => PathsEqual(path, Source),
             ["worktree", "remove", var path] => PathsEqual(path, Source),
+            ["worktree", "add", "--force", var path, var branch] => Path.IsPathRooted(path) && IsFullRef("refs/heads/" + branch),
+            ["worktree", "add", "--detach", var path, var sha] => Path.IsPathRooted(path) && LooksOid(sha),
+            ["merge", "--ff-only", var sha] => LooksOid(sha),
             ["worktree", "add", var path, var branch] => Path.IsPathRooted(path) && IsFullRef("refs/heads/" + branch),
             ["worktree", "lock", var path] => PathsEqual(path, Source),
             ["worktree", "lock", "--reason", "antiphon-land", var path] => IsLandPath(path),
@@ -754,25 +758,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             else _sourceLocked = true;
             return new(0, "", "");
         }
-        if (args is ["worktree", "add", var checkout, var branchName])
-        {
-            var full = "refs/heads/" + branchName;
-            if (!_refs.TryGetValue(full, out var branchTip)) return new(128, "", "git_exit_128");
-            if (_worktrees.Values.Any(w => w.Branch == full)) return new(128, "", "git_exit_128");
-            foreach (var (path, file) in _objects[branchTip].Tree)
-            {
-                var disk = Path.Combine(checkout, path);
-                Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
-                File.WriteAllText(disk, file.Content);
-            }
-            var admin = Path.Combine(CommonDir, "worktrees", Path.GetFileName(checkout));
-            Directory.CreateDirectory(admin);
-            File.WriteAllText(Path.Combine(checkout, ".git"), "gitdir: " + admin + "\n");
-            File.WriteAllText(Path.Combine(admin, "HEAD"), $"ref: {full}\n");
-            File.WriteAllText(Path.Combine(admin, "gitdir"), Path.Combine(checkout, ".git") + "\n");
-            _worktrees[checkout] = new Worktree(checkout, full, branchTip);
-            return new(0, "", "");
-        }
+        if (args is ["worktree", "add", _, _] or ["worktree", "add", "--force", _, _] or ["worktree", "add", "--detach", _, _])
+            return AddCheckout(args[^2], args[^1], detached: args.Contains("--detach"), force: args.Contains("--force"));
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "add")
         {
             var path = Path.GetFullPath(args[^2]);
@@ -1069,7 +1056,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         var name = args[^1];
         if (name == "HEAD")
         {
-            var branch = IsSource(repository) ? _sourceBranch : _targetBranch;
+            var branch = IsSource(repository) ? _sourceBranch : _targetDetached ? "" : _targetBranch;
             if (branch.Length != 0) return new(0, branch + "\n", "");
         }
         return new(1, "", "git_exit_1");
@@ -1086,6 +1073,27 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (_refs.TryGetValue(name, out var sha))
             return new(0, args.Contains("--hash") || args.Contains("--verify") ? sha + "\n" : $"{sha} {name}\n", "");
         return new(128, "", "git_exit_128") { WroteStandardError = true };
+    }
+
+    /// <summary>A checkout somebody makes by hand, outside the land's own worktrees.</summary>
+    private LandingGitResult AddCheckout(string checkout, string what, bool detached, bool force)
+    {
+        var branch = detached ? "" : "refs/heads/" + what;
+        if (!detached && (!_refs.TryGetValue(branch, out what!) || !force && _worktrees.Values.Any(w => w.Branch == branch)))
+            return new(128, "", "git_exit_128");
+        foreach (var (path, file) in _objects[what].Tree)
+        {
+            var disk = Path.Combine(checkout, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
+            File.WriteAllText(disk, file.Content);
+        }
+        var admin = Path.Combine(CommonDir, "worktrees", Path.GetFileName(checkout));
+        Directory.CreateDirectory(admin);
+        File.WriteAllText(Path.Combine(checkout, ".git"), "gitdir: " + admin + "\n");
+        File.WriteAllText(Path.Combine(admin, "HEAD"), detached ? what + "\n" : $"ref: {branch}\n");
+        File.WriteAllText(Path.Combine(admin, "gitdir"), Path.Combine(checkout, ".git") + "\n");
+        _worktrees[checkout] = new Worktree(checkout, branch, what);
+        return new(0, "", "");
     }
 
     private LandingGitResult UpdateRemoteTarget(IReadOnlyList<string> args)
@@ -1137,7 +1145,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         foreach (var wt in _worktrees.Values)
         {
             sb.Append("worktree ").Append(wt.Path).Append('\0');
-            sb.Append("HEAD ").Append(wt.Head).Append('\0');
+            // Git reads a worktree without its HEAD file as being on no commit.
+            var made = !PathsEqual(wt.Path, Repository) && !PathsEqual(wt.Path, Source) && LandAt(wt.Path) is null;
+            var lost = made && !File.Exists(Path.Combine(CommonDir, "worktrees", Path.GetFileName(wt.Path), "HEAD"));
+            sb.Append("HEAD ").Append(lost ? new string('0', 40) : wt.Head).Append('\0');
             if (wt.Branch.Length == 0) sb.Append("detached\0");
             else sb.Append("branch ").Append(wt.Branch).Append('\0');
             if (LandAt(wt.Path) is { } tree && File.Exists(Path.Combine(tree.Admin, "locked"))) sb.Append("locked antiphon-land\0");

@@ -25,6 +25,13 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("locked")]
     [Arguments("merged")]
     [Arguments("already-present")]
+    [Arguments("main-dirty")]
+    [Arguments("main-detached")]
+    [Arguments("main-ahead")]
+    [Arguments("main-at-source")]
+    [Arguments("main-at-source-detached")]
+    [Arguments("main-branch-elsewhere")]
+    [Arguments("linked-head-missing")]
     [Arguments("resumed-Inspected")]
     [Arguments("resumed-RecoveryPinned")]
     [Arguments("resumed-RebaseStarted")]
@@ -61,7 +68,8 @@ public sealed partial class ControlledLandingGitContractTests
                 throw new ShouldAssertException($"call {i + 1} of {real.Count} (model: {model.Count}) differs"
                     + $"\nreal : {real.ElementAtOrDefault(i)}\nmodel: {model.ElementAtOrDefault(i)}"
                     + $"\nafter: {real.ElementAtOrDefault(i - 1)}");
-        real.Count.ShouldBeGreaterThan(50, "the recorder must see the whole land; the shortest has 74 calls");
+        // A main checkout with unpushed commits refuses before there is an operation; every other land goes further.
+        real.Count.ShouldBeGreaterThan(shape == "main-ahead" ? 15 : 50, "the recorder must see the whole land");
     }
 
     private static async Task<List<string>> RealAsync(string shape, Guid id)
@@ -70,11 +78,12 @@ public sealed partial class ControlledLandingGitContractTests
         List<(string, object?)> calls = [];
         h.GitOverride = LandingGitRecorder.Wrap<ILandingGit>(h.Fixture.Git, h.Fixture.Root, calls);
         await h.InitializeAsync();
-        await h.AddSourceAsync();
+        var source = await h.AddSourceAsync();
         if (shape is "target-moved" or "late-target-reset") await h.Fixture.PushIndependentAsync("stranger");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "loose.txt"), "loose\n");
         if (shape == "locked") await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "lock", h.Fixture.Source);
         if (shape == "already-present") await h.Fixture.RequiredAsync(h.Fixture.Source, "push", h.Fixture.Remote, "HEAD:" + h.Fixture.TargetRef);
+        await MainCheckoutAsync(shape, h.Fixture.Repository, h.Fixture.Root, h.Fixture.Remote, source, h.Fixture.TargetRef, h.Fixture.RequiredAsync);
         if (shape == "merged")
         {
             var target = await h.Fixture.PushIndependentAsync("stranger");
@@ -101,11 +110,12 @@ public sealed partial class ControlledLandingGitContractTests
         h.ConfigureServices = s => s.AddSingleton(git);
         await h.InitializeAsync();
         RecordRemoval();
-        await h.AddSourceAsync();
+        var source = await h.AddSourceAsync();
         if (shape is "target-moved" or "late-target-reset") h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Git.Source, "loose.txt"), "loose\n");
         if (shape == "locked") h.Git.LockSource();
         if (shape == "already-present") h.Git.SetRemoteContainsSource();
+        await MainCheckoutAsync(shape, h.Git.Repository, h.Git.Root, h.Git.Endpoint, source, h.Git.TargetRef, h.Git.RequiredAsync);
         if (shape == "merged")
         {
             var (feature, target) = (h.Git.SourceHead, h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n"));
@@ -130,6 +140,24 @@ public sealed partial class ControlledLandingGitContractTests
         void RecordRemoval() => h.Worktrees.Removal = new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
             h.Services.GetRequiredService<IWorktreeRemovalEvidence>(), h.Services.GetRequiredService<WorktreeGuardedCleanup>(),
             h.Services.GetRequiredService<WorktreeIgnoredContentGate>());
+    }
+
+    /// <summary>What a person did in the main checkout before the land.</summary>
+    private static async Task MainCheckoutAsync(string shape, string repository, string root, string remote, string source, string target, RunGit git)
+    {
+        if (shape == "main-dirty") await File.WriteAllTextAsync(Path.Combine(repository, "scratch.txt"), "scratch\n");
+        if (shape == "main-ahead") await git(repository, "commit", "--allow-empty", "-m", "unpushed local");
+        if (shape == "main-branch-elsewhere") await git(repository, "worktree", "add", "--force", Path.Combine(root, "alias"), target[11..]);
+        if (shape.StartsWith("main-at-source", StringComparison.Ordinal))
+        {
+            await git(repository, "merge", "--ff-only", source);
+            await git(repository, "push", remote, source + ":" + target);
+        }
+        if (shape.EndsWith("detached", StringComparison.Ordinal)) await git(repository, "checkout", "--detach");
+        if (shape != "linked-head-missing") return;
+        var alias = Path.Combine(root, "alias");
+        await git(repository, "worktree", "add", "--detach", alias, source);
+        File.Delete(Path.Combine(repository, ".git", "worktrees", "alias", "HEAD"));
     }
 
     private static LandPhase? InterruptedAt(string shape) =>
@@ -241,7 +269,7 @@ public sealed partial class ControlledLandingGitContractTests
     private static partial Regex ObservationPin();
     [GeneratedRegex("refs/antiphon/[^ ,]+,? [^␊)]+")]
     private static partial Regex RefEntry();
-    [GeneratedRegex("LandingRegistration\\{Path=\"<root>/trees/[^}]*\\}|worktree <root>/trees/.*?␀␀")]
+    [GeneratedRegex("LandingRegistration\\{Path=\"<root>/(?:trees/|alias)[^}]*\\}|worktree <root>/(?:trees/|alias).*?␀␀")]
     private static partial Regex LinkedWorktree();
     [GeneratedRegex(" (Output=\"[^\"]*\"|WroteStandardError=(True|False))")]
     private static partial Regex WordsForPeople();
