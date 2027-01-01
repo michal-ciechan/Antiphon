@@ -5249,6 +5249,79 @@ public partial class AgentTaskReplyIntegrationTests
         }
     }
 
+    /// <summary>
+    /// CARD-0428 R2. Baseline is otherwise zero, so <see cref="WallRecoveryFixture"/>'s
+    /// Manual restore never ran. Seed one open Manual row on the predicted alias, let the
+    /// wall upsert refresh its evidence, and require dispose to put the operator row back.
+    /// </summary>
+    [Test]
+    public async Task a_preexisting_manual_hold_is_restored_in_place()
+    {
+        using var workspace = new TempWorkspace();
+        var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path);
+        var alias = ModelLevelAliases.For(AgentKind.ClaudeCode, task.ModelLevel);
+        ModelAlias.Normalize(AgentKind.ClaudeCode, alias).ShouldBe(alias);
+        var holdId = Guid.NewGuid();
+        var hitAt = new DateTime(2026, 9, 15, 18, 10, 0, DateTimeKind.Utc);
+        var disabledUntil = new DateTime(2027, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        const string rawText = "CARD-0428 manual seed text";
+        const string reason = "CARD-0428 operator hold";
+        const int revision = 4;
+
+        await using (var db = CreateContext())
+        {
+            db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+            {
+                Id = holdId,
+                Kind = AgentKind.ClaudeCode,
+                ModelAlias = alias,
+                Source = ModelAvailabilitySource.Manual,
+                DisabledUntil = disabledUntil,
+                HitAt = hitAt,
+                RawText = rawText,
+                Reason = reason,
+                Revision = revision,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await SeedApiErrorStubTurnAsync(sessionId, DelegationReportFormatter.TaskMarker(task.Id));
+        await using (var wall = await WallRecoveryFixture.CreateAsync(task, sessionId))
+        {
+            await wall.OnTurnEndAsync(CreateService());
+            await wall.AssertDeferredAsync();
+
+            await using var during = CreateContext();
+            var overwritten = await during.ModelAvailabilityHolds.AsNoTracking()
+                .SingleAsync(h => h.Id == holdId);
+            overwritten.Source.ShouldBe(ModelAvailabilitySource.Manual);
+            overwritten.DisabledUntil.ShouldBe(disabledUntil);
+            overwritten.ClearedAt.ShouldBeNull();
+            overwritten.Reason.ShouldNotBe(reason);
+            overwritten.RawText.ShouldNotBe(rawText);
+            overwritten.HitAt.ShouldNotBe(hitAt);
+            overwritten.Revision.ShouldBe(revision + 1);
+            overwritten.SourceTaskId.ShouldBe(task.Id);
+            overwritten.SourceSessionId.ShouldBe(sessionId);
+        }
+
+        await using var verify = CreateContext();
+        var restored = await verify.ModelAvailabilityHolds.AsNoTracking().SingleAsync(h => h.Id == holdId);
+        restored.Source.ShouldBe(ModelAvailabilitySource.Manual);
+        restored.DisabledUntil.ShouldBe(disabledUntil);
+        restored.HitAt.ShouldBe(hitAt);
+        restored.RawText.ShouldBe(rawText);
+        restored.Reason.ShouldBe(reason);
+        restored.Revision.ShouldBe(revision);
+        restored.SourceSessionId.ShouldBeNull();
+        restored.SourceTaskId.ShouldBeNull();
+        restored.EvidenceRecoveryId.ShouldBeNull();
+        restored.ClearedAt.ShouldBeNull();
+        restored.ClearCause.ShouldBeNull();
+        (await verify.ModelAvailabilityHolds.CountAsync(h => h.Kind == AgentKind.ClaudeCode && h.ModelAlias == alias))
+            .ShouldBe(1);
+    }
+
     private sealed class SettlementLogger : ILogger<AgentTaskReplyService>
     {
         private readonly object _gate = new();
@@ -5303,8 +5376,22 @@ public partial class AgentTaskReplyIntegrationTests
             (await db.ApiErrorRecoveries.AnyAsync(r => r.AgentSessionId == sessionId
                 && r.StubSequence == sequence)).ShouldBeFalse();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
-            // These fixtures have no explicit model override; recovery falls back to the task tier.
+            // No session override and no bound-agent ModelId, so recovery uses this task's tier.
+            // That alias is the one production picks only when this task is newest by CreatedAt.
             session.EffectiveModelId.ShouldBeNull();
+            var sessionKey = sessionId.ToString("D");
+            var agentModelIds = await db.Agents.AsNoTracking()
+                .Where(a => a.PersistentSessionId == sessionKey)
+                .Select(a => a.ModelId)
+                .ToListAsync();
+            agentModelIds.ShouldAllBe(static modelId => modelId == null);
+            var storedCreatedAt = await db.AgentTasks.AsNoTracking()
+                .Where(t => t.Id == task.Id)
+                .Select(t => t.CreatedAt)
+                .SingleAsync();
+            (await db.AgentTasks.AsNoTracking().CountAsync(t =>
+                t.AgentSessionId == sessionId && t.Id != task.Id && t.CreatedAt >= storedCreatedAt))
+                .ShouldBe(0);
             var alias = ModelLevelAliases.For(session.AgentKind, task.ModelLevel);
             ModelAlias.Normalize(session.AgentKind, alias).ShouldBe(alias);
             var holds = await db.ModelAvailabilityHolds.AsNoTracking()
