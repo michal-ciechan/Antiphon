@@ -163,15 +163,18 @@ public static partial class ClaudeScreen
         return true;
     }
 
-    // Claude 2.1.358 wraps this notice above the permission hint. Match the entire
+    // Claude 2.1.358 wraps this notice above the permission or paste hint. Match the entire
     // footer as a unit: neither an isolated path nor a partial warning is a hint.
     private static bool IsConfigDirectoryFooter(string[] rows, int first)
     {
         const string notice = "⚠ ~/.claude/CLAUDE.md and ~/.claude/rules no longer load here because "
             + "CLAUDE_CONFIG_DIR is set · to keep using CLAUDE.md, add @~/.claude/CLAUDE.md to ";
         var last = Array.FindLastIndex(rows, row => !string.IsNullOrWhiteSpace(row));
-        if (last <= first || last - first >= MaxHintRowsBelowComposer
-            || !rows[last].TrimStart().StartsWith("⏵⏵ bypass permissions on (shift+tab to cycle)", StringComparison.Ordinal))
+        if (last <= first || last - first >= MaxHintRowsBelowComposer)
+            return false;
+        var hint = rows[last].TrimStart();
+        if (!hint.StartsWith("⏵⏵ bypass permissions on (shift+tab to cycle)", StringComparison.Ordinal)
+            && !hint.StartsWith("paste again to expand", StringComparison.Ordinal))
             return false;
 
         var text = string.Join(" ", rows[first..last].Select(row => row.Trim()));
