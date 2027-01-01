@@ -68,23 +68,26 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
     }
 
     [Test]
-    public Task passing_test_runs_teardown() => Verify("LifecycleHostTests", "passing", 1, success: true);
+    public Task passing_test_runs_teardown() => VerifyShared("passing", 1, "Passed");
 
     [Test]
-    public Task assertion_failure_runs_teardown() => Verify("LifecycleHostTests", "assertion_failure", 1);
+    public Task assertion_failure_runs_teardown() => VerifyShared("assertion_failure", 1, "Failed");
 
     [Test]
-    public Task cancellation_runs_teardown() => Verify("LifecycleHostTests", "cancellation", 1);
+    public Task cancellation_runs_teardown() => VerifyShared("cancellation", 1, "Failed");
 
     [Test]
-    public Task setup_failure_runs_teardown() => Verify("LifecycleSetupFailureTests", "setup_failure", 1);
+    public Task setup_failure_runs_teardown() => VerifyShared("setup_failure", 1, "Failed");
 
     [Test]
-    public Task multiple_roots_run_teardown() => Verify("LifecycleHostTests", "multiple_roots", 2, success: true);
+    public Task multiple_roots_run_teardown() => VerifyShared("multiple_roots", 2, "Passed");
 
     [Test]
-    public Task early_assertion_still_joins_owned_child() => Verify("LifecycleHostTests", "early_assertion_with_child", 1,
-        verifyChild: true);
+    public async Task early_assertion_still_joins_owned_child()
+    {
+        (await SharedHost.Value).ChildJoined.ShouldBe(true, "fixture teardown must join the child");
+        await VerifyShared("early_assertion_with_child", 1, "Failed");
+    }
 
     [Test]
     public async Task passing_host_reports_are_removed_with_the_owned_sandbox()
@@ -96,8 +99,10 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
         var before = Reports(own);
         try
         {
-            await Verify("LifecycleHostTests", "passing", 1, success: true,
-                sandbox: sandbox, registerChild: scope.Register);
+            var host = await RunHost("/*/*/LifecycleHostTests/passing", sandbox, scope.Register);
+            host.ExitCode.ShouldBe(0, host.Output);
+            host.Roots.Count.ShouldBe(1, host.Output);
+            host.Remaining.ShouldBeEmpty(host.Output);
             var reports = Path.Combine(sandbox, "TestResults");
             Directory.Exists(reports).ShouldBeTrue("the child must write reports inside its owned sandbox");
             Directory.GetFiles(reports, "*.html", SearchOption.AllDirectories).Length.ShouldBe(1);
@@ -113,50 +118,77 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
     private static string[] Reports(string directory) =>
         Directory.Exists(directory) ? Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray() : [];
 
-    private async Task Verify(string className, string method, int expectedRoots, bool success = false,
-        bool verifyChild = false, string? sandbox = null, Action<Process>? registerChild = null)
+    private static async Task VerifyShared(string test, int expectedRoots, string outcome)
     {
-        sandbox ??= TempDir();
+        var host = await SharedHost.Value;
+        host.ExitCode.ShouldNotBe(0, "the run holds failing tests");
+        host.Outcomes.Single(result => result.Test == test).Outcome.ShouldBe(outcome, host.Output);
+        host.Roots.Count(root => root.Test == test).ShouldBe(expectedRoots, host.Output);
+        host.Remaining.Where(root => root.Test == test).ShouldBeEmpty(host.Output);
+    }
+
+    private sealed record HostRun(int ExitCode, string Output, IReadOnlyList<(string Test, string Path)> Roots,
+        IReadOnlyList<(string Test, string Path)> Remaining, IReadOnlyList<(string Test, string Outcome)> Outcomes, bool? ChildJoined);
+
+    // One host runs the six cases one after the other; each starting its own cost a second and a half of CPU apiece.
+    private static readonly Lazy<Task<HostRun>> SharedHost = new(async () =>
+    {
+        var scope = new CheckpointTestScope();
+        try
+        {
+            return await RunHost("/*/*/(LifecycleHostTests)|(LifecycleSetupFailureTests)/(passing)|(assertion_failure)|(cancellation)"
+                + "|(setup_failure)|(multiple_roots)|(early_assertion_with_child)", scope.TempDir(), scope.Register, trx: true);
+        }
+        finally { await scope.DisposeAsync(); }
+    });
+
+    private static async Task<HostRun> RunHost(string filter, string sandbox, Action<Process> registerChild, bool trx = false)
+    {
         var inventory = Path.Combine(sandbox, "roots.txt");
         var childPid = Path.Combine(sandbox, "child-pid.txt");
+        var results = Path.Combine(sandbox, "TestResults");
         var hostDll = TestHelperOutput.PathOf("Antiphon.Checkpoints.LifecycleHost");
         File.Exists(hostDll).ShouldBeTrue("lifecycle host must be staged by the parent build");
         var psi = new ProcessStartInfo("dotnet")
         {
-            ArgumentList = { hostDll, "--treenode-filter", $"/*/*/{className}/{method}",
-                "--results-directory", Path.Combine(sandbox, "TestResults") },
+            ArgumentList = { hostDll, "--treenode-filter", filter, "--results-directory", results },
             RedirectStandardOutput = true, RedirectStandardError = true,
             UseShellExecute = false,
         };
+        if (trx)
+            foreach (var argument in new[] { "--report-trx", "--report-trx-filename", "run.trx" }) psi.ArgumentList.Add(argument);
         psi.Environment["TMPDIR"] = sandbox;
         psi.Environment["TEMP"] = sandbox;
         psi.Environment["TMP"] = sandbox;
         // The host puts a socket into its temp directory, and on macOS the path of a socket has at most 103 bytes.
         if (OperatingSystem.IsMacOS()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = "/tmp";
+        psi.Environment["TUNIT_MAX_PARALLEL_TESTS"] = "1";
         psi.Environment["C804_LIFECYCLE_ROOTS"] = inventory;
         psi.Environment["C804_LIFECYCLE_CHILD_PID"] = childPid;
         psi.Environment.Remove("C804_ROSTER_FILE");
         using var process = Process.Start(psi)!;
-        (registerChild ?? RegisterCheckpointChild)(process);
+        registerChild(process);
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        // Before the output: a child left running holds the host's handles, and reading to the end would wait for it to go.
+        bool? childJoined = File.Exists(childPid) ? Gone(int.Parse(File.ReadAllText(childPid))) : null;
         var output = await stdout + "\n" + await stderr;
-        (process.ExitCode == 0).ShouldBe(success, output);
         File.Exists(inventory).ShouldBeTrue(output);
-        var roots = File.ReadAllLines(inventory);
-        roots.Length.ShouldBe(expectedRoots, output);
-        foreach (var root in roots) Directory.Exists(root).ShouldBeFalse(output);
-        if (verifyChild)
+        var roots = File.ReadAllLines(inventory).Select(line => line.Split('\t')).Select(line => (Test: line[0], Path: line[1])).ToList();
+        var outcomes = trx
+            ? TrxReport.Parse(Path.Combine(results, "run.trx")).Results.Select(result => (result.Name.Split('.')[^1], result.Outcome)).ToList() : [];
+        return new HostRun(process.ExitCode, output, roots, [.. roots.Where(root => Directory.Exists(root.Path))],
+            outcomes, childJoined);
+    }
+
+    private static bool Gone(int pid)
+    {
+        try
         {
-            File.Exists(childPid).ShouldBeTrue(output);
-            var pid = int.Parse(File.ReadAllText(childPid));
-            try
-            {
-                using var child = Process.GetProcessById(pid);
-                child.HasExited.ShouldBeTrue("fixture teardown must join the child");
-            }
-            catch (ArgumentException) { }
+            using var child = Process.GetProcessById(pid);
+            return child.HasExited;
         }
+        catch (ArgumentException) { return true; }
     }
 }

@@ -32,6 +32,14 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         events.Count(line => line.StartsWith("after:")).ShouldBe(15, "per-test-hooks-retained");
         events.Where(line => line.StartsWith("body:")).Select(line => line.Split(':')[^1]).Distinct().Count()
             .ShouldBe(15, "fresh-per-test-instances");
+
+        // The same complete report without its end markers, beside the skip case below.
+        var text = File.ReadAllText(result.Trx);
+        text.ShouldContain("C885_REPEAT_END", Case.Insensitive, "fixture must retain actual receiver markers");
+        var changed = Path.Combine(Path.GetDirectoryName(result.Trx)!, "missing-end.trx");
+        File.WriteAllText(changed, text.Replace("C885_REPEAT_END", "C885_MISSING_END", StringComparison.Ordinal));
+        RepeatEvidenceValidator.Validate(TrxReport.Parse(changed), 5, result.Nonce, 3, ["RepeatHostTests"]).Ok
+            .ShouldBeFalse("missing-end-refused");
     }
 
     [Test]
@@ -57,14 +65,6 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         var trx = TrxReport.Parse(result.Trx);
         RepeatEvidenceValidator.Validate(trx, 5, result.Nonce, 3, ["RepeatHostTests"]).Ok
             .ShouldBeFalse("skip-cannot-certify-five");
-
-        var complete = await RunHost(null, null, cancellationToken);
-        var text = File.ReadAllText(complete.Trx);
-        text.ShouldContain("C885_REPEAT_END", Case.Insensitive, "fixture must retain actual receiver markers");
-        var changed = Path.Combine(Path.GetDirectoryName(complete.Trx)!, "missing-end.trx");
-        File.WriteAllText(changed, text.Replace("C885_REPEAT_END", "C885_MISSING_END", StringComparison.Ordinal));
-        RepeatEvidenceValidator.Validate(TrxReport.Parse(changed), 5, complete.Nonce, 3, ["RepeatHostTests"]).Ok
-            .ShouldBeFalse("missing-end-refused");
     }
 
     private async Task<(int ExitCode, string Text, string Trx, string Log, string Nonce)> RunHost(

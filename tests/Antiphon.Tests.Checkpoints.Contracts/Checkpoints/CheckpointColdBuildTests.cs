@@ -141,7 +141,8 @@ public sealed class CheckpointColdBuildTests : CheckpointTestBase
         {
             var path = Path.Combine(root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, text);
+            // LF on every platform: a committed CR sends every source reading of the run to git (sixty children).
+            File.WriteAllText(path, text.ReplaceLineEndings("\n"));
         }
     }
 
