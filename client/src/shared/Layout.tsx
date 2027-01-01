@@ -6,6 +6,7 @@ import {
 } from 'react-icons/tb'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAgentTaskListSummary } from '../api/agentTasks'
+import { useReviewAuthStatus, viewerKeyOf } from '../api/reviewAuth'
 import { useNeedsMeCount } from '../api/teamHome'
 import { useByoaUiStore } from '../features/byoa/byoaContext'
 import { ByoaHeaderButton } from '../features/byoa/ByoaHeaderButton'
@@ -27,7 +28,7 @@ type Counts = Record<string, Count[]>
 
 /** GitHub #235: what needs the signed-in person, on every page; also raises the browser's "something needs you" notice. */
 function useMenuCounts(): Counts {
-  const needsMe = useNeedsMeCount()
+  const needsMe = useNeedsMeCount(viewerKeyOf(useReviewAuthStatus()))
   const newest = needsMe.data?.newest?.[0]
   useNeedsMeNotifier(needsMe.data?.ids ?? null, newest?.title ?? null, newest?.link ?? '/')
   const tasks = useAgentTaskListSummary()

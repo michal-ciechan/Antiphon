@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { TbBrandGithub, TbKey, TbLogout, TbUser, TbUsers } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { reviewEngineKeys, type ReviewViewerDto } from '../api/reviewEngine'
-import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
+import { signOut, useReviewAuthStatus } from '../api/reviewAuth'
+import { teamHomeKeys } from '../api/teamHome'
 import { ByoaIcon } from '../features/byoa/ByoaIcon'
 import { reviewApi } from '../features/review/reviewApi'
 import { useReviewMe } from '../features/review/useReview'
@@ -82,13 +83,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
   // CARD-2933: only the sign-in check runs with the page, and it is asked fresh on mount, focus and menu open. The
   // viewer and identity reads wait for the menu's first open; the avatar's people/avatars reads run only for a
   // signed-in person (SignedInAvatar).
-  const status = useQuery({
-    queryKey: reviewAuthKeys.status,
-    queryFn: getReviewAuthStatus,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: false,
-  })
+  const status = useReviewAuthStatus()
   const [opened, setOpened] = useState(false)
   const onOpen = () => {
     setOpened(true)
@@ -106,6 +101,9 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
   const save = useMutation({
     mutationFn: (login: string | null) => reviewApi().putIdentity({ login }),
     onSuccess: async () => {
+      // CARD-2933: a saved login is another viewer: drop the count read for the previous one (the header's notice then
+      // starts from the next count, and a late answer for the old viewer has nowhere to land).
+      queryClient.removeQueries({ queryKey: teamHomeKeys.count })
       await queryClient.invalidateQueries({ queryKey: reviewEngineKeys.me })
       await queryClient.invalidateQueries({ queryKey: reviewEngineKeys.identities })
     },
