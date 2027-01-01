@@ -2039,6 +2039,10 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(m => m.Id).HasDatabaseName("IX_SessionQueuedMessages_CompletionWakeup")
                 .HasFilter("\"Status\" = 0 AND \"DeliveryAttempts\" = 0 "
                     + "AND \"SourceTaskId\" IS NOT NULL AND \"ContentDigest\" IS NOT NULL");
+            // The sweep pages by Id. After a flush we seek the first future hold for one session.
+            entity.HasIndex(m => new { m.AgentSessionId, m.HoldUntil })
+                .HasDatabaseName(HotProbeIndexes.CompletionHoldName)
+                .HasFilter(HotProbeIndexes.CompletionHoldFilter);
             entity.Property(m => m.CreatedAt).IsRequired();
             entity.Property(m => m.DeliveryAttempts).IsRequired().HasDefaultValue(0);
             entity.Property(m => m.WithholdCount).IsRequired().HasDefaultValue(0);

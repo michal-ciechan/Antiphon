@@ -27,12 +27,18 @@ public static class HotProbeIndexes
     public const string UnreleasedSlotFilter =
         "((\"RemoteWorkspaceSlotId\" IS NOT NULL) AND (\"RemoteWorkspaceSlotReleasedAt\" IS NULL))";
 
-    public static string EnsureSql { get; } = Build();
+    public const string CompletionHoldName = "IX_SessionQueuedMessages_CompletionHold";
+    public const string CompletionHoldFilter =
+        "((\"Status\" = 0) AND (\"DeliveryAttempts\" = 0) AND (\"SourceTaskId\" IS NOT NULL) AND (\"ContentDigest\" IS NOT NULL) AND (\"HoldUntil\" IS NOT NULL))";
 
-    private static string Build()
-    {
-        var specs = new[]
-        {
+    // Keep each published migration's index list independent.
+    public static string EnsureCompletionHoldSql { get; } = Build([
+        Spec("SessionQueuedMessages", CompletionHoldName, CompletionHoldFilter,
+            ["\"AgentSessionId\"", "\"HoldUntil\""], ["uuid_ops", "timestamptz_ops"]),
+    ]);
+
+    public static string EnsureSql { get; } = Build(
+        [
             // AgentTasks first: a heap that is not below 1 GB raises before a later CREATE INDEX.
             Spec("AgentTasks", ReleasedSeatName, ReleasedSeatFilter,
                 ["\"ReleasedSeatAnswerAcceptedAt\"", "\"Id\""],
@@ -46,7 +52,10 @@ public static class HotProbeIndexes
             Spec("SessionQueuedMessages", InterruptedSentName, InterruptedSentFilter,
                 ["\"AgentSessionId\"", "\"LastDeliveryStartedAt\"", "\"Sequence\""],
                 ["uuid_ops", "timestamptz_ops", "int8_ops"]),
-        };
+        ]);
+
+    private static string Build(Probe[] specs)
+    {
         return "DO $index$\nDECLARE\n"
             + "    heap_bytes bigint;\n"
             + "    candidate record;\n"
