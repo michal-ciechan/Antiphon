@@ -3130,9 +3130,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3274,6 +3274,7 @@
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentServiceUnitTests",
         "TranscriptBindingIncidentTests",
+        "TranscriptEnvironmentTests",
         "TranscriptIncidentReplayGuardTests",
         "TranscriptSinceClientTests",
         "WorkingTranscriptRecoveryTests",
@@ -25191,9 +25192,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 605,
+      "classes": 606,
       "reason": "cap",
-      "owed": 580,
+      "owed": 581,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -25762,6 +25763,7 @@
         "TestOwnedPtyHostPolicyTests",
         "TranscriptBindingIncidentServiceUnitTests",
         "TranscriptBindingIncidentTests",
+        "TranscriptEnvironmentTests",
         "TranscriptIngestionLatencyProbeTests",
         "TranscriptLocalCommandEchoTests",
         "TranscriptNormalizerTests",
@@ -27711,9 +27713,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 189,
+      "classes": 190,
       "reason": "cap",
-      "owed": 164,
+      "owed": 165,
       "first": [
         "StandingBootQueueWitnessTests",
         "TaskSupervisionReceiptTests",
@@ -27888,6 +27890,7 @@
         "TaskCompletionRestartTests",
         "TaskSupervisionReceiptTests",
         "TestDbRuntimeWarmupTests",
+        "TranscriptEnvironmentTests",
         "VerificationRoundDeliveryTests"
       ]
     },
@@ -29390,9 +29393,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/QueueTestClock.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "C2821SendNowUnreadableScreenTests",
         "C2822InterruptedBriefTests",
@@ -29425,7 +29428,8 @@
         "SessionMessageQueueSupervisionTests",
         "SessionMessageQueueUnreadableDialogTests",
         "SessionMessageQueueWedgedHeadTests",
-        "SessionRunnerEventPumpTests"
+        "SessionRunnerEventPumpTests",
+        "TranscriptEnvironmentTests"
       ]
     },
     {
@@ -30468,9 +30472,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 873,
+      "classes": 874,
       "reason": "cap",
-      "owed": 848,
+      "owed": 849,
       "first": [
         "PhoneHomeReconciliationTests",
         "TrackerBidirectionalSyncTests",
@@ -31308,6 +31312,7 @@
         "TrackerCardStatePushServiceTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEnvironmentTests",
         "TranscriptPromptSpanTests",
         "TranscriptUsageReaderTests",
         "VerificationRoundSettlementTests",
@@ -35123,6 +35128,12 @@
       "classes": [
         "BlockedTaskParkingUnitTests",
         "CardWorktreeCleanupExecutorUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/TranscriptEnvironment.cs",
+      "classes": [
+        "SessionTranscriptRedactionTests"
       ]
     },
     {
@@ -44568,7 +44579,8 @@
     {
       "path": "server/Application/Services/ChannelOutboundTerminalTranscript.cs",
       "classes": [
-        "ChannelOutboundTerminalTranscriptUnitTests"
+        "ChannelOutboundTerminalTranscriptUnitTests",
+        "TranscriptEnvironmentTests"
       ]
     },
     {
@@ -48299,7 +48311,8 @@
     {
       "path": "server/Application/Services/SessionTranscriptRedaction.cs",
       "classes": [
-        "SessionTranscriptRedactionTests"
+        "SessionTranscriptRedactionTests",
+        "TranscriptEnvironmentTests"
       ]
     },
     {
@@ -54977,7 +54990,8 @@
       "path": "server/Infrastructure/Data/ChannelOutboundTerminalTranscriptStore.cs",
       "classes": [
         "Phase9ChannelOutboundTerminalTranscriptStoreTests",
-        "Phase9ChannelReplyStoreTests"
+        "Phase9ChannelReplyStoreTests",
+        "TranscriptEnvironmentTests"
       ]
     },
     {
@@ -62487,7 +62501,8 @@
         "CodexTranscriptNormalizerTests",
         "GrokRulesMidTurnReachTests",
         "GrokTranscriptTailerTests",
-        "SessionMessageQueueDeliveryVerificationTests"
+        "SessionMessageQueueDeliveryVerificationTests",
+        "TranscriptEnvironmentTests"
       ]
     },
     {
