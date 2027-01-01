@@ -32,7 +32,7 @@ export interface ProjectDto {
   defaultLaunchEnv?: Record<string, string>
   commitOnSettle?: string | null
   effectiveCommitOnSettle?: boolean
-  /** Server Delegation:CommitOnSettle. Absent on an older server, which the Inherit label treats as on. */
+  /** Server Delegation:CommitOnSettle. Older servers omit this even when a project override masks the default. */
   globalCommitOnSettle?: boolean
   defaultWorkerWorkspace?: 'Shared' | 'Worktree' | null
   globalDefaultWorkerWorkspace?: 'Shared' | 'Worktree'
