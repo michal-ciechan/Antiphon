@@ -31,7 +31,20 @@ public static class HotProbeIndexes
     public const string CompletionHoldFilter =
         "((\"Status\" = 0) AND (\"DeliveryAttempts\" = 0) AND (\"SourceTaskId\" IS NOT NULL) AND (\"ContentDigest\" IS NOT NULL) AND (\"HoldUntil\" IS NOT NULL))";
 
+    /// <summary>
+    /// The few land events from before land requests, out of every task event. The attention feed reads them each time,
+    /// and the types are its <c>HistoricalLandEventTypes</c>.
+    /// </summary>
+    public const string HistoricalLandName = "IX_AgentTaskEvents_HistoricalLand";
+    public const string HistoricalLandFilter =
+        "((\"LandRequestId\" IS NULL) AND (\"Type\" = ANY (ARRAY[21, 22, 24, 29, 30])))";
+
     // Keep each published migration's index list independent.
+    public static string EnsureHistoricalLandSql { get; } = Build([
+        Spec("AgentTaskEvents", HistoricalLandName, HistoricalLandFilter,
+            ["\"AgentTaskId\"", "\"At\""], ["uuid_ops", "timestamptz_ops"]),
+    ]);
+
     public static string EnsureCompletionHoldSql { get; } = Build([
         Spec("SessionQueuedMessages", CompletionHoldName, CompletionHoldFilter,
             ["\"AgentSessionId\"", "\"HoldUntil\""], ["uuid_ops", "timestamptz_ops"]),
