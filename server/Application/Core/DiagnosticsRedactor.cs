@@ -93,8 +93,9 @@ public sealed partial class DiagnosticsRedactor
     [GeneratedRegex(@"\{\{key:[^}]+\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPlaceholderRegex();
 
-    // OpenAI / Anthropic-shaped secret keys.
-    [GeneratedRegex(@"sk-[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant)]
+    // OpenAI / Anthropic-shaped secret keys. Only at the start of a word, so
+    // feat/card-task-deadbeef is not read as a key named sk-deadbeef.
+    [GeneratedRegex(@"\bsk-[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant)]
     private static partial Regex SkKeyRegex();
 
     [GeneratedRegex(@"xox[bp]-[A-Za-z0-9-]+", RegexOptions.CultureInvariant)]
