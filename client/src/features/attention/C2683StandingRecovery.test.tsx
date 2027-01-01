@@ -2,11 +2,12 @@ import { defaultScheduler, notifyManager, type QueryClient } from '@tanstack/rea
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { agentKeys } from '../../api/agents'
+import { AGENT_LIST_POLL_MS, agentKeys } from '../../api/agents'
 import { attentionKeys, type AttentionItemDto } from '../../api/attention'
 import { teamHomeKeys } from '../../api/teamHome'
 import { agentTaskEnvelope } from '../../test/agentTaskEnvelope'
 import { server } from '../../test/mocks/server'
+import { useConnectionStore } from '../../stores/connectionStore'
 import { renderWithProviders, settleQueries } from '../../test/utils'
 import { HomePage } from '../home/HomePage'
 import { NeedsYouList } from '../teamHome/NeedsYouList'
@@ -47,6 +48,10 @@ afterEach(() => {
 })
 
 // Only this query can settle while the other page requests are held open.
+/** The agent list's next poll tick (CARD-2933: it polls by SignalR state). */
+const agentPoll = () =>
+  useConnectionStore.getState().status === 'connected' ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected
+
 async function refresh(client: QueryClient, key: readonly string[], ms: number) {
   notifyManager.setScheduler(queueMicrotask)
   try {
@@ -123,7 +128,7 @@ it('C2683_cockpit', async () => {
       expect(links()).toHaveLength(0)
       const before = reads
       agents = [healthy, ...affected]
-      await refresh(client, agentKeys.all, 5000)
+      await refresh(client, agentKeys.all, agentPoll())
       const pins = links()
       expect(new Set(pins.map((a) => a.href)).size).toBe(7)
       expect(reads - before).toBe(1)
@@ -145,7 +150,7 @@ it('C2683_cockpit', async () => {
       }
       agents = [healthy]
       rows = []
-      await refresh(client, agentKeys.all, 5000)
+      await refresh(client, agentKeys.all, agentPoll())
       await refresh(client, attentionKeys.all, 15000)
       expect(links()).toHaveLength(0)
       expect(client.getQueryCache().getAll().filter((q) => q.queryKey[0] === 'agents').map((q) => q.queryKey))

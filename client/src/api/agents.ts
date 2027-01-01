@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 import { boardKeys, type AgentKind, type AgentSessionSummaryDto, type CardImportance, type CardUrgency } from './boards'
 import type { ProviderEndpointDto } from './projects'
+import { useConnectionStore } from '../stores/connectionStore'
 
 /**
  * CARD-0167. Inherit uses the project endpoint for the agent's kind; Endpoint uses the agent's own;
@@ -577,14 +578,19 @@ export function useInstructionBundles(enabled = true) {
  * The agent list. CARD-2932: stopped task workers (the per-task "task-…" pool delegates, thousands of them) stay behind a
  * click: by default the list leaves them out, and `includeStoppedWorkers` loads every agent.
  */
+/** CARD-2933: the agent list's safety-net poll, by SignalR state. */
+export const AGENT_LIST_POLL_MS = { connected: 60_000, disconnected: 30_000 } as const
+
 export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) {
   const includeStoppedWorkers = options.includeStoppedWorkers ?? false
+  const connected = useConnectionStore((s) => s.status === 'connected')
   return useQuery({
     queryKey: includeStoppedWorkers ? agentKeys.allWithStoppedWorkers : agentKeys.all,
     queryFn: () => apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents' : '/agents?hideStoppedWorkers=true'),
-    // SignalR covers turn END (SessionFinished invalidates this key) but nothing fires on turn
-    // START — poll so the cards' Working spinner appears without a manual refresh.
-    refetchInterval: 5000,
+    // CARD-2933: SessionWorkingChanged (turn start and end), SessionFinished and AgentChanged refresh this list
+    // (useSignalRInvalidation), so the poll is only a safety net for a lost hint: every 60 s while SignalR is connected,
+    // every 30 s while it is not (CARD-0701).
+    refetchInterval: connected ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected,
     // A second observer mounting (Home mounts the cockpit once the list is in) reuses the answer instead of fetching again
     // at once; a little under the poll so the poll itself still fetches.
     staleTime: 4_000,
