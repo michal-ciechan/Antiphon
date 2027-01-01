@@ -494,9 +494,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 197,
+      "classes": 198,
       "reason": "cap",
-      "owed": 172,
+      "owed": 173,
       "first": [
         "CheckpointSourceStateTests",
         "DelegationWorktreeTests",
@@ -559,6 +559,7 @@
         "C2682WarmRetentionTests",
         "C2843WorkspaceSlotMountTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "Card2060PlacementHandshakeTests",
         "CardFileBootstrapCheckTests",
         "CardFileGitFailureAcceptanceTests",
@@ -1221,9 +1222,9 @@
     },
     {
       "path": "README.md",
-      "classes": 167,
+      "classes": 168,
       "reason": "cap",
-      "owed": 142,
+      "owed": 143,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1264,6 +1265,7 @@
         "C2719CallerNoteRouteTests",
         "C2843WorkspaceSlotMountTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CardGrillUpstreamWatchTests",
@@ -26298,75 +26300,101 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerVerificationWorkspace.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ],
       "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceInspection.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ],
       "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.BranchRefs.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ],
       "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
+        "SlotResetHolderScanTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.History.cs",
+      "classes": 27,
+      "reason": "cap",
+      "owed": 2,
+      "first": [
+        "PhoneHomeCompletedCardTransportTests",
+        "SlotResetHolderScanTests"
+      ],
+      "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.Retention.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ],
       "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.Slots.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ],
       "owedClasses": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests",
         "DindRunnerContractTests"
       ],
       "owedClasses": [
         "DindRunnerContractTests",
+        "PhoneHomeCompletedCardTransportTests",
         "SlotResetHolderScanTests"
       ]
     },
@@ -64594,14 +64622,16 @@
       "path": "src/Antiphon.SessionRunner/RunnerRepositoryActivity.cs",
       "classes": [
         "C1817RunnerRepositoryMaintenanceTests",
-        "C1818GcOwnerRobustnessTests"
+        "C1818GcOwnerRobustnessTests",
+        "C2917PromisorHistoryTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/RunnerRepositoryMaintenance.cs",
       "classes": [
         "C1817RunnerRepositoryMaintenanceTests",
-        "C1818GcOwnerRobustnessTests"
+        "C1818GcOwnerRobustnessTests",
+        "C2917PromisorHistoryTests"
       ]
     },
     {
@@ -64662,10 +64692,10 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -64729,10 +64759,10 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -64788,10 +64818,40 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
+        "PhoneHomeMirrorJoinTests",
+        "RunnerInProcessGitTests",
+        "RunnerWorkspaceBindingTests",
+        "RunnerWorkspaceLinkResolutionTests",
+        "RunnerWorkspaceParkPathTests",
+        "RunnerWorkspaceServiceTests",
+        "WorkspaceParkPublicationTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/RunnerWorkspaceService.History.cs",
+      "classes": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskInputFallbackTests",
+        "AgentTaskInputSpillTests",
+        "BlockedParkWireTests",
+        "C0824BranchDeletionRecycleAuditTests",
+        "C0824RunnerBranchRefsTests",
+        "C0824WorkspaceSlotCustodyTests",
+        "C0824WorkspaceSlotRehomeTests",
+        "C1441RunnerGitMaintenanceTests",
+        "C1817RunnerRepositoryMaintenanceTests",
+        "C2440WorkspacePoolVisibilityTests",
+        "C2546WorkspaceSlotRecoveryTests",
+        "C2682WarmRetentionTests",
+        "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
+        "CompletedCardWorkspaceRemovalTests",
+        "DelegateBranchDeliveryTests",
+        "DurableRunnerSpillReceiptTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -64818,10 +64878,10 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -64848,10 +64908,10 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -64878,10 +64938,10 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
-        "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeMirrorJoinTests",
         "RunnerInProcessGitTests",
         "RunnerWorkspaceBindingTests",
@@ -69991,6 +70051,7 @@
         "C2682WarmRetentionTests",
         "C2843WorkspaceSlotMountTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "NamedSlotColdResetTests",
         "RunnerInProcessGitTests",
         "SlotResetHolderScanTests"
@@ -70503,6 +70564,7 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests",
+        "C2917PromisorHistoryTests",
         "CompletedCardWorkspaceRemovalTests",
         "PhoneHomeRollingRunnerTests",
         "RunnerWorkspaceBindingTests",
