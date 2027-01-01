@@ -11,4 +11,5 @@ public enum SessionLaunchBlock
     ProviderSignInRequired = 1,
     TrustDialogNotCleared = 2,
     EffortDialogNotCleared = 3,
+    GrokStartingSessionDeadline = 5,
 }

@@ -3430,10 +3430,8 @@ public sealed partial class AgentTaskDispatcher
     /// DeadSession row, CARD-0035) — what did not was anything that ACTED on it, so three tasks sat
     /// Dispatched for hours on 2026-08-09 behind sessions that had been gone the whole time.
     ///
-    /// <para><b>Fail, not retry.</b> A dead session with an unsettled task is unambiguous: no report
-    /// is coming, and <c>Failed</c> with the real reason is the truthful state. Re-running is the
-    /// caller's decision — the completion note reaches the parent session, and the attention row's
-    /// Retry action is there for the human.</para>
+    /// <para>Re-running work is the caller's decision. CARD-2925 allows one replacement for a
+    /// cold Grok launch that expired at Starting session before any work was submitted.</para>
     ///
     /// <para><b>It never kills anything, and that is the point.</b> CARD-0056 exists because a row
     /// reading Failed was once wrong about a perfectly healthy session — the operator's own — and a
@@ -3602,8 +3600,17 @@ public sealed partial class AgentTaskDispatcher
             var unknown = session?.FailureReason?.StartsWith(
                 SessionReconciliationService.RunnerUnknownSessionReason, StringComparison.Ordinal) == true;
             var exitReported = unknown && ReportsExit(answer, rowById[task.AgentSessionId!.Value]);
+            // A Failed row, an empty inventory or an operator retirement alone cannot authorize a new process.
+            var grokStart = task is { Status: AgentTaskStatus.Dispatched, Kind: AgentTaskKind.Worker,
+                    AgentKind: AgentKind.Grok, BootWedgeRelaunchCount: 0, RepliedAt: null, ReleasedSeatAnswerId: null,
+                    AgentSessionId: Guid oldId }
+                && rowById.GetValueOrDefault(oldId) is { Status: SessionStatus.Failed,
+                    LaunchBlock: SessionLaunchBlock.GrokStartingSessionDeadline,
+                    TerminationSource: SessionTerminationSource.SystemRequest } start
+                && task.DispatchedAt == start.StartedAt && (RunnerConfirmedEnd(start) || ReportsExit(answer, start))
+                ? start : null;
             var records = AgentSessionRuntime.LastRecords.Read;
-            var pulled = exitReported || unknown && endProven;
+            var pulled = exitReported || unknown && endProven || grokStart is not null;
             if (pulled)
             {
                 // One failed pull per runner and pass: it may have used up the whole limit. The others stay due.
@@ -3729,6 +3736,14 @@ public sealed partial class AgentTaskDispatcher
                 _deadSessions.Forget(task.Id);
             if (absentLaunch != AbsentLaunchDecision.NotThisShape)
                 continue;
+
+            if (grokStart is not null && records == AgentSessionRuntime.LastRecords.None
+                && !hasTranscript && unreportedJsonlPath is null && pending.Count == 0
+                && await TryRelaunchAsync(task.Id, grokStart.Id, "Grok Starting session deadline", grokStart, ct))
+            {
+                _deadSessions.Forget(task.Id);
+                continue;
+            }
 
             // The FailNeverStartedAsync tail, minus its KillAsync. Nothing here may be destructive:
             // the whole justification for acting is that the session is already gone, so if that
@@ -7195,18 +7210,22 @@ public sealed partial class AgentTaskDispatcher
     /// DispatchedAt so the 10-minute watchdog measures the relaunch. Does not Fail the task
     /// and does not delete the pool agent.
     /// </summary>
-    internal async Task RelaunchWedgedAsync(Guid taskId, Guid oldSessionId, CancellationToken ct, string cause = "boot-wedge")
+    internal Task RelaunchWedgedAsync(Guid taskId, Guid oldSessionId, CancellationToken ct, string cause = "boot-wedge") =>
+        TryRelaunchAsync(taskId, oldSessionId, cause, null, ct);
+
+    private async Task<bool> TryRelaunchAsync(
+        Guid taskId, Guid oldSessionId, string cause, DeadSessionSnapshotRow? grokStart, CancellationToken ct)
     {
         var task = await _store.Tasks.FindTaskTrackedAsync(taskId, ct);
         if (task is null)
-            return;
+            return false;
 
         if (task.AgentId is not Guid agentId)
         {
             _logger.LogWarning(
                 "Task {ShortId}: boot-wedge relaunch skipped — no agent on the task",
                 DelegationReportFormatter.Short(task.Id));
-            return;
+            return false;
         }
 
         var agent = await _store.Tasks.FindAgentTrackedAsync(agentId, ct);
@@ -7215,7 +7234,7 @@ public sealed partial class AgentTaskDispatcher
             _logger.LogWarning(
                 "Task {ShortId}: boot-wedge relaunch skipped — agent {AgentId} is gone",
                 DelegationReportFormatter.Short(task.Id), agentId);
-            return;
+            return false;
         }
 
         var now = UtcNow();
@@ -7226,6 +7245,11 @@ public sealed partial class AgentTaskDispatcher
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (grokStart is not null)
+            {
+                _logger.LogWarning(ex, "Could not resolve Grok for task {TaskId} after its startup deadline", taskId);
+                return false;
+            }
             _logger.LogWarning(
                 ex, "Task {ShortId}: boot-wedge relaunch could not resolve a launch program; "
                 + "the new session is still attached so the brief can be re-queued",
@@ -7273,41 +7297,37 @@ public sealed partial class AgentTaskDispatcher
             RunnerStoreId = previous?.RunnerStoreId,
             RunnerCwd = previous?.RunnerCwd,
         };
-        _store.Add(session);
-
-        task.AgentSessionId = session.Id;
-        task.DispatchedAt = now;
-        await ResolveCeilingAsync(task, ct);
-        task.BootWedgeRelaunchCount++;
-        task.ConcurrencyToken = Guid.NewGuid();
-        agent.PersistentSessionId = session.Id.ToString("D");
-        agent.Status = AgentStatus.Running;
-        agent.UpdatedAt = now;
-        // CARD-0167 S3 repair 2 (Review 6c08cd4b R1): the relaunch starts a new process for this
-        // same pool row, and that process reads the project's endpoint map as it is NOW. The old
-        // stamp described the wedged process; BuildLaunchSpecAsync restamps from the new launch's
-        // own read, and a relaunch that never builds a spec leaves the row matching nothing.
-        if (agent.IsPoolDelegate)
-        {
-            agent.PoolProviderProjectionJson = ProviderEndpointLayers.UnknownPoolProjection;
-            agent.PoolClaudeEffort = null;
-        }
-
-        var limit = Math.Max(1, _settings.BootWedgeRelaunchLimit);
-        _store.Tasks.AddTaskEvent(new AgentTaskEvent
-        {
-            Id = Guid.NewGuid(),
-            AgentTaskId = task.Id,
-            Type = AgentTaskEventType.Warning,
-            Detail = $"{cause} relaunch {task.BootWedgeRelaunchCount}/{limit}",
-            At = now,
-        });
-
+        var limit = grokStart is null ? Math.Max(1, _settings.BootWedgeRelaunchLimit) : 1;
         // CARD-0640. Commit the new session with the same reservation the first dispatch makes,
         // before any spec is built. An unresolved earlier execution must not launch unbound.
         VerificationExecutionBinding? verificationBinding = null;
         await using (var transaction = await _store.BeginAsync(ct))
         {
+            if (grokStart is not null && !await CanReplaceGrokStartAsync(task, agentId, grokStart, ct))
+                return false;
+            _store.Add(session);
+            task.AgentSessionId = session.Id;
+            task.DispatchedAt = now;
+            await ResolveCeilingAsync(task, ct);
+            task.BootWedgeRelaunchCount++;
+            task.ConcurrencyToken = Guid.NewGuid();
+            agent.PersistentSessionId = session.Id.ToString("D");
+            agent.Status = AgentStatus.Running;
+            agent.UpdatedAt = now;
+            // CARD-0167: only the new process's own spec can stamp its provider projection.
+            if (agent.IsPoolDelegate)
+            {
+                agent.PoolProviderProjectionJson = ProviderEndpointLayers.UnknownPoolProjection;
+                agent.PoolClaudeEffort = null;
+            }
+            _store.Tasks.AddTaskEvent(new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(),
+                AgentTaskId = task.Id,
+                Type = AgentTaskEventType.Warning,
+                Detail = $"{cause} relaunch {task.BootWedgeRelaunchCount}/{limit}",
+                At = now,
+            });
             try
             {
                 if (program is not null && task.SourceLandingOperationId is not null)
@@ -7345,7 +7365,7 @@ public sealed partial class AgentTaskDispatcher
                         At = now,
                     });
                     await _store.SaveAsync(ct);
-                    return;
+                    return true;
                 }
 
                 throw;
@@ -7377,7 +7397,7 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        if (deferRulesBrief) return;
+        if (deferRulesBrief) return true;
         try
         {
             if (task.ReleasedSeatAnswerId is not null && task.ReleasedSeatAnswerTargetAttempt == task.Attempt)
@@ -7403,6 +7423,7 @@ public sealed partial class AgentTaskDispatcher
             "Task {ShortId}: boot-wedge relaunch {Count}/{Limit} onto session {SessionId} (old {OldSessionId})",
             DelegationReportFormatter.Short(task.Id), task.BootWedgeRelaunchCount, limit,
             session.Id, oldSessionId);
+        return true;
     }
 
     /// <summary>

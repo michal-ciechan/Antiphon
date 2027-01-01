@@ -387,6 +387,11 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
 
     private void StoreStartupCapture(GrokStartupFailure failure)
     {
+        // Preserve the ready gate's verdict even if writing its diagnostic capture fails.
+        if (failure is { Outcome: GrokStartupReason.Deadline, Window.LastReason: GrokStartupReason.StartingSession })
+            _launchBlock = new(AgentLaunchBlockKind.GrokStartingSessionDeadline,
+                "Grok was still showing 'Starting session' at the readiness deadline.");
+
         var (lastScreenReason, frame, windowElapsed, positives, windowMcpSeen) = failure.Window;
         var elapsedMs = (long)failure.Elapsed.TotalMilliseconds;
         var timing = failure.WorkingCeiling is { } ceiling
