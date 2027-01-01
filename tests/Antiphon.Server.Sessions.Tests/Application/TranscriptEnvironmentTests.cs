@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +50,35 @@ public sealed class TranscriptEnvironmentTests
         var row = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "receipt");
         row.Text.ShouldBe(Record(body));
         SessionTranscriptRedaction.Mask(row.Text).ShouldContain("ANTHROPIC_API_KEY=***");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Recovery_matches_the_stored_payload_and_rejects_another_command(bool terminal)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var db = h.CreateObserverContext();
+        var generation = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.StartedAt).SingleAsync();
+        var call = new SessionRunnerTranscriptEvent(h.SessionId, 1, TranscriptKinds.ToolCall, null, null,
+            h.Clock.GetUtcNow(), "assistant", "GH_TOKEN=example", "Bash", """{"command":"GH_TOKEN=example ls"}""",
+            "call", null, null);
+        await h.Runtime.PersistTranscriptAsync(h.SessionId, [call]);
+        if (terminal)
+            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+
+        async Task<bool> MatchesAsync(SessionRunnerTranscriptEvent source)
+        {
+            h.Runner.SetTranscript(new(h.SessionId, [source], 1, AcceptedStartedAt: generation, TerminalComplete: terminal));
+            if (terminal)
+                return await ChannelOutboundTerminalTranscript.CatchUpAsync(new ChannelOutboundTerminalTranscriptStore(db),
+                    h.Provider, h.SessionId, default) is not null;
+            return (await h.Runtime.ProbeWorkingTranscriptAsync(h.SessionId, default)).Outcome == TranscriptRecoveryOutcome.CheckedWorking;
+        }
+
+        (await MatchesAsync(call)).ShouldBeTrue();
+        (await MatchesAsync(call with { ToolInput = """{"command":"GH_TOKEN=example pwd"}""" })).ShouldBeFalse();
     }
 
     [Test]
