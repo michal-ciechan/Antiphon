@@ -1791,8 +1791,10 @@ isolates each item and reports errors after processing the remaining batch.
   before that leaves the launch unaccepted. Under the mutation lock, admission reserves the session,
   workspace and capacity through publication or failed-start cleanup (CARD-2924). Writing the session's
   generation and starting the runtime happen outside the lock. Ordinary launches in disjoint folders
-  can then proceed together if seats are free. The same session, overlapping workspaces, custody placement
-  and workspace mutations including release and reset stay ordered. The runner logs the step times when
+  can then proceed together if seats are free. A kill or session release waits only for its own ordinary
+  start. A mirror waits for overlapping workspaces or the task whose slot it could replay. Workspace
+  slot release waits for starts in that slot. Both pool operations wait for a start covering the entire
+  pool or an uncertain path. Resets and custody placement keep their wider ordering. The runner logs the step times when
   admission holds the lock or the subsequent start takes over five seconds. A request waiting for its
   turn leaves with its connection,
   not executed and not answered: the server sees a transport loss, and a lost `KillGeneration` stays
