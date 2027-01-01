@@ -347,10 +347,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertClosedOnce(restarted, intent.DirId);
     }
 
-    private const string LinuxTrim = "CARD-2923 Linux phone-home trim requires no-follow inventory and flock";
-
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     public async Task C2923_Trim_private_history_keeps_everything_except_proved_output(CancellationToken ct)
     {
         using var scratch = Create();
@@ -408,7 +406,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     [Arguments("link")]
     [Arguments("hardlink")]
     [Arguments("node_modules")]
@@ -446,7 +444,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     [Arguments("blocked-or-parked")]
     [Arguments("holder")]
     [Arguments("build")]
@@ -486,7 +484,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     [Arguments("during")]
     [Arguments("before-quarantine-trim-receipt")]
     public async Task C2923_Trim_restart_reproves_and_counts_once(string cut, CancellationToken ct)
@@ -529,7 +527,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     public async Task C2923_Trim_settled_dirty_folder_never_grants_whole_tree_release(CancellationToken ct)
     {
         using var scratch = Create();
@@ -552,7 +550,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     public async Task C2923_Trim_roots_share_the_metadata_inventory_budget(CancellationToken ct)
     {
         using var scratch = Create();
@@ -574,7 +572,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    [NativeLinuxOnly(LinuxTrim)]
+    [NativeLinuxOnly("CARD-2923 Linux phone-home trim requires no-follow inventory and flock")]
     public async Task C2923_Trim_published_reset_held_by_a_debug_pipe(CancellationToken ct)
     {
         using var scratch = Create();
