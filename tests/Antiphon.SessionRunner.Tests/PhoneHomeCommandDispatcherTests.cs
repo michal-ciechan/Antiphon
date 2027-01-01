@@ -190,6 +190,91 @@ public class PhoneHomeCommandDispatcherTests
     }
 
     [Test]
+    [Arguments("kill-generation")]
+    [Arguments("release-slot")]
+    [Arguments("mirror")]
+    [Arguments("slot-mirror")]
+    [Arguments("workspace-release")]
+    public async Task C2924_Only_a_conflicting_start_holds_up_the_command(string command)
+    {
+        var root = Directory.CreateTempSubdirectory("c2924-");
+        try
+        {
+            var runtime = new RecordingRuntime();
+            var slots = command is "slot-mirror" or "workspace-release";
+            var owner = Guid.NewGuid();
+            var other = Guid.NewGuid();
+            var cwd = Path.Combine(root.FullName, "worktrees", slots ? "ws-01-d2" : "task-deadbeef");
+            if (slots)
+            {
+                using var ledger = RunnerWorkspaceSlotLedger.ForWorkspace(root.FullName);
+                ledger.Write(new() { Slots = [new()
+                {
+                    Id = "ws-01", Path = cwd, DirectoryGeneration = 2, LeaseGeneration = 1,
+                    State = WorkspaceSlotStates.Leased, TaskId = owner,
+                }] });
+            }
+            var dispatcher = new PhoneHomeCommandDispatcher(runtime, new PhoneHomeSettings
+            {
+                Enabled = true, AllowedCwd = root.FullName, CapacityStatePath = Path.Combine(root.FullName, "capacity"),
+                WorkspaceSlots = new() { Enabled = slots },
+            });
+            var start = WithGeneration(Request("grok", cwd));
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
+            var slow = dispatcher.DispatchAsync(Launch(start), default);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var independent = dispatcher.DispatchAsync(Command(false), default);
+            var same = dispatcher.DispatchAsync(Command(true), default);
+            try
+            {
+                await Task.WhenAny(independent, Task.Delay(TimeSpan.FromSeconds(5)));
+                independent.IsCompletedSuccessfully.ShouldBeTrue($"{command} waited for a different start");
+                same.IsCompleted.ShouldBeFalse($"{command} overtook its own start");
+            }
+            finally
+            {
+                finish.SetResult();
+                await Task.WhenAll(slow, independent, same).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            // Use admission refusals to observe workspace commands without running Git or resetting a directory.
+            if (command == "workspace-release")
+            {
+                (await independent).ErrorDetail.ShouldBe(WorkspaceSlotCodes.UnknownSlot);
+                (await same).ErrorDetail.ShouldBe(WorkspaceSlotCodes.GenerationMismatch);
+            }
+            else if (command is "mirror" or "slot-mirror")
+            {
+                (await independent).ErrorDetail.ShouldBe((await same).ErrorDetail);
+                (await same).ErrorDetail.ShouldBe(slots ? "runner_store_mismatch" : "Mirror sha must be 40 lowercase hex characters.");
+            }
+            else
+            {
+                (await independent).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+                (await same).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            }
+
+            PhoneHomeFrame Command(bool matches)
+            {
+                var task = matches ? owner : other;
+                if (command == "workspace-release")
+                    return new(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.WorkspaceSlotRelease,
+                        JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseRequest(
+                            matches ? "ws-01" : "ws-02", 2, task), PhoneHomeFraming.Json));
+                if (command is "mirror" or "slot-mirror")
+                    return new(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.WorkspaceMirror,
+                        JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceMirrorRequest("main", "bad-sha",
+                            matches ? "task-deadbeef" : "task-12345678",
+                            Binding: slots ? new(task, 1, Guid.NewGuid(), "other-runner") : null,
+                            Slot: slots), PhoneHomeFraming.Json));
+                return Stop(command, matches ? start : start with { SessionId = Guid.NewGuid() });
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task C2924_A_registered_start_counts_once_and_reports_slow_preparation_outside_the_lock()
     {
         var root = Directory.CreateTempSubdirectory("c2924-");
@@ -713,7 +798,8 @@ public class PhoneHomeCommandDispatcherTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
-        var launch = dispatcher.DispatchAsync(Launch(Request("grok", "/work")), CancellationToken.None);
+        var start = Request("grok", "/work");
+        var launch = dispatcher.DispatchAsync(Launch(start), CancellationToken.None);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // CARD-2780: these change one session only and may wait for its host, so they must not queue here.
         foreach (var operation in new[] { PhoneHomeOperation.ClearBuffer, PhoneHomeOperation.Resize })
@@ -722,10 +808,14 @@ public class PhoneHomeCommandDispatcherTests
                 CancellationToken.None), $"{operation} waited for the launch.")).Kind.ShouldBe(PhoneHomeFrameKind.Result);
         using var connection = new CancellationTokenSource();
         var queued = mutations.Select(operation => (operation, Reply: dispatcher.DispatchAsync(
-            new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation, JsonSerializer.SerializeToElement(new
-            {
-                sessionId = Guid.NewGuid(), reason = "test", expectedAcceptedStartedAt = DateTime.UtcNow,
-            }, PhoneHomeFraming.Json)), connection.Token))).ToArray();
+            new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), operation,
+                operation == PhoneHomeOperation.WorkspaceMirror
+                    ? JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceMirrorRequest("main", new string('a', 40),
+                        "task-deadbeef"), PhoneHomeFraming.Json)
+                    : JsonSerializer.SerializeToElement(new
+                    {
+                        sessionId = start.SessionId, reason = "test", expectedAcceptedStartedAt = DateTime.UtcNow,
+                    }, PhoneHomeFraming.Json)), connection.Token))).ToArray();
         queued.Where(q => q.Reply.IsCompleted).Select(q => q.operation).ShouldBeEmpty("each waits for the lock");
 
         await connection.CancelAsync();
@@ -777,15 +867,21 @@ public class PhoneHomeCommandDispatcherTests
         var dispatcher = Dispatcher(runtime, probe: probe, claudeAuthProbeEnabled: false);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        runtime.BeforeStart = () => { entered.SetResult(); return finish.Task; };
-        var other = dispatcher.DispatchAsync(Launch(Request("claude", "/work")), CancellationToken.None);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var request = WithGeneration(Request("grok", "/work"));
+        // A start of this same session keeps the stop queued while the retry is in its sign-in probe.
+        runtime.BeforeStart = async () =>
+        {
+            entered.SetResult();
+            await finish.Task;
+            throw new InvalidOperationException("failed start");
+        };
+        var other = dispatcher.DispatchAsync(Launch(Request("claude", "/work") with { SessionId = request.SessionId }), default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var launch = dispatcher.DispatchAsync(Launch(request), CancellationToken.None);
         await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using var connection = new CancellationTokenSource();
         var stopping = dispatcher.DispatchAsync(Stop(stop, request), connection.Token);
-        stopping.IsCompleted.ShouldBeFalse("the other launch holds the lock");
+        stopping.IsCompleted.ShouldBeFalse("the first launch holds the session");
 
         await connection.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => stopping.WaitAsync(TimeSpan.FromSeconds(5)));
