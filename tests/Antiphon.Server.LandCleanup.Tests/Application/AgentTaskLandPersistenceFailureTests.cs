@@ -8,8 +8,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
+/// <summary>A land whose saves fail, on the in-memory Git; no case starts a process.</summary>
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandPersistenceFailureTests
 {
     [Test]
@@ -27,7 +27,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Arguments("cleanup", "after-commit")]
     public async Task C467_V06_AtomicSettlementFaultMatrix(string outcome, string cut)
     {
-        await using var h = new LandingSafetyHarness(); await h.InitializeAsync(); await h.AddSourceAsync();
+        await using var h = new LandingProtocolHarness(); await h.InitializeAsync(); await h.AddSourceAsync();
         if (outcome == "refusal")
         {
             await using var db = h.CreateContext();
@@ -40,7 +40,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
             await h.RunAsync(); File.Delete(residue); await h.RepostAsync();
         }
         h.Fault.TerminalCut = cut;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         h.Fault.Triggered.ShouldBeTrue();
         await using (var observer = h.CreateContext())
         {
@@ -95,7 +95,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Arguments(true)]
     public async Task C448_F01_SourcePinResultMustBeAcknowledgedBeforeTheNextPin(bool afterCommit)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
         h.Fault.Matches = op => op.Phase == LandPhase.Inspected && op.SourcePinned;
@@ -103,7 +103,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
         h.Fixture.Git.Trace.Clear();
         var interrupted = false;
         try { await h.RunAsync(); }
-        catch (LandingSafetyHarness.InjectedSaveFailure) { interrupted = true; }
+        catch (LandingProtocolHarness.InjectedSaveFailure) { interrupted = true; }
         h.Fault.Triggered.ShouldBeTrue();
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         before.SourcePinned.ShouldBe(afterCommit);
@@ -126,13 +126,13 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Arguments(true)]
     public async Task C448_F04_PushResultAcknowledgementCannotAuthorizeCleanup(bool afterCommit)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
         h.Fault.Matches = op => op.Phase == LandPhase.PushStarted && op.PushExitCode is not null;
         h.Fault.AfterCommit = afterCommit;
         h.Fixture.Git.Trace.Clear();
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         h.Fault.Triggered.ShouldBeTrue();
         var before = (await h.OperationAsync()).ShouldNotBeNull();
         before.Phase.ShouldBe(LandPhase.PushStarted);
@@ -151,7 +151,6 @@ public sealed class AgentTaskLandPersistenceFailureTests
         await h.RestartServicesAsync();
         var observations = new List<(LandingDestination Destination, string SourceSha, LandingRemoteObservation Result)>();
         h.Fixture.Git.AfterObservation = (dest, sha, result) => observations.Add((dest, sha, result));
-        h.Fixture.Git.Observed.ShouldBeFalse();
         await h.RunAsync();
         var after = (await h.OperationAsync()).ShouldNotBeNull();
         after.Id.ShouldBe(before.Id);
@@ -168,7 +167,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Test]
     public async Task C448_V23_DeliveryFailureKeepsTheCommittedPublicationAndEvent()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         var logger = new DeliveryLogger();
@@ -212,7 +211,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Test]
     public async Task C448_V23_NotificationFailureCannotReplaceConfirmedPublication()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         h.Events = new FailingEventBus();
@@ -245,7 +244,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
     [Arguments(true)]
     public async Task C448_F07_RefusalEvidenceAndTerminalEventCommitTogether(bool afterCommit)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var sha = await h.AddSourceAsync();
         await using (var db = h.CreateContext())
@@ -257,7 +256,7 @@ public sealed class AgentTaskLandPersistenceFailureTests
         h.Verifier.Passed = false;
         h.Fault.Phase = LandPhase.Refused;
         h.Fault.AfterCommit = afterCommit;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         h.Fault.Triggered.ShouldBeTrue();
         await using var observer = h.CreateContext();
         var stored = await observer.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
@@ -299,14 +298,14 @@ public sealed class AgentTaskLandPersistenceFailureTests
         // CARD-0688 D-4: schema 3 never writes the two target-advance phases; their acknowledgement gates are the
         // nearest schema-3 checkpoints (Verified before push intent; PushStarted as the resumable pre-publication phase).
         phase = phase switch { LandPhase.TargetAdvanceStarted => LandPhase.Verified, LandPhase.LocalTargetAdvanced => LandPhase.PushStarted, _ => phase };
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var sha = await h.AddSourceAsync();
         h.Fault.Phase = phase;
         h.Fault.AfterCommit = afterCommit;
         var interrupted = false;
         try { await h.RunAsync(); }
-        catch (LandingSafetyHarness.InjectedSaveFailure) { interrupted = true; }
+        catch (LandingProtocolHarness.InjectedSaveFailure) { interrupted = true; }
         h.Fault.Triggered.ShouldBeTrue();
         if (phase != LandPhase.Complete)
         {

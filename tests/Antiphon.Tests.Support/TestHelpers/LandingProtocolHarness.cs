@@ -125,7 +125,13 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
         await using var observer = CreateContext();
         var seeded = await observer.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == Git.TaskId);
         if (seeded.LandRequestedAt is null && seeded.ActiveLandingId is null)
-            await RequestAsync();
+        {
+            // The events under test are those of the land, not of this request.
+            var events = Events;
+            Events = new MockEventBus();
+            try { await RequestAsync(filter: seeded.LandVerifyFilter); }
+            finally { Events = events; }
+        }
         try
         {
             return await CreateLand(db, scope.ServiceProvider).RunAsync(Git.TaskId, null, ct);
