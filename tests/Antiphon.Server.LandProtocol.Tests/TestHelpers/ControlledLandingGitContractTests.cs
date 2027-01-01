@@ -31,6 +31,7 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("main-dirty")]
     [Arguments("main-detached")]
     [Arguments("main-ahead")]
+    [Arguments("main-sequencer")]
     [Arguments("main-at-source")]
     [Arguments("main-at-source-detached")]
     [Arguments("main-branch-elsewhere")]
@@ -156,6 +157,7 @@ public sealed partial class ControlledLandingGitContractTests
     private static async Task MainCheckoutAsync(string shape, string repository, string root, string remote, string source, string target, RunGit git)
     {
         if (shape == "main-dirty") await File.WriteAllTextAsync(Path.Combine(repository, "scratch.txt"), "scratch\n");
+        if (shape == "main-sequencer") await File.WriteAllTextAsync(Path.Combine(repository, ".git", "MERGE_HEAD"), source + "\n");
         if (shape == "main-ahead") await git(repository, "commit", "--allow-empty", "-m", "unpushed local");
         if (shape == "main-branch-elsewhere") await git(repository, "worktree", "add", "--force", Path.Combine(root, "alias"), target[11..]);
         if (shape.StartsWith("main-at-source", StringComparison.Ordinal))

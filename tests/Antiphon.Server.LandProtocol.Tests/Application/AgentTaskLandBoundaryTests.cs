@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
 
@@ -14,144 +15,33 @@ namespace Antiphon.Tests.Application;
 public sealed class AgentTaskLandBoundaryTests
 {
     [Test]
-    [Arguments("advance")]
-    [Arguments("switch")]
-    [Arguments("dirty")]
-    [Arguments("staged")]
-    public async Task C448_V11_TargetMutationAfterFastForwardCannotBeAcknowledged(string change)
+    public async Task C448_V25_LocalMergeCannotAdoptACommitAfterItsRebase()
     {
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
+        string? otherWriter = null;
         var fired = false;
-        string? retainedHead = null;
-        var afterBoundary = 0;
         h.Fixture.Git.AfterCommand = async (_, args, result) =>
         {
-            if (fired || !result.Succeeded || !args.Contains("--ff-only")) return;
+            if (fired || !result.Succeeded || !args.Contains("rebase") || args.Contains("--abort")) return;
             fired = true;
-            if (change == "advance")
-                await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "--allow-empty", "-m", "new target writer");
-            else if (change == "switch")
-                await h.Fixture.RequiredAsync(h.Fixture.Repository, "checkout", "-b", "new-target-owner");
-            else
-            {
-                await File.WriteAllTextAsync(Path.Combine(h.Fixture.Repository, "keep.txt"), "new target bytes\n");
-                if (change == "staged") await h.Fixture.RequiredAsync(h.Fixture.Repository, "add", "keep.txt");
-            }
-            retainedHead = (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "HEAD")).Trim();
-            afterBoundary = h.Fixture.Git.Trace.Count;
+            await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "--allow-empty", "-m", "another local child writer");
+            otherWriter = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
         };
+        await using var scope = h.Services.CreateAsyncScope();
+        await using var db = h.CreateContext();
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == h.Fixture.TaskId);
         h.Fixture.Git.Trace.Clear();
-        await h.RunAsync();
-        fired.ShouldBeTrue("the mutation must follow the real checked-out target fast-forward");
-        var op = (await h.OperationAsync()).ShouldNotBeNull();
-        // CARD-0688 D-4: the checked-out target is fast-forwarded after publication, so the post-FF fence decides
-        // only whether the canonical advance is acknowledged. A target that moved past the landed commit is not
-        // (canonical_advance_failed); a switch or edits after a completed fast-forward are the operator's own.
-        op.RemoteConfirmedAt.ShouldNotBeNull();
-        if (change == "advance")
-        {
-            op.CanonicalAdvanceReason.ShouldBe("canonical_advance_failed");
-            op.LocalTargetAfterSha.ShouldBeNull("the post-FF fence must reject the new target before acknowledging local advance");
-        }
-        else
-        {
-            op.CanonicalAdvanceReason.ShouldBeNull();
-            op.LocalTargetAfterSha.ShouldBe(op.VerifiedSourceSha);
-        }
-        h.Fixture.Git.Trace.Skip(afterBoundary).ShouldNotContain(a => a[0] == "push" || a.Contains("--ff-only"));
-        (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "HEAD")).Trim().ShouldBe(retainedHead);
-        if (change is "dirty" or "staged")
-            (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Repository, "keep.txt"))).ShouldBe("new target bytes\n");
-        if (change == "staged") (await h.Fixture.RequiredAsync(h.Fixture.Repository, "diff", "--cached")).ShouldContain("new target bytes");
-        Directory.Exists(h.Fixture.Source).ShouldBeFalse("publication came first, so guarded cleanup completed");
-        await h.Fixture.AssertRemoteSourceAsync();
-    }
-
-    [Test]
-    [Arguments("source", false)]
-    [Arguments("source", true)]
-    [Arguments("target-before", false)]
-    [Arguments("target-before", true)]
-    [Arguments("prepared", false)]
-    [Arguments("prepared", true)]
-    public async Task C448_V32_EachRecoveryPinFailureStopsDependentMutation(string name, bool collision)
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        var source = await h.AddSourceAsync();
-        var wrongSha = name == "target-before" ? source : h.Fixture.SeedSha;
-        var fired = false;
-        string? pin = null;
-        h.Fixture.Git.BeforeCommand = async (repo, args) =>
-        {
-            if (fired || args[0] != "update-ref" || args.Count != 4 || !args[1].EndsWith("/" + name, StringComparison.Ordinal)) return null;
-            fired = true;
-            pin = args[1];
-            if (!collision) return new Antiphon.Server.Application.Dtos.LandingGitResult(128, "", "fixture pin failed");
-            await h.Fixture.RequiredAsync(repo, "update-ref", pin, wrongSha); // Race after the absence read; expected-old-zero must fail.
-            return null;
-        };
-        h.Fixture.Git.Trace.Clear();
-        await h.RunAsync();
+        var result = await scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>()
+            .TryMergeBackAsync(task, CancellationToken.None);
         fired.ShouldBeTrue();
-        var op = (await h.OperationAsync()).ShouldNotBeNull();
-        op.LastReason.ShouldBe("recovery_pin_failed");
-        op.RemoteConfirmedAt.ShouldBeNull();
-        h.Verifier.Calls.ShouldBe(0);
-        h.Fixture.Git.Trace.ShouldNotContain(a => a[0] == "push" || a.Contains("remove") || a.Contains("--ff-only"));
-        if (name != "prepared") h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("rebase"));
-        h.Fixture.Git.BeforeCommand = null;
-        if (collision) (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", pin!)).Trim().ShouldBe(wrongSha);
-        if (name != "source") (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", op.RecoveryRefPrefix + "/source")).Trim().ShouldBe(source);
+        result.Result.ShouldBe(DelegationWorktreeService.MergeResult.Failed,
+            "local merge must refuse a commit created after its owned rebase result");
         Directory.Exists(h.Fixture.Source).ShouldBeTrue();
-        await h.Fixture.AssertRemoteSourceAsync();
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C448_V11_TargetAdvanceUsesTheCapturedCheckoutAndOldSha(bool checkedOut)
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        var source = await h.AddSourceAsync();
-        if (!checkedOut) await h.Fixture.RequiredAsync(h.Fixture.Repository, "checkout", "-b", "other-main-branch");
-        string? rival = null;
-        var fired = false;
-        h.Fixture.Git.BeforeCommand = async (_, args) =>
-        {
-            if (!checkedOut && !fired && args[0] == "update-ref" && args.Contains(h.Fixture.TargetRef))
-            {
-                fired = true;
-                rival = (await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit-tree", h.Fixture.SeedSha + "^{tree}", "-p", h.Fixture.SeedSha, "-m", "rival target")).Trim();
-                await h.Fixture.RequiredAsync(h.Fixture.Repository, "update-ref", h.Fixture.TargetRef, rival, h.Fixture.SeedSha);
-            }
-            return null;
-        };
-        h.Fixture.Git.Trace.Clear();
-        await h.RunAsync();
-        h.Fixture.Git.BeforeCommand = null;
-        if (checkedOut)
-        {
-            (await h.OperationAsync())!.Cleanup.ShouldBe(LandCleanupStatus.Complete);
-            (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "HEAD")).Trim().ShouldBe(source);
-            (await h.Fixture.RequiredAsync(h.Fixture.Repository, "status", "--porcelain")).ShouldBe("");
-            (await File.ReadAllTextAsync(Path.Combine(h.Fixture.Repository, "feature.txt"))).ShouldBe("valuable feature\n");
-        }
-        else
-        {
-            // CARD-0688 D-4: update-ref after publication still CASes the old local SHA, so a rival written in
-            // between is never overwritten; the land stays published with a canonical residue.
-            fired.ShouldBeTrue();
-            (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(rival);
-            var op = (await h.OperationAsync())!;
-            op.RemoteConfirmedAt.ShouldNotBeNull();
-            op.CanonicalAdvanceReason.ShouldBe("canonical_advance_failed");
-            h.Fixture.Git.Trace.Count(a => a[0] == "update-ref" && a.Contains("--no-deref") && a.Contains(h.Fixture.TargetRef))
-                .ShouldBe(1, "the land's own CAS update-ref runs once and fails; the other is the fixture's rival write");
-        }
+        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("--ff-only") || a.Contains("remove") || a[0] == "push");
+        (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim().ShouldBe(otherWriter);
+        (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(h.Fixture.SeedSha);
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
@@ -216,63 +106,5 @@ public sealed class AgentTaskLandBoundaryTests
         { Acquisitions++; return inner.TryAcquireAsync(repository, owner, ct); }
         public bool Owns(Antiphon.Server.Application.Interfaces.RepositoryLease lease, string commonDirectory)
             => inner.Owns(lease, commonDirectory);
-    }
-
-    [Test]
-    [Arguments("MERGE_HEAD")]
-    [Arguments("CHERRY_PICK_HEAD")]
-    [Arguments("REVERT_HEAD")]
-    [Arguments("rebase-merge")]
-    [Arguments("rebase-apply")]
-    [Arguments("sequencer")]
-    public async Task C448_V11_TargetSequencerBlocksPreparation(string state)
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddSourceAsync();
-        var marker = Path.Combine(h.Fixture.Repository, ".git", state);
-        if (state.Contains("HEAD", StringComparison.Ordinal)) await File.WriteAllTextAsync(marker, h.Fixture.SeedSha + "\n");
-        else Directory.CreateDirectory(marker);
-        h.Fixture.Git.Trace.Clear();
-        await h.RunAsync();
-        // CARD-0688 D-4 / I-11: a sequencer in the main checkout no longer blocks preparation (the rebase runs in the
-        // land worktree); after publication it is a canonical residue and nothing touches that checkout.
-        var op = (await h.OperationAsync())!;
-        op.RemoteConfirmedAt.ShouldNotBeNull();
-        op.CanonicalAdvanceReason.ShouldBe("canonical_active_sequencer");
-        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("merge") && a.Contains("--ff-only")
-            || a[0] == "update-ref" && a.Contains(h.Fixture.TargetRef));
-        (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(h.Fixture.SeedSha);
-        Path.Exists(marker).ShouldBeTrue();
-        Directory.Exists(h.Fixture.Source).ShouldBeFalse("publication came first, so guarded cleanup completed");
-        await h.Fixture.AssertRemoteSourceAsync();
-    }
-
-    [Test]
-    [Arguments("source")]
-    [Arguments("target-before")]
-    [Arguments("prepared")]
-    public async Task C448_V26_RecoveryPinsRemainPrerequisitesAfterVerification(string pin)
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddSourceAsync();
-        await using (var db = h.CreateContext())
-        {
-            var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
-            task.LandVerifyFilter = "/*/*/Fixture/*";
-            await db.SaveChangesAsync();
-        }
-        h.Verifier.Barrier = async () =>
-        {
-            var op = (await h.OperationAsync())!;
-            await h.Fixture.RequiredAsync(h.Fixture.Repository, "update-ref", "-d", op.RecoveryRefPrefix + "/" + pin);
-        };
-        h.Fixture.Git.Trace.Clear();
-        await h.RunAsync();
-        (await h.OperationAsync())!.LastReason.ShouldBe("recovery_pin_changed");
-        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("--ff-only") || a[0] == "push" || a.Contains("remove"));
-        Directory.Exists(h.Fixture.Source).ShouldBeTrue();
-        await h.Fixture.AssertRemoteSourceAsync();
     }
 }

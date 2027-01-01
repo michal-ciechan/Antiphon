@@ -1161,7 +1161,7 @@ public class LandingGit : ILandingGit
         => HasSequencerAt(await CanonicalDirectoryAsync((await RequiredAsync(repository,
             ["rev-parse", "--absolute-git-dir"], ct)).Trim(), ct));
 
-    private static bool HasSequencerAt(string admin)
+    internal static bool HasSequencerAt(string admin)
     {
         foreach (var name in new[] { "rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer" })
         {

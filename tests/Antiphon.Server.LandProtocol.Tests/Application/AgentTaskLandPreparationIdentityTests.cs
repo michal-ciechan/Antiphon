@@ -1,6 +1,7 @@
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,13 +11,43 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandPreparationIdentityTests
 {
     [Test]
+    public async Task C448_V10_A_foreign_commit_in_the_rebase_worktree_is_never_published()
+    {
+        await using var h = new LandingProtocolHarness();
+        await h.InitializeAsync();
+        var source = await h.AddSourceAsync();
+        var target = h.Git.AdvanceRemoteTarget();
+        var foreign = h.Git.SeedCommit(source, target);
+        var fired = false;
+        h.Git.AfterCommand = async (directory, args, result) =>
+        {
+            if (fired || !result.Succeeded || !args.Contains("rebase") || args.Contains("--abort") || args.Contains("--quit")) return;
+            // Git has reported the rebased commit; before the land reads it back, somebody else moves that worktree.
+            fired = true;
+            await h.Git.RequiredAsync(directory, "reset", "--hard", foreign);
+        };
+
+        await h.RunAsync();
+
+        fired.ShouldBeTrue("the rebase must be reached");
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.LastReason.ShouldBe("land_worktree_changed");
+        op.RemoteConfirmedAt.ShouldBeNull();
+        op.RebasedSourceSha.ShouldBeNull("a commit of somebody else is never recorded as the prepared one");
+        h.Verifier.Calls.ShouldBe(0);
+        h.Git.RemoteTarget.ShouldBe(target);
+        h.Git.Trace.ShouldNotContain(a => a[0] == "push" || a.Contains("remove"));
+        h.Git.SourceHead.ShouldBe(source);
+        await h.Git.AssertRemoteSourceAsync();
+    }
+
+    [Test]
     public async Task C448_V17_MissingRebaseResultRequiresFreshExplicitInspection()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var original = await h.AddSourceAsync();
         h.Fixture.Git.BeforeCommand = (_, args) => Task.FromResult(
@@ -45,13 +76,13 @@ public sealed class AgentTaskLandPreparationIdentityTests
     [Test]
     public async Task C448_V15_ExplicitRepostCannotReplaceTargetAdvanceIntent()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var original = await h.AddSourceAsync();
         // CARD-0688 D-4: push intent (PushStarted) is schema 3's unresolved publication intent.
         h.Fault.Phase = LandPhase.PushStarted;
         h.Fault.AfterCommit = true;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         var previous = (await h.OperationAsync()).ShouldNotBeNull();
         await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "--allow-empty", "-m", "new source after advancement intent");
         var retained = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
@@ -78,7 +109,7 @@ public sealed class AgentTaskLandPreparationIdentityTests
     [Arguments("verification-filter")]
     public async Task C448_V15_ChangedVerifiedPreparationCanOpenAFreshExplicitOperation(string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         // CARD-0711 R-3: automatic recovery must not replace a changed preparation. The default budget is V-13.
         h.LandSettings.LandTargetRaceRetries = 0;
@@ -91,13 +122,13 @@ public sealed class AgentTaskLandPreparationIdentityTests
         }
         h.Fault.Phase = LandPhase.Verified;
         h.Fault.AfterCommit = true;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         var previous = (await h.OperationAsync()).ShouldNotBeNull();
         if (change is "source" or "target")
             await h.Fixture.RequiredAsync(change == "source" ? h.Fixture.Source : h.Fixture.Repository,
                 "commit", "--allow-empty", "-m", "new work after verified checkpoint");
         // CARD-0688 D-4 / I-9: the target is the observed remote, so new target work is published there.
-        if (change == "target") await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", "origin", h.Fixture.TargetRef);
+        if (change == "target") await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", h.Git.Endpoint, h.Git.TargetHead + ":" + h.Git.TargetRef);
         if (change == "target-checkout")
             await h.Fixture.RequiredAsync(h.Fixture.Repository, "checkout", "-b", "another-target-checkout");
         var currentSource = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
@@ -128,7 +159,7 @@ public sealed class AgentTaskLandPreparationIdentityTests
         {
             // A pending CARD-0467 request keeps its original age on repost. Settle
             // the injected failure before asking for a fresh verification attempt.
-            await h.FailAsync(new LandingSafetyHarness.InjectedSaveFailure());
+            await h.FailAsync(new LandingProtocolHarness.InjectedSaveFailure());
             (await h.OperationAsync()).ShouldNotBeNull().Phase.ShouldBe(LandPhase.Verified);
         }
         Directory.Exists(h.Fixture.Source).ShouldBeTrue();
@@ -167,37 +198,6 @@ public sealed class AgentTaskLandPreparationIdentityTests
     }
 
     [Test]
-    public async Task C448_V25_LocalMergeCannotAdoptACommitAfterItsRebase()
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddSourceAsync();
-        string? otherWriter = null;
-        var fired = false;
-        h.Fixture.Git.AfterCommand = async (_, args, result) =>
-        {
-            if (fired || !result.Succeeded || !args.Contains("rebase") || args.Contains("--abort")) return;
-            fired = true;
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "--allow-empty", "-m", "another local child writer");
-            otherWriter = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
-        };
-        await using var scope = h.Services.CreateAsyncScope();
-        await using var db = h.CreateContext();
-        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == h.Fixture.TaskId);
-        h.Fixture.Git.Trace.Clear();
-        var result = await scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>()
-            .TryMergeBackAsync(task, CancellationToken.None);
-        fired.ShouldBeTrue();
-        result.Result.ShouldBe(DelegationWorktreeService.MergeResult.Failed,
-            "local merge must refuse a commit created after its owned rebase result");
-        Directory.Exists(h.Fixture.Source).ShouldBeTrue();
-        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("--ff-only") || a.Contains("remove") || a[0] == "push");
-        (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim().ShouldBe(otherWriter);
-        (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(h.Fixture.SeedSha);
-        await h.Fixture.AssertRemoteSourceAsync();
-    }
-
-    [Test]
     [Arguments("advance")]
     [Arguments("same-sha-switch")]
     [Arguments("metadata")]
@@ -209,7 +209,7 @@ public sealed class AgentTaskLandPreparationIdentityTests
     [Arguments("untracked")]
     public async Task C448_V10_AfterRebaseCannotAdoptAnotherWritersPreparation(string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         var fired = false;

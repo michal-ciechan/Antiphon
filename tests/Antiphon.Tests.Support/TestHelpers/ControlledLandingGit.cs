@@ -26,8 +26,6 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     private readonly Dictionary<string, string> _targetIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _targetIndexModes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _targetUntracked = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _sequencer = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _targetSequencer = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Worktree> _worktrees = new(StringComparer.OrdinalIgnoreCase);
     private string _sourceHead;
     private string _sourceBranch;
@@ -266,9 +264,11 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<bool> HasActiveSequencerAsync(string repository, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var set = IsSource(repository) ? _sequencer : _targetSequencer;
-        return Task.FromResult(set.Count > 0);
+        return Task.FromResult(HasSequencer(LandAt(repository)?.Admin ?? (IsSource(repository) ? SourceGitDirectory : GitDirectory)));
     }
+
+    // An unfinished merge, rebase or cherry-pick is a file in the Git directory, so it is the product's own look at the disk.
+    private static bool HasSequencer(string gitDirectory) => Antiphon.Server.Infrastructure.Git.LandingGit.HasSequencerAt(gitDirectory);
 
     public async Task<IReadOnlyList<LandingRegistration>> RegistrationsAsync(string repository, CancellationToken ct)
     {
@@ -302,7 +302,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (_sourceLocked || _sourcePrunable) return new(null, "registration_unavailable");
         if (_sourceBranch.Length == 0) return new(null, "detached_head");
         if (_sourceBranch != coordinates.SourceFullRef) return new(null, "source_branch_mismatch");
-        if (_sequencer.Count > 0) return new(null, "active_sequencer");
+        if (HasSequencer(SourceGitDirectory)) return new(null, "active_sequencer");
         var status = StatusOutput(source: true);
         if (status.Length != 0) return new(null, "source_dirty");
         var ignored = IgnoredPaths();
@@ -435,7 +435,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         _worktrees[Source] = _worktrees[Source] with { Head = sha };
     }
 
-    public void MarkSourceSequencer() => _sequencer.Add("rebase-apply");
+    public void MarkSourceSequencer() => Directory.CreateDirectory(Path.Combine(SourceGitDirectory, "rebase-apply"));
 
     public void SwitchSourceBranch(string branch)
     {

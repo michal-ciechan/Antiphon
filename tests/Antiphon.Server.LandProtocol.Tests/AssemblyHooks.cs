@@ -22,14 +22,15 @@ internal static partial class AssemblyHooks
             typeof(LandVerificationWindowNativeTests), typeof(LandVerificationLeaseWindowTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdmissionTests), typeof(AgentTaskLandBoundaryTests),
             typeof(AgentTaskLandConcurrencyTests), typeof(AgentTaskLandIdentityMatrixTests), typeof(AgentTaskLandLocalContainmentTests),
-            typeof(AgentTaskLandPreparationIdentityTests), typeof(AgentTaskLandTargetRaceTests), typeof(ControlledLandingRemovalReadTests),
+            typeof(AgentTaskLandTargetRaceTests), typeof(ControlledLandingRemovalReadTests),
             typeof(LandingGitBatchingTests), typeof(LandingSourceFreshnessTests), typeof(LandReplacementApprovalTests),
             typeof(LandRequestWriteDiagnosticTests), typeof(SettlementSyncDebtLandingTests), typeof(StartRefAvailabilityTests));
         RequireLimiter<LandSourcePersistenceLoadLimit>(typeof(AgentTaskLandSourcePersistenceTests));
         // CARD-1439: these classes only use the controlled harness, start no process and must not wait in a process lane.
         RequireNoLimiter(typeof(AgentTaskLandAdmissionControlledTests), typeof(AgentTaskLandConcurrencyControlledTests),
             typeof(AgentTaskLandSourceFreshnessTests), typeof(AgentTaskLandBoundaryControlledTests),
-            typeof(AgentTaskLandIndexLockControlledTests));
+            typeof(AgentTaskLandIndexLockControlledTests), typeof(AgentTaskLandTargetRaceControlledTests),
+            typeof(AgentTaskLandPreparationIdentityTests));
         // Its two cases build real repositories. The other cases of the class start no process and do not wait.
         RequireMethodLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandApprovalRecoveryTests),
             nameof(AgentTaskLandApprovalRecoveryTests.C494_GuardsAreScopedToTheirOwnOperation));
