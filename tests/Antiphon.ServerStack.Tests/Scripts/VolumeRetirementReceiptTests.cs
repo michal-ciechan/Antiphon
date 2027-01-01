@@ -1131,6 +1131,66 @@ public sealed class VolumeRetirementReceiptTests
         (await File.ReadAllBytesAsync(lifecyclePath)).ShouldBe(lifecycleBytes);
     }
 
+    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2927_Slow_host_renews_only_live_observations_before_removal(bool withdraw)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        var proof = await f.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        // Age one successful observation at Ready and the first pending delete.
+        // Leave the real helper clock, Git reads and control replies intact.
+        var hooks = $$"""
+            eval "$(declare -f c1609_effect_publication_fresh | sed '1s/c1609_effect_publication_fresh/c2927_original_fresh/')"
+            c1609_effect_publication_fresh() {
+                if [ "${1:-effect}" = "$age_at" ]; then
+                    age_at=done
+                    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-60000))
+                    printf 'C2927_AGED %s\n' "${1:-effect}"
+                    if [ "$#" = 0 ] && [ "{{(withdraw ? 1 : 0)}}" = 1 ]; then
+                        git -C {{VolumeRetirementFixture.Quote(f.Bare)}} update-ref -d refs/heads/main || return 1
+                    fi
+                fi
+                c2927_original_fresh "$@"
+            }
+            """;
+        var module = await WriteFenceModule(f, hooks);
+        var extra = "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module) + "\n";
+        var stage = withdraw ? "ready-published" : "control";
+        var preview = await f.Preview(proof, extra: extra + "age_at=" + stage);
+        preview.Output.ShouldContain("C2927_AGED " + stage);
+        preview.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(preview.Output));
+        preview.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        f.RenewalRequests.ShouldBe(1, "keep the graph and audited object list");
+        f.ControlRequests.ShouldBe(2);
+        var controls = File.ReadAllLines(Path.Combine(f.Root, "coordinator.log"))
+            .Where(line => line.StartsWith("C1609_CONTROL_REQUEST ", StringComparison.Ordinal))
+            .Select(line => line.Split(' ')).ToArray();
+        controls.Length.ShouldBe(2);
+        controls[1][1].ShouldNotBe(controls[0][1], "fresh nonce");
+        controls[1][2..].ShouldBe(controls[0][2..], "same purpose, proof and objects");
+
+        var applyProof = await f.WriteProof();
+        applyProof.Exit.ShouldBe(0, applyProof.Output);
+        var apply = await f.Apply(applyProof, extra + "age_at=effect");
+        apply.Output.ShouldContain("C2927_AGED effect", customMessage: VolumeRetirementFixture.Truncate(apply.Output));
+        if (withdraw)
+        {
+            apply.Exit.ShouldBe(2, apply.Output);
+            apply.Output.ShouldContain("RecycleGitAuditUnknown");
+            f.Host!.Removed.ShouldBeEmpty();
+            File.ReadAllLines(Path.Combine(f.Root, "live-controls.jsonl")).Last().ShouldContain("\"success\":false");
+        }
+        else
+        {
+            apply.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(apply.Output));
+            f.Host!.Removed.Length.ShouldBe(4);
+        }
+        f.ControlRequests.ShouldBe(f.RenewalRequests + 2, "one new live check per expired observation");
+    }
+
     // Debug 2b159393: the native final control on one repository (repos/antiphon) measured
     // 5,070 and 5,050 ms. One 1.5 s origin query plus scheduling, transport and host
     // persistence brings the host guard sample to about 5,170 ms.

@@ -260,6 +260,15 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         "\nexport C1008_OPERATION_STARTED=1700000000\nexport C1609_PROOF_NONCE=" + Nonce +
         "\nexport C1609_PROOF_INVENTORY=" + Inventory + "\n";
 
+    internal async Task<(int Exit, string Output)> Apply(Proof proof, string extra)
+    {
+        Host.ShouldNotBeNull();
+        var controlRoot = Path.Combine(Root, "control-" + ++sequence);
+        var callback = await Coordinator(proof, controlRoot, null, LiveControl());
+        var binding = "export C1609_EXCHANGE=1 C1609_EXCHANGE_PROOF_ROOT=" + Q(controlRoot) + "\n";
+        return await Host.Run("retire-temp-runner", binding + extra, control: callback);
+    }
+
     internal async Task<(int Exit, string Output)> Preview(Proof proof, string extra = "", int extraGates = 0, Func<Task>? beforeControl = null)
     {
         Host.ShouldNotBeNull();
