@@ -15508,14 +15508,14 @@
       "reason": "cap",
       "owed": 163,
       "first": [
+        "CheckCompactionReceiptTests",
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
-        "StaleWorkingTranscriptWatchdogTests",
-        "StandingSessionQueueSwitchTests"
+        "StaleWorkingTranscriptWatchdogTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -15561,6 +15561,7 @@
         "CheckCompactionContinuationUnitTests",
         "CheckCompactionCrashTests",
         "CheckCompactionFactLoadTests",
+        "CheckCompactionReceiptTests",
         "ClaudeRealCliStubProxyCanaryTests",
         "CodexCliObservationGapTests",
         "ContextCompactionSweepTests",
@@ -15616,7 +15617,6 @@
         "Phase9SessionContextUsageStoreTests",
         "Phase9SessionTranscriptTraceStoreTests",
         "Phase9TaskDeadlineStoreTests",
-        "Phase9TaskProgressStoreTests",
         "Phase9TaskReportTurnStoreTests",
         "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TaskSupervisionNoticeWriterStoreTests",
@@ -36782,6 +36782,7 @@
         "TaskCompletionContinuationTests",
         "TaskCompletionProgressPolicyTests",
         "TaskProgressPolicyFileArmTests",
+        "TaskProgressPolicyUnitTests",
         "TaskProgressStallSweepTests"
       ]
     },
@@ -53773,13 +53774,13 @@
         "AttentionServiceTests",
         "ChannelBridgeTests",
         "CheckCompactionAutomaticRestartTests",
-        "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "GhostSeatReleaseTests",
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9OrchestratorInstructionsStoreTests",
+        "Phase9TaskProgressStoreTests",
         "PostLandMutationDeliveryTests",
         "ReviewEvidenceDeliveryTests",
         "SessionQueueReceiptPlumbingTests",
