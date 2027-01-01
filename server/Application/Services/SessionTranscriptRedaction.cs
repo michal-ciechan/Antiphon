@@ -15,7 +15,7 @@ namespace Antiphon.Server.Application.Services;
 public static partial class SessionTranscriptRedaction
 {
     /// <summary>The runner ends a text it cut with this. The page looks for it, so a mask must not swallow it.</summary>
-    private const string CutMarker = "…[truncated]";
+    private const string CutMarker = TranscriptEnvironment.CutMarker;
 
     public static TranscriptEntryDto Mask(TranscriptEntryDto entry) =>
         entry with { Text = Mask(entry.Text), ToolInput = Mask(entry.ToolInput) };
