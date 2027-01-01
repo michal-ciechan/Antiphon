@@ -38,6 +38,9 @@ internal static partial class TranscriptEnvironment
 
     internal static bool IsSecretName(string name) => SecretName().IsMatch(name);
 
+    [GeneratedRegex(@"\A\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})\z")]
+    private static partial Regex VariableReference();
+
     // Keep quotes (even when the closing quote was cut off), references and printf placeholders.
     private const string Value = """(?!["']?\$[a-zA-Z_{]|%s\\n)(?:(")(?:[^"\\\r\n]|\\.)+|(')[^'\r\n]+|[^\s"'\\;,}\]]+)""";
 
@@ -77,8 +80,9 @@ internal static partial class TranscriptEnvironment
             {
                 if (reader.TokenType == JsonTokenType.String)
                 {
-                    var value = reader.GetString()!;
-                    var masked = secret && !string.IsNullOrWhiteSpace(value) ? "***" : Mask(value);
+                    var value = ReadString(reader);
+                    var masked = secret && !string.IsNullOrWhiteSpace(value) && !VariableReference().IsMatch(value)
+                        ? "***" : Mask(value);
                     if (masked != value)
                     {
                         output.Write(bytes, start, (int)reader.TokenStartIndex - start);
@@ -86,7 +90,7 @@ internal static partial class TranscriptEnvironment
                         start = (int)reader.BytesConsumed;
                     }
                 }
-                secret = reader.TokenType == JsonTokenType.PropertyName && IsSecretName(reader.GetString()!);
+                secret = reader.TokenType == JsonTokenType.PropertyName && IsSecretName(ReadString(reader));
             }
             if (start == 0) return input;
             output.Write(bytes, start, bytes.Length - start);
@@ -96,5 +100,12 @@ internal static partial class TranscriptEnvironment
         {
             return Mask(input); // plain command or clipped JSON
         }
+    }
+
+    private static string ReadString(Utf8JsonReader reader)
+    {
+        try { return reader.GetString()!; }
+        // A lone surrogate escape is a valid token but cannot be decoded. Keep the fallback inside that token.
+        catch (InvalidOperationException) { return Encoding.UTF8.GetString(reader.ValueSpan); }
     }
 }
