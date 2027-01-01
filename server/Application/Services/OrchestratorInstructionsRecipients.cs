@@ -24,9 +24,17 @@ public static class OrchestratorInstructionsRecipients
 
         var bySession = sessions.ToDictionary(s => s.Id);
         var byAgent = agents.ToDictionary(a => a.Id);
-        var chosen = new List<Guid>();
-        var seen = new HashSet<Guid>();
+        return CandidateSessionIds(agents, tasks, notify)
+            .Where(id => bySession.TryGetValue(id, out var session) && Accept(session, byAgent, currentVersion, activeSince))
+            .Distinct().ToList();
+    }
 
+    // Apply the same standing and task rules before fetching any transcript activity.
+    internal static IEnumerable<Guid> CandidateSessionIds(
+        IReadOnlyList<OrchestratorInstructionsAgent> agents,
+        IReadOnlyList<OrchestratorInstructionsTask> tasks,
+        OrchestratorInstructionsNotify notify)
+    {
         if (notify is OrchestratorInstructionsNotify.All or OrchestratorInstructionsNotify.Standing)
         {
             foreach (var agent in agents)
@@ -35,14 +43,8 @@ public static class OrchestratorInstructionsRecipients
                     continue;
                 if (agent.PolicyRefreshMode == PolicyRefreshMode.Off)
                     continue;
-                if (agent.PersistentSessionId is not Guid sessionId)
-                    continue;
-                if (!bySession.TryGetValue(sessionId, out var session))
-                    continue;
-                if (!Accept(session, byAgent, currentVersion, activeSince))
-                    continue;
-                if (seen.Add(session.Id))
-                    chosen.Add(session.Id);
+                if (agent.PersistentSessionId is Guid sessionId)
+                    yield return sessionId;
             }
         }
 
@@ -54,18 +56,10 @@ public static class OrchestratorInstructionsRecipients
                     continue;
                 if (task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
                     continue;
-                if (task.SessionId is not Guid sessionId)
-                    continue;
-                if (!bySession.TryGetValue(sessionId, out var session))
-                    continue;
-                if (!Accept(session, byAgent, currentVersion, activeSince))
-                    continue;
-                if (seen.Add(session.Id))
-                    chosen.Add(session.Id);
+                if (task.SessionId is Guid sessionId)
+                    yield return sessionId;
             }
         }
-
-        return chosen;
     }
 
     private static bool Accept(

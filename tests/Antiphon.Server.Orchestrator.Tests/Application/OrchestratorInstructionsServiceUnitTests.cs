@@ -42,7 +42,7 @@ public sealed class OrchestratorInstructionsServiceUnitTests
         store.Tasks.Add(new OrchestratorInstructionsTask(AgentTaskKind.Orchestrator, AgentTaskStatus.Working, taskSession));
         store.Tasks.Add(new OrchestratorInstructionsTask(AgentTaskKind.Worker, AgentTaskStatus.Dispatched, standingSession));
 
-        var (agents, _, tasks) = await OrchestratorInstructionsService.LoadPopulationAsync(store, default);
+        var (agents, _, tasks) = await OrchestratorInstructionsService.LoadPopulationAsync(store, OrchestratorInstructionsNotify.All, default);
 
         agents.ShouldBe([
             new OrchestratorInstructionsAgent(standing, true, false, false, standingSession, PolicyRefreshMode.Auto),
@@ -52,7 +52,7 @@ public sealed class OrchestratorInstructionsServiceUnitTests
         store.SessionReads.ShouldHaveSingleItem().ShouldBe([standingSession, taskSession]);
 
         var empty = new FakeStore();
-        (await OrchestratorInstructionsService.LoadPopulationAsync(empty, default)).Sessions.ShouldBeEmpty();
+        (await OrchestratorInstructionsService.LoadPopulationAsync(empty, OrchestratorInstructionsNotify.All, default)).Sessions.ShouldBeEmpty();
         empty.SessionReads.ShouldBeEmpty("no session is named, so none is read");
     }
 
@@ -78,9 +78,13 @@ public sealed class OrchestratorInstructionsServiceUnitTests
         store.Tasks.Add(new(AgentTaskKind.Orchestrator, AgentTaskStatus.Dispatched, task));
         store.Tasks.Add(new(AgentTaskKind.Orchestrator, AgentTaskStatus.Working, standing));
 
-        var population = await OrchestratorInstructionsService.LoadPopulationAsync(store, default);
+        var population = await OrchestratorInstructionsService.LoadPopulationAsync(store, OrchestratorInstructionsNotify.All, default);
         population.Agents.Count.ShouldBe(5);
         store.SessionReads.ShouldHaveSingleItem().ShouldBe([standing, task]);
+
+        store.SessionReads.Clear();
+        await OrchestratorInstructionsService.LoadPopulationAsync(store, OrchestratorInstructionsNotify.Standing, default);
+        store.SessionReads.ShouldHaveSingleItem().ShouldBe([standing]);
     }
 
     [Test]
