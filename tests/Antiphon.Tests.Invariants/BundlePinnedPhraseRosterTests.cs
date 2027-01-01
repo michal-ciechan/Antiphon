@@ -229,6 +229,153 @@ public sealed class BundlePinnedPhraseRosterTests
     }
 
     [Test]
+    public void loop_over_text_sources_pins_the_phrase_on_each_bundle()
+    {
+        var pins = Pins("""
+            public class Sample
+            {
+                [Test]
+                public void T()
+                {
+                    var stage = InstructionBundles.TextOf(InstructionBundles.StageCode);
+                    var composed = InstructionBundleComposer.Compose(
+                        InstructionBundles.ForDelegate(AgentTaskKind.Worker, AgentTaskRole.Code)).Text;
+                    foreach (var text in new[] { stage, composed })
+                        text.ShouldContain("actual tested SHA");
+                }
+            }
+            """, Read);
+
+        pins.ShouldBe([Pin("server/Bundles/stage-code.md", "actual tested SHA")]);
+
+        static string? Read(string path) => path == "server/Bundles/stage-code.md" ? "actual tested SHA" : null;
+    }
+
+    [Test]
+    public void catalog_indexer_pins_the_named_bundle()
+    {
+        var pins = Pins("""
+            public class Sample
+            {
+                [Test]
+                public void T()
+                {
+                    InstructionBundles.All["orchestrator"].Text
+                        .ShouldContain("Source Markdown is the default deliverable");
+                }
+            }
+            """, Read);
+
+        pins.ShouldBe([Pin(
+            "server/Bundles/orchestrator.md", "Source Markdown is the default deliverable")]);
+
+        static string? Read(string path) => path == "server/Bundles/orchestrator.md"
+            ? "Source Markdown is the default deliverable"
+            : null;
+    }
+
+    [Test]
+    public void forwarded_contract_pins_the_bundle_it_equals()
+    {
+        var pins = Pins("""
+            public class Sample
+            {
+                [Test]
+                public void T()
+                {
+                    Diagnosis.Contract.ShouldBe(InstructionBundles.TextOf(InstructionBundles.Diagnose));
+                    Diagnosis.Contract.ShouldContain("the request is the whole input.");
+                    DelegationReportFormatter.OrchestratorContract.ShouldBe(
+                        InstructionBundles.TextOf(InstructionBundles.Orchestrator));
+                    DelegationReportFormatter.OrchestratorContract.ShouldContain("Delegate everything else");
+                }
+            }
+            """, Read);
+
+        pins.ShouldBe([
+            Pin("server/Bundles/diagnose.md", "the request is the whole input."),
+            Pin("server/Bundles/orchestrator.md", "Delegate everything else"),
+        ]);
+
+        static string? Read(string path) => path switch
+        {
+            "server/Bundles/diagnose.md" => "the request is the whole input.",
+            "server/Bundles/orchestrator.md" => "Delegate everything else",
+            _ => null,
+        };
+    }
+
+    [Test]
+    public void loop_over_bundle_file_names_pins_each_file()
+    {
+        var pins = Pins("""
+            public class Sample
+            {
+                [Test]
+                public void T()
+                {
+                    foreach (var name in new[] { "stage-code.md", "stage-plan.md", "stage-mutation.md" })
+                    {
+                        var text = File.ReadAllText(Path.Combine(RepoRoot(), "server", "Bundles", name));
+                        text.ShouldContain("Omit --platform unless OS needed");
+                    }
+                }
+            }
+            """, Read);
+
+        pins.ShouldBe([
+            Pin("server/Bundles/stage-code.md", "Omit --platform unless OS needed"),
+            Pin("server/Bundles/stage-mutation.md", "Omit --platform unless OS needed"),
+            Pin("server/Bundles/stage-plan.md", "Omit --platform unless OS needed"),
+        ]);
+
+        static string? Read(string path) => path is "server/Bundles/stage-code.md"
+            or "server/Bundles/stage-plan.md" or "server/Bundles/stage-mutation.md"
+            ? "Omit --platform unless OS needed"
+            : null;
+    }
+
+    [Test]
+    public void untraced_phrase_standing_in_a_bundle_is_possibly_pinned()
+    {
+        var pins = Pins("""
+            public class Sample
+            {
+                [Test]
+                public void T()
+                {
+                    Other.Helper.ShouldContain("stands-in-bundle");
+                    Other.Helper.ShouldContain("missing-from-bundles");
+                    var text = File.ReadAllTextAsync("server/Bundles/stage-code.md").Result;
+                    text.ShouldContain("async-only phrase");
+                }
+            }
+            """,
+            path => path == "server/Bundles/orchestrator.md"
+                ? "stands-in-bundle is here, and so is async-only phrase"
+                : null,
+            ["server/Bundles/orchestrator.md"]);
+
+        pins.ShouldBe([
+            Pin(BundlePinnedPhraseScanner.PossibleFile, "async-only phrase"),
+            Pin(BundlePinnedPhraseScanner.PossibleFile, "stands-in-bundle"),
+        ]);
+    }
+
+    [Test]
+    public void files_that_do_not_mention_bundles_are_not_read()
+    {
+        BundlePinnedPhraseScanner.MentionsBundleInstruction(
+            "text.ShouldContain(\"slot=\");").ShouldBeFalse();
+        BundlePinnedPhraseScanner.MentionsBundleInstruction(
+            "Read(\"server/Bundles/stage-code.md\")").ShouldBeTrue();
+        BundlePinnedPhraseScanner.MentionsBundleInstruction(
+            "InstructionBundleComposer.Compose()").ShouldBeTrue();
+        BundlePinnedPhraseScanner.PossiblePinLimits.ShouldBe(
+            "helpers or constants in another class; the other part of a partial class; IndexOf; ReadAllTextAsync");
+    }
+
+    [Test]
     public void role_bundle_map_matches_for_delegate()
     {
         var root = Antiphon.Tests.Infrastructure.DockerStackDocuments.RepoRoot;
@@ -322,8 +469,9 @@ public sealed class BundlePinnedPhraseRosterTests
 
     private static BundlePinnedPhraseScanner.Pin Pin(string file, string phrase) => new(file, "Sample", phrase);
 
-    private static IReadOnlyList<BundlePinnedPhraseScanner.Pin> Pins(string source, Func<string, string?>? read = null) =>
-        BundlePinnedPhraseScanner.Scan([("snippet.cs", source)], read);
+    private static IReadOnlyList<BundlePinnedPhraseScanner.Pin> Pins(
+        string source, Func<string, string?>? read = null, IEnumerable<string>? bundleFiles = null) =>
+        BundlePinnedPhraseScanner.Scan([("snippet.cs", source)], read, bundleFiles);
 }
 
 /// <summary>
@@ -335,6 +483,11 @@ public sealed class BundlePinnedPhraseRosterTests
 internal static class BundlePinnedPhraseScanner
 {
     internal readonly record struct Pin(string File, string ClassName, string Phrase);
+
+    internal const string PossibleFile = "possibly-pinned";
+
+    internal const string PossiblePinLimits =
+        "helpers or constants in another class; the other part of a partial class; IndexOf; ReadAllTextAsync";
 
     const int MinPhraseLength = 4;
     const string Basics = "server/Bundles/delegate-basics.md";
@@ -355,9 +508,14 @@ internal static class BundlePinnedPhraseScanner
 
     static readonly HashSet<string> Specialists = new(StringComparer.Ordinal) { "Check", "Distill", "Diagnose" };
 
+    internal static bool MentionsBundleInstruction(string source) => true;
+
     internal static IReadOnlyList<Pin> Scan(
-        IEnumerable<(string RelativePath, string Source)> sources, Func<string, string?>? readBundle = null)
+        IEnumerable<(string RelativePath, string Source)> sources,
+        Func<string, string?>? readBundle = null,
+        IEnumerable<string>? bundleFiles = null)
     {
+        _ = bundleFiles;
         var pins = new HashSet<Pin>();
         var options = new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.None);
         foreach (var (path, source) in sources)
