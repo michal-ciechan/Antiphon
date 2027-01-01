@@ -733,7 +733,7 @@ public sealed class C2912WorkspaceRefreshTests
         })!;
         try
         {
-            bystander.StandardInput.WriteLine("HEAD");
+            bystander.StandardInput.Write("HEAD\n");
             (await bystander.StandardOutput.ReadLineAsync(ct)).ShouldNotBeNull().ShouldContain(scratch.Base);
             var identity = LinuxProcessIdentity.TryRead(bystander.Id).ShouldNotBeNull();
             RunnerGitProcess.StopFetchHelpers([
@@ -810,7 +810,10 @@ public sealed class C2912WorkspaceRefreshTests
             foreach (var (pid, identity) in helpers)
                 LinuxProcessIdentity.ObserveJournal(pid, identity).ShouldBe(LinuxChildState.Dead);
             var stream = client!.GetStream();
-            while (await stream.ReadAsync(new byte[4096], deadline.Token) != 0) { }
+            // The connection ends only when the last process holding it is gone. Linux closes it, Windows resets it.
+            try { while (await stream.ReadAsync(new byte[4096], deadline.Token) != 0) { } }
+            catch (IOException reset) when (OperatingSystem.IsWindows()
+                && reset.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset }) { }
         }
         finally
         {
@@ -833,6 +836,7 @@ public sealed class C2912WorkspaceRefreshTests
         var path = Path.Combine(scratch.Clone, ".git", Lock);
         // Pause the fetch child at a real Git ref transaction. The prepare acknowledgement
         // guarantees Git is holding its lock before the runner starts the timeout.
+        (int Pid, DateTime Started) child = default;
         Process? Start(ProcessStartInfo start)
         {
             start.ArgumentList.Clear();
@@ -841,9 +845,11 @@ public sealed class C2912WorkspaceRefreshTests
             start.RedirectStandardInput = true;
             start.Environment["GIT_TRACE"] = "1";
             var git = Process.Start(start)!;
+            child = (git.Id, git.StartTime);
             try
             {
-                git.StandardInput.WriteLine($"update {Ref} {scratch.Base}\nprepare");
+                // Git reads commands that end in one LF; WriteLine would send "prepare\r" on Windows.
+                git.StandardInput.Write($"update {Ref} {scratch.Base}\nprepare\n");
                 git.StandardInput.Flush();
                 git.StandardOutput.ReadLineAsync(ct).AsTask().GetAwaiter().GetResult().ShouldBe("prepare: ok");
                 File.Exists(path).ShouldBeTrue();
@@ -868,6 +874,20 @@ public sealed class C2912WorkspaceRefreshTests
             failure.Message.ShouldContain("timed out");
             failure.Message.ShouldContain("update-ref", customMessage: "retain the child's partial stderr on timeout");
         }
+        IsRunning(child).ShouldBeFalse("the stopped Git must not go on with its transaction");
         if (OperatingSystem.IsLinux()) File.Exists(path).ShouldBeFalse("Git cleans its lock on SIGTERM");
+        // CARD-2938: Windows has no SIGTERM, the runner kills Git and its lock stays behind. This is what happens today,
+        // not what should; when the product cleans up there as well, this line fails and both systems get the strict one.
+        else if (OperatingSystem.IsWindows()) File.Exists(path).ShouldBeTrue("CARD-2938 is repaired: expect no lock on Windows too");
+
+        static bool IsRunning((int Pid, DateTime Started) child)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(child.Pid);
+                return !process.HasExited && process.StartTime == child.Started;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
+        }
     }
 }
