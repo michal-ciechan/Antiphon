@@ -585,6 +585,9 @@ export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) 
     // SignalR covers turn END (SessionFinished invalidates this key) but nothing fires on turn
     // START — poll so the cards' Working spinner appears without a manual refresh.
     refetchInterval: 5000,
+    // A second observer mounting (Home mounts the cockpit once the list is in) reuses the answer instead of fetching again
+    // at once; a little under the poll so the poll itself still fetches.
+    staleTime: 4_000,
   })
 }
 
