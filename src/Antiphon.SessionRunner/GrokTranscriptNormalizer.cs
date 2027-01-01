@@ -43,12 +43,15 @@ namespace Antiphon.SessionRunner;
 /// <c> [after N retries]</c> suffix when N &gt; 0. No synthetic AssistantText stub: the
 /// diagnostic lives on the TurnEnd. The usage block is carried when present (a cancelled
 /// stop has none). <c>prompt_id</c> rides as ApiCallId.</item>
-/// <item><c>retry_state</c> is still not emitted. A <c>type=failed</c> row duplicates
+/// <item><c>retry_state</c> is still not emitted as a transcript part. A <c>type=failed</c> row duplicates
 /// <c>agent_result</c> on the following <c>turn_completed</c>; a <c>type=retrying</c> row is
 /// Grok's internal ladder (up to 15 attempts) and must not become a stub — a stub per
 /// retry would park a healthy session at WallDeathCap. Both accumulate
 /// <c>RetryCount</c>/<c>LastRetryReason</c> on the in-flight prompt, cleared at
-/// <c>turn_completed</c> (CARD-0360).</item>
+/// <c>turn_completed</c> (CARD-0360). The first <c>retrying</c> row after an emitted
+/// <c>UserPrompt</c> also returns a <see cref="GrokRetryObservation"/> (positive attempt
+/// when the row has one, and <c>connection</c> or <c>provider</c>). <c>failed</c> or any
+/// <c>turn_completed</c> disarms it. The live tailer logs that observation; this type does not.</item>
 /// <item><c>auto_compact_completed</c> → one usage-bearing <c>CompactBoundary</c> (CARD-0157):
 /// Text is <c>Context compacted (auto): tokens {before} -&gt; {after}</c> (never
 /// <c>(manual)</c> — housekeeping to every working rule; Grok writes no user chunk and no
@@ -112,15 +115,23 @@ public sealed class GrokTranscriptNormalizer
     // promptId, so this is instance-level and cleared on every turn_completed.
     private int _retryCount;
     private string? _lastRetryReason;
+    // CARD-0376: armed by an emitted UserPrompt, consumed by the first retrying row.
+    private bool _retryArmed;
 
-    public IReadOnlyList<TranscriptPart> Normalize(string jsonLine)
+    public IReadOnlyList<TranscriptPart> Normalize(string jsonLine) => Parse(jsonLine).Parts;
+
+    /// <summary>
+    /// The transcript parts from <see cref="Normalize"/>, plus at most one
+    /// <see cref="GrokRetryObservation"/> for this row. Parts stay empty for <c>retry_state</c>.
+    /// </summary>
+    internal GrokParseResult Parse(string jsonLine)
     {
         if (string.IsNullOrWhiteSpace(jsonLine))
-            return [];
+            return new([], null);
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(jsonLine); }
-        catch (JsonException) { return []; }
+        catch (JsonException) { return new([], null); }
 
         using (doc)
         {
@@ -131,25 +142,36 @@ public sealed class GrokTranscriptNormalizer
                 || !p.TryGetProperty("update", out var update)
                 || update.ValueKind != JsonValueKind.Object)
             {
-                return [];
+                return new([], null);
             }
 
             var uuid = GetMetaString(p, "eventId");
             var ts = GetTimestamp(root, p);
             var promptId = GetMetaString(p, "promptId");
-
-            return GetString(update, "sessionUpdate") switch
+            var sessionUpdate = GetString(update, "sessionUpdate");
+            GrokRetryObservation? retry = null;
+            IReadOnlyList<TranscriptPart> parts;
+            if (sessionUpdate == "retry_state")
             {
-                "user_message_chunk" => FromUserChunk(update, uuid, ts),
-                "agent_message_chunk" => AccumulateOrEmit(update, uuid, ts, promptId, thought: false),
-                "agent_thought_chunk" => AccumulateOrEmit(update, uuid, ts, promptId, thought: true),
-                "tool_call" => FromToolCall(update, uuid, ts, promptId),
-                "tool_call_update" => FromToolCallUpdate(update, uuid, ts),
-                "turn_completed" => FromTurnCompleted(update, uuid, ts),
-                "retry_state" => FromRetryState(update),
-                "auto_compact_completed" => FromAutoCompactCompleted(update, uuid, ts),
-                _ => [],
-            };
+                parts = [];
+                retry = FromRetryState(update);
+            }
+            else
+            {
+                parts = sessionUpdate switch
+                {
+                    "user_message_chunk" => FromUserChunk(update, uuid, ts),
+                    "agent_message_chunk" => AccumulateOrEmit(update, uuid, ts, promptId, thought: false),
+                    "agent_thought_chunk" => AccumulateOrEmit(update, uuid, ts, promptId, thought: true),
+                    "tool_call" => FromToolCall(update, uuid, ts, promptId),
+                    "tool_call_update" => FromToolCallUpdate(update, uuid, ts),
+                    "turn_completed" => FromTurnCompleted(update, uuid, ts),
+                    "auto_compact_completed" => FromAutoCompactCompleted(update, uuid, ts),
+                    _ => [],
+                };
+            }
+
+            return new GrokParseResult(parts, retry);
         }
     }
 
@@ -172,9 +194,11 @@ public sealed class GrokTranscriptNormalizer
     private List<TranscriptPart> FromUserChunk(JsonElement update, string? uuid, DateTimeOffset? ts)
     {
         var text = GetContentText(update);
-        return string.IsNullOrWhiteSpace(text)
-            ? []
-            : [new TranscriptPart(TranscriptKinds.UserPrompt, uuid, null, ts, "user", text, null, null, null, null, null)];
+        if (string.IsNullOrWhiteSpace(text))
+            return [];
+
+        _retryArmed = true;
+        return [new TranscriptPart(TranscriptKinds.UserPrompt, uuid, null, ts, "user", text, null, null, null, null, null)];
     }
 
     private List<TranscriptPart> AccumulateOrEmit(
@@ -435,6 +459,7 @@ public sealed class GrokTranscriptNormalizer
 
         _retryCount = 0;
         _lastRetryReason = null;
+        _retryArmed = false;
 
         parts.Add(new TranscriptPart(
             TranscriptKinds.TurnEnd, uuid, null, ts, "assistant", diagnostic, null, null, null, null,
@@ -478,10 +503,12 @@ public sealed class GrokTranscriptNormalizer
     }
 
     /// <summary>
-    /// Accumulate retry count and last reason; emit nothing. <c>retrying.attempt</c> is the
+    /// Accumulate retry count and last reason; emit no transcript part. <c>retrying.attempt</c> is the
     /// count; <c>failed.message</c> (else last <c>retrying.reason</c>) is the fallback diagnostic.
+    /// The first armed <c>retrying</c> row also returns an observation and disarms. <c>failed</c> disarms
+    /// without an observation. A positive attempt is the row's own <c>attempt</c>, not the accumulated count.
     /// </summary>
-    private List<TranscriptPart> FromRetryState(JsonElement update)
+    private GrokRetryObservation? FromRetryState(JsonElement update)
     {
         var type = GetString(update, "type");
         if (string.Equals(type, "retrying", StringComparison.OrdinalIgnoreCase))
@@ -494,15 +521,41 @@ public sealed class GrokTranscriptNormalizer
             var reason = GetString(update, "reason");
             if (!string.IsNullOrWhiteSpace(reason))
                 _lastRetryReason = reason;
+            if (!_retryArmed)
+                return null;
+
+            _retryArmed = false;
+            var known = attempt is int positive && positive > 0 ? positive : (int?)null;
+            return new GrokRetryObservation(known, ClassifyRetry(reason));
         }
-        else if (string.Equals(type, "failed", StringComparison.OrdinalIgnoreCase))
+
+        if (string.Equals(type, "failed", StringComparison.OrdinalIgnoreCase))
         {
             var message = GetString(update, "message");
             if (!string.IsNullOrWhiteSpace(message))
                 _lastRetryReason = message;
+            _retryArmed = false;
         }
 
-        return [];
+        return null;
+    }
+
+    /// <summary>
+    /// Status grammar wins, matching <see cref="ReadApiError"/>. A status-bearing reason, including
+    /// capacity, is <see cref="GrokRetryObservation.Provider"/>. A transport-vocabulary miss of that
+    /// grammar is <see cref="GrokRetryObservation.Connection"/>. Anything else is provider.
+    /// </summary>
+    private static string ClassifyRetry(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            return GrokRetryObservation.Provider;
+
+        if (ApiErrorPattern.IsMatch(reason.Trim()))
+            return GrokRetryObservation.Provider;
+
+        return TranscriptKinds.MatchesTransportVocabulary(reason)
+            ? GrokRetryObservation.Connection
+            : GrokRetryObservation.Provider;
     }
 
     private static string SnakeCase(string phrase)
@@ -649,3 +702,19 @@ public sealed class GrokTranscriptNormalizer
     private static string? Truncate(string? s, int max) =>
         s is { Length: > 0 } && s.Length > max ? s[..max] + TruncationMarker : s;
 }
+
+/// <summary>
+/// One onset of a Grok provider retry. <see cref="Attempt"/> is set only when the row carried a
+/// positive attempt. <see cref="Kind"/> is <see cref="Connection"/> or <see cref="Provider"/>.
+/// The value never includes prompt text, provider ids, or URLs.
+/// </summary>
+internal readonly record struct GrokRetryObservation(int? Attempt, string Kind)
+{
+    public const string Connection = "connection";
+    public const string Provider = "provider";
+}
+
+/// <summary>Parts from one Grok update row, and the retry onset when this row is the first armed retry.</summary>
+internal readonly record struct GrokParseResult(
+    IReadOnlyList<TranscriptPart> Parts,
+    GrokRetryObservation? Retry);
