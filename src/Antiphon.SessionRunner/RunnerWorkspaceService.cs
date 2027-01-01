@@ -94,6 +94,8 @@ public sealed partial class RunnerWorkspaceService
 
     public string WorktreeRoot => _worktreeRoot;
 
+    internal string? MirrorPath(string? name) => NamePattern.IsMatch(name ?? "") ? _worktreeRoot + "/" + name : null;
+
     internal string BindingStateRoot => _bindingStateRoot;
 
     /// <summary>Test seam. "before-add" runs after the intent file is visible and before git worktree add. "added" runs after the owned add is recorded.</summary>
@@ -136,11 +138,10 @@ public sealed partial class RunnerWorkspaceService
         if (request.Slot == true)
             return await MirrorSlotAsync(request, ct);
         // Keep the name guard before path construction for bound and legacy requests.
-        if (!NamePattern.IsMatch(request.Name ?? ""))
-            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
-                "Mirror name must be task-<8 hex>.", 409);
+        var path = MirrorPath(request.Name) ?? throw new PhoneHomeAdmissionException(
+            PhoneHomeProblemTypes.UnsupportedTarget, "Mirror name must be task-<8 hex>.", 409);
         await using var workspace = WorkspaceUseGate is null ? null :
-            await WorkspaceUseGate.AcquireUseAsync(Path.Combine(_worktreeRoot, request.Name!), ct);
+            await WorkspaceUseGate.AcquireUseAsync(path, ct);
         if (WorkspaceAdmissionForTest is { } reached) await reached();
         return request.Binding is null
             ? await MirrorUnboundAsync(request, ct)

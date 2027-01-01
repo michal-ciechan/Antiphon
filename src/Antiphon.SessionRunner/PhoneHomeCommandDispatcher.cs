@@ -537,72 +537,9 @@ public sealed class PhoneHomeCommandDispatcher
                     request.Payload!.Value.Deserialize<RunnerTranscriptRangeRequest>(PhoneHomeFraming.Json)!, ct)
                     ?? new RunnerTranscriptRangePage([], 0, true, false)),
                 PhoneHomeOperation.Input => await InputAsync(request, ct),
-                PhoneHomeOperation.WorkspaceMirror => await MutateAsync(request, async outside =>
-                {
-                    var raw = request.Payload?.GetRawText();
-                    if (string.IsNullOrWhiteSpace(raw))
-                        throw new ArgumentException("Workspace mirror body is required.");
-                    var validation = PhoneHomeWorkspaceMirrorContract.ValidateRequest(raw);
-                    if (!validation.IsValid)
-                        throw new PhoneHomeAdmissionException(
-                            PhoneHomeProblemTypes.UnsupportedTarget,
-                            "Mirror request was refused: " + validation.Reason, 409);
-                    var body = request.Payload?.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)
-                        ?? throw new ArgumentException("Workspace mirror body is required.");
-                    var workspace = Workspace();
-                    if (body.Binding is { } requested)
-                    {
-                        // A foreign runner id stays runner_store_mismatch when the registration
-                        // file is absent. C1032_StoreMismatchRefused dispatches that shape.
-                        if (!string.Equals(requested.RunnerId, _settings.RunnerId, StringComparison.Ordinal))
-                            throw new PhoneHomeAdmissionException(
-                                PhoneHomeProblemTypes.UnsupportedTarget, "runner_store_mismatch", 409);
-                        if (!TryReadRegistrationStore(out var recipientStore))
-                            throw new PhoneHomeAdmissionException(
-                                PhoneHomeProblemTypes.UnsupportedTarget, "recipient_store_unreadable", 409);
-                        workspace.BindRecipient(_settings.RunnerId, recipientStore);
-                        if (!Guid.TryParse(requested.RunnerStoreId, out var requestedStore)
-                            || requestedStore == Guid.Empty
-                            || requestedStore != recipientStore)
-                            throw new PhoneHomeAdmissionException(
-                                PhoneHomeProblemTypes.UnsupportedTarget, "runner_store_mismatch", 409);
-                    }
-                    else
-                    {
-                        // The authenticated server request decides binding presence. Omission
-                        // deliberately selects legacy path-only creation, without registration
-                        // admission, a binding receipt, a preparation ledger or an owner claim.
-                        // No later slice in the CARD-1032 plan removes this compatibility path.
-                        workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
-                    }
-                    if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
-                        await _slots.PrepareMirrorAsync(binding.TaskId, ct, outside);
-                    if (workspace.SlotPool?.IsCleaningBranch(body.Branch) == true)
-                        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
-                            WorkspaceSlotCodes.BranchCheckedOut + ": branch is being released.", 409);
-                    // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
-                    if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
-                        _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
-                    return Result(request, body.Slot == true
-                        ? await workspace.MirrorSlotAsync(body, ct)
-                        : await workspace.MirrorAsync(body, ct));
-                }, ct),
+                PhoneHomeOperation.WorkspaceMirror => await MirrorAsync(request, ct),
                 PhoneHomeOperation.WorkspaceSlotReleaseTerminal => await ReleaseTerminalAsync(request, ct),
-                PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async outside =>
-                {
-                    var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
-                        ?? throw new ArgumentException("Workspace slot release body is required.");
-                    try { return Result(request, await _slots.ReleaseAsync(body, ct, outside: outside)); }
-                    catch (PhoneHomeAdmissionException ex) when (ex.Message == WorkspaceSlotCodes.GenerationMismatch)
-                    {
-                        // The mutation is still refused. A newer server can reconcile the original
-                        // release from the saved receipt without touching the current owner.
-                        var refusal = Error(request, ex.Code, ex.Message, ex.StatusCode);
-                        var receipt = Workspace().SlotPool?.Ledger().Settlement(body);
-                        return receipt is null ? refusal
-                            : refusal with { Payload = JsonSerializer.SerializeToElement(receipt, PhoneHomeFraming.Json) };
-                    }
-                }, ct),
+                PhoneHomeOperation.WorkspaceSlotRelease => await ReleaseWorkspaceSlotAsync(request, ct),
                 PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async outside =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)
@@ -945,7 +882,7 @@ public sealed class PhoneHomeCommandDispatcher
             RejectLinkedStandingCheckout(launch.Cwd);
             // A release can be cleaning this directory, or interrupted until the first slot command.
             // Refuse before consuming the generation, including for a retired or replaced directory.
-            if (SlotIdForPath(launch.Cwd) is not null) RequireLeasedSlot(launch.Cwd);
+            if (SlotIdForPath(launch.Cwd) is not null) run.Slot = RequireLeasedSlot(launch.Cwd);
             timing.Step("model");
             _runtime.RequireSupportedCodexModel(launch);
             timing.Step("reserve");
@@ -1045,6 +982,7 @@ public sealed class PhoneHomeCommandDispatcher
 
         public RunnerLaunchRequest Launch { get; }
         public LaunchTiming Timing { get; }
+        public WorkspaceSlotRecord? Slot { get; set; }
         public bool Reserved { get; set; }
         public CancellationToken Stop { get; }
         public Task Finished => _finished.Task;
@@ -1199,6 +1137,82 @@ public sealed class PhoneHomeCommandDispatcher
         }
     }
 
+    private Task<PhoneHomeFrame> MirrorAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        var raw = request.Payload?.GetRawText();
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new ArgumentException("Workspace mirror body is required.");
+        var validation = PhoneHomeWorkspaceMirrorContract.ValidateRequest(raw);
+        if (!validation.IsValid)
+            throw new PhoneHomeAdmissionException(
+                PhoneHomeProblemTypes.UnsupportedTarget,
+                "Mirror request was refused: " + validation.Reason, 409);
+        var body = request.Payload?.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)
+            ?? throw new ArgumentException("Workspace mirror body is required.");
+        var workspace = Workspace();
+        var path = body.Slot == true ? null : workspace.MirrorPath(body.Name);
+        return MutateAsync(request, async outside =>
+        {
+            if (body.Binding is { } requested)
+            {
+                // A foreign runner id stays runner_store_mismatch when the registration
+                // file is absent. C1032_StoreMismatchRefused dispatches that shape.
+                if (!string.Equals(requested.RunnerId, _settings.RunnerId, StringComparison.Ordinal))
+                    throw new PhoneHomeAdmissionException(
+                        PhoneHomeProblemTypes.UnsupportedTarget, "runner_store_mismatch", 409);
+                if (!TryReadRegistrationStore(out var recipientStore))
+                    throw new PhoneHomeAdmissionException(
+                        PhoneHomeProblemTypes.UnsupportedTarget, "recipient_store_unreadable", 409);
+                workspace.BindRecipient(_settings.RunnerId, recipientStore);
+                if (!Guid.TryParse(requested.RunnerStoreId, out var requestedStore)
+                    || requestedStore == Guid.Empty
+                    || requestedStore != recipientStore)
+                    throw new PhoneHomeAdmissionException(
+                        PhoneHomeProblemTypes.UnsupportedTarget, "runner_store_mismatch", 409);
+            }
+            else
+            {
+                // The authenticated server request decides binding presence. Omission
+                // deliberately selects legacy path-only creation, without registration
+                // admission, a binding receipt, a preparation ledger or an owner claim.
+                // No later slice in the CARD-1032 plan removes this compatibility path.
+                workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
+            }
+            if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
+                await _slots.PrepareMirrorAsync(binding.TaskId, ct, outside);
+            if (workspace.SlotPool?.IsCleaningBranch(body.Branch) == true)
+                throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
+                    WorkspaceSlotCodes.BranchCheckedOut + ": branch is being released.", 409);
+            // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
+            if (path is not null)
+                _workspaceActivity.RecordMirror(path);
+            return Result(request, body.Slot == true
+                ? await workspace.MirrorSlotAsync(body, ct)
+                : await workspace.MirrorAsync(body, ct));
+        }, ct, run => body.Slot == true
+            ? ConflictsWithPool(run, taskId: body.Binding?.TaskId)
+            : path is null || RunnerWorkspaceUseGate.Overlaps(run.Launch.Cwd, path));
+    }
+
+    private Task<PhoneHomeFrame> ReleaseWorkspaceSlotAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
+            ?? throw new ArgumentException("Workspace slot release body is required.");
+        return MutateAsync(request, async outside =>
+        {
+            try { return Result(request, await _slots.ReleaseAsync(body, ct, outside: outside)); }
+            catch (PhoneHomeAdmissionException ex) when (ex.Message == WorkspaceSlotCodes.GenerationMismatch)
+            {
+                // The mutation is still refused. A newer server can reconcile the original
+                // release from the saved receipt without touching the current owner.
+                var refusal = Error(request, ex.Code, ex.Message, ex.StatusCode);
+                var receipt = Workspace().SlotPool?.Ledger().Settlement(body);
+                return receipt is null ? refusal
+                    : refusal with { Payload = JsonSerializer.SerializeToElement(receipt, PhoneHomeFraming.Json) };
+            }
+        }, ct, run => ConflictsWithPool(run, slotId: body.SlotId));
+    }
+
     private async Task<PhoneHomeFrame> KillGenerationAsync(PhoneHomeFrame request, CancellationToken ct)
     {
         var body = request.Payload?.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)
@@ -1225,7 +1239,7 @@ public sealed class PhoneHomeCommandDispatcher
             if (result.Outcome == KillGenerationOutcomes.Killed)
                 stopped = (await _runtime.GetAsync(sessionId, ct)).Status == "Exited";
             return Result(request, result with { LaunchFenced = stopped });
-        }, ct);
+        }, ct, run => run.Launch.SessionId == sessionId);
     }
 
     private async Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
@@ -1242,7 +1256,7 @@ public sealed class PhoneHomeCommandDispatcher
         await StopLaunchesAsync(sessionId);
         using var stop = _runtime.BeginStop(sessionId);
         return await MutateAsync(request, async () =>
-            Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), ct, releaseSessionId: sessionId);
+            Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct)), ct, run => run.Launch.SessionId == sessionId);
     }
 
     /// <summary>GitHub #257: the repo command host, or unsupported when this runner has not opted in.</summary>
@@ -1549,11 +1563,26 @@ public sealed class PhoneHomeCommandDispatcher
         && RunnerWorkspaceSlotPool.Within(RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees, path)
             ? id : null;
 
-    private void RequireLeasedSlot(string path)
+    private WorkspaceSlotRecord RequireLeasedSlot(string path)
     {
-        if (Workspace().SlotPool!.SlotContaining(path) is not { State: WorkspaceSlotStates.Leased, ReleaseRequested: false })
+        if (Workspace().SlotPool!.SlotContaining(path) is not { State: WorkspaceSlotStates.Leased, ReleaseRequested: false } slot)
             throw new PhoneHomeAdmissionException(DirectWorkspaceSlotLaunchGate.NotLeased,
                 "A workspace slot must be leased before use.", 409);
+        return slot;
+    }
+
+    private bool ConflictsWithPool(LaunchRun run, string? slotId = null, Guid? taskId = null)
+    {
+        // Recovery and maintenance skip leased slots without a release request. Only a release
+        // of this slot or a mirror replay for its task can select the lease checked at admission.
+        if (run.Slot is { } slot)
+            return slot.Id == slotId || slot.TaskId == taskId;
+
+        // A non-slot launch can still cover the entire pool or reach it through an alias.
+        var cwd = run.Launch.Cwd;
+        return RunnerWorkspaceSlotPool.Within(cwd, Workspace().WorktreeRoot)
+            || RunnerWorkspaceUseGate.Normalize(cwd) is not { } resolved
+            || !RunnerWorkspaceService.PathsEqual(cwd, resolved);
     }
 
     /// <summary>
@@ -1631,10 +1660,10 @@ public sealed class PhoneHomeCommandDispatcher
     /// for the lock and any conflicting launch reservation. Nothing here stops an action that has started.
     /// </summary>
     private Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, CancellationToken ct,
-        Guid? releaseSessionId = null) => MutateAsync(request, _ => action(), ct, releaseSessionId);
+        Func<LaunchRun, bool>? conflicts = null) => MutateAsync(request, _ => action(), ct, conflicts);
 
     private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<RunSlotCleanup, Task<T>> action,
-        CancellationToken ct, Guid? releaseSessionId = null, LaunchRun? admission = null)
+        CancellationToken ct, Func<LaunchRun, bool>? conflicts = null, LaunchRun? admission = null)
     {
         long waiting = 0, acquired = 0;
         await EnterAsync(ct);
@@ -1661,7 +1690,7 @@ public sealed class PhoneHomeCommandDispatcher
                 await MutationLock.WaitAsync(token);
                 acquired = _time.GetTimestamp();
                 Task? pending;
-                try { pending = BlockingStart(admission, releaseSessionId); }
+                try { pending = BlockingStart(admission, request.Operation, conflicts); }
                 catch
                 {
                     MutationLock.Release();
@@ -1691,7 +1720,7 @@ public sealed class PhoneHomeCommandDispatcher
 
     // Called under MutationLock. Only admission sets Reserved, and removal from _launches
     // follows the entire start, including any generation withdrawal and host teardown.
-    private Task? BlockingStart(LaunchRun? admission, Guid? releaseSessionId)
+    private Task? BlockingStart(LaunchRun? admission, PhoneHomeOperation? operation, Func<LaunchRun, bool>? conflicts)
     {
         var pending = _launches.Keys.Where(run => run.Reserved).ToArray();
         if (pending.Length == 0) return null;
@@ -1699,11 +1728,12 @@ public sealed class PhoneHomeCommandDispatcher
         {
             var current = run.Launch;
             // CARD-2084: only release of another session can pass Linux custody placement.
-            if (current.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup
-                && releaseSessionId is { } id && id != current.SessionId)
+            if (current.VerificationBinding is { } binding
+                && !(operation == PhoneHomeOperation.ReleaseSlot && binding.Backend == VerificationCustodyBackends.LinuxCgroup))
+                return run.Finished;
+            if (conflicts is not null && !conflicts(run))
                 continue;
-            if (admission is null || current.VerificationBinding is not null
-                || admission.Launch.VerificationBinding is not null
+            if (admission is null || admission.Launch.VerificationBinding is not null
                 || current.SessionId == admission.Launch.SessionId
                 || RunnerWorkspaceUseGate.Overlaps(current.Cwd, admission.Launch.Cwd))
                 return run.Finished;
