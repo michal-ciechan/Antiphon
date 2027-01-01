@@ -1741,15 +1741,19 @@ public sealed partial class AgentSessionRuntime
     private static async Task AdmitActionsAsync(IAgentSessionRuntimeStore work, Guid sessionId,
         List<(TranscriptEntry Row, SessionRunnerTranscriptEvent Source)> rows, DateTime generation, CancellationToken ct)
     {
+        if (rows.Count == 0) return;
+
         var task = await work.OpenAdmitTaskAsync(sessionId, ct);
         var apiIds = rows.Where(p => p.Row.Kind == TranscriptKinds.TurnEnd && p.Row.ApiCallId != null)
             .Select(p => p.Row.ApiCallId!).Distinct().ToArray();
-        var seenApis = (await work.SeenTurnEndApiCallsAsync(sessionId, apiIds, ct)).ToHashSet(StringComparer.Ordinal);
+        // Only an empty lookup has a fixed answer. Another writer may have committed any real ID.
+        var seenApis = apiIds.Length == 0 ? null
+            : (await work.SeenTurnEndApiCallsAsync(sessionId, apiIds, ct)).ToHashSet(StringComparer.Ordinal);
         foreach (var (row, source) in rows)
         {
             // Classification is based on the final stored row, including safe-stub fallback.
             var boundary = IsTurnBoundary(TranscriptUiProjection.Stored(row, row.Sequence));
-            if (row.Kind == TranscriptKinds.TurnEnd && row.ApiCallId is { } api)
+            if (seenApis is not null && row.Kind == TranscriptKinds.TurnEnd && row.ApiCallId is { } api)
                 boundary &= seenApis.Add(api);
             SessionRuntimeActionCoordinator.Admit(work.AddRuntimeAction, row, source, generation, boundary,
                 row.CreatedAt, task?.Id, task?.Attempt);
