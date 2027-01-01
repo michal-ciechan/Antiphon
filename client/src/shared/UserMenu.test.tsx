@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { server } from '../test/mocks/server'
-import { renderWithProviders, screen, userEvent } from '../test/utils'
+import { renderWithProviders, screen, userEvent, waitFor } from '../test/utils'
 import { forceReviewApiMode } from '../features/review/reviewApi'
 import { UserMenu } from './UserMenu'
 
@@ -90,5 +90,47 @@ describe('the header user menu identity', () => {
     await user.type(input, 'flast-other')
     await user.click(screen.getByTestId('user-menu-identity-save'))
     await expect.poll(() => puts).toEqual([{ login: 'flast-other' }])
+  })
+})
+
+describe('CARD-2933 the header menu defers its reads', () => {
+  beforeEach(() => forceReviewApiMode('http'))
+  afterEach(() => forceReviewApiMode(null))
+
+  function counting(status: object) {
+    const asked: Record<string, number> = { status: 0, me: 0, identities: 0, people: 0, avatars: 0 }
+    server.use(
+      http.get('/api/review-auth/status', () => { asked.status++; return HttpResponse.json(status) }),
+      http.get('/api/review-me', () => { asked.me++; return HttpResponse.json(meUser) }),
+      http.get('/api/me/identities', () => { asked.identities++; return HttpResponse.json(identities) }),
+      http.get('/api/people', () => { asked.people++; return HttpResponse.json([]) }),
+      http.get('/api/avatars', () => { asked.avatars++; return HttpResponse.json({ icons: [] }) }),
+    )
+    return asked
+  }
+
+  test('without sign-in only the sign-in check runs until the menu opens', async () => {
+    const asked = counting(none)
+    const user = userEvent.setup()
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    await waitFor(() => expect(asked.status).toBe(1))
+    expect(asked).toEqual({ status: 1, me: 0, identities: 0, people: 0, avatars: 0 })
+
+    await user.click(screen.getByTestId('user-menu'))
+    expect(await screen.findByTestId('user-menu-identity')).toHaveTextContent('first.last')
+    // Opening asks the sign-in state again and reads the viewer and identities once.
+    await waitFor(() => expect(asked.status).toBe(2))
+    expect(asked.me).toBe(1)
+    expect(asked.identities).toBe(1)
+    expect(asked.people + asked.avatars).toBe(0)
+  })
+
+  test('a signed-in person reads the avatar data but not the viewer until the menu opens', async () => {
+    const asked = counting(github)
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    expect(await screen.findByLabelText('Signed in as flast')).toBeInTheDocument()
+    await waitFor(() => expect(asked.people).toBe(1))
+    await waitFor(() => expect(asked.avatars).toBe(1))
+    expect(asked.me + asked.identities).toBe(0)
   })
 })
