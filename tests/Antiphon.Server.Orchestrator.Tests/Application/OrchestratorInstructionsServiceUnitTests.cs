@@ -57,6 +57,33 @@ public sealed class OrchestratorInstructionsServiceUnitTests
     }
 
     [Test]
+    public async Task Only_possible_recipients_need_transcript_activity_but_all_agents_can_veto_a_session()
+    {
+        var store = new FakeStore();
+        var task = Guid.NewGuid();
+        var standing = Guid.NewGuid();
+        void AddAgent(Guid session, bool bundle = true, bool pool = false, AgentTaskRole? role = null,
+            PolicyRefreshMode? mode = null)
+        {
+            var id = Guid.NewGuid();
+            if (bundle) store.BundleAgents.Add(id);
+            store.Agents.Add(new OrchestratorInstructionsAgentRow(id, pool, role, session.ToString("D"), mode));
+        }
+        AddAgent(Guid.NewGuid(), bundle: false);
+        AddAgent(Guid.NewGuid(), pool: true);
+        AddAgent(Guid.NewGuid(), role: AgentTaskRole.Check);
+        AddAgent(Guid.NewGuid(), mode: PolicyRefreshMode.Off);
+        AddAgent(standing);
+        store.Tasks.Add(new(AgentTaskKind.Worker, AgentTaskStatus.Working, Guid.NewGuid()));
+        store.Tasks.Add(new(AgentTaskKind.Orchestrator, AgentTaskStatus.Dispatched, task));
+        store.Tasks.Add(new(AgentTaskKind.Orchestrator, AgentTaskStatus.Working, standing));
+
+        var population = await OrchestratorInstructionsService.LoadPopulationAsync(store, default);
+        population.Agents.Count.ShouldBe(5);
+        store.SessionReads.ShouldHaveSingleItem().ShouldBe([standing, task]);
+    }
+
+    [Test]
     public async Task Read_publishes_the_fleet_row_from_a_scope_or_nothing()
     {
         var store = new FakeStore();
