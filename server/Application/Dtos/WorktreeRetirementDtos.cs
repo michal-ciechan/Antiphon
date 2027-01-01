@@ -175,8 +175,9 @@ public sealed record WorkspaceReservationSnapshot(
     bool Active);
 
 /// <param name="ReplacesTaskLaunches">
-/// The admitted row takes the place of the task's earlier active <c>Launch</c> rows at the same key. Only for a caller
-/// that keeps the new row until the task ends: a caller that releases its own row by id would leave the task unprotected.
+/// The task's earlier active <c>Launch</c> row at the same key is renewed with a new generation instead of adding a row.
+/// Only for a caller that keeps the row until the task ends: a caller that releases its own row would leave the task
+/// unprotected.
 /// </param>
 public sealed record WorkspaceReservationCommand(
     WorkspaceReservationKey Key,
