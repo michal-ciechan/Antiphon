@@ -90,6 +90,19 @@ public class DiagnosticsRedactorTests
     }
 
     [Test]
+    public void Url_user_information_is_redacted()
+    {
+        const string user = "builder";
+        const string password = "s3cret-value";
+        var redacted = new DiagnosticsRedactor(includePaths: true)
+            .Redact($"remote https://{user}:{password}@git.example/antiphon.git and https://git.example/plain.git");
+        redacted.ShouldContain("https://***:***@git.example/antiphon.git");
+        redacted.ShouldContain("https://git.example/plain.git");
+        redacted.ShouldNotContain(password);
+        redacted.ShouldNotContain(user + ":");
+    }
+
+    [Test]
     public void Home_path_is_kept_only_with_IncludePaths()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
