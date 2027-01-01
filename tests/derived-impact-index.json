@@ -2497,23 +2497,22 @@
     },
     {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
-      "classes": 34,
+      "classes": 33,
       "reason": "cap",
-      "owed": 9,
+      "owed": 8,
       "first": [
         "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
-        "PreDispatchFailureDeliveryTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
         "SettlementLockOrderTests",
-        "TaskSupervisionReceiptTests"
+        "TaskSupervisionReceiptTests",
+        "VerificationRoundDeliveryTests"
       ],
       "owedClasses": [
         "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
-        "PreDispatchFailureDeliveryTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
