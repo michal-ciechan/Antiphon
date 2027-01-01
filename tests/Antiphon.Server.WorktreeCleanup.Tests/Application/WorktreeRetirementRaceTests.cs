@@ -1308,7 +1308,10 @@ public sealed class WorktreeRetirementRaceTests
             await world.AdmitLaunchAsync(WorkspaceReservationKey.For(world.Path, "", world.Path + "-other"), held.Id),
         };
 
-        var kept = new HashSet<Guid>();
+        int total;
+        await using (var db = world.CreateDb())
+            total = await db.WorkspaceUseReservations.CountAsync();
+        var generations = new List<int>();
         for (var i = 0; i < 4; i++)
         {
             await world.TickAsync();
@@ -1319,9 +1322,13 @@ public sealed class WorktreeRetirementRaceTests
             }
             var own = (await world.ActiveLaunchIdsAsync(held.Id)).Except(others).ToList();
             own.Count.ShouldBe(1, $"after try {i + 1}");
-            earlier.ShouldNotContain(own[0]);
-            kept.Add(own[0]).ShouldBeTrue("every try admits its own row, so an earlier claim's release cannot reach it");
+            earlier.ShouldContain(own[0], "the task's own row is renewed");
+            await using (var db = world.CreateDb())
+                generations.Add((await db.WorkspaceUseReservations.AsNoTracking().SingleAsync(r => r.Id == own[0])).Generation);
+            await world.Journal.ReleaseConsumerAsync(own[0], generations[^1] - 1, CancellationToken.None);
+            (await world.ActiveLaunchIdsAsync(held.Id)).ShouldContain(own[0], "an earlier claim's release cannot reach it");
         }
+        generations.ShouldBe([2, 3, 4, 5]);
 
         await using (var db = world.CreateDb())
         {
@@ -1329,7 +1336,8 @@ public sealed class WorktreeRetirementRaceTests
                 && e.Detail!.Contains("has no live session"))).ShouldBeTrue("the task is held for its standing agent");
             var rows = await db.WorkspaceUseReservations.AsNoTracking().ToDictionaryAsync(r => r.Id);
             others.ShouldAllBe(id => rows[id].Active);
-            earlier.ShouldAllBe(id => !rows[id].Active && rows[id].ReleasedAt != null);
+            earlier.Count(id => !rows[id].Active && rows[id].ReleasedAt != null).ShouldBe(1, "the second earlier row ended");
+            rows.Count.ShouldBe(total, "retries add no row");
         }
         (await world.Journal.TryClaimRetirementAsync(world.CreateKeyCommand(), CancellationToken.None)).Reason
             .ShouldBe("workspace_in_use", "a held task still protects its directory");
@@ -1380,8 +1388,11 @@ public sealed class WorktreeRetirementRaceTests
         var last = await world.ActiveLaunchIdsAsync(held.Id);
         last.Count.ShouldBe(1);
 
-        // Between the insert and the replacement: one transaction, so the earlier row stays.
+        // Between the renewal and the release of a second row: one transaction, so both stay as they were.
         fault.StopHost = null;
+        await world.AdmitLaunchAsync(world.Key, held.Id);
+        last = await world.ActiveLaunchIdsAsync(held.Id);
+        last.Count.ShouldBe(2);
         fault.FailReplacement = true;
         await Should.ThrowAsync<InvalidOperationException>(() => world.Admission.RequireConsumerAsync(
             new WorkspaceReservationCommand(world.Key, WorkspaceReservationKind.Launch, held.Id, ReplacesTaskLaunches: true),
@@ -2010,16 +2021,18 @@ public sealed class WorktreeRetirementRaceTests
 
         private void Check(DbCommand command)
         {
-            if (command.CommandText.Contains("INSERT INTO \"WorkspaceUseReservations\""))
+            var release = command.CommandText.Contains("\"ReleasedAt\" =");
+            if (command.CommandText.Contains("INSERT INTO \"WorkspaceUseReservations\"")
+                || (command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\"") && !release))
             {
                 (_admitting, _admitted) = (command.Connection, true);
                 return;
             }
             if (!_admitted) return;
-            if (FailReplacement && command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\""))
+            if (FailReplacement && release && command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\""))
             {
                 Hits++;
-                throw new InvalidOperationException("injected fault between the insert and the replacement");
+                throw new InvalidOperationException("injected fault between the renewal and the release");
             }
             if (StopHost is null || ReferenceEquals(command.Connection, _admitting)) return;
             _admitted = false;
