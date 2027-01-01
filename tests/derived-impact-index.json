@@ -3070,10 +3070,10 @@
       "first": [
         "CardServiceTrackerPushUnitTests",
         "DiagnosisEndpointTests",
+        "ReviewSignInApiTests",
         "WorktreeDefaultCallerTests",
         "CardDoneWorktreeCleanupTests",
         "CardGrillApiTests",
-        "ReviewSignInApiTests",
         "ScheduleCardActionTests",
         "AgentSessionLaunchFailureTests"
       ],
@@ -13108,13 +13108,13 @@
       "owed": 365,
       "first": [
         "PolicyRefreshServiceUnitTests",
+        "ReviewSignInApiTests",
         "ServerOutageRecoveryUnitTests",
         "SessionDeliveryProfileUnitTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
-        "StandingRestartAccountingTests",
-        "AgentSessionLaunchFailureTests"
+        "StandingRestartAccountingTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
