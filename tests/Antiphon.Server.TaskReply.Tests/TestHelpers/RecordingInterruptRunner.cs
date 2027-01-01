@@ -30,6 +30,8 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     public Dictionary<Guid, IReadOnlyList<SessionRunnerTranscriptEvent>> NextEntries { get; } = new();
     public List<(Guid SessionId, RunnerConditionalInputRequest Request)> ConditionalCalls { get; } = [];
     public List<(Guid SessionId, string Input)> RawInputs { get; } = [];
+    /// <summary>What the terminal does with an input after it was recorded.</summary>
+    public Action<string>? OnInput { get; set; }
     public int KillCalls { get; private set; }
     public int GenerationStopCalls { get; private set; }
 
@@ -93,6 +95,7 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
         }
 
         RawInputs.Add((sessionId, input));
+        OnInput?.Invoke(input);
         return Task.CompletedTask;
     }
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -105,6 +106,64 @@ public sealed class StandingGrokInterruptTests(StandingGrokFactory factory)
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == _session)).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_message_is_typed_once_after_the_cancelled_turn_also_by_a_restarted_server(bool restart)
+    {
+        await SeedAsync();
+        using var client = factory.CreateClient();
+        var request = Guid.NewGuid();
+        (await InterruptAsync(client, request)).GetProperty("interruptWritten").GetString().ShouldBe("written");
+        await using var restarted = restart ? factory.WithWebHostBuilder(_ => { }) : null;
+        var services = restarted?.Services ?? factory.Services;
+        var runtime = services.GetRequiredService<AgentSessionRuntime>();
+        var now = DateTimeOffset.UtcNow;
+        Runner.RenderedScreen = GrokScreens.LinuxEmpty();
+        Runner.OnInput = input =>
+        {
+            Runner.LastSequence++;
+            Runner.RenderedScreen = input == "\r" ? GrokScreens.Working() : Draft("correction");
+            if (input == "\r")
+                _ = runtime.PersistTranscriptAsync(_session, [Entry(43, TranscriptKinds.UserPrompt, "correction", null)]);
+        };
+        try
+        {
+            await IngestAsync(Entry(42, TranscriptKinds.TurnEnd, null, TranscriptKinds.StopReasons.Cancelled));
+            Runner.RenderedScreen = GrokScreens.LinuxEmpty();
+            await IngestAsync(Entry(44, TranscriptKinds.TurnEnd, null, TranscriptKinds.StopReasons.EndTurn));
+            Runner.RawInputs.Select(raw => raw.Input).ShouldBe(["correction", "\r"]);
+            using var after = restarted?.CreateClient() ?? factory.CreateClient();
+            var replay = await InterruptAsync(after, request);
+            replay.GetProperty("refinementDelivered").GetString().ShouldBe("delivered");
+            replay.GetProperty("interruptedPromptSequence").GetInt64().ShouldBe(40);
+            Runner.ConditionalCalls.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            Runner.OnInput = null;
+        }
+
+        SessionRunnerTranscriptEvent Entry(long sequence, string kind, string? text, string? stop) =>
+            new(_session, sequence, kind, Guid.NewGuid().ToString(), null, now, "user", text, null, null, null, null, stop);
+
+        async Task IngestAsync(SessionRunnerTranscriptEvent entry)
+        {
+            Runner.NextEntries[_session] = [entry];
+            await runtime.SyncTranscriptAsync(_session, CancellationToken.None);
+            await services.GetRequiredService<SessionRuntimeActionCoordinator>().DrainPageAsync(_session, CancellationToken.None);
+        }
+    }
+
+    private static string Draft(string text)
+    {
+        var lines = GrokScreens.LinuxEmpty().Split('\n');
+        var row = Array.FindLastIndex(lines, line => line.Contains('\u276f'));
+        var at = lines[row].IndexOf('\u276f') + 2;
+        lines[row] = lines[row][..at] + text + lines[row][(at + text.Length)..];
+        return string.Join('\n', lines);
     }
 
     private async Task<JsonElement> InterruptAsync(HttpClient client, Guid requestId)
