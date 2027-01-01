@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Antiphon.Tests.Checkpoints;
 using TUnit.Core;
@@ -64,11 +65,12 @@ public sealed class LifecycleHostTests : CheckpointTestBase
         throw new InvalidOperationException("deliberate early failure");
     }
 
-    internal static void Publish(string root)
+    // One line per root, "test<TAB>root": one host run serves several contract cases.
+    internal static void Publish(string root, [CallerMemberName] string test = "")
     {
         var target = Environment.GetEnvironmentVariable("C804_LIFECYCLE_ROOTS")
             ?? throw new InvalidOperationException("missing lifecycle inventory");
-        File.AppendAllText(target, root + Environment.NewLine);
+        File.AppendAllText(target, test + "\t" + root + Environment.NewLine);
     }
 }
 
@@ -77,7 +79,7 @@ public sealed class LifecycleSetupFailureTests : CheckpointTestBase
     [Before(Test)]
     public void FailSetup()
     {
-        LifecycleHostTests.Publish(TempDir());
+        LifecycleHostTests.Publish(TempDir(), nameof(setup_failure));
         throw new InvalidOperationException("deliberate setup failure");
     }
 
