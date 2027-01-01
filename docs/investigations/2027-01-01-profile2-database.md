@@ -1,8 +1,10 @@
+Cards from this profile: CARD-2913.
+
 # Production database profile, second round, 2027-01-01
 
 Read-only profile of the production PostgreSQL 16.14 cluster in `antiphon-server2-postgres-postgres-1` on server2. Every session set `default_transaction_read_only=on`, `statement_timeout=30s` and `lock_timeout=1s`. No setting was changed, nothing was restarted, and `EXPLAIN` was not run with `ANALYZE`.
 
-The server that is running is still `47f2f8a085228f6420a13ceeb48d598f82b5ae8f`. The five statements below are the CARD-2906 repairs, which are on master and not in this process. This table is the baseline for the comparison after the next rollout. Code lines below are that same commit.
+The server that is running is still `47f2f8a085228f6420a13ceeb48d598f82b5ae8f`. The five statements below are the ones CARD-2906 repairs. Those repairs are on master and are not in this process. This table is the baseline for the comparison after the next rollout. Code lines below are that same commit.
 
 `pg_stat_statements` was last reset at 2026-11-28 10:24:57Z (`dealloc` 9, was 8 on 31 Dec). Postmaster start is still 2026-11-18 17:23:47Z. Statement dumps: 2027-01-01 02:17:08.414Z (4,808 statements) and 02:22:34.940Z (4,826 statements), 326.5 seconds. The "now" column is the second dump. The "31 Dec published" column is the lifetime counters printed in `docs/investigations/2026-12-31-profile-database.md`. That profile's statement window opened at 2026-12-31 08:28:58.637Z, so the delta covers about 17.9 hours. Its `pg_stat_statements` total was printed at 08:12:22Z (2,248,315,284 ms). Tonight's total is 2,265,338,699 ms.
 
@@ -34,7 +36,7 @@ Smallest repair, not done: stop the activity lateral reading every `Text` after 
 
 ## Four new costs
 
-Ranked by execution time added in the 326.5 seconds. All four had 0 `shared_blks_read` in that window, so the time is CPU and row width inside cache. A fifth is not listed. The next movers are statements the 31 Dec profile already named or companions of the five: `INSERT` into `TranscriptEntries` (+4,604 ms, mean 14.2 ms), `-- land-reconcile-compiled` (+3,138 ms, mean 11.0 ms), the six-column `AgentId = ANY` projection (`FailedTaskSessionOwnershipStore.cs:13-15`, +2,566 ms), the pool-release projection (`AgentTaskDispatcherStore.Queries.cs:1009-1017`, +2,399 ms), the full-entity transcript tail (+2,284 ms, mean 6.9 ms, 0.019 ms/row), `t.activity.write` (+2,175 ms, mean 0.87 ms), and the withhold update that runs beside the interrupted sweep (+1,907 ms).
+Ranked by execution time added in the 326.5 seconds. All four had 0 `shared_blks_read` in that window, so the time is CPU and row width inside cache. A fifth is not listed. The next movers are statements the 31 Dec profile already named or companions of the five: `INSERT` into `TranscriptEntries` (+4,604 ms, mean 14.2 ms), `-- land-reconcile-compiled` (+3,138 ms, mean 11.0 ms), the six-column `AgentId = ANY` projection (`FailedTaskSessionOwnershipStore.cs:13-31`, +2,566 ms), the pool-release projection (`AgentTaskDispatcherStore.Queries.cs:1009-1017`, +2,399 ms), the full-entity transcript tail (+2,284 ms, mean 6.9 ms, 0.019 ms/row), `t.activity.write` (+2,175 ms, mean 0.87 ms), and the withhold update that runs beside the interrupted sweep (+1,907 ms).
 
 ### 1. Prompt text is read to the end of the session
 
@@ -62,7 +64,7 @@ Measured: queryid `176304431125577685`, 4 calls, +1,431 ms, mean 358 ms, 202,854
 
 Shape: `SELECT Id, Status, RepoPath, WorktreePath, WorktreeBranch, DesktopWorkspaceKind, TaskRefWorkspaceBindingId FROM AgentTasks`, with no `WHERE`.
 
-Where: `WorktreeHealthStore.LoadTasksAsync` (`server/Infrastructure/Data/WorktreeHealthStore.cs:10-16`), called from `WorktreeHealthService.SweepAsync` (`server/Application/Services/WorktreeHealthService.cs:51`). The sweep builds a short-id map from every task (lines 55-57) and then scans repos. `WorktreeHealthHostedService` waits `GitSettings.WorktreeHealthIntervalSeconds`, default 60 (`server/Application/Settings/GitSettings.cs:36`, `server/Infrastructure/Git/WorktreeHealthHostedService.cs:70`). Four calls in 326.5 seconds matches that cadence plus the sweep itself.
+Where: `WorktreeHealthStore.LoadTasksAsync` (`server/Infrastructure/Data/WorktreeHealthStore.cs:10-16`), called from `WorktreeHealthService.SweepAsync` (`server/Application/Services/WorktreeHealthService.cs:51`). The sweep builds a short-id map from every task (lines 55-57) and then scans repos. `WorktreeHealthHostedService` waits `GitSettings.WorktreeHealthIntervalSeconds`, default 60 (`server/Application/Settings/GitSettings.cs:36`, `server/Application/Services/WorktreeHealthHostedService.cs:70`). Four calls in 326.5 seconds matches that cadence plus the sweep itself.
 
 Smallest repair: raise the interval. The projection is already the seven columns the sweep reads, and a `WHERE` on worktree columns would drop a task whose short id is the only label on a directory. Easy. Expected gain: about 3.5 db-ms/s if the interval moved from 60 seconds to 5 minutes. Risk: a mismatch stays undetected for that much longer. This is detection only; the service does not prune.
 

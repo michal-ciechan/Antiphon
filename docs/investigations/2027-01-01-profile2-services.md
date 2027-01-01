@@ -1,3 +1,5 @@
+Cards from this profile: TempSweep is an open operator decision.
+
 # Profile of the smaller services, 2027-01-01
 
 Read-only profile of the smaller Antiphon services on server2, plus the desktop server and runner log folders. Nothing was restarted, no setting was changed, no process was stopped, and nothing was written to the database. No heap dump was taken. Numbers below are measured unless the sentence says inferred.
@@ -78,11 +80,11 @@ Smallest repair: `docker builder prune` after the night build is finished. Expec
 
 ### 3. Review-demo log is an unlimited console-span dump: 7,946,194,315 bytes
 
-`antiphon-review-demo-antiphon-1` has been up since 2026-11-24T15:05:43Z, restarts 0, about 1% CPU, 481.5 MiB, json-file log 7,946,194,315 bytes (7.40 GiB). The Dec 25 census was about 6.1 GiB, so about 1.3 GiB in 6.7 days, about 190 MB/day. `HostConfig.LogConfig` has empty options, so the json log is unlimited. The only container in this checkout's compose with `max-size` is gym-stat (10m, 3 files).
+`antiphon-review-demo-antiphon-1` has been up since 2026-11-24T15:05:43Z, restarts 0, about 1% CPU, 481.5 MiB, json-file log 7,946,194,315 bytes (7.40 GiB). The Dec 25 census was about 6.1 GiB, so about 1.3 GiB in 6.7 days, about 190 MB/day. `HostConfig.LogConfig` has empty options, so the json log is unlimited. This repository's compose files do not set `max-size`.
 
 A 400-line tail is OpenTelemetry console span fields (`telemetry.sdk.language`, `Activity.TraceId`, `Activity.SpanId`, `Activity.Duration`, `http.request.method`), about 30 lines per span. The demo image was not matched to a commit. In this checkout the console exporter defaults off and the comment says it used to be always on (`server/Composition/ObservabilityComposition.cs:24-25`, switch at line 37, `AddConsoleExporter` at line 72 only when the switch is true). Inferred: the Nov 24 image predates that switch, because a current build would not print every span unless the switch was turned on. The running container's environment was not read, so an explicit on-switch was not ruled out.
 
-Smallest repair: rebuild the demo from a tree where the exporter defaults off, and set json-file `max-size` the way gym-stat does. Truncating the live json file reclaims the 7.40 GiB and does not stop the growth while the exporter stays on. Expected gain: 7.40 GiB now and about 190 MB/day. Risk: the demo restarts, and the old log history is gone. Who: easy ops. This checkout does not need a new exporter change for the default.
+Smallest repair: rebuild the demo from a tree where the exporter defaults off, and set a json-file `max-size`. Truncating the live json file reclaims the 7.40 GiB and does not stop the growth while the exporter stays on. Expected gain: 7.40 GiB now and about 190 MB/day. Risk: the demo restarts, and the old log history is gone. Who: easy ops. This checkout does not need a new exporter change for the default.
 
 The demo's own Postgres (`antiphon-review-demo-postgres-1`, started 2026-11-27, 10 restarts) has a 5.6 MB json log and a 79.57 MB volume. It is not this cost.
 
@@ -128,7 +130,7 @@ Provider state under `/state` was measured as sizes only and not opened: `codex`
 
 Disk, so the 492 GB figure is not repeated as a volume total. At 02:19Z: images 28.68 GB (421.9 MB reclaimable), containers 57.73 GB (0 reclaimable), local volumes 385.4 GB (6.375 GB reclaimable), build cache 32.03 GB. The 492 GB figure is in the neighborhood of the sum, and it is not the volume total. Volumes on Dec 25 were 281.8 GB. The large volume moves are `antiphon-runner_work` 217.2 GB to 306.8 GB, `runner-tmp` 18.87 GB to 31.76 GB, `runner-state` 14.74 GB to 22.02 GB, and the build cache above. `openclaw-state` is still 6.275 GB with 0 links, the same unlinked volume as Dec 25. It is part of the 6.375 GB docker already marks reclaimable. It is not a new 38 GB.
 
-Host filesystem at 02:38Z: 968,012,517,376 bytes, used 618,996,211,712, available 309,615,652,864 (67%). Dec 25 used was 456,343,855,104. Used grew about 151.5 GiB in about 6.7 days (about 22.6 GiB/day). Most of that is the quarantine baseline (work volume about +90 GB, and unpushed quarantine from 40.5 GiB to 142 GiB) plus the build cache. Free space is still above the 40 GiB admission floor. At that rate the remaining about 288 GiB would last about 13 days. That rate includes the quarantine growth, which the master repairs have not reached yet.
+Host filesystem at 02:38Z: 968,012,517,376 bytes, used 618,996,211,712 (67% of used plus available), available 309,615,652,864. Dec 25 used was 456,343,855,104. Used grew about 151.5 GiB in about 6.7 days (about 22.6 GiB/day). Most of that is the quarantine baseline (work volume about +90 GB, and unpushed quarantine from 40.5 GiB to 142 GiB) plus the build cache. Free space is still above the 40 GiB admission floor. At that rate the remaining about 288 GiB would last about 13 days. That rate includes the quarantine growth, which the master repairs have not reached yet.
 
 `/work` pieces that were measured: `retained` 21,542,211,584 bytes across 2,708 entries, `evidence` 540,241,920, `review-evidence` 118,243,328, `test-evidence` 5,779,456, `repos` 982,175,744 (partial). `/work/worktrees` was not finished; the walk was stopped past 20 s with no byte total. Quarantine present (about 237 GB by the ledger) plus leased (64 GiB) plus retained (20 GiB) accounts for the 306.8 GB work volume. The Dec 25 inference that retained was the bulk of `/work` does not match this measurement.
 
