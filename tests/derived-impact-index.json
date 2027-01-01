@@ -54062,6 +54062,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionReconciliationHostedService.cs",
       "classes": [
+        "AgentListStoppedWorkersTests",
         "AgentTaskAssignmentEndpointTests",
         "ReviewLayerReviewerCountTests",
         "ReviewOnlyStartupCompositionTests",
@@ -59193,6 +59194,7 @@
     {
       "path": "server/Infrastructure/Orchestration/AgentTaskDispatcherHostedService.cs",
       "classes": [
+        "AgentListStoppedWorkersTests",
         "AgentTaskAssignmentEndpointTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests"
@@ -59747,6 +59749,7 @@
     {
       "path": "server/Infrastructure/Supervision/SessionHealthHostedService.cs",
       "classes": [
+        "AgentListStoppedWorkersTests",
         "AgentTaskAssignmentEndpointTests",
         "HostedPumpCancellationAnalyzerTests",
         "HostedPumpCancellationGuardTests",
