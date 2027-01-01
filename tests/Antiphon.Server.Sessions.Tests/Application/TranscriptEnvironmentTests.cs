@@ -49,7 +49,7 @@ public sealed class TranscriptEnvironmentTests
         h.Adapter.Killed.ShouldBeFalse();
         var row = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "receipt");
         row.Text.ShouldBe(Record(body));
-        SessionTranscriptRedaction.Mask(row.Text).ShouldContain("ANTHROPIC_API_KEY=***");
+        SessionTranscriptRedaction.Mask(row.Text).ShouldNotBeNull().ShouldContain("ANTHROPIC_API_KEY=***");
     }
 
     [Test]
@@ -160,7 +160,7 @@ public sealed class TranscriptEnvironmentTests
         var env = input.RootElement.GetProperty("env");
         env.GetProperty("ANTIPHON_TASK_TOKEN").GetString().ShouldBe("***");
         env.GetProperty("api_key").GetString().ShouldBe("sample-four");
-        SessionTranscriptRedaction.Mask(rows[1].ToolInput).ShouldNotContain("sample-four");
+        SessionTranscriptRedaction.Mask(rows[1].ToolInput).ShouldNotBeNull().ShouldNotContain("sample-four");
         env.GetProperty("MODE").GetString().ShouldBe("ok");
         input.RootElement.GetProperty("command").GetString().ShouldBe("export OTHER_SECRET='***'");
         rows[2].Text.ShouldBe(prompt.Text);

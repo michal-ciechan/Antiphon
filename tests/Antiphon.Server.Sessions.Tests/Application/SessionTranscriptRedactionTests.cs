@@ -13,6 +13,17 @@ public sealed class SessionTranscriptRedactionTests
     private static readonly string Pat = "ghp_" + new string('a', 36);
 
     [Test]
+    [Arguments("""{"a":1,"a":2,"command":"GH_TOKEN=sample"}""", """{"a":1,"a":2,"command":"GH_TOKEN=***"}""")]
+    [Arguments("""{"text":"\uD800","command":"GH_TOKEN=sample"}""", """{"text":"\uD800","command":"GH_TOKEN=***"}""")]
+    [Arguments("""{"env":{"GH_TOKEN":"$GH_TOKEN"}}""", """{"env":{"GH_TOKEN":"$GH_TOKEN"}}""")]
+    public void Stored_tool_input_keeps_references_and_unrelated_fields(string input, string expected)
+    {
+        var entry = new SessionRunnerTranscriptEvent(Guid.NewGuid(), 1, "ToolCall", "u", null, null, "assistant",
+            null, "Bash", input, "t1", null, null);
+        TranscriptEnvironment.ForStorage(entry).ToolInput.ShouldBe(expected);
+    }
+
+    [Test]
     [Arguments("export ANTIPHON_TASK_TOKEN=example; echo ok", "export ANTIPHON_TASK_TOKEN=***; echo ok")]
     [Arguments("ANTIPHON_TASK_TOKEN    example\r\nHOME    here", "ANTIPHON_TASK_TOKEN    ***\r\nHOME    here")]
     [Arguments("api_token: 'some words'", "api_token: '***'")]
