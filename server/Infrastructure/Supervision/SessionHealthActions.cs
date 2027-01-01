@@ -47,7 +47,7 @@ public sealed class SessionHealthActions : ISessionHealthActions
 
     public async Task<string> SnapshotScreenAsync(Guid sessionId, CancellationToken ct)
     {
-        var snapshot = await _runner.GetSnapshotAsync(sessionId, ct);
+        var snapshot = await _runner.GetScreenSnapshotAsync(sessionId, ct);
         return snapshot.RenderedScreen;
     }
 
@@ -67,7 +67,7 @@ public sealed class SessionHealthActions : ISessionHealthActions
         string screen;
         try
         {
-            screen = (await _runner.GetSnapshotAsync(sessionId, ct)).RenderedScreen;
+            screen = (await _runner.GetScreenSnapshotAsync(sessionId, ct)).RenderedScreen;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

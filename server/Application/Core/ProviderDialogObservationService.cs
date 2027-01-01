@@ -13,7 +13,7 @@ public sealed class ProviderDialogObservationService(ISessionRunnerClient runner
     internal Task<(ProviderDialogObservation? Dialog, string? Screen)> ReadScreenAsync(Guid id, CancellationToken ct) =>
         ReadBoundedAsync<(ProviderDialogObservation?, string?)>(async token =>
         {
-            var snapshot = await runner.GetSnapshotAsync(id, token);
+            var snapshot = await runner.GetScreenSnapshotAsync(id, token);
             return (snapshot.Dialog, snapshot.RenderedScreen);
         }, ct);
 

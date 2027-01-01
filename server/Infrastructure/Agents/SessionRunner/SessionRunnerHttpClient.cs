@@ -215,6 +215,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     private Task? _capabilityProbe;
     private readonly PtyReadHold<SessionRunnerBufferDto> _bufferHold = new();
     private readonly PtyReadHold<SessionRunnerSnapshotDto> _snapshotHold = new();
+    private readonly PtyReadHold<SessionRunnerSnapshotDto> _screenHold = new();
     private readonly TranscriptReadHold _transcriptHold = new();
 
     public SessionRunnerHttpClient(
@@ -859,7 +860,15 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             }, ct);
 
     public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
-        ReadHeldAsync(sessionId, $"sessions/{sessionId:D}/snapshot", ResilienceOperations.RunnerSnapshot, _snapshotHold,
+        ReadSnapshotAsync(sessionId, ct, screenOnly: false);
+
+    // Older HTTP runners ignore unknown query parameters and return a full snapshot.
+    public Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+        ReadSnapshotAsync(sessionId, ct, screenOnly: true);
+
+    private Task<SessionRunnerSnapshotDto> ReadSnapshotAsync(Guid sessionId, CancellationToken ct, bool screenOnly) =>
+        ReadHeldAsync(sessionId, $"sessions/{sessionId:D}/snapshot" + (screenOnly ? "?screenOnly=true" : ""),
+            ResilienceOperations.RunnerSnapshot, screenOnly ? _screenHold : _snapshotHold,
             EnsureRunnerSuccessAsync,
             async (response, token) =>
             {

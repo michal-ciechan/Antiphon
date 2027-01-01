@@ -26,9 +26,9 @@ internal static class PtyObservationMatch
 
     public static string Snapshot(
         DateTime? generation, DateTime startedAt, long sequence, long inputRevision,
-        long contentEpoch, ProviderDialogObservation dialog) =>
+        long contentEpoch, ProviderDialogObservation dialog, bool screenOnly) =>
         string.Join('.',
-            "s1",
+            screenOnly ? "screen1" : "s1",
             Ticks(generation),
             startedAt.Ticks.ToString(CultureInfo.InvariantCulture),
             sequence.ToString(CultureInfo.InvariantCulture),

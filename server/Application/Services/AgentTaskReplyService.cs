@@ -1139,7 +1139,7 @@ public sealed partial class AgentTaskReplyService
         var turnShown = false;
         try
         {
-            var snap = await client.GetSnapshotAsync(sessionId, ct);
+            var snap = await client.GetScreenSnapshotAsync(sessionId, ct);
             if (snap is not null
                 && session is not null
                 && SessionGeneration.Equal(session.StartedAt, snap.AcceptedStartedAt))

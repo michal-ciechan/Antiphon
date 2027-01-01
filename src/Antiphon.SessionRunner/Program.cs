@@ -491,7 +491,7 @@ internal static class TerminalSeatReleaseRoutes
                 features = [.. features, RunnerCapabilityFeatures.VerificationCustodyV1];
             if (runtime.VerificationCustodyBackend == VerificationCustodyBackends.LinuxCgroup)
                 features = [.. features, RunnerCapabilityFeatures.VerificationDeadHostRecoveryV1];
-            features = [.. features, RunnerCapabilityFeatures.TerminalSeatReleaseV1,
+            features = [.. features, RunnerCapabilityFeatures.ScreenOnlySnapshotV1, RunnerCapabilityFeatures.TerminalSeatReleaseV1,
                 RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1];
             if (runtime.SupportsWorkspacePark)
                 features = [.. features, RunnerCapabilityFeatures.WorkspaceParkV1,

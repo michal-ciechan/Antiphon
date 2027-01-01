@@ -161,7 +161,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
     }
 
     public async Task<ProviderDialogObservation?> ObserveDialogAsync(Guid sessionId, CancellationToken ct) =>
-        sessionId == _terminal.SessionId ? (await _terminal.GetSnapshotAsync(ct)).Dialog : null;
+        sessionId == _terminal.SessionId ? (await _terminal.GetScreenSnapshotAsync(ct)).Dialog : null;
 
     public Task DismissRemoteControlAsync(CancellationToken ct) =>
         _terminal.WriteGuardedAsync("\u001b", ct, ClaudeDialogInputIntent.RemoteControlDismiss);

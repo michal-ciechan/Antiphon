@@ -49,7 +49,8 @@ public static class SessionReadLaunchRoutes
         // CARD-1365: a herdr pane.read past its deadline stays 503 herdr_unreachable.
         app.MapGet("/sessions/{id:guid}/snapshot", async (
                 Guid id, HttpRequest request, SessionRunnerRuntime runtime, CancellationToken cancellationToken) =>
-            Conditional(await runtime.ReadSnapshotAsync(id, IfNoneMatch(request), cancellationToken), Snapshot))
+            Conditional(await runtime.ReadSnapshotAsync(id, IfNoneMatch(request), cancellationToken,
+                screenOnly: request.Query["screenOnly"] == "true"), Snapshot))
             .AddEndpointFilter(HerdrUnreachable);
     }
 

@@ -49,6 +49,7 @@ internal sealed class PhoneHomePtyReads
 {
     public PtyReadHold<SessionRunnerBufferDto> Buffer { get; } = new();
     public PtyReadHold<SessionRunnerSnapshotDto> Snapshot { get; } = new();
+    public PtyReadHold<SessionRunnerSnapshotDto> Screen { get; } = new();
 
     /// <summary>CARD-1764. The transcript since-cursor shares the connection and the session end.</summary>
     public TranscriptReadHold Transcript { get; } = new();
@@ -57,6 +58,7 @@ internal sealed class PhoneHomePtyReads
     {
         Buffer.Forget(sessionId);
         Snapshot.Forget(sessionId);
+        Screen.Forget(sessionId);
         Transcript.Forget(sessionId);
     }
 }

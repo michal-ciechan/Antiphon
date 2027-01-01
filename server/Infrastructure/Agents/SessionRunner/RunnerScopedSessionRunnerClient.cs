@@ -137,6 +137,9 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
     public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
         Current.GetSnapshotAsync(sessionId, ct);
 
+    public Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+        Current.GetScreenSnapshotAsync(sessionId, ct);
+
     public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         Current.GetTranscriptAsync(sessionId, ct);
 
