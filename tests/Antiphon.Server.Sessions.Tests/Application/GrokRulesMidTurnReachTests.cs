@@ -62,7 +62,7 @@ public sealed class GrokRulesMidTurnReachTests
             if (isTask)
                 refusal.Message.ShouldContain($"delegate refine {DelegationReportFormatter.Short(task.Id)} \"<message>\" --interrupt");
             else
-                refusal.Message.ShouldNotContain("refine", customMessage: "a standing agent has no such way in");
+                refusal.Message.ShouldContain($"delegate refine --session {h.SessionId} \"<message>\" --interrupt");
             refusal.Message.ShouldNotContain("retained", customMessage: "a message sent now is not stored");
         }
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
@@ -77,7 +77,7 @@ public sealed class GrokRulesMidTurnReachTests
         if (isTask)
             report.Message.ShouldContain($"delegate refine {DelegationReportFormatter.Short(task.Id)} \"<message>\" --interrupt");
         else
-            report.Message.ShouldNotContain("refine", customMessage: "a standing agent has no such way in");
+            report.Message.ShouldContain($"delegate refine --session {h.SessionId} \"<message>\" --interrupt");
 
         (await ShownAsync(h)).ShouldBe(1);
 
@@ -243,6 +243,7 @@ public sealed class GrokRulesMidTurnReachTests
             GrokRulesTransport.Hash(bytes), bytes.Length, 1, Guid.NewGuid());
         await using var db = BridgeQueueHarness.CreateContext();
         await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.StandingAgentId, h.AgentId)
             .SetProperty(x => x.AgentKind, AgentKind.Grok)
             .SetProperty(x => x.GrokRulesGeneration, receipt.Generation)
             .SetProperty(x => x.GrokRulesExpectedSha256, receipt.Sha256)

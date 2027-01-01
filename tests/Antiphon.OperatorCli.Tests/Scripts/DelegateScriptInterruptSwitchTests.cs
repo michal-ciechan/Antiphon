@@ -86,5 +86,27 @@ public sealed class DelegateScriptInterruptSwitchTests
         run.Output.ShouldContain(advice);
     }
 
+    [Test]
+    public void C2824_Standing_session_is_explicit_and_the_answer_names_the_turn()
+    {
+        var http = Answer("""{"interruptWritten":"written","interruptedPromptSequence":40,"refinementDelivered":"pending"}""");
+        var run = DelegateCommandRun.Run(http.Transport, ["refine", "--session", TaskId, "steer", "--interrupt"]);
+        run.Exit.ShouldBe(0, run.All);
+        var call = http.Calls.ShouldHaveSingleItem();
+        call.Path.ShouldBe($"/api/sessions/{TaskId}/messages");
+        var body = JsonDocument.Parse(call.Body!).RootElement;
+        body.GetProperty("body").GetString().ShouldBe("steer");
+        body.GetProperty("mode").GetString().ShouldBe("WhenIdle");
+        body.GetProperty("interruptCurrentTurn").GetBoolean().ShouldBeTrue();
+        body.GetProperty("requestId").GetGuid().ShouldNotBe(Guid.Empty);
+        run.Output.ShouldContain(TaskId);
+        run.Output.ShouldContain("prompt #40");
+        run.Output.ShouldContain("pending");
+
+        var ordinary = Answer("""{"messages":[]}""");
+        DelegateCommandRun.Run(ordinary.Transport, ["refine", "--session", TaskId, "wait"]).Exit.ShouldBe(0);
+        JsonDocument.Parse(ordinary.Calls.Single().Body!).RootElement.GetProperty("interruptCurrentTurn").GetBoolean().ShouldBeFalse();
+    }
+
     private static RecordingOperatorHttp Answer(string body) => new(_ => new NightlyReportHttpResponse(200, body));
 }
