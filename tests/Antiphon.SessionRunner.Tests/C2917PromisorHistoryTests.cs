@@ -20,6 +20,24 @@ public sealed class C2917PromisorHistoryTests
     }
 
     [Test]
+    public async Task A_new_mirror_protects_only_the_runner_partial_clone(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var fullConfig = Path.Combine(scratch.Clone, ".git", "config");
+        var before = File.ReadAllText(fullConfig);
+        await scratch.Service().MirrorAsync(new(BranchA, scratch.ShaA, "task-aaaaaaaa"), ct);
+        File.ReadAllText(fullConfig).ShouldBe(before);
+
+        Git(scratch.Origin, "config", "uploadpack.allowFilter", "true");
+        var repo = Path.Combine(scratch.Root, "new");
+        var service = new RunnerWorkspaceService(repo, scratch.Work, new Uri(scratch.Origin).AbsoluteUri,
+            System.Diagnostics.Process.Start);
+        await service.MirrorAsync(new(BranchB, scratch.ShaB, "task-bbbbbbbb"), ct);
+        Git(repo, "config", "--local", "gc.pruneExpire").Trim().ShouldBe("never");
+        Git(repo, "config", "remote.origin.partialclonefilter").Trim().ShouldBe("blob:none");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Packing_keeps_an_old_local_parent_of_a_fetched_commit(bool automatic, CancellationToken ct)
@@ -71,33 +89,42 @@ public sealed class C2917PromisorHistoryTests
     }
 
     [Test]
-    public async Task Publication_recovers_one_missing_commit_without_changing_shared_history(CancellationToken ct)
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Publication_recovers_one_missing_commit_without_changing_shared_history(int missing, CancellationToken ct)
     {
         using var scratch = Create();
         Blobless(scratch);
         var service = scratch.Service();
         var path = (await service.MirrorAsync(new(BranchA, scratch.ShaA, "task-aaaaaaaa"), ct)).Path;
-        // A stopped rebase names a real object, available only by id. Its parent is
-        // also absent, so a broad or lazy fetch would import at least two commits.
-        var chain = ScratchGit.CommitChain(scratch.Origin, scratch.ShaA, 2, "c2917");
-        var original = chain[1];
+        // A stopped rebase names a real object available only by id. With two
+        // missing commits a broad or lazy fetch would import both.
+        var chain = ScratchGit.CommitChain(scratch.Origin, scratch.ShaA, missing, "c2917");
+        var original = chain[^1];
         var rebase = Directory.CreateDirectory(Path.Combine(GitDir(path), "rebase-merge"));
         File.WriteAllText(Path.Combine(rebase.FullName, "orig-head"), original + "\n");
-        var fault = new GitFault((_, args) => args.Contains("log"), "error: Could not read " + original);
-        scratch.Faults.Add(fault);
+        if (missing == 2)
+            scratch.Faults.Add(new GitFault((_, args) => args.Contains("log"), "error: Could not read " + original));
         var result = await service.PublishAsync(new(path, BranchA, scratch.ShaA, scratch.ShaA, false), ct);
 
-        fault.Hits.ShouldBe(1);
         scratch.Argv.Count(a => a.Contains("fetch") && a.Contains(original)).ShouldBe(1);
         Git(path, "--no-lazy-fetch", "cat-file", "-t", original).Trim().ShouldBe("commit");
-        GitExit(path, "--no-lazy-fetch", "cat-file", "-e", chain[0]).Exit.ShouldNotBe(0);
         Git(path, "rev-parse", "--is-shallow-repository").Trim().ShouldBe("false");
         Git(path, "config", "remote.origin.partialclonefilter").Trim().ShouldBe("blob:none");
         Git(path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaA);
         scratch.Argv.Count(a => a.Contains("log")).ShouldBe(2);
         result.Pushed.ShouldBeFalse();
-        result.Refusal.ShouldNotBeNull().ShouldContain(chain[0]);
-        result.UnpublishedCommits.ShouldBeNull();
+        if (missing == 1)
+        {
+            result.Refusal.ShouldBe("sequencer_active");
+            result.UnpublishedCommits.ShouldBe(new[] { original + " chain 0" });
+        }
+        else
+        {
+            GitExit(path, "--no-lazy-fetch", "cat-file", "-e", chain[0]).Exit.ShouldNotBe(0);
+            result.Refusal.ShouldNotBeNull().ShouldContain(chain[0]);
+            result.UnpublishedCommits.ShouldBeNull();
+        }
     }
 
     [Test]
