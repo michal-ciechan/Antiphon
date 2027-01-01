@@ -7,7 +7,7 @@
 //   antiphon-scripts autostart-session-runner [--phone-home-config-path <file>] [--supervisor-pid <pid>]
 //
 // The launcher passes its own PID as --supervisor-pid: that process is the supervisor this command records in
-// logs/session-runner.supervisor.pid (the AppHost adopts and stops it there, restart-session-runner stops its tree), the
+// logs/session-runner.supervisor.pid (the AppHost adopts it there, restart-session-runner checks the launcher), the
 // startup records and the runner name it, and supervision ends once it is gone (DaemonSupervisor's rule for the run-daemon
 // launcher, unit 30). The supervisor runs in this process: no run-daemon launcher or second CLI in between.
 //

@@ -596,11 +596,11 @@ namespace Antiphon.Nightly
                         result.Wrapper = null;
                     }
                     else Control(platform, result, RunnerRestartOperations.StopService, null);
+                    // A failed live-process lookup also gives a null supervisor. Only a hard restart
+                    // has established that the task is Ready and that the old records can be removed.
+                    if (options.Hard) Control(platform, result, RunnerRestartOperations.DeletePids, null);
                     if (options.Hard || census?.Supervisor == null)
-                    {
-                        Control(platform, result, RunnerRestartOperations.DeletePids, null);
                         Control(platform, result, RunnerRestartOperations.StartTask, null);
-                    }
                     result.RelaunchRequestedAtUtc = platform.Utc();
                 }
                 result.Operation = null;

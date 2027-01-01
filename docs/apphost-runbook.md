@@ -148,8 +148,33 @@ restart. Detached sessions are re-adopted from
 `<SessionLogPath>/pty-hosts/manifests` and herdr sidecars. API, client, dashboard
 and Postgres stay up.
 
-Use `--hard` for a planned supervisor refresh: it also stops the supervisor and
-restarts ownership through the **Antiphon Session Runner** Scheduled Task.
+Use `--hard` for a planned supervisor refresh. It checks the listener's path,
+parent chain, start times and checkout-specific CLI command even if
+`logs/session-runner.supervisor.pid` is missing. This file holds the PowerShell
+launcher's PID. The supervisor restores a missing record on relaunch and checks
+every 30 seconds while the service runs.
+
+The refresh sets the desired state to `stopped` and stops only the verified
+runner. Its wrapper and supervisor exit normally. After the **Antiphon Session
+Runner** task returns to Ready, the command restores `running` and starts the
+task. A successful hard restart reports the new supervising `dotnet` process
+in `supervisor.pid`, `supervisor.startTimeUtc` and `supervisor.priority` in the
+result JSON. Check for `Normal` when activating CARD-2895.
+
+If ownership cannot be established, the command refuses before changing state.
+If the task stays Running or a healthy listener lacks a verified replacement
+supervisor, the command exits 1. Inspect the task action and checkout first.
+For a confirmed stale registration, use the runner-only registration procedure
+in an approved maintenance window from the canonical checkout. Registration
+ends the old task and checks development Compose. A Ready task can leave a
+runner for the hard restart to stop. Preserve detached sessions throughout.
+
+```powershell
+scripts\antiphon.cmd install-autostart --no-apphost
+scripts\antiphon.cmd restart-session-runner --hard
+scripts\antiphon.cmd check-daemon-build
+```
+
 The first desktop runner restart after SHA stamp activation must use
 `scripts\antiphon.cmd restart-session-runner --hard`.
 A soft restart can keep the old supervisor's build command and produce an
