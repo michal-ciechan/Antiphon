@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -22,6 +23,54 @@ namespace Antiphon.SessionRunner.Tests;
 [Timeout(10_000)]
 public sealed class C1677TempSweepNativeTests
 {
+    [Test]
+    [Arguments(TempSweepModes.DryRun, true)]
+    [Arguments(TempSweepModes.Execute, true)]
+    [Arguments(TempSweepModes.Execute, false)]
+    [NativeLinuxOnly("CARD-2914 exercises the Linux evidence sweep with a real Unix socket and an aliased directory")]
+    public async Task Diagnostic_sockets_stay_reachable_through_the_shared_directory(
+        string mode, bool evidence, CancellationToken ct)
+    {
+        var root = ShortSocketRoot.Create("c2914");
+        try
+        {
+            var temp = Directory.CreateDirectory(Path.Combine(root, "tmp")).FullName;
+            var alias = Directory.CreateSymbolicLink(Path.Combine(root, "other"), temp).FullName;
+            // The listener's PID need not be visible in the sweeping container.
+            var name = $"dotnet-diagnostic-{int.MaxValue}-1-socket";
+            var path = Path.Combine(temp, name);
+            using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            listener.Bind(new UnixDomainSocketEndPoint(Path.Combine(alias, name)));
+            listener.Listen(1);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-49));
+
+            async Task ConnectThroughSweepPathAsync()
+            {
+                using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await client.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+                using var peer = await listener.AcceptAsync(ct);
+                (await client.SendAsync(new byte[] { 42 }, SocketFlags.None, ct)).ShouldBe(1);
+                var received = new byte[1];
+                (await peer.ReceiveAsync(received, SocketFlags.None, ct)).ShouldBe(1);
+                received[0].ShouldBe((byte)42);
+            }
+
+            await ConnectThroughSweepPathAsync();
+            var sweep = RunnerTempSweep.CreateDefault(Path.Combine(root, "retiring"), temp);
+            var request = new PhoneHomeTempSweepRequest(mode, Guid.NewGuid(), 24, 128, 12L << 30,
+                Evidence: evidence ? new([], 168, []) : null);
+            var response = await sweep.SweepAsync(request, ct);
+
+            response.Complete.ShouldBeTrue(response.Detail);
+            Path.Exists(path).ShouldBeTrue("a missing local PID cannot rule out a listener on a shared mount");
+            await ConnectThroughSweepPathAsync();
+            response.Candidates.ShouldBeEmpty();
+            response.Unregistered.ShouldBeEmpty();
+            response.Removed.ShouldBe(0);
+        }
+        finally { ShortSocketRoot.Delete(root); }
+    }
+
     [Test]
     [NativeLinuxOnly("CARD-1677 Linux-only by construction: a real symlinked /tmp entry")]
     public async Task Symlinked_entry_is_refused_and_its_target_kept(CancellationToken ct)
