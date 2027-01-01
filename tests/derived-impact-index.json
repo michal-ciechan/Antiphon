@@ -4103,9 +4103,9 @@
     },
     {
       "path": "server/Application/Interfaces/ISessionRunnerDirectory.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskPipelineStatusTests",
@@ -4137,6 +4137,7 @@
         "DispatchHoldVisibilityTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GhostSeatReleaseTests",
+        "GrokStartupReadyOrderingTests",
         "HostBudgetConcurrencyTests",
         "HostBudgetServiceTests",
         "HostStatsPollCancellationTests",
@@ -4823,9 +4824,9 @@
     },
     {
       "path": "server/Application/Services/AgentRegistry.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "AgentTaskDispatchFailureTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -4873,6 +4874,7 @@
         "GrokRulesCompositionTests",
         "GrokRulesLaunchRefusalTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HerdrAlwaysOnChannelParityTests",
         "LaunchHandoffDeadlineTests",
         "OrchestratorInstructionsRefreshTests",
@@ -4943,9 +4945,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
-      "classes": 105,
+      "classes": 106,
       "reason": "cap",
-      "owed": 80,
+      "owed": 81,
       "first": [
         "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
@@ -4998,6 +5000,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokRulesResumeMigrationTests",
+        "GrokStartupReadyOrderingTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
         "NamedCodexAgentLaunchTests",
@@ -5439,9 +5442,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5521,6 +5524,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -5583,9 +5587,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5665,6 +5669,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -5727,9 +5732,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5809,6 +5814,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -5871,9 +5877,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5953,6 +5959,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6015,9 +6022,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6097,6 +6104,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6159,9 +6167,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.MissingBrief.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6241,6 +6249,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6303,9 +6312,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6385,6 +6394,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6447,9 +6457,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6529,6 +6539,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6591,9 +6602,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.RemoteOwner.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6673,6 +6684,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6735,9 +6747,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.ReviewPickup.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6817,6 +6829,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
         "LaunchHandoffDeadlineTests",
@@ -6879,9 +6892,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6962,6 +6975,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "ImpactedClassesSelectorTests",
         "InterimVerificationLandGitTests",
         "LandDispatchHandoffTests",
@@ -7066,20 +7080,21 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
+        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyProducerLifecycleTests",
-        "CheckpointSourceApprovalTests",
-        "DispatchHeldAttentionTests"
+        "CheckpointSourceApprovalTests"
       ],
       "owedClasses": [
+        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
@@ -7315,9 +7330,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 234,
+      "classes": 235,
       "reason": "cap",
-      "owed": 209,
+      "owed": 210,
       "first": [
         "DefaultRunnerRerouteTests",
         "HeldStandingAgentChainTests",
@@ -7455,6 +7470,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -8220,9 +8236,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 202,
+      "classes": 203,
       "reason": "cap",
-      "owed": 177,
+      "owed": 178,
       "first": [
         "PostLandMutationWorktreeTests",
         "ClosingReportNudgeLifecycleTests",
@@ -8331,6 +8347,7 @@
         "GitHubReviewPickupAdmissionTests",
         "GrokDelegateDispatchTests",
         "GrokRulesMidTurnReachTests",
+        "GrokStartupReadyOrderingTests",
         "InstructionFragmentTests",
         "LandVerificationWindowTests",
         "LaunchEnvLayersIntegrationTests",
@@ -8415,9 +8432,9 @@
     },
     {
       "path": "server/Application/Services/DelegationWorkspaceResolver.cs",
-      "classes": 139,
+      "classes": 140,
       "reason": "cap",
-      "owed": 114,
+      "owed": 115,
       "first": [
         "AgentNamePinTests",
         "AgentTaskCancelReasonTests",
@@ -8493,6 +8510,7 @@
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -12172,9 +12190,9 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -12254,6 +12272,7 @@
         "GrokDelegateDispatchTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
         "LandingGitTests",
@@ -13497,9 +13516,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 616,
+      "classes": 617,
       "reason": "cap",
-      "owed": 591,
+      "owed": 592,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13802,6 +13821,7 @@
         "GrokDeliveryShapeTests",
         "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HomeTaskServiceIntegrationTests",
@@ -15935,9 +15955,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 149,
+      "classes": 150,
       "reason": "cap",
-      "owed": 124,
+      "owed": 125,
       "first": [
         "StandingAgentHoldCreateTests",
         "TaskPlatformDispatchTests",
@@ -16021,6 +16041,7 @@
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -29773,9 +29794,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/RecordingSessionStopper.cs",
-      "classes": 143,
+      "classes": 144,
       "reason": "cap",
-      "owed": 118,
+      "owed": 119,
       "first": [
         "AgentTaskStallEscalationTests",
         "BlockedTaskSyncRecoveryTests",
@@ -29859,6 +29880,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateEndToEndTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "HerdrAlwaysOnChannelParityTests",
         "LandConflictResolverSpawnTests",
         "LaunchEnvLayersIntegrationTests",
@@ -36194,6 +36216,7 @@
       "classes": [
         "LandFailureDiagnosticTests",
         "LandVerificationBuildSlotTests",
+        "LandWarmArtifactsTests",
         "RepositoryGitMaintenanceTests"
       ]
     },
@@ -36232,7 +36255,8 @@
       "classes": [
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineStatusTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandWarmArtifactsTests"
       ]
     },
     {
@@ -43566,7 +43590,6 @@
         "AdvisoryChangePolicyTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandApprovalRequestTests",
-        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandRequestTests",
@@ -43581,6 +43604,7 @@
         "LandMergeWriterTests",
         "LandRequestWriteDiagnosticTests",
         "LandVerificationBuildSlotTests",
+        "LandVerificationFailureTests",
         "LandVerificationLeaseWindowTests",
         "LandVerifyFolderReleaseTests",
         "PostLandMutationWorktreeTests",
@@ -45604,6 +45628,7 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GrokSignInRuntimeTests",
+        "GrokStartupReadyOrderingTests",
         "PhoneHomeLaunchTransportTests",
         "ReadyGateFailureNoticeDeliveryTests"
       ]
@@ -47658,6 +47683,7 @@
         "CheckCompactionReceiptTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DurableRunnerSpillReceiptTests",
+        "GrokStartupReadyOrderingTests",
         "PhoneHomeSpillTests",
         "PhoneHomeSpillTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
