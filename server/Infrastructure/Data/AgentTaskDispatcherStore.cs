@@ -378,9 +378,14 @@ public sealed partial class AgentTaskDispatcherStore(
             return $"{TranscriptBindingIncidentStore.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
         }
 
+        // A validation refusal names its field even when an inner timeout would otherwise
+        // collapse the whole failure to a storage label.
+        if (DispatchFailureText.HasValidation(ex))
+            return DispatchFailureText.Detail(ex);
+
         return IsAdmissionStorageFailure(ex)
             ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})"
-            : DispatchFailureText.Detail(ex);
+            : ex.Message;
     }
 
     public string CapacityFailureLabel(Exception ex)

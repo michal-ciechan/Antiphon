@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -308,5 +309,5 @@ public sealed class AgentStore : IAgentStore
     public string DescribeSaveFailure(Exception exception) =>
         exception is DbUpdateException update
             ? TranscriptBindingIncidentStore.DescribeDbFailure(update)
-            : exception.GetBaseException().Message;
+            : DispatchFailureText.Detail(exception.GetBaseException());
 }
