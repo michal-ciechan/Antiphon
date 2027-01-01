@@ -38,6 +38,15 @@ namespace Antiphon.Nightly
 
         /// <summary>The process listening on the IPv4 loopback or any-address port, or 0.</summary>
         public Func<int, int> ListeningOwner { get; init; } = RunnerProcesses.ListeningOwner;
+
+        /// <summary>State of the runner logon task, including Running and Ready.</summary>
+        public Func<string> TaskState { get; init; } = () => OperatingSystem.IsWindows() ? AppHostTasks.Read(RunnerRestartOs.TaskName).Detail : "Unknown";
+
+        /// <summary>Read the supervising process's CPU priority class.</summary>
+        public Func<int, string> Priority { get; init; } = RunnerProcesses.Priority;
+
+        /// <summary>Stop only this exact runner instance. Its wrapper exits naturally.</summary>
+        public Action<RunnerProcessIdentity> StopRunner { get; init; } = RunnerProcesses.StopRunner;
     }
 
     /// <summary>
@@ -85,6 +94,7 @@ namespace Antiphon.Nightly
         private readonly Stopwatch _clock;
         private readonly string _logDir;
         private readonly string _expectedExe;
+        private readonly Regex _autostart;
         private readonly int _port;
         private readonly RunnerProcessSeams _processes;
         private readonly RunnerKillSessionsGate _killGate;
@@ -105,6 +115,11 @@ namespace Antiphon.Nightly
             _port = port;
             _processes = processes ?? new RunnerProcessSeams();
             _logDir = Files.Path.Combine(root, "logs");
+            var cache = Files.Path.GetFullPath(Files.Path.Combine(root, "bin-launcher", "antiphon-scripts"));
+            // dotnet exec <this checkout's published CLI> autostart-session-runner --supervisor-pid <PowerShell PID>
+            _autostart = new Regex(@"\A(?:""[^""]+""|\S+)\s+exec\s+""?" + Regex.Escape(cache)
+                + @"[\\/][0-9a-f]{24}[\\/]Antiphon\.Scripts\.dll""?\s+autostart-session-runner\s+--supervisor-pid\s+([0-9]+)\s*\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             _expectedExe = Files.Path.GetFullPath(Files.Path.Combine(root, "src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.exe"));
             LogPath = Files.Path.Combine(_logDir, "session-runner.log");
         }
@@ -182,6 +197,56 @@ namespace Antiphon.Nightly
         public RunnerCensus Census() => new RunnerCensus(ReadPid("session-runner.supervisor.pid"), ReadPid("session-runner.service.pid"));
 
         /// <inheritdoc />
+        public RunnerCensus Supervision(RunnerProcessIdentity runner)
+        {
+            var recorded = Census();
+            if (runner == null)
+            {
+                var state = _processes.TaskState();
+                var owner = _processes.ListeningOwner(_port);
+                runner = owner > 0 ? _processes.Identity(owner) : null;
+                if (owner > 0 && !Verify(runner)) throw new InvalidOperationException("Runner listener ownership is unconfirmed.");
+                // Registration replacement can leave a runner but no supervising task. Only the checkout's
+                // verified listener may be stopped in that case. A missing PID alone never means Ready.
+                if (state == "State=Ready" && recorded.Supervisor == null) return new RunnerCensus(null, null, runner);
+                if (state != "State=Running" || runner == null) throw new InvalidOperationException("Cannot establish running task and runner ownership.");
+            }
+
+            // The service cmd.exe is a direct child of the supervising CLI. The PID file names the
+            // PowerShell launcher, not that CLI. Never search by substring or use a PID file as a kill target.
+            var wrapper = Parent(runner);
+            var supervisor = Parent(wrapper);
+            if (!Image(wrapper, "cmd.exe") || !Image(supervisor, "dotnet.exe")
+                || (recorded.Wrapper != null && recorded.Wrapper.Pid != wrapper.Pid))
+                throw new InvalidOperationException("The listener has no matching runner wrapper and supervisor.");
+            var command = _autostart.Match(_host.Qualification.CommandLine(supervisor.Pid) ?? "");
+            if (!command.Success || !int.TryParse(command.Groups[1].Value, out var launcherPid))
+                throw new InvalidOperationException("Cannot prove the supervisor command for this checkout.");
+            // The cached CLI can forward once to a fresh build. Unit 61's .cmd adds one cmd.exe
+            // between the CLI and PowerShell. The older .ps1 launcher starts dotnet directly.
+            var launcher = Parent(supervisor);
+            if (Image(launcher, "dotnet.exe")) launcher = Parent(launcher);
+            if (Image(launcher, "cmd.exe")) launcher = Parent(launcher);
+            if ((!Image(launcher, "pwsh.exe") && !Image(launcher, "powershell.exe")) || launcher.Pid != launcherPid
+                || (recorded.Supervisor != null && recorded.Supervisor.Pid != launcherPid))
+                throw new InvalidOperationException("Cannot prove the supervisor's launcher.");
+            return new RunnerCensus(supervisor with { Priority = _processes.Priority(supervisor.Pid) }, wrapper, runner);
+        }
+
+        private static bool Image(RunnerProcessIdentity process, string name) =>
+            string.Equals(Path.GetFileName(process.Path), name, StringComparison.OrdinalIgnoreCase);
+
+        private RunnerProcessIdentity Parent(RunnerProcessIdentity child)
+        {
+            var link = _host.Processes.Parent(child.Pid);
+            var parent = link.Id > 0 ? _processes.Identity(link.Id) : null;
+            if (parent == null || !RunnerRestart.TryUtc(parent.StartTimeUtc, out var start) || start != link.StartTimeUtc
+                || !RunnerRestart.TryUtc(child.StartTimeUtc, out var childStart) || start > childStart)
+                throw new InvalidOperationException("Supervisor ancestry is unavailable or a parent PID was reused.");
+            return parent;
+        }
+
+        /// <inheritdoc />
         public RunnerProcessIdentity Process(int pid) => _processes.Identity(pid);
 
         /// <inheritdoc />
@@ -190,13 +255,16 @@ namespace Antiphon.Nightly
             switch (operation)
             {
                 case RunnerRestartOperations.WriteState:
-                    Files.Directory.CreateDirectory(_logDir);
-                    Files.File.WriteAllText(Files.Path.Combine(_logDir, "session-runner.state"), "running" + Environment.NewLine, new UTF8Encoding(false));
+                    WriteState("running");
                     break;
                 case RunnerRestartOperations.StopService:
-                    // The recorded wrapper and the runners at this checkout's Debug executable: a foreign listener (a worktree
-                    // or Release runner) is left alone, even with --hard.
-                    Stop(ReadPid("session-runner.service.pid"));
+                    if (identity != null)
+                    {
+                        RequireRunner(identity);
+                        _processes.StopRunner(identity);
+                        break;
+                    }
+                    // The cmd wrapper exits with the runner. Its PID file may already name a different process.
                     foreach (var pid in _processes.IdsByName("Antiphon.SessionRunner"))
                     {
                         var owned = _processes.Identity(pid);
@@ -204,7 +272,7 @@ namespace Antiphon.Nightly
                     }
                     break;
                 case RunnerRestartOperations.StopSupervisor:
-                    Stop(identity);
+                    StopForRefresh(identity);
                     break;
                 case RunnerRestartOperations.DeletePids:
                     foreach (var name in new[] { "session-runner.service.pid", "session-runner.supervisor.pid" })
@@ -231,6 +299,37 @@ namespace Antiphon.Nightly
                 default:
                     throw new InvalidOperationException("Unknown control operation " + operation);
             }
+        }
+
+        private void WriteState(string state)
+        {
+            Files.Directory.CreateDirectory(_logDir);
+            Files.File.WriteAllText(Files.Path.Combine(_logDir, "session-runner.state"), state + Environment.NewLine, new UTF8Encoding(false));
+        }
+
+        private void RequireRunner(RunnerProcessIdentity runner)
+        {
+            if (!string.Equals(runner?.Path, _expectedExe, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Process identity changed before stop");
+        }
+
+        private void StopForRefresh(RunnerProcessIdentity runner)
+        {
+            RequireRunner(runner);
+            // DaemonSupervisor exits on "stopped" after its cmd wrapper exits. Do not taskkill the
+            // launcher or its tree. Wait for Task Scheduler to accept a new instance (IgnoreNew).
+            WriteState("stopped");
+            try
+            {
+                _processes.StopRunner(runner);
+                for (var attempt = 0; attempt < 100; attempt++)
+                {
+                    if (_processes.TaskState() == "State=Ready") return;
+                    Sleep(100);
+                }
+                throw new InvalidOperationException("The runner task did not return to Ready. No second start was requested.");
+            }
+            finally { WriteState("running"); }
         }
 
         // CARD-2436 D-6: refuses (throws, so no kill-all and no pty-host stop) unless the local list is read and every listed
@@ -455,6 +554,24 @@ namespace Antiphon.Nightly
     {
         private const int QueryLimited = 0x1000;
         private const uint StillActive = 259;
+
+        /// <summary>The CPU priority class reported by Windows.</summary>
+        public static string Priority(int pid)
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.PriorityClass.ToString();
+        }
+
+        /// <summary>Bind the start check and the single-process stop to one handle, even if the PID is recycled.</summary>
+        public static void StopRunner(RunnerProcessIdentity runner)
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(runner.Pid);
+            _ = process.SafeHandle;
+            if (process.StartTime.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture) != runner.StartTimeUtc)
+                throw new InvalidOperationException("Process identity changed before stop");
+            process.Kill(entireProcessTree: false);
+            if (!process.WaitForExit(10000)) throw new InvalidOperationException("Runner did not exit.");
+        }
 
         /// <summary>
         /// The live process with the id: its start (round-trip UTC) and its image path (null when unreadable); null when

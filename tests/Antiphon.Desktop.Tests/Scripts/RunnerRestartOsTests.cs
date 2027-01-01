@@ -62,11 +62,12 @@ public sealed class RunnerRestartOsTests
         public void Control(string operation, RunnerProcessIdentity? identity) => OnControl(operation, identity);
     }
 
-    private static NightlyHost Host(NightlyFixture fixture, QualificationTestHost? trees = null, INightlyLauncher? launcher = null) => new()
+    private static NightlyHost Host(NightlyFixture fixture, QualificationTestHost? trees = null, INightlyLauncher? launcher = null, Action<TimeSpan>? sleep = null) => new()
     {
         Clock = new FakeTimeProvider(NightlyFixture.DefaultNow), Git = new FakeGit().Run, Launcher = launcher ?? new RecordingLauncher(),
         Processes = new FakeProcessTable(), Probe = new FakeHostProbe(), Out = fixture.Out, Error = fixture.Error, Trace = TextWriter.Null,
         Qualification = trees ?? new QualificationTestHost(),
+        Sleep = sleep ?? Thread.Sleep,
     };
 
     private static RunnerRestartOs Platform(NightlyFixture fixture, NightlyHost host, int port = RunnerRestartOs.RunnerPort, RunnerProcessSeams? seams = null) =>
@@ -285,8 +286,8 @@ public sealed class RunnerRestartOsTests
             IdsByName = name => name == "Antiphon.SessionRunner" ? [4100, 4200] : [],
             Identity = pid => pid switch
             {
-                4100 => new RunnerProcessIdentity(4100, "2026-11-24T08:00:00.0000000Z", expected.ToUpperInvariant()),
-                4200 => alive ? new RunnerProcessIdentity(4200, "2026-11-24T08:00:00.0000000Z", @"C:\elsewhere\Antiphon.SessionRunner.exe") : null,
+                4100 => alive ? new RunnerProcessIdentity(4100, "2026-11-24T08:00:00.0000000Z", expected.ToUpperInvariant()) : null,
+                4200 => new RunnerProcessIdentity(4200, "2026-11-24T08:00:00.0000000Z", @"C:\elsewhere\Antiphon.SessionRunner.exe"),
                 _ => null,
             },
         };
@@ -302,8 +303,8 @@ public sealed class RunnerRestartOsTests
             alive = false;
             return new QualificationTreeStop(false, "taskkill-exit-128", QualificationTreeStop.CommandFor(pid));
         };
-        platform.Control(RunnerRestartOperations.StopSupervisor, seams.Identity(4200));
-        trees.Stops.ShouldBe([4100, 4100, 4200], "a failed stop of a process that is gone is no failure");
+        platform.Control(RunnerRestartOperations.StopService, null);
+        trees.Stops.ShouldBe([4100, 4100, 4100], "a failed stop of a process that is gone is no failure");
     }
 
     [Test]
@@ -323,6 +324,8 @@ public sealed class RunnerRestartOsTests
         {
             Identity = pid => new RunnerProcessIdentity(pid, "2026-12-19T01:00:00.0000000Z", "Antiphon.PtyHost.exe"),
             ListeningOwner = _ => 1234,
+            TaskState = () => "State=Running",
+            StopRunner = _ => throw new ShouldAssertException("unproved stop"),
             IdsByName = _ => [],
         };
         using var http = LoopbackHttpStub.Start(("/health", 200));
@@ -336,6 +339,131 @@ public sealed class RunnerRestartOsTests
         File.ReadAllText(service).ShouldBe("69828");
         result.Outcome.ShouldBe("action-failed");
         result.Error.ShouldContain("install-autostart --no-apphost");
+    }
+
+    [Test]
+    [Arguments("missing")]
+    [Arguments("recorded")]
+    [Arguments("ready-after-install")]
+    [Arguments("foreign-cli")]
+    [Arguments("wrong-command")]
+    [Arguments("wrong-launcher")]
+    [Arguments("stale-launcher-file")]
+    [Arguments("stale-wrapper-file")]
+    [Arguments("reused-parent")]
+    [Arguments("unknown-task")]
+    [Arguments("still-running")]
+    [Arguments("unproved-replacement")]
+    public void Hard_restart_checks_the_chain_and_stops_only_the_runner(string scenario)
+    {
+        using var fixture = NightlyFixture.Create("runner-restart-os");
+        using var http = LoopbackHttpStub.Start(("/health", 200));
+        var trees = new QualificationTestHost();
+        var state = fixture.PathOf("logs", "session-runner.state");
+        var pid = fixture.PathOf("logs", "session-runner.supervisor.pid");
+        var wrapper = fixture.PathOf("logs", "session-runner.service.pid");
+        Directory.CreateDirectory(fixture.PathOf("logs"));
+        var ready = scenario == "ready-after-install";
+        var started = false;
+        var stopped = new List<int>();
+        var task = new RecordingLauncher(_ =>
+        {
+            ready.ShouldBeTrue();
+            File.ReadAllText(state).Trim().ShouldBe("running");
+            File.Exists(pid).ShouldBeFalse();
+            started = true;
+            File.WriteAllText(pid, "21");
+            File.WriteAllText(wrapper, "25");
+            return new NightlyLaunchResult { ExitCode = 0 };
+        });
+        var host = Host(fixture, trees, task, _ => { });
+        var processes = (FakeProcessTable)host.Processes;
+        var table = new Dictionary<int, RunnerProcessIdentity>();
+        var expected = fixture.PathOf("src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.exe");
+        void Add(int id, string path, int parent, DateTime start)
+        {
+            table[id] = new RunnerProcessIdentity(id, start.ToString("o"), path);
+            if (parent != 0) processes.SetParent(id, parent, DateTime.Parse(table[parent].StartTimeUtc).ToUniversalTime());
+        }
+        var now = NightlyFixture.DefaultNow.UtcDateTime;
+        var old = now.AddDays(-12);
+        Add(11, "pwsh.exe", 0, old);
+        Add(14, "dotnet.exe", 11, scenario == "reused-parent" ? now : old.AddSeconds(1));
+        Add(15, "cmd.exe", 14, old.AddSeconds(2));
+        Add(16, expected, 15, old.AddSeconds(3));
+        Add(17, "Antiphon.PtyHost.exe", 0, old);
+        Add(21, "powershell.exe", 0, now);
+        Add(22, "cmd.exe", 21, now.AddSeconds(1));
+        Add(23, "dotnet.exe", 22, now.AddSeconds(2));
+        Add(24, "dotnet.exe", 23, now.AddSeconds(3));
+        Add(25, "cmd.exe", 24, now.AddSeconds(4));
+        Add(26, expected, 25, now.AddSeconds(5));
+        if (scenario == "recorded") File.WriteAllText(pid, "11");
+        if (scenario == "stale-launcher-file") File.WriteAllText(pid, "17");
+        File.WriteAllText(wrapper, scenario == "stale-wrapper-file" ? "17" : "15");
+        var dll = fixture.PathOf("bin-launcher", "antiphon-scripts", new string('a', 24), "Antiphon.Scripts.dll");
+        var command = "dotnet exec \"" + dll + "\" autostart-session-runner --supervisor-pid ";
+        trees.CommandLines[14] = scenario switch
+        {
+            "foreign-cli" => command.Replace(fixture.Root, fixture.Root + "-other") + "11",
+            "wrong-command" => command.Replace("autostart-session-runner", "some-other-command") + "11",
+            "wrong-launcher" => command + "17",
+            _ => command + "11",
+        };
+        if (scenario != "unproved-replacement") trees.CommandLines[24] = command + "21";
+        var seams = new RunnerProcessSeams
+        {
+            Identity = id => table.GetValueOrDefault(id),
+            TaskState = () => scenario == "unknown-task" ? "Unknown" : ready && !started ? "State=Ready" : "State=Running",
+            IdsByName = _ => throw new InvalidOperationException("no process sweep"),
+            ListeningOwner = _ => started ? 26 : 16,
+            Priority = id => id == 24 ? "Normal" : "BelowNormal",
+            StopRunner = runner =>
+            {
+                stopped.Add(runner.Pid);
+                File.ReadAllText(state).Trim().ShouldBe(scenario == "ready-after-install" ? "running" : "stopped");
+                ready = scenario != "still-running";
+            },
+        };
+        var platform = Platform(fixture, host, http.Port, seams);
+        var result = RunnerRestart.Restart(new RunnerRestartOptions { Hard = true, TimeoutSec = 1 }, platform, fixture.Out);
+        trees.Stops.ShouldBeEmpty("no taskkill tree can reach a session");
+        if (scenario is "missing" or "recorded" or "ready-after-install" or "unproved-replacement")
+        {
+            stopped.ShouldBe([16]);
+            task.Launches.Count.ShouldBe(1);
+            if (scenario == "unproved-replacement")
+            {
+                result.Outcome.ShouldBe("wait-failed");
+                result.ExitCode.ShouldBe(1);
+                result.Supervisor.ShouldBeNull();
+                return;
+            }
+            result.ExitCode.ShouldBe(0, result.ToJsonText());
+            var supervisor = result.ToJson()["supervisor"]!;
+            supervisor["pid"]!.GetValue<int>().ShouldBe(24);
+            supervisor["startTimeUtc"]!.GetValue<string>().ShouldBe(table[24].StartTimeUtc);
+            supervisor["priority"]!.GetValue<string>().ShouldBe("Normal");
+            result.SupervisorAlive.ShouldBe(true);
+            fixture.Out.ToString().ShouldContain("Supervisor PID 24");
+        }
+        else
+        {
+            result.Outcome.ShouldBe("action-failed", result.ToJsonText());
+            result.Error.ShouldContain("install-autostart --no-apphost");
+            task.Launches.ShouldBeEmpty();
+            if (scenario == "still-running")
+            {
+                stopped.ShouldBe([16]);
+                File.ReadAllText(state).Trim().ShouldBe("running");
+            }
+            else
+            {
+                stopped.ShouldBeEmpty();
+                File.Exists(state).ShouldBeFalse();
+            }
+            File.Exists(wrapper).ShouldBeTrue();
+        }
     }
 
     [Test]
