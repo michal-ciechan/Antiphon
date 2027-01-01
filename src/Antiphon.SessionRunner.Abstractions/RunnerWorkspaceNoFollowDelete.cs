@@ -85,7 +85,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         catch { held.Dispose(); throw; }
     }
 
-    private sealed class InventoryBudget(bool metadataOnly, Func<string, bool>? ignoredBuildOutput)
+    internal sealed class InventoryBudget(bool metadataOnly, Func<string, bool>? ignoredBuildOutput)
     {
         internal int Entries;
         internal long Bytes;
@@ -311,11 +311,11 @@ internal static class RunnerWorkspaceNoFollowDelete
     internal static async Task<Entry[]> InventoryAsync(string root, string? expectedIdentity, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
         Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
-        Func<string, bool>? ignoredBuildOutput = null)
+        Func<string, bool>? ignoredBuildOutput = null, InventoryBudget? sharedBudget = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var entries = new List<Entry>(); var budget = new InventoryBudget(metadataOnly, ignoredBuildOutput);
+        var entries = new List<Entry>(); var budget = sharedBudget ?? new InventoryBudget(metadataOnly, ignoredBuildOutput);
         try
         {
             if (OperatingSystem.IsWindows())
@@ -345,6 +345,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                 if (listed != info || !info.Directory || expectedIdentity is not null && info.Identity != expectedIdentity
                     || mountReader(fd, "") != mount)
                     Changed(root);
+                sharedBudget?.Add(info, root);
                 await WalkLinuxAsync(fd, "", entries, budget, deadline.Token, allowLinks, metadataOnly,
                     device, mount, mountReader, refuseEntry, protectRepositoriesUnder is not null && registration,
                     allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);

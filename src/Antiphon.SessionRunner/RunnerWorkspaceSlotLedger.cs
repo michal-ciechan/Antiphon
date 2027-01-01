@@ -105,11 +105,19 @@ public sealed class QuarantinedDirectoryRecord
     public DateTimeOffset? LastAutoCheckAt { get; set; }
     public bool AutoRemovalStarted { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? TrimmedOutputBytes { get; set; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal QuarantineTrimIntent? OutputTrim { get; set; }
+
     [JsonInclude]
     internal QuarantineRegistrationProof? AutoRemovalRegistration { get; set; }
 
     public bool IsOpen => ClosedAt is null;
 }
+
+internal sealed record QuarantineTrimIntent(long Bytes, Dictionary<string, string> Roots);
 
 // Null WorktreeRemoved is a pre-CARD-2744 proof that omitted the field. False is an explicit unfinished receipt.
 internal sealed record QuarantineRegistrationProof(
