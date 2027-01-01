@@ -3718,18 +3718,18 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
+        "CardReorderIntegrationTests",
         "ComplexityChainServiceTests",
         "ModelAvailabilityManualTests",
         "RemotePoolFollowUpAdmissionTests",
         "ReviewWorkflowOverlayReMergeTests",
         "RoutingPinServiceTests",
         "SchedulePolicyTests",
-        "StartRefAvailabilityTests",
-        "WorktreeDefaultContinuationTests"
+        "StartRefAvailabilityTests"
       ],
       "owedClasses": [
         "AfterMergeUnitTests",
@@ -3765,6 +3765,7 @@
         "CardCommentServiceUnitTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
+        "CardReorderIntegrationTests",
         "CardVerificationPolicyTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundPolicyTests",
@@ -5392,9 +5393,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5459,6 +5460,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -5535,9 +5537,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5602,6 +5604,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -5678,9 +5681,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5745,6 +5748,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -5821,9 +5825,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -5888,6 +5892,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -5964,9 +5969,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6031,6 +6036,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6107,9 +6113,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.MissingBrief.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6174,6 +6180,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6250,9 +6257,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6317,6 +6324,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6393,9 +6401,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6460,6 +6468,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6536,9 +6545,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.RemoteOwner.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6603,6 +6612,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6679,9 +6689,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.ReviewPickup.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6746,6 +6756,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -6822,9 +6833,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "DispatchConcurrencyDispatchTests",
         "PostLandMutationWorktreeTests",
@@ -6890,6 +6901,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DispatchCancellationTests",
         "DispatchConcurrencyDispatchTests",
+        "DispatchFailureTextTests",
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
         "DispatcherLeaseSpanTests",
@@ -34522,6 +34534,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/DispatchFailureText.cs",
+      "classes": [
+        "DispatchFailureTextTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/DollarEnvArg.cs",
       "classes": [
         "DollarEnvArgTests"
@@ -36785,11 +36803,11 @@
         "BlockedTaskParkReplyAdmissionTests",
         "ByoaScopeTests",
         "CardCorrectionIntegrationTests",
-        "CardReorderIntegrationTests",
         "CodexDelegateDispatchTests",
         "DelegationCapabilityServiceUnitTests",
         "DelegationCapabilityTests",
         "DispatchConcurrencySettingsDecisionTests",
+        "DispatchFailureTextTests",
         "HostTopConsumerIngestTests",
         "InternalDecisionPolicyTests",
         "LaunchEnvLayersIntegrationTests",
@@ -54120,6 +54138,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.Queries.cs",
       "classes": [
+        "DispatchFailureTextTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests"
@@ -54128,6 +54147,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.cs",
       "classes": [
+        "DispatchFailureTextTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests"
