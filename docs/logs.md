@@ -28,6 +28,43 @@ writer that first caused the conflict. `unknown` and `unavailable` are deliberat
 do not infer a writer from elapsed time or a nearby Merge event. Keep paths, exception text,
 SQL parameters and credentials out of shared incident notes.
 
+## Request and query costs (CARD-2939)
+
+For the last hour on the desktop, run `scripts/antiphon request-costs`. For a day, use
+`scripts/antiphon request-costs --last day`. Both read the primary checkout's
+`server/logs/antiphon-*.log`. Use `--logs` with a server log directory, one file or
+`-` for a pipe from a log reader. Use one copy of each interval. To compare two releases,
+pass an end time for each report, such as `--until 2027-01-01T13:00:00Z`.
+The output shows how many windows ended in the interval, excluding the start. Zero windows
+returns exit 1. Missing logs, incomplete retention or an abrupt exit can leave gaps.
+
+Every 15 minutes, find `Request costs` for the top 15 method and route pairs and top 15
+queries by total time. Each `Request cost data v1` companion line contains the full
+aggregate distributions for the command. Graceful shutdown also writes a final nonempty
+partial interval. The command merges counts and histograms before ranking. The p95 is
+a nearest-rank bucket upper bound, capped at the observed maximum, with millisecond
+resolution through 100 ms and two significant digits thereafter. Means and maxima use
+unbucketed times. Each request **over** two seconds also produces a `Slow request` line.
+The database number sums completed EF commands during the request, including failed and
+cancelled attempts. Concurrent commands can sum to more than the request duration.
+
+On the existing `/metrics` scrape, use these series.
+
+| Series | Interpretation |
+| --- | --- |
+| `http_server_request_duration_seconds` | ASP.NET histogram including count and sum by method, template and status class |
+| `antiphon_response_bytes_total` | Body bytes written after compression, excluding headers, with the same labels |
+| `antiphon_query_duration_seconds` and `antiphon_query_rows_total` | EF command histogram by known tag and affected rows when the command reports them |
+| `antiphon_background_duration_seconds` | Histogram by scheduled job or worker pass, excluding the wait between ticks |
+| `antiphon_signalr_messages_total` and `antiphon_signalr_bytes_total` | Outbound JSON invocation frames and their encoded sizes by event, before fan-out |
+
+Unknown requests use `unmatched`. Untagged and unrecognized commands share `untagged`.
+EF measures through command completion, excluding subsequent reader enumeration. Per-query
+bytes are unavailable and shown as zero. Npgsql provides aggregate command duration and byte
+meters with all connection labels removed. New SignalR events share `other` until added to
+the event list. Set `Observability__RequestCosts__Enabled=false` and restart the server to
+disable this collection and its log lines. The existing Prometheus switch controls scraping.
+
 ## Desktop Postgres query statistics
 
 `docker-compose.dev.yml` preloads `pg_stat_statements` in the optional local
