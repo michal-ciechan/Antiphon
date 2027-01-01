@@ -638,16 +638,18 @@ The manifest and bundle describe the same fetched refs. Renewal selects the
 roots covering the audited objects in that graph, seeds Git from the previous
 bundle and fetches just those refs. A branch can advance only with proven
 ancestry. Tags and salvage refs must retain their exact object. A final live
-advertisement after staging closes the transfer/census interval. The final
-helper observation phase, control request, custody writes and effect have an
-11-second monotonic bound on the host (`C1609_EFFECT_WINDOW_MS` in
-`scripts/c1008-retirement.sh`). The inventory start record must match the host's
-kernel boot and time namespace and this invocation's start/end bracket. Setup
-before any repository observation is excluded.
+advertisement after staging closes the transfer/census interval. The host asks
+origin with `C1609_CONTROL_REQUEST` and starts the 11-second monotonic bound
+there (`C1609_EFFECT_WINDOW_MS` in `scripts/c1008-retirement.sh`). That bound
+covers the exchange, custody writes and the effect. The binding reread and its
+clock check happen before the question and do not consume it. The inventory
+start record must still match the host's kernel boot and time namespace and
+this invocation's start/end bracket. Setup before any repository observation
+is excluded.
 When both time-namespace interfaces are absent, the explicit global clock domain
 is used; present but unreadable interfaces still refuse.
 
-If a successful observation ages past 11 seconds at control, Ready publication
+If the question to origin ages past 11 seconds at control, Ready publication
 or removal, the host replaces it once per gate (CARD-2927). It rereads the
 repository bindings and approved origins and requests a fresh live advertisement
 under a new nonce for the same purpose, proof and audited objects. The rollout
@@ -661,8 +663,9 @@ The replacement must itself fit the same 11 seconds.
 The 11-second host fence is provisional (operator decision 2026-11-16, CARD-1955).
 It was 5 seconds until the native one-repository control measured 5,070 and 5,050 ms;
 twice the worst sample, rounded up, is 11 seconds. The host waits 10 seconds
-for the control response. Its effect fence also covers the time spent observing
-the bindings before that request.
+for the control response. The 11-second fence starts at that question, after the
+binding reread, and includes the exchange, custody writes and the effect. Time
+spent observing bindings before the question does not consume it.
 The change widens the origin-withdrawal race by at most six seconds. Re-measure and
 tighten if a measured exchange exceeds 8 seconds, or after the first five native
 applies; see [the decision note](investigations/2026-11-16-retire-temp-fence-11s.md).
@@ -867,8 +870,9 @@ is required. Never Apply a refused preview's operation.
 ###### Host freshness fence and diagnostics (2026-11-16)
 
 The host fence is provisionally **11,000 ms**, `C1609_EFFECT_WINDOW_MS` in
-[c1008-retirement.sh](../scripts/c1008-retirement.sh). It bounds the final binding
-observation, control exchange, custody writes and each effect. Native one-repository
+[c1008-retirement.sh](../scripts/c1008-retirement.sh). It starts at the question
+to origin and bounds the exchange, custody writes and each effect. The binding
+reread and its clock check run before that question and do not consume it. Native one-repository
 samples were 5,070 and 5,050 ms against the previous 5,000 ms fence. Re-measure and
 tighten if a measured exchange exceeds 8 seconds, or after the first five native
 applies. The host uses `read -t 10` for control replies. The desktop
