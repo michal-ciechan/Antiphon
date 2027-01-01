@@ -152,6 +152,29 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         await db.SaveChangesAsync();
     }
 
+    // Linux can reap Git before its start time is read. CARD-0661 covers that unknown-child
+    // refusal. These crash cuts need an identified child that exits before the interruption.
+    internal async Task HoldGitUntilIdentifiedAsync(ShellHold hold, LandPhase phase)
+    {
+        var hook = phase switch
+        {
+            LandPhase.RebaseStarted => "pre-rebase",
+            LandPhase.PushStarted => "pre-push",
+            LandPhase.PublicationConfirmed => "post-merge",
+            _ => throw new ArgumentOutOfRangeException(nameof(phase)),
+        };
+        var hooks = Directory.CreateDirectory(Path.Combine(Fixture.Root, "crash-hooks")).FullName;
+        await FixtureExecutable.WriteAsync(Path.Combine(hooks, hook), "#!/bin/sh\n" + hold.ReadCommand + "\n");
+        Fixture.Git.HooksPathOverride = hooks;
+        Fault.AfterSaveAcknowledged = db =>
+        {
+            if (db.ChangeTracker.Entries<AgentTaskLanding>().Any(e => e.Entity.Phase == phase
+                && e.Entity.ChildProcessId.HasValue && e.Entity.ChildProcessStartTicks.HasValue))
+                hold.Release();
+            return Task.CompletedTask;
+        };
+    }
+
     // Invoked in a separate OS process by the crash tests. The parent exclusively owns fixture
     // database/repository lifetime; this worker must not drop or dispose those shared fixtures.
     public static async Task RunCrashWorkerAsync(string root, string taskId, string cut, string ready)
@@ -171,8 +194,17 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
             h.Services.GetRequiredService<IServiceScopeFactory>(),
             null!, new MockEventBus(), TimeProvider.System,
             NullLogger<SessionMessageQueueService>.Instance);
+        using var hold = OperatingSystem.IsLinux() && cut is "C05" or "C09" or "C12" ? ShellHold.Create() : null;
+        if (hold is not null)
+            await h.HoldGitUntilIdentifiedAsync(hold, cut switch
+            {
+                "C05" => LandPhase.RebaseStarted,
+                "C09" => LandPhase.PublicationConfirmed,
+                _ => LandPhase.PushStarted,
+            });
         async Task PauseAsync()
         {
+            hold?.Dispose(); // The parent kills the paused worker before its using scope can exit.
             TestTrace.FlushLocal();
             await File.WriteAllTextAsync(ready, System.Text.Json.JsonSerializer.Serialize(new { cut, worker = Environment.ProcessId }));
             await Task.Delay(Timeout.Infinite);
