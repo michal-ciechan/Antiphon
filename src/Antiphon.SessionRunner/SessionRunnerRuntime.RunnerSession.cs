@@ -1639,7 +1639,7 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
-        internal void ArmPtyReadForTest(DateTime generation, string? ansiLogPath)
+        internal void ArmPtyReadForTest(DateTime generation, string? ansiLogPath, int rows = 40)
         {
             BindAcceptedGeneration(generation);
             _startedAt = generation;
@@ -1648,7 +1648,7 @@ public sealed partial class SessionRunnerRuntime
             _pendingReason = null;
             _ansiLogPath = ansiLogPath;
             lock (_gate)
-                _screen = new TerminalScreen(120, 40);
+                _screen = new TerminalScreen(120, rows);
             _clientReady.TrySetResult(true);
         }
 

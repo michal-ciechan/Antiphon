@@ -35,6 +35,8 @@
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <None Include="../Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-idle.txt;../Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-running.txt;../Antiphon.Tests/Agents/Fixtures/grok-1.0.92/windows-dashboard-120x30.txt"
+          Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
   </ItemGroup>
