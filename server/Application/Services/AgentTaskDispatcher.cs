@@ -5989,13 +5989,27 @@ public sealed partial class AgentTaskDispatcher
         var needsLease = task.Workspace != WorkspaceMode.ReadOnly && !AgentTaskRoles.IsSpecialist(task.Role)
             && task.RepoPath is not null && !LaunchesPreparedMirror(task) && !RearmsPreparedWorktree(task);
         var preflight = needsLease ? await AntiphonTrace.Run("dispatch.worktree-preflight", () => _worktrees.PreflightAsync(task, ct)) : null;
-        await using var repositoryLease = needsLease && _repositoryLeases is not null
-            ? preflight is not null
-                ? await _repositoryLeases.TryAcquirePreflightAsync(task.RepoPath!, preflight,
-                    new RepositoryLeaseOwnerTag(task.Id, RepositoryLeasePurposes.Dispatch), ct)
-                : await _repositoryLeases.TryAcquireAsync(
-                    task.RepoPath!, new RepositoryLeaseOwnerTag(task.Id, RepositoryLeasePurposes.Dispatch), ct)
-            : null;
+        RepositoryLease? acquiredLease = null;
+        if (needsLease && _repositoryLeases is not null)
+        {
+            var owner = new RepositoryLeaseOwnerTag(task.Id, RepositoryLeasePurposes.Dispatch);
+            try
+            {
+                acquiredLease = preflight is not null
+                    ? await _repositoryLeases.TryAcquirePreflightAsync(task.RepoPath!, preflight, owner, ct)
+                    : await _repositoryLeases.TryAcquireAsync(task.RepoPath!, owner, ct);
+            }
+            catch (LandingGitCommandException ex) when (task.Workspace == WorkspaceMode.Worktree
+                && ex.ExitCode == 128
+                && ex.Command.StartsWith("git rev-parse", StringComparison.Ordinal))
+            {
+                // The lease resolves the common directory before EnsureGitRepositoryAsync can name
+                // the field, so a path that is not a work tree would be stored as git_exit_128.
+                throw new ValidationException("repoPath", "Path must be a git working tree.");
+            }
+        }
+
+        await using var repositoryLease = acquiredLease;
         if (needsLease && repositoryLease is null)
             return DispatchOneResult.HeldOnLease;
 
