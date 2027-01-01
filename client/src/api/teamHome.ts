@@ -138,11 +138,16 @@ export function useNeedsMe(lens: NeedsMeLens) {
 }
 
 /** The header badge and the in-tab push check; polled on every page. */
-export function useNeedsMeCount() {
+/**
+ * CARD-2933: the count is kept per viewer (`viewer` from viewerKeyOf), so a count read for the previous viewer never lands on
+ * the next one; it waits until the viewer is known.
+ */
+export function useNeedsMeCount(viewer: string | undefined) {
   return useQuery({
-    queryKey: keys.count,
+    queryKey: [...keys.count, viewer ?? null],
     queryFn: () => apiGet<NeedsMeCountDto>('/needs-me/count'),
     refetchInterval: 30_000,
+    enabled: viewer !== undefined,
   })
 }
 

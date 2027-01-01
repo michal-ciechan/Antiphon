@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { server } from '../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor } from '../test/utils'
 import { forceReviewApiMode } from '../features/review/reviewApi'
+import { teamHomeKeys } from '../api/teamHome'
 import { UserMenu } from './UserMenu'
 
 const none = { mode: 'None', signedIn: false, login: null, displayName: null, gatewayMode: 'direct' }
@@ -132,5 +133,23 @@ describe('CARD-2933 the header menu defers its reads', () => {
     await waitFor(() => expect(asked.people).toBe(1))
     await waitFor(() => expect(asked.avatars).toBe(1))
     expect(asked.me + asked.identities).toBe(0)
+  })
+
+  test('saving another login drops the Needs me count read for the previous viewer', async () => {
+    server.use(
+      auth(none),
+      http.get('/api/review-me', () => HttpResponse.json(meUser)),
+      http.get('/api/me/identities', () => HttpResponse.json(identities)),
+      http.put('/api/me/identities', () => HttpResponse.json(identities)),
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    queryClient.setQueryData([...teamHomeKeys.count, 'None:'], { count: 1, ids: ['gate:old'], newest: [] })
+    await user.click(screen.getByTestId('user-menu'))
+    const input = await screen.findByTestId('user-menu-identity-login')
+    await user.clear(input)
+    await user.type(input, 'flast-other')
+    await user.click(screen.getByTestId('user-menu-identity-save'))
+    await waitFor(() => expect(queryClient.getQueryData([...teamHomeKeys.count, 'None:'])).toBeUndefined())
   })
 })

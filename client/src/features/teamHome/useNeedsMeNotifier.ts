@@ -9,7 +9,12 @@ import { SERVICE_WORKER_URL } from './PushToggle'
 export function useNeedsMeNotifier(ids: string[] | null, title: string | null, link: string) {
   const previous = useRef<string[] | null>(null)
   useEffect(() => {
-    if (ids === null) return
+    // CARD-2933: no count (the viewer changed, the count was dropped or is not read yet) resets the baseline, so the first
+    // count that follows is compared with nothing and raises no notice.
+    if (ids === null) {
+      previous.current = null
+      return
+    }
     const added = newIds(previous.current, ids)
     previous.current = ids
     if (added.length === 0 || typeof document === 'undefined' || !document.hidden) return

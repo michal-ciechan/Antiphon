@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { apiGet } from './client'
 import { rememberGatewayMode } from './gatewaySession'
 
@@ -17,6 +18,26 @@ export interface ReviewAuthStatusDto {
 }
 
 export const reviewAuthKeys = { status: ['reviewAuthStatus'] as const }
+
+/**
+ * CARD-2933: the sign-in check, asked fresh on mount and focus (the header's menu also asks on open). Shared by the menu and
+ * the layout, which keys the Needs me count by the viewer it names.
+ */
+export function useReviewAuthStatus() {
+  return useQuery({
+    queryKey: reviewAuthKeys.status,
+    queryFn: getReviewAuthStatus,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+}
+
+/** The viewer the status names, for keys: undefined while it is first read, 'unknown' when it cannot be read. */
+export function viewerKeyOf(status: { isPending: boolean; data?: ReviewAuthStatusDto }): string | undefined {
+  if (status.isPending) return undefined
+  return status.data ? `${status.data.mode}:${status.data.login ?? ''}` : 'unknown'
+}
 
 export async function getReviewAuthStatus(): Promise<ReviewAuthStatusDto> {
   const status = await apiGet<ReviewAuthStatusDto>('/review-auth/status')
