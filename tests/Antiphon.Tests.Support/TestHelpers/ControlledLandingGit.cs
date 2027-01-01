@@ -921,7 +921,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             if (dest == TargetRef || dest.EndsWith("/master", StringComparison.Ordinal))
             {
                 if (!IsAncestor(_remoteTarget, sha))
-                    return new(1, "", "! [rejected] master -> master (fetch first)");
+                    return new(1, "", "git_exit_1");
                 _remoteTarget = sha;
             }
             if (dest == SourceRef) _remoteSource = sha;

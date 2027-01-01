@@ -21,14 +21,9 @@ namespace Antiphon.Tests.Application;
 public sealed class AgentTaskLandAdmissionTests
 {
     [Test]
-    [Arguments("shared", "Fresh", "land-first")]
+    // All 24 combinations run in AgentTaskLandAdmissionControlledTests. This one also lets the dispatcher read the
+    // progress baseline from a real repository, which the in-memory cases answer from a fixture.
     [Arguments("follow-up", "Fresh", "dispatch-first")]
-    [Arguments("shared", "AlreadyPresent", "dispatch-before-acquire")]
-    [Arguments("follow-up", "AlreadyPresent", "land-first")]
-    [Arguments("shared", "ResumePublication", "dispatch-first")]
-    [Arguments("follow-up", "ResumePublication", "dispatch-before-acquire")]
-    [Arguments("shared", "CleanupRetry", "land-first")]
-    [Arguments("follow-up", "CleanupRetry", "dispatch-first")]
     public async Task C448_V14_RealDispatchAdmissionAndEveryLandModeExcludeEachOther(string writerKind, string mode, string order)
     {
         await using var h = new LandingSafetyHarness();

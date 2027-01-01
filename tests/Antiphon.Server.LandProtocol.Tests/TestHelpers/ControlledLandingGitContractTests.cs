@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
@@ -25,6 +26,8 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("locked")]
     [Arguments("merged")]
     [Arguments("already-present")]
+    [Arguments("raced-push")]
+    [Arguments("raced-ls-remote")]
     [Arguments("main-dirty")]
     [Arguments("main-detached")]
     [Arguments("main-ahead")]
@@ -93,6 +96,8 @@ public sealed partial class ControlledLandingGitContractTests
             await h.Fixture.RequiredAsync(h.Fixture.Source, "fetch", "--no-tags", "--no-write-fetch-head", h.Fixture.Remote, h.Fixture.TargetRef);
             await h.Fixture.RequiredAsync(h.Fixture.Source, "merge", "--no-edit", target);
         }
+        if (shape.StartsWith("raced-", StringComparison.Ordinal))
+            h.Fixture.Git.BeforeCommand = Race(shape, h.Fixture.TargetRef, () => h.Fixture.PushIndependentAsync("stranger"));
         if (InterruptedAt(shape) is { } phase)
         {
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
@@ -127,6 +132,8 @@ public sealed partial class ControlledLandingGitContractTests
             await h.Git.RequiredAsync(h.Git.Source, "commit", "-m", "both sides");
             h.Git.RewindSource(h.Git.SeedCommit(h.Git.SourceHead, feature, target));
         }
+        if (shape.StartsWith("raced-", StringComparison.Ordinal))
+            h.Git.BeforeCommand = Race(shape, h.Git.TargetRef, () => { h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n"); return Task.CompletedTask; });
         if (InterruptedAt(shape) is { } phase)
         {
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
@@ -161,6 +168,20 @@ public sealed partial class ControlledLandingGitContractTests
         var alias = Path.Combine(root, "alias");
         await git(repository, "worktree", "add", "--detach", alias, source);
         File.Delete(Path.Combine(repository, ".git", "worktrees", "alias", "HEAD"));
+    }
+
+    /// <summary>Somebody else pushes once, right before the land's push or right before its last look at the target.</summary>
+    private static Func<string, IReadOnlyList<string>, Task<LandingGitResult?>> Race(string shape, string target, Func<Task> push)
+    {
+        var (looks, done) = (0, false);
+        return async (_, args) =>
+        {
+            var now = shape == "raced-push" ? args[0] == "push" : args[0] == "ls-remote" && args[^1] == target && ++looks == 2;
+            if (!now || done) return null;
+            done = true;
+            await push();
+            return null;
+        };
     }
 
     private static LandPhase? InterruptedAt(string shape) =>
