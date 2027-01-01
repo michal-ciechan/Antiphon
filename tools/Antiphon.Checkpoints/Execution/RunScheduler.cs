@@ -284,11 +284,7 @@ public sealed class RunScheduler
             }
 
             if (running.Count == 0 && buildTask is null)
-            {
-                if (!pending.Any(row => !row.IsCommand && buildStates.TryGetValue(row.Build ?? "", out var build) && build.State == "pending"))
-                    break;
-                continue;
-            }
+                break;
 
             var tasks = running.Select(item => (Task)item.Task).ToList();
             if (buildTask is not null)
@@ -368,6 +364,12 @@ public sealed class RunScheduler
         {
         }
 
+        // No work is left to unblock these rows. Never report success for a partial run.
+        foreach (var row in pending)
+        {
+            Mark(request, row.Id, "unfinished", ExitCodes.Invalid);
+            finished.Add(Placeholder(row, "unfinished", ExitCodes.Invalid));
+        }
         var codes = finished.Select(row => row.ExitCode).ToArray();
         var ownerExit = codes.FirstOrDefault(ExitCodes.IsOwnerOutcome);
         var terminalOwnerReason = cancellationToken.IsCancellationRequested ? OwnerCancellationReason(request) : null;
@@ -875,7 +877,7 @@ public sealed class RunScheduler
     private static bool IsExclusive(CheckpointSpec row, SchedulerRequest request)
     {
         var project = request.Manifest.Builds.FirstOrDefault(build => build.Id == row.Build)?.Project;
-        return request.SerialAll || row.Serial || IsPtyProject(project);
+        return request.SerialAll || row.Serial || IsPtyProject(project) || (IsPackageInstall(row) && IsNpmBuild(row));
     }
 
     private static CheckpointSpec? Pick(
@@ -901,10 +903,10 @@ public sealed class RunScheduler
                     continue;
             }
 
-            // CARD-0789: a client npm build and a package install both write client/node_modules.
-            // Skip the blocked row so a later lint can still start. An install is blocked only while
-            // a client build is already running, so a pending install can always start before the build.
-            if (ClientPackageBlocked(row, pending, running))
+            // Only standalone client builds wait for installers. Combined commands take the
+            // exclusive lane in manifest order, so two such rows never wait on each other.
+            if (IsClientBuild(row) && !IsPackageInstall(row)
+                && (pending.Any(IsPackageInstall) || running.Any(IsPackageInstall)))
                 continue;
 
             if (IsExclusive(row, request))
@@ -915,33 +917,22 @@ public sealed class RunScheduler
         return null;
     }
 
-    private static bool ClientPackageBlocked(
-        CheckpointSpec row, IReadOnlyList<CheckpointSpec> pending, IReadOnlyList<CheckpointSpec> running)
-    {
-        if (IsClientBuild(row)
-            && (pending.Any(item => !ReferenceEquals(item, row) && IsPackageInstall(item)) || running.Any(IsPackageInstall)))
-            return true;
-        return IsPackageInstall(row) && running.Any(IsClientBuild);
-    }
-
-    // Install: the command names test-client, or npm with the verb ci or install.
+    // All three client entry points install missing dependencies on a fresh checkout.
     private static bool IsPackageInstall(CheckpointSpec row)
     {
         var command = row.Command;
         if (string.IsNullOrWhiteSpace(command)) return false;
-        if (CommandToken(command, "test-client")) return true;
+        if (CommandToken(command, "test-client") || CommandToken(command, "typecheck-client")
+            || CommandToken(command, "lint-client")) return true;
         return CommandToken(command, "npm") && (CommandToken(command, "ci") || CommandToken(command, "install"));
     }
 
-    // Client build: npm run build, and either the command names client or the group is a client-build.
-    private static bool IsClientBuild(CheckpointSpec row)
-    {
-        var command = row.Command;
-        if (string.IsNullOrWhiteSpace(command) || !CommandToken(command, "npm")) return false;
-        if (!command.Contains("run build", StringComparison.Ordinal)) return false;
-        return CommandToken(command, "client")
-            || row.Group?.Contains("client-build", StringComparison.OrdinalIgnoreCase) == true;
-    }
+    private static bool IsNpmBuild(CheckpointSpec row) =>
+        row.Command is { } command && CommandToken(command, "npm") && command.Contains("run build", StringComparison.Ordinal);
+
+    private static bool IsClientBuild(CheckpointSpec row) =>
+        IsNpmBuild(row) && (CommandToken(row.Command!, "client")
+            || row.Group?.Contains("client-build", StringComparison.OrdinalIgnoreCase) == true);
 
     private static bool CommandToken(string command, string token)
     {
