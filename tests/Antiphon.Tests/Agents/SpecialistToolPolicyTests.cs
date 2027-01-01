@@ -356,15 +356,6 @@ public class SpecialistToolPolicyTests
             stub.Script.SetResponder(StubEndpointKeys.ClaudeMessages, body =>
                 tool is not null && body.Contains(nonce, StringComparison.Ordinal) && !body.Contains(callId, StringComparison.Ordinal)
                     ? new ScriptedFunctionCall(tool, arguments, callId) : new ScriptedTextTurn(reply));
-            var screenDir = tool is null ? null : Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR");
-            void SaveToolScreen(string phase, SessionRunnerSnapshotDto? snapshot)
-            {
-                if (string.IsNullOrWhiteSpace(screenDir) || snapshot is null) return;
-                Directory.CreateDirectory(screenDir);
-                var seat = protectedSeat ? "protected" : "unprotected";
-                File.WriteAllText(Path.Combine(screenDir, $"{phase}-{tool}-{seat}-{snapshot.SessionId:N}.txt"),
-                    snapshot.RenderedScreen.Replace(key, "[synthetic]").Replace(key[^20..], "[synthetic]"));
-            }
             var launch = Stopwatch.StartNew();
             SessionRunnerSnapshotDto? lastSnapshot = null;
             runner.SnapshotObserved = snapshot => lastSnapshot = snapshot;
@@ -383,7 +374,6 @@ public class SpecialistToolPolicyTests
                 var dialog = lastSnapshot?.Dialog;
                 Console.WriteLine($"Claude launch elapsedMs={launch.ElapsedMilliseconds} starts={runner.StartRequests.Count} " +
                     $"sequence={lastSnapshot?.LastSequence} dialog={dialog?.State} kind={dialog?.Kind} inputRevision={dialog?.InputRevision}");
-                SaveToolScreen("launch", lastSnapshot);
             }
             await db.Entry(agent).ReloadAsync(ct);
             var sessionId = Guid.Parse(agent.PersistentSessionId!);
@@ -440,18 +430,9 @@ public class SpecialistToolPolicyTests
             var fitted = AgentTaskDispatcher.FitBriefForTyping(task, delegation,
                 new(DeliveryBackend.ModernConPty, 128, delegation.ReplyInlineMaxChars, 128, "provisional measurement"), agentKind: AgentKind.ClaudeCode);
             fitted.ShouldBe(expected);
-            if (!string.IsNullOrWhiteSpace(screenDir))
-                runner.SnapshotObserved = snapshot => lastSnapshot = snapshot;
             await h.Queue.EnqueueAsync(sessionId, fitted, MessageSendMode.WhenIdle, ct,
                 QueuedMessageOrigin.Delegation, executionDeadlineAt: task.ExecutionDeadlineAt, executionTaskId: task.Id);
             var hit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(nonce), TimeSpan.FromSeconds(30), ct);
-            runner.SnapshotObserved = null;
-            if (hit is null && !string.IsNullOrWhiteSpace(screenDir))
-            {
-                SaveToolScreen("delivery", lastSnapshot);
-                Console.WriteLine($"Claude delivery sequence={lastSnapshot?.LastSequence} dialog={lastSnapshot?.Dialog?.State} " +
-                    $"kind={lastSnapshot?.Dialog?.Kind} inputRevision={lastSnapshot?.Dialog?.InputRevision}");
-            }
             hit.ShouldNotBeNull("synthetic endpoint must receive the fresh nonce before any result is trusted");
             hit!.Headers["x-api-key"].ShouldBe([key]);
             JsonSerializer.Deserialize<JsonElement>(hit.Body).GetProperty("messages").ToString().ShouldContain(nonce);
