@@ -53,8 +53,9 @@ public class ProjectCardFileWarningCacheTests
     public async Task An_old_answer_is_served_while_one_background_check_replaces_it()
     {
         var release = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshes = 0;
-        var (cache, time, _) = Make(refresh: (_, _) => { Interlocked.Increment(ref refreshes); return release.Task; });
+        var (cache, time, _) = Make(refresh: (_, _) => { Interlocked.Increment(ref refreshes); started.TrySetResult(); return release.Task; });
         await cache.GetAsync(Project, Answer(["old"]), default);
         time.Advance(TimeSpan.FromSeconds(31));
 
@@ -62,6 +63,8 @@ public class ProjectCardFileWarningCacheTests
         var served = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => cache.GetAsync(Project, Answer(["waited"], () => Interlocked.Increment(ref waited)), default)));
         served.ShouldAllBe(w => w.SequenceEqual(new[] { "old" }));
         waited.ShouldBe(0);
+        await started.Task;
+        (await cache.GetAsync(Project, Answer(["waited"]), default)).ShouldBe(["old"]);
         refreshes.ShouldBe(1);
 
         release.SetResult(["new"]);
@@ -133,6 +136,18 @@ public class ProjectCardFileWarningCacheTests
         (await cache.GetAsync(Project, Answer(["unused"]), default)).ShouldBe(["old"]);
         time.Advance(TimeSpan.FromSeconds(570));
         (await cache.GetAsync(Project, Answer(["now"]), default)).ShouldBe(["now"]);
+    }
+
+    [Test]
+    public async Task Disposing_twice_is_harmless_and_stops_background_checks()
+    {
+        var (cache, time, _) = Make(refresh: (_, _) => throw new InvalidOperationException("no check after dispose"));
+        await cache.GetAsync(Project, Answer(["old"]), default);
+        cache.Dispose();
+        cache.Dispose();
+        time.Advance(TimeSpan.FromSeconds(31));
+        (await cache.GetAsync(Project, Answer(["unused"]), default)).ShouldBe(["old"]);
+        cache.Refreshes.ShouldBeEmpty();
     }
 
     [Test]

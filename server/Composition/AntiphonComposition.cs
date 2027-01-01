@@ -141,7 +141,7 @@ internal static class AntiphonComposition
         // Typed settings — IOptions<T> pattern (never inject IConfiguration into services)
         builder.Services.Configure<PostgresSettings>(builder.Configuration.GetSection(PostgresSettings.SectionName));
         builder.Services.AddGitSettings(builder.Configuration, OperatingSystem.IsWindows());
-        builder.Services.Configure<ProjectsSettings>(builder.Configuration.GetSection("Projects"));
+        builder.Services.Configure<ProjectsSettings>(builder.Configuration.GetSection(ProjectsSettings.SectionName));
         builder.Services.Configure<LlmSettings>(builder.Configuration.GetSection("Llm"));
         builder.Services.Configure<SignalRSettings>(builder.Configuration.GetSection("SignalR"));
         builder.Services.Configure<AuditSettings>(builder.Configuration.GetSection("Audit"));

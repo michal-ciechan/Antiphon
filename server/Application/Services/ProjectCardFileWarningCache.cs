@@ -26,6 +26,7 @@ public sealed class ProjectCardFileWarningCache : IResettableCache, IDisposable
     private readonly Func<Guid, CancellationToken, Task<string[]>>? _refresh;
     private readonly ILogger<ProjectCardFileWarningCache>? _logger;
     private readonly CancellationTokenSource _stopping = new();
+    private int _disposed;
 
     /// <param name="refresh">Works one project's warnings out in its own scope, for the background check. Null: no background
     /// check, so an answer older than the fresh window is worked out while the list waits.</param>
@@ -79,8 +80,10 @@ public sealed class ProjectCardFileWarningCache : IResettableCache, IDisposable
             Remove(projectId);
     }
 
+    // The container disposes it once per registration (itself and IResettableCache), so a second call does nothing.
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _stopping.Cancel();
         _stopping.Dispose();
     }
@@ -97,12 +100,14 @@ public sealed class ProjectCardFileWarningCache : IResettableCache, IDisposable
 
     private void BeginRefresh(Guid projectId)
     {
-        if (_refreshes.ContainsKey(projectId) || _stopping.IsCancellationRequested) return;
+        if (_refreshes.ContainsKey(projectId) || Volatile.Read(ref _disposed) != 0) return;
+        CancellationToken token;
+        try { token = _stopping.Token; }
+        catch (ObjectDisposedException) { return; }
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_refreshes.TryAdd(projectId, gate.Task)) return;
         var generation = Generation(projectId);
         var startedAt = _time.GetUtcNow();
-        var token = _stopping.Token;
         _ = Task.Run(async () =>
         {
             try

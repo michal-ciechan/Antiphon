@@ -3,6 +3,8 @@ namespace Antiphon.Server.Application.Settings;
 /// <summary>Settings for project-list projections that otherwise inspect the local filesystem.</summary>
 public sealed class ProjectsSettings
 {
+    public const string SectionName = "Projects";
+
     public int ReadinessCacheSeconds { get; set; } = 60;
 
     /// <summary>CARD-2928: the project list serves a project's card-file warnings as they are while younger than this.</summary>
