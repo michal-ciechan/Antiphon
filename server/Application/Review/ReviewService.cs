@@ -3693,17 +3693,9 @@ public sealed partial class ReviewService(
             "all" or "myprs" => ReviewGateQueue.All,
             _ => throw new ValidationException("scope", "scope must be Mine, Teams, MyPrs or All."),
         };
-        // GitHub #288: whose PR the item is decides MyPrs (only the viewer's) and Mine / Teams (never the viewer's).
-        Func<ReviewRunSummaryDto, bool> authored = kind.ToLowerInvariant() switch
-        {
-            "myprs" => summary => string.Equals(summary.Subject.AuthorLogin, me, StringComparison.OrdinalIgnoreCase),
-            "mine" or "teams" => summary => !string.Equals(summary.Subject.AuthorLogin, me, StringComparison.OrdinalIgnoreCase),
-            _ => _ => true,
-        };
-
-        var gates = await store.OpenGatesAsync(Scope, queue, me, teams, ct);
-        var runIds = gates.Select(g => g.RunId).Distinct().ToList();
-        var runs = await store.RunsAsync(Scope, runIds, ct);
+        // GitHub #288: whose PR the item is decides MyPrs (only the viewer's) and Mine / Teams (never the viewer's): SelectQueueAsync.
+        var selected = await SelectQueueAsync(queue, me, teams, kind, ct);
+        var runs = selected.Select(item => item.Run).DistinctBy(run => run.Id).ToList();
         var revisions = runs.Select(run => run.WorkflowRevisionId).OfType<Guid>().Distinct().ToArray();
         var definitions = revisions.Length == 0 ? [] : await work.RevisionGraphsAsync(revisions, ct);
         var pinned = definitions.ToDictionary(revision => revision.Id, revision => ReviewWorkflowService.FromStoredGraph(revision.GraphJson));
@@ -3713,17 +3705,85 @@ public sealed partial class ReviewService(
         var gateSubjects = new Dictionary<Guid, GateSubject>();
         foreach (var run in runs)
             gateSubjects[run.Id] = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
+        var items = selected.Where(item => summaries.TryGetValue(item.Run.Id, out var summary) && (match is null || match(summary))).Select(item =>
+        {
+            var run = gateRuns[item.Run.Id];
+            var workflow = run.WorkflowRevisionId is { } revision ? pinned.GetValueOrDefault(revision, workflows.Default) : workflows.Default;
+            return new QueueItemDto(ToDto(item.Gate, gateSubjects[run.Id], workflow),
+                summaries[run.Id], item.Age, SlaBreachWorkingMinutes, item.Sla);
+        }).ToList();
+        return new ReviewListDto<QueueItemDto>(items, items.Count);
+    }
+
+    /// <summary>
+    /// The queue's selection, shared by <see cref="GetQueueAsync"/> and the Needs me count (CARD-2933): the open gates of the
+    /// queue the viewer may read, with their runs, less (GitHub #288) the viewer's own PRs for Mine and Teams or everyone else's
+    /// for MyPrs, each with its working-minute age and SLA state, in the store's order.
+    /// </summary>
+    private async Task<List<(ReviewGate Gate, ReviewRun Run, int Age, string Sla)>> SelectQueueAsync(ReviewGateQueue queue, string me,
+        IReadOnlyCollection<string> teams, string kind, CancellationToken ct)
+    {
+        Func<string, bool> authored = kind.ToLowerInvariant() switch
+        {
+            "myprs" => author => string.Equals(author, me, StringComparison.OrdinalIgnoreCase),
+            "mine" or "teams" => author => !string.Equals(author, me, StringComparison.OrdinalIgnoreCase),
+            _ => _ => true,
+        };
+        var gates = await store.OpenGatesAsync(Scope, queue, me, teams, ct);
+        if (gates.Count == 0)
+            return [];
+        var runs = (await store.RunsAsync(Scope, gates.Select(g => g.RunId).Distinct().ToList(), ct)).ToDictionary(run => run.Id);
         var now = Now();
-        var items = gates.Where(g => summaries.TryGetValue(g.RunId, out var summary) && authored(summary) && (match is null || match(summary))).Select(g =>
+        return gates.Where(g => runs.TryGetValue(g.RunId, out var run) && authored(run.Subject.AuthorLogin)).Select(g =>
         {
             var age = WorkingMinutes(g.OpenedAt, now);
             var sla = age >= SlaBreachWorkingMinutes ? "Breached" : age >= SlaWarnWorkingMinutes ? "Warn" : "Ok";
-            var run = gateRuns[g.RunId];
-            var workflow = run.WorkflowRevisionId is { } revision ? pinned.GetValueOrDefault(revision, workflows.Default) : workflows.Default;
-            return new QueueItemDto(ToDto(g, gateSubjects[run.Id], workflow),
-                summaries[g.RunId], age, SlaBreachWorkingMinutes, sla);
+            return (g, runs[g.RunId], age, sla);
         }).ToList();
-        return new ReviewListDto<QueueItemDto>(items, items.Count);
+    }
+
+    /// <summary>CARD-2933: one gate of the viewer's Mine queue as the Needs me count needs it.</summary>
+    internal sealed record QueueFact(Guid GateId, Guid RunId, string Title, DateTime OpenedAt, string SlaState);
+
+    /// <summary>
+    /// CARD-2933: the gates Needs me lists from the Mine queue, without the queue's enrichment (run summaries, costs, models,
+    /// workflow graphs and the per-repository permission probe): the same gates in the same order as
+    /// <see cref="GetQueueAsync"/>("Mine") returns them.
+    /// </summary>
+    internal async Task<List<QueueFact>> MineQueueFactsAsync(CancellationToken ct)
+    {
+        var me = viewer.Login.ToLower();
+        return [.. (await SelectQueueAsync(ReviewGateQueue.Mine, me, viewer.Teams.ToList(), "mine", ct))
+            .Select(item => new QueueFact(item.Gate.Id, item.Run.Id, item.Run.Subject.Title, item.Gate.OpenedAt, item.Sla))];
+    }
+
+    /// <summary>CARD-2933: one change waiting for fixes as the Needs me count needs it.</summary>
+    internal sealed record ChangeFact(Guid RunId, string Title, DateTime UpdatedAt, int OpenFindings, int? PrNumber);
+
+    /// <summary>
+    /// CARD-2933: the runs awaiting fixes that Needs me lists as "my changes" (the viewer's own, then these linked runs newest
+    /// first), as <see cref="ListRunsAsync"/> and <see cref="RunSummariesAsync"/> would list them, with their open findings but
+    /// without costs, models, gates, viewer teams or finished totals.
+    /// </summary>
+    internal async Task<List<ChangeFact>> AwaitingFixesFactsAsync(string author, IReadOnlyCollection<Guid> linkedRunIds, CancellationToken ct)
+    {
+        var filter = new ReviewRunFilter(null, null, null, null, null, [ReviewRunStatus.AwaitingFixes],
+            FailedActiveSince: FailedActiveSince(settings.Value.RunsList.FailedActiveDays))
+        {
+            Author = author,
+            Activity = ReviewRunActivity.Active,
+        };
+        var authored = await store.ListRunsAsync(Scope, filter, ct);
+        var authoredIds = authored.Select(run => run.Id).ToHashSet();
+        var others = linkedRunIds.Where(id => !authoredIds.Contains(id)).ToList();
+        var linked = others.Count == 0 ? [] : (await store.RunsAsync(Scope, others, ct))
+            .Where(run => run.Status == ReviewRunStatus.AwaitingFixes).OrderByDescending(run => run.UpdatedAt).ToList();
+        var runs = authored.Concat(linked).ToList();
+        if (runs.Count == 0)
+            return [];
+        var counts = await FindingCountsAsync(runs.Select(run => run.Id).ToList(), ct);
+        return [.. runs.Select(run => new ChangeFact(run.Id, run.Subject.Title, run.UpdatedAt, counts.GetValueOrDefault(run.Id).Open,
+            run.Subject.PrNumber))];
     }
 
     /// <summary>GitHub #288: one open gate as a queue item (its run, age and SLA), as the viewer may see it.</summary>
