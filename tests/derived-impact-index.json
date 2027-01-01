@@ -16098,9 +16098,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16122,6 +16122,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -17235,9 +17236,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17259,6 +17260,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -18250,9 +18252,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18274,6 +18276,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -19726,9 +19729,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19750,6 +19753,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -20780,9 +20784,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20804,6 +20808,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -21784,9 +21789,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21808,6 +21813,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -23217,9 +23223,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23241,6 +23247,7 @@
         "AgentCreateRaceTests",
         "AgentCreateSupervisionTests",
         "AgentE2ETests",
+        "AgentListStoppedWorkersTests",
         "AgentModelLevelBindTests",
         "AgentNamePinTests",
         "AgentPinnedInstructionCompositionTests",
@@ -27851,9 +27858,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 116,
+      "classes": 117,
       "reason": "cap",
-      "owed": 91,
+      "owed": 92,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -27866,6 +27873,7 @@
       ],
       "owedClasses": [
         "AfterMergeApiTests",
+        "AgentListStoppedWorkersTests",
         "AgentReplyStyleEndpointTests",
         "AgentTaskAssignmentEndpointTests",
         "AgentTaskRoleBindingTests",
