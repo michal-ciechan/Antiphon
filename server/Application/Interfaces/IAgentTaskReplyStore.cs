@@ -178,6 +178,15 @@ public interface IAgentTaskReplyStore
 
     Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct);
 
+    /// <summary>Only a current, uniquely owned standing Grok session without a live task.</summary>
+    Task<AgentSession?> FindStandingGrokAsync(Guid sessionId, CancellationToken ct);
+
+    Task<long?> CurrentPromptSequenceAsync(Guid sessionId, CancellationToken ct);
+
+    Task<SessionQueuedMessage?> FindStandingInterruptTrackedAsync(Guid sessionId, string key, CancellationToken ct);
+
+    Task<List<string>> ListStandingInterruptDetailsAsync(Guid sessionId, string prefix, CancellationToken ct);
+
     Task<SessionQueuedMessage?> LatestBlockedReplyTrackedAsync(Guid taskId, Guid sessionId, string inputPrefix, CancellationToken ct);
 
     /// <summary>CARD-2719: the session's Pending rows whose conversation key starts with either prefix, oldest first, untracked.</summary>

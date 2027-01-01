@@ -312,6 +312,37 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<SessionQueuedMessage?> FindQueuedByConversationKeyAsync(string conversationKey, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ConversationKey == conversationKey, ct);
 
+    public Task<AgentSession?> FindStandingGrokAsync(Guid sessionId, CancellationToken ct)
+    {
+        var pointer = sessionId.ToString("D");
+        return db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId
+            && s.AgentKind == AgentKind.Grok && s.Status == SessionStatus.Running
+            && s.SessionBackend == SessionBackend.PtyHost && s.CardId == null && s.WorktreeId == null
+            && s.StandingAgentId != null
+            && db.Agents.Any(a => a.Id == s.StandingAgentId && !a.IsPoolDelegate && a.PersistentSessionId == pointer)
+            && !db.Agents.Any(a => a.Id != s.StandingAgentId && a.PersistentSessionId == pointer)
+            && !db.AgentTasks.Any(t => t.AgentSessionId == sessionId
+                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
+                    || t.Status == AgentTaskStatus.Blocked)), ct);
+    }
+
+    // A compaction can be inside the turn. Never name a prompt from an earlier turn.
+    public Task<long?> CurrentPromptSequenceAsync(Guid sessionId, CancellationToken ct) =>
+        db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
+            && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.TurnEnd
+                || t.Kind == TranscriptKinds.SessionRestartBoundary))
+            .OrderByDescending(t => t.Sequence)
+            .Select(t => t.Kind == TranscriptKinds.UserPrompt ? (long?)t.Sequence : null)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<SessionQueuedMessage?> FindStandingInterruptTrackedAsync(Guid sessionId, string key, CancellationToken ct) =>
+        db.SessionQueuedMessages.SingleOrDefaultAsync(m => m.AgentSessionId == sessionId && m.RuntimeActionKey == key, ct);
+
+    public Task<List<string>> ListStandingInterruptDetailsAsync(Guid sessionId, string prefix, CancellationToken ct) =>
+        db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && m.RuntimeActionKey != null
+            && m.ConversationKey != null && m.ConversationKey.StartsWith(prefix))
+            .Select(m => m.ConversationKey!.Substring(prefix.Length)).ToListAsync(ct);
+
     // Only a Blocked reply has both a Replied event and an event-keyed queue row.
     // Use the actual wire (possibly a spill pointer), in queue order even if two rounds share a clock tick.
     public Task<SessionQueuedMessage?> LatestBlockedReplyTrackedAsync(

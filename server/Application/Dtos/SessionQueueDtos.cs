@@ -10,7 +10,9 @@ public enum MessageSendMode
     WhenIdle = 1,
 }
 
-public sealed record EnqueueMessageRequest(string Body, MessageSendMode Mode = MessageSendMode.WhenIdle);
+public sealed record EnqueueMessageRequest(
+    string Body, MessageSendMode Mode = MessageSendMode.WhenIdle,
+    bool InterruptCurrentTurn = false, Guid? RequestId = null);
 
 /// <summary>CARD-0650: the operator's reason for releasing an expectation-watchdog composer hold. Required.</summary>
 public sealed record ReleaseExpectationHoldRequest(string? Reason);
@@ -90,7 +92,10 @@ public sealed record SessionQueueDto(
     string? ModalBlockedReason = null,
     long Since = 0,
     long NextSince = 0,
-    bool Truncated = false);
+    bool Truncated = false,
+    string? InterruptWritten = null,
+    long? InterruptedPromptSequence = null,
+    string? RefinementDelivered = null);
 
 /// <summary>
 /// CARD-0747. One page of aged queue rows just canceled. <see cref="CanceledIds"/> is that page
