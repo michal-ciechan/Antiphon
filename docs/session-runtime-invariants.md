@@ -885,6 +885,8 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   The four rechecks share a 60-second census and one 100,000-entry, 20 GiB
   metadata inventory for trimming, charging logical file lengths even in output.
   Over-budget selections wait with the folder intact.
+  A directory over 20 GiB exhausts the shared trim budget. Later directories
+  in the same pass must also wait, even if their output is small.
   Only whole Git-ignored `bin/` and `obj/` beside an indexed C#, F# or VB
   project qualify. Tracked paths, links, nested repositories, dependencies and
   evidence (including `.antiphon`, `TestResults`, TRX and logs) protect an entire
