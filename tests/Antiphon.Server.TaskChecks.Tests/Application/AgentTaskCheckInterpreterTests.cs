@@ -589,12 +589,12 @@ public class AgentTaskCheckInterpreterTests
         var run = Task.Run(() => h.Checks.RunCheckAsync(seed.Task.Id, CancellationToken.None));
         // The proof is structural: an interpretation task only exists if the LEGACY runner ran.
         var interpretation = await h.WaitForInterpretationAsync(specialist.Id);
-        await h.SettleInterpretationAsync(interpretation.Id, "DOING — it is mid-turn.", 0.0031m);
+        await h.SettleInterpretationAsync(interpretation.Id, "On track — it is mid-turn.", 0.0031m);
         await h.PumpClockAsync(run);
         (await run).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
 
         var note = (await h.NotesToCallerAsync(seed.CallerSessionId)).ShouldHaveSingleItem();
-        note.ShouldContain("DOING — it is mid-turn.");
+        note.ShouldContain("On track — it is mid-turn.");
         note.ShouldNotContain("unverified digest", customMessage:
             "an undeclared chain is not a degraded interpreter — it is the primary, working");
         (await h.RequestRowsAsync(seed.Task.Id)).ShouldBe(0, "nothing was asked of the request graph");
@@ -617,12 +617,12 @@ public class AgentTaskCheckInterpreterTests
 
         var run = Task.Run(() => h.Checks.RunCheckAsync(seed.Task.Id, CancellationToken.None));
         var interpretation = await h.WaitForInterpretationAsync(specialist.Id);
-        await h.SettleInterpretationAsync(interpretation.Id, "DOING — it is mid-turn.", 0.0031m);
+        await h.SettleInterpretationAsync(interpretation.Id, "On track — it is mid-turn.", 0.0031m);
         await h.PumpClockAsync(run);
         (await run).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
 
         (await h.NotesToCallerAsync(seed.CallerSessionId)).ShouldHaveSingleItem()
-            .ShouldContain("DOING — it is mid-turn.");
+            .ShouldContain("On track — it is mid-turn.");
         (await h.RequestRowsAsync(seed.Task.Id)).ShouldBe(0);
     }
 
@@ -672,7 +672,7 @@ public class AgentTaskCheckInterpreterTests
         var interpretation = await h.WaitForInterpretationAsync(specialist.Id);
         await h.SettleInterpretationAsync(
             interpretation.Id,
-            result: "STALLED — three commits in the first 6 minutes, then 40 minutes of nothing.\n"
+            result: "Needs attention — three commits in the first 6 minutes, then 40 minutes of nothing.\n"
                 + "The delegate is idle at the prompt with a finished branch and never reported.",
             costUsd: 0.0031m);
         await h.PumpClockAsync(run);
@@ -687,8 +687,8 @@ public class AgentTaskCheckInterpreterTests
         // can find again is exactly the state this slice exists to end.
         var reading = AgentTaskCheckService.TryReadInterpretation(check.Detail);
         reading.ShouldNotBeNull();
-        reading!.ShouldContain("STALLED — three commits");
-        reading.ShouldContain("never reported", customMessage: "verbatim, across its own line breaks");
+        reading.ShouldBe("Needs attention — three commits in the first 6 minutes, then 40 minutes of nothing.");
+        check.Detail.ShouldNotContain("never reported");
 
         check.Detail.ShouldContain("interpreter: task ", customMessage: "the cost line is unchanged");
         check.Detail.ShouldContain("TASK ", customMessage:
@@ -702,7 +702,7 @@ public class AgentTaskCheckInterpreterTests
     [Test]
     public async Task a_looks_stuck_reading_still_round_trips_through_the_checked_task_event()
     {
-        // CARD-0302: LOOKS STUCK is evidence on the checked task, never the Check row's Status.
+        // CARD-0302: the diagnosis belongs to the checked task, never the Check row's Status.
         await using var h = await Harness.CreateAsync();
         var specialist = await h.EnsureSpecialistAsync();
         var seed = await h.SeedDelegateAsync();
@@ -713,7 +713,7 @@ public class AgentTaskCheckInterpreterTests
         var interpretation = await h.WaitForInterpretationAsync(specialist.Id);
         await h.SettleInterpretationAsync(
             interpretation.Id,
-            result: "LOOKS STUCK — last tool 28m ago and the session is idle at the prompt.",
+            result: "Needs attention — last tool 28m ago and the session is idle at the prompt.",
             costUsd: 0.002m);
         await h.PumpClockAsync(run);
         await run;
@@ -724,7 +724,7 @@ public class AgentTaskCheckInterpreterTests
             .ToListAsync()).ShouldHaveSingleItem();
         var reading = AgentTaskCheckService.TryReadInterpretation(check.Detail);
         reading.ShouldNotBeNull();
-        reading!.ShouldContain("LOOKS STUCK — last tool 28m ago");
+        reading.ShouldBe("Needs attention — last tool 28m ago and the session is idle at the prompt.");
     }
 
     /// <summary>
@@ -910,6 +910,7 @@ public class AgentTaskCheckInterpreterTests
 
     [Test]
     [Arguments(AgentTaskStatus.Succeeded, "", "the interpretation was empty")]
+    [Arguments(AgentTaskStatus.Succeeded, "STALLED — closing the session.", "the interpretation was empty")]
     [Arguments(AgentTaskStatus.Succeeded, "   \n  ", "the interpretation was empty")]
     [Arguments(AgentTaskStatus.Failed, "never got there", "the interpretation failed")]
     public async Task a_settled_interpretation_with_nothing_usable_degrades(

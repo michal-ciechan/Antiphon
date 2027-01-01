@@ -41,7 +41,7 @@ public class CheckCompactionReceiptTests
     /// </summary>
     private const string Body = "c606 modern check reading for the waiting caller";
 
-    private const string Reading = "c606 useful modern reading";
+    private const string Reading = "On track: c606 useful reading";
 
     // ---- V-1 / G-1 --------------------------------------------------------------------------
 

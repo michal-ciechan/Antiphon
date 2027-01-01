@@ -72,7 +72,8 @@ public sealed class LegacyCheckNotePublicationService
         var dispatchedAt = SessionGeneration.Normalize(dispatched);
         var existing = await _store.FindExecutionAsync(checkedTask.Id, attempt, dispatchedAt, checkNumber, ct);
         var publication = existing ?? await CaptureAsync(
-            checkedTask, attempt, dispatchedAt, checkNumber, episode, interpreterSession, generation, parent, runId, ct);
+            checkedTask, attempt, dispatchedAt, checkNumber, episode, interpreterSession, generation, parent, runId,
+            run.Status == AgentTaskStatus.Succeeded ? run.Result : null, ct);
         if (publication is null)
             return PublishResult.NotAssociated;
         if (publication.State == LegacyCheckNoteState.Produced)
@@ -104,7 +105,7 @@ public sealed class LegacyCheckNotePublicationService
             await probe(ct);
         return await CaptureAsync(
             checkedTask, attempt, dispatchedAt, checkNumber, episode, interpreterSessionId,
-            interpreterGeneration, parentSessionId, interpretationTaskId, ct);
+            interpreterGeneration, parentSessionId, interpretationTaskId, null, ct);
     }
 
     public async Task<LegacyCheckNotePublication?> CaptureAsync(
@@ -117,6 +118,7 @@ public sealed class LegacyCheckNotePublicationService
         DateTime interpreterGeneration,
         Guid parentSessionId,
         Guid interpretationTaskId,
+        string? interpretationResult,
         CancellationToken ct)
     {
         await _store.ReloadTaskAsync(checkedTask, ct);
@@ -143,6 +145,7 @@ public sealed class LegacyCheckNotePublicationService
             FactsSnapshotJson = JsonSerializer.Serialize(new { checkNumber, checkedTask.Id }),
             RenderContextJson = JsonSerializer.Serialize(new { parentSessionId }),
             InterpretationTaskId = interpretationTaskId,
+            InterpretationSnapshotJson = CheckInterpretationValidator.FirstValidReading(interpretationResult),
             InterpretationDeadlineAt = now.AddSeconds(Math.Max(1, _settings.CheckInterpreterWaitSeconds)),
             State = LegacyCheckNoteState.Captured,
             SourceEventId = Guid.NewGuid(),
@@ -279,11 +282,18 @@ public sealed class LegacyCheckNotePublicationService
         await _store.ReloadPublicationAsync(publication, ct);
         if (!string.IsNullOrEmpty(publication.InterpretationSnapshotJson))
             return;
+        await SaveSelectionAsync(publication, snapshot, ct);
+    }
+
+    private async Task<bool> SaveSelectionAsync(LegacyCheckNotePublication publication, string? snapshot, CancellationToken ct)
+    {
         publication.InterpretationSnapshotJson = snapshot;
         publication.ConcurrencyToken = Guid.NewGuid();
         await _boundary.ReachedAsync("legacy-outcome-selected", publication.Id, ct);
-        if (!await _store.TrySaveSelectionAsync(ct))
-            _unitOfWork.Discard();
+        if (await _store.TrySaveSelectionAsync(ct))
+            return true;
+        _unitOfWork.Discard();
+        return false;
     }
 
     public async Task<string?> ConflictingReplayAsync(
@@ -310,24 +320,27 @@ public sealed class LegacyCheckNotePublicationService
         if (publication is null || publication.State != LegacyCheckNoteState.Captured)
             return;
 
+        const string degraded = "Captured check could not be interpreted.";
         if (publication.InterpretationTaskId is Guid runId)
         {
             var run = await _store.FindTaskAsync(runId, ct);
-            if (run?.Status == AgentTaskStatus.Succeeded && !string.IsNullOrWhiteSpace(run.Result))
-            {
-                if (string.IsNullOrEmpty(publication.InterpretationSnapshotJson))
-                    await SelectOutcomeAsync(publication.Id, run.Result, ct);
-                await _store.ReloadPublicationAsync(publication, ct);
-                if (publication.State == LegacyCheckNoteState.Captured)
-                    await ProduceAsync(publication, publication.InterpretationSnapshotJson ?? run.Result!, "recovered", false, null, ct, busySessions);
-            }
+            if (run?.Status != AgentTaskStatus.Succeeded)
+                return;
 
+            // Older captures may have saved the entire report or only linked the run.
+            // A lost selection race leaves the winning snapshot for the next scan.
+            var snapshot = publication.InterpretationSnapshotJson;
+            var reading = CheckInterpretationValidator.FirstValidReading(snapshot ?? run.Result);
+            if (snapshot != reading && !await SaveSelectionAsync(publication, reading, ct))
+                return;
+            await ProduceAsync(publication, reading ?? degraded, reading is null ? "degraded" : "recovered",
+                false, null, ct, busySessions);
             return;
         }
 
         if (!ChecksEnabled() || UtcNow() >= publication.InterpretationDeadlineAt || !await AdmissionStillHoldsAsync(publication, ct))
         {
-            await ProduceAsync(publication, "Captured check could not be interpreted.", "degraded", false, null, ct, busySessions);
+            await ProduceAsync(publication, degraded, "degraded", false, null, ct, busySessions);
             return;
         }
     }
