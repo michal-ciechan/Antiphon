@@ -2555,10 +2555,20 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 if (entry.TaskId is { } task)
                     RetainEvidence(lease, task);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (trim is not null) await TrimQuarantineAsync(entry, owned, checkpoint, trim, ct, output);
+                return "evidence_retention_failed";
+            }
 
             if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains, checkpoint) is { } held)
+            {
+                // A pipe or nested checkout outside the output can stop the whole-tree
+                // inventory before disposal starts. Reuse its exact Git ignore proof.
+                if (trim is not null && (held == "unproven_content" || WorkspaceSlotNestedRepositories.Reason(held) is not null))
+                    await TrimQuarantineAsync(entry, owned, checkpoint, trim, ct, output);
                 return held;
+            }
 
             await CloseQuarantineAsync(entry, "Pushed", pushedReason ?? AutomaticQuarantineReason, automatic: pushedReason is null);
             return null;
