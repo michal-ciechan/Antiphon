@@ -30757,9 +30757,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 879,
+      "classes": 880,
       "reason": "cap",
-      "owed": 854,
+      "owed": 855,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
