@@ -8,26 +8,49 @@ namespace Antiphon.Tests.Checkpoints;
 
 // The row verb (scripts/run-checkpoint.ps1's body since unit 20 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md)
 // builds each repeat count into its own fresh output. The 2/1/3 sequence runs against a stand-in dotnet over a temporary
-// repository; the one real leg builds and runs tests/Antiphon.Checkpoints.FilterHost in the shared checkout.
+// repository; the real one builds and runs a small TUnit project in its own repository, through this checkout's real
+// Directory.Build.props and .targets.
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
-[SharedCheckoutChild]
-public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
+[ParallelLimiter<CheckpointToolSpawnLimit>]
+public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTrackedBaselineFixture
 {
-    // Two real FilterHost builds: the repeat, and the ordinary one that puts the host back. A loaded Windows repeat-2 invocation
-    // took 251 s and the 300 s limit cancelled the next build. The 2/1/3 sequence
-    // keeps the receipt and fresh-output assertions against a stub dotnet.
-    // R5 (CARD-1638): 2x the one measured sample, 355.6s on Windows rc run d47848cc.
-    // Provisional: n=1.
     [Test]
-    [Timeout(712_000)]
+    [Timeout(60_000)]
     public async Task repeat_two_then_default_then_three_rebuilds_the_same_project(CancellationToken cancellationToken)
     {
         var root = TempDir();
         await AssertRunAsync(root, 2, 4, cancellationToken);
         await AssertRunAsync(root, 1, 2, cancellationToken);
         await AssertRunAsync(root, 3, 6, cancellationToken);
-        await AssertRealRepeatAsync(root, cancellationToken);
+    }
+
+    // The second row is the point of the second build: CheckpointRepeat.targets feeds its generated file to the compile
+    // cache, so a build without the repeat compiles the host again instead of keeping the repeated one.
+    [Test]
+    [Timeout(180_000)]
+    public async Task a_real_repeat_runs_twice_and_the_next_ordinary_build_once(CancellationToken cancellationToken)
+    {
+        var root = BeginRepo();
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
+            Write(root, name, $"""<Project><Import Project="{Path.Combine(CheckpointFixtures.RepoRoot, name)}" /></Project>""");
+        Write(root, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net9.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+                <ImplicitUsings>enable</ImplicitUsings>
+                <Nullable>enable</Nullable>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="TUnit" Version="1.95.10" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(root, "App/RepeatedTests.cs",
+            "public sealed class RepeatedTests { [TUnit.Core.Test] public void alpha() { } [TUnit.Core.Test] public void beta() { } }");
+        Commit(root);
+        await AssertRealRowAsync(root, 2, 4, cancellationToken);
+        await AssertRealRowAsync(root, 1, 2, cancellationToken);
     }
 
     // Windows MAX_PATH is 260 including the terminating NUL, so a path string must stay
@@ -91,38 +114,15 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
             properties.ShouldNotContain(item => item!.StartsWith("AntiphonCheckpointRepeat", StringComparison.Ordinal), $"sequence-repeat-{repeat}-record");
     }
 
-    // The real build writes FilterHost's standard bin/ and obj/ in this checkout (operator, 2026-12-21: warm builds), where
-    // RerunFilterHostTests starts the host. The second row therefore leaves the host as an ordinary build makes it, whatever
-    // the first one did: CheckpointRepeat.targets feeds its generated file to the compile cache, so a build without the
-    // repeat compiles the host again.
-    private async Task AssertRealRepeatAsync(string root, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await AssertRealRowAsync(root, 2, 4, cancellationToken);
-        }
-        finally
-        {
-            await AssertRealRowAsync(root, 1, 2, cancellationToken);
-        }
-    }
-
     private async Task AssertRealRowAsync(string root, int repeat, int expectedExecuted, CancellationToken cancellationToken)
     {
-        var results = Path.Combine(root, $"results-real-{repeat}");
-        var outputName = CheckpointRepeatFixture.OutputName(root) + "-real";
-        var assembly = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Checkpoints.FilterHost", "bin", "Debug", "net9.0",
-            "Antiphon.Checkpoints.FilterHost.dll");
+        var results = Path.Combine(root, ".antiphon", $"results-real-{repeat}");
         var output = new StringWriter();
         var exitCode = await Antiphon.Checkpoints.Program.RunAsync(
-            [.. Arguments($"CP-repeat-real-{repeat}", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
-            new CheckpointApp.Runtime
-            {
-                // In a checkpoint row this row runs in the checkout whose output the outer row holds, so it needs that row's hold.
-                Output = output, EnvironmentLookup = name => name == WorktreeOutputLock.Variable ? Environment.GetEnvironmentVariable(name) : null,
-                CancellationToken = cancellationToken,
-            });
-        File.Exists(assembly).ShouldBeTrue($"assembly witness: {output}");
+            [.. Arguments($"CP-repeat-real-{repeat}", root, "App/App.csproj", "bin-real", results, repeat, "/*/*/RepeatedTests*/*")],
+            CheckpointWarmCompiler.ToolRuntime(_git, output));
+        cancellationToken.ThrowIfCancellationRequested();
+        File.Exists(Path.Combine(root, "App", "bin", "Debug", "net9.0", "App.dll")).ShouldBeTrue($"assembly witness: {output}");
         exitCode.ShouldBe(0, $"real-repeat-{repeat}: {output}");
         AssertReceipt(output.ToString(), results, $"CP-repeat-real-{repeat}", repeat, expectedExecuted, $"real-repeat-{repeat}");
         output.ToString().ShouldContain("Build succeeded", Case.Sensitive, $"real-repeat-{repeat}-build");

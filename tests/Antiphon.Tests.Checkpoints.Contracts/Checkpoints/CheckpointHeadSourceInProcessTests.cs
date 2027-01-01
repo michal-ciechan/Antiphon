@@ -165,18 +165,21 @@ public sealed class CheckpointHeadSourceInProcessTests
         var gitReads = new List<string>();
         var declines = new List<string>();
         var mine = Read(from, inProcess: true, gitReads, declines);
-        var git = Read(from, inProcess: false, null);
-
-        Facts(mine).ShouldBe(Facts(git), name);
         if (scenario.Decline is { } reason)
         {
+            // What was read is git's own reading, so there is nothing to compare it with: a_capture_never_mixes_readers
+            // covers the capture of a declined checkout.
             declines.ShouldHaveSingleItem(name).ShouldStartWith(reason, Case.Sensitive, name);
             gitReads.ShouldNotBeEmpty(name + ": declined to git");
         }
         else
         {
+            var git = Read(from, inProcess: false, null);
+            Facts(mine).ShouldBe(Facts(git), name);
             declines.ShouldBeEmpty(name);
             gitReads.ShouldBeEmpty(name + ": every read in process");
+            // The whole capture (two passes) agrees with one reading.
+            Facts(SourceSnapshot.CaptureHead(from)).ShouldBe(Facts(git), name + ": capture");
         }
         if (scenario.Code is { } code)
         {
@@ -188,9 +191,6 @@ public sealed class CheckpointHeadSourceInProcessTests
             mine.CaptureStatus.ShouldBe("known", name);
             mine.DirtyFiles.ShouldBe(dirty, name);
         }
-        // The whole capture (two passes) agrees with one reading.
-        var captured = SourceSnapshot.CaptureHead(from);
-        Facts(captured).ShouldBe(Facts(git), name + ": capture");
     }
 
     [Test]
