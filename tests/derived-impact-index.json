@@ -964,7 +964,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 465,
+      "classes": 466,
       "reason": "allowlist"
     },
     {
@@ -30155,9 +30155,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 149,
+      "classes": 150,
       "reason": "cap",
-      "owed": 124,
+      "owed": 125,
       "first": [
         "ScheduleCardActionTests",
         "VolumeRetirementPublicationTests",
@@ -30267,6 +30267,7 @@
         "RunnerPushCredentialDocsTests",
         "RunnerSlotsCommandInvariantTests",
         "ScheduleCardActionTests",
+        "ScreenSnapshotTests",
         "SeedSmokeTargetingPackContractTests",
         "SelectorLineEndingAttributeTests",
         "SequentialOverrideWordingTests",
@@ -65963,6 +65964,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-idle.txt",
+      "classes": [
+        "ScreenSnapshotTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-running.txt",
+      "classes": [
+        "ScreenSnapshotTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Pty.Tests/GkSession.cs",
       "classes": [
         "DisposableGrokTests",
@@ -74715,6 +74728,12 @@
       "path": "tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json",
       "classes": [
         "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Agents/Fixtures/grok-1.0.92/windows-dashboard-120x30.txt",
+      "classes": [
+        "ScreenSnapshotTests"
       ]
     },
     {
