@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.AspNetCore.Builder;
@@ -131,8 +132,15 @@ public sealed class ScreenSnapshotTests
         var runtime = Runtime(client, services);
         var dialogs = new ProviderDialogObservationService(client);
         var sequence = 1;
-        foreach (var capture in new[] { ClaudeDialogFixture.CapturedPermissionFrame, ClaudeDialogFixture.ComposerScreen(),
-                     Recorded("v0160-idle"), Recorded("v0160-running"), Recorded("windows-dashboard-120x30") })
+        string[] captures =
+        [
+            ClaudeDialogFixture.CapturedPermissionFrame,
+            ClaudeDialogFixture.ComposerScreen(),
+            DockerStackDocuments.Read("tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-idle.txt"),
+            DockerStackDocuments.Read("tests/Antiphon.Agents.Pty.Tests/Fixtures/CodexStartup/v0160-running.txt"),
+            DockerStackDocuments.Read("tests/Antiphon.Tests/Agents/Fixtures/grok-1.0.92/windows-dashboard-120x30.txt"),
+        ];
+        foreach (var capture in captures)
         {
             session.OutputForTest(++sequence, "\u001b[2J\u001b[H" + capture.ReplaceLineEndings("\r\n"));
             var copies = session.LiveBufferMaterializations;
@@ -158,10 +166,7 @@ public sealed class ScreenSnapshotTests
 
         session.NoteInputForTest();
         (await dialogs.ReadAsync(id, ct))!.InputRevision.ShouldBe(1);
-        session.LiveBufferMaterializations.ShouldBe(5);
-
-        static string Recorded(string name) =>
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name + ".txt")).ReplaceLineEndings("\n");
+        session.LiveBufferMaterializations.ShouldBe(captures.Length);
     }
 
     private static AgentSessionRuntime Runtime(ISessionRunnerClient client, IServiceProvider services) =>
