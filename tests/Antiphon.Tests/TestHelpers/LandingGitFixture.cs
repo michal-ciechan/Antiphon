@@ -226,6 +226,21 @@ internal sealed class LandingGitFixture : IAsyncDisposable
         }
 
         public List<string[]> Trace { get; } = [];
+        public string? DelayIdentityFor { get; set; }
+
+        protected override bool TryReadStartIdentity(Process child, out long startTicks)
+        {
+            // Diagnostic only. Let a real Git process exit before the normal Linux start-time read.
+            if (OperatingSystem.IsLinux() && DelayIdentityFor is { } argument && child.StartInfo.ArgumentList.Contains(argument))
+            {
+                var exited = child.WaitForExit(TimeSpan.FromMilliseconds(500));
+                var identified = base.TryReadStartIdentity(child, out startTicks);
+                Console.WriteLine($"V16 {argument} exited={exited} identified={identified}");
+                return identified;
+            }
+            return base.TryReadStartIdentity(child, out startTicks);
+        }
+
         public string? HooksPathOverride { get; set; }
         /// <summary>CARD-0688: every command with the directory it ran in.</summary>
         public List<(string Directory, string[] Arguments)> Commands { get; } = [];
