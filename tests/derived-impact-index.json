@@ -22755,9 +22755,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Parts.cs",
-      "classes": 113,
+      "classes": 114,
       "reason": "cap",
-      "owed": 88,
+      "owed": 89,
       "first": [
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -22798,6 +22798,7 @@
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
         "CodexDelegateDispatchTests",
+        "CompletionHoldIndexTests",
         "ComplexityDispatcherTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
@@ -22861,9 +22862,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Prune.cs",
-      "classes": 113,
+      "classes": 114,
       "reason": "cap",
-      "owed": 88,
+      "owed": 89,
       "first": [
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -22904,6 +22905,7 @@
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
         "CodexDelegateDispatchTests",
+        "CompletionHoldIndexTests",
         "ComplexityDispatcherTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
@@ -22967,9 +22969,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.Queue.cs",
-      "classes": 115,
+      "classes": 116,
       "reason": "cap",
-      "owed": 90,
+      "owed": 91,
       "first": [
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -23011,6 +23013,7 @@
         "CodexBootPointerCanaryTests",
         "CodexBoundaryAnalyzerTests",
         "CodexDelegateDispatchTests",
+        "CompletionHoldIndexTests",
         "ComplexityDispatcherTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
@@ -23075,9 +23078,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SessionMessageQueueStore.cs",
-      "classes": 113,
+      "classes": 114,
       "reason": "cap",
-      "owed": 88,
+      "owed": 89,
       "first": [
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
@@ -23118,6 +23121,7 @@
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
         "CodexDelegateDispatchTests",
+        "CompletionHoldIndexTests",
         "ComplexityDispatcherTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
