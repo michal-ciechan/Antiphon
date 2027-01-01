@@ -24297,11 +24297,11 @@
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
+        "RepositoryChildLockTests",
         "WorktreeManagerFilterChildTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandVerifierTests",
-        "AgentTaskReplyIntegrationTests",
-        "InProcessGitRepositoryContractTests"
+        "AgentTaskReplyIntegrationTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -58748,7 +58748,8 @@
       "classes": [
         "CardFileRepositoryTryKillTests",
         "LandingGitTests",
-        "LinuxOwnedGitProcessTests"
+        "LinuxOwnedGitProcessTests",
+        "RepositoryChildLockTests"
       ]
     },
     {
