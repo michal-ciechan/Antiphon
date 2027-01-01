@@ -714,7 +714,7 @@ public sealed class CheckCompactionContinuationService
         var check = await _store.FindTaskAsync(runId, ct);
         if (check is null
             || check.Status != AgentTaskStatus.Succeeded
-            || string.IsNullOrWhiteSpace(check.Result)
+            || CheckInterpretationValidator.FirstValidReading(check.Result) is null
             || check.CreatedAt < (episode.StopOutcomeAt ?? episode.DetectedAt))
             return LegacyReceipt.Handled;
 

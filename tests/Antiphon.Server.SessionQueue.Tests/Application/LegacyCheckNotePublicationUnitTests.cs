@@ -38,7 +38,7 @@ public sealed class LegacyCheckNotePublicationUnitTests
         fixture.Store.Tasks.Edit(fixture.Subject.Id, task => task.CheckCount = 2);
 
         var captured = await fixture.Publisher.CaptureAsync(fixture.Subject, 1, fixture.Dispatched, 1,
-            fixture.Episode, fixture.SessionId, fixture.Dispatched, fixture.SessionId, fixture.RunId, default);
+            fixture.Episode, fixture.SessionId, fixture.Dispatched, fixture.SessionId, fixture.RunId, null, default);
 
         captured.ShouldBeNull();
         fixture.Store.Publications.Snapshot().ShouldBeEmpty();
