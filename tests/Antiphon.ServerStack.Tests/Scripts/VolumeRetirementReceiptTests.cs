@@ -1195,6 +1195,67 @@ public sealed class VolumeRetirementReceiptTests
         f.ControlRequests.ShouldBe(f.RenewalRequests + 2, "one new live check per expired observation");
     }
 
+    [Test]
+    [Arguments("unchanged")]
+    [Arguments("deleted")]
+    [Arguments("force-pushed")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C2927_Every_slow_observation_continues_until_origin_moves(string change)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        var proof = await f.WriteProof();
+        proof.Exit.ShouldBe(0, proof.Output);
+        // Each binding observation is 16s old on a fake clock. Nothing waits.
+        // An unchanged origin still publishes and removes. A branch deleted or
+        // force-pushed after the question is refused, and nothing is removed.
+        const string hooks = """
+            eval "$(declare -f c1609_recheck_origin_bindings | sed '1s/c1609_recheck_origin_bindings/c2927_original_recheck/')"
+            c1609_recheck_origin_bindings() {
+                c2927_original_recheck "$@" || return 1
+                local now
+                now="$(c1609_monotonic_ms)" || return 1
+                C1609_CONTROL_STARTED=$((now-16000))
+            }
+            """;
+        var module = await WriteFenceModule(f, hooks);
+        var extra = "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module) + "\n";
+        var preview = await f.Preview(proof, extra);
+        preview.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(preview.Output));
+        preview.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
+        preview.Output.ShouldNotContain("proof-stale");
+        var applyProof = await f.WriteProof();
+        applyProof.Exit.ShouldBe(0, applyProof.Output);
+        Func<Task>? afterQuestion = change switch
+        {
+            "deleted" => () => f.Git(f.Bare, "update-ref", "-d", "refs/heads/main"),
+            "force-pushed" => ForcePushMain,
+            _ => null,
+        };
+        var apply = await f.Apply(applyProof, extra, afterQuestion);
+        if (change == "unchanged")
+        {
+            apply.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(apply.Output));
+            apply.Output.ShouldNotContain("proof-stale");
+            f.Host!.Removed.Length.ShouldBe(4);
+            JsonNode.Parse(await File.ReadAllTextAsync(ReceiptPath(f.Host)))!["state"]!.GetValue<string>().ShouldBe("Completed");
+            return;
+        }
+
+        apply.Exit.ShouldBe(2, apply.Output);
+        apply.Output.ShouldContain("RecycleGitAuditUnknown");
+        f.Host!.Removed.ShouldBeEmpty();
+
+        Task ForcePushMain() => ForcePush(f);
+        static async Task ForcePush(VolumeRetirementPublicationFixture fixture)
+        {
+            var tree = await fixture.Git(fixture.Bare, "rev-parse", "HEAD^{tree}");
+            var created = await fixture.Run("git", ["-C", fixture.Bare, "commit-tree", tree], input: "forced\n");
+            created.Exit.ShouldBe(0, created.Output);
+            await fixture.Git(fixture.Bare, "update-ref", "refs/heads/main", created.Output.Trim());
+        }
+    }
+
     // Debug 2b159393: the native final control on one repository (repos/antiphon) measured
     // 5,070 and 5,050 ms. One 1.5 s origin query plus scheduling, transport and host
     // persistence brings the host guard sample to about 5,170 ms.
