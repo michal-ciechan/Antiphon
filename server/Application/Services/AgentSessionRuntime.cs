@@ -1497,9 +1497,20 @@ public sealed partial class AgentSessionRuntime
     {
         if (lease is null) return;
         var previousCount = lease.Snapshot.Count;
+        var wasWorking = WorkingOf(lease);
         if (result.NeedsReload) await lease.ReconcileAsync(false, CancellationToken.None);
         else await lease.PublishAsync(result.CommittedRows, result.AcceptedGeneration, CancellationToken.None);
         lease.RecordIngest(previousCount, result.LastStoredSeq is null && result.AcceptedGeneration is not null && !result.NeedsReload);
+        // CARD-2933: idle -> Working or back between committed Ready snapshots, catch-up reloads included; a replay that
+        // leaves the state as it was sends nothing.
+        var isWorking = WorkingOf(lease);
+        if (wasWorking is not null && isWorking is not null && wasWorking != isWorking) lease.WorkingChanged = true;
+    }
+
+    private static bool? WorkingOf(SessionStateStore.Lease lease)
+    {
+        try { return lease.Snapshot.Working; }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>The synthetic append shares serialization, persistence and publication with runner ingestion.</summary>

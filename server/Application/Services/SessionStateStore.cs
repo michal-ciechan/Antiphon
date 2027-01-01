@@ -33,9 +33,10 @@ public sealed class SessionStateStore : IDisposable
     public bool Enabled => _settings.Enabled;
 
     public SessionStateStore(ISessionStateLoader loader, TimeProvider clock, IOptions<SessionStateSettings> settings,
-        ILogger<SessionStateStore>? logger = null)
+        ILogger<SessionStateStore>? logger = null, SessionWorkingPublisher? working = null)
     {
         _logger = logger;
+        _working = working;
         _loader = loader;
         _clock = clock;
         _settings = settings.Value;
@@ -390,10 +391,16 @@ public sealed class SessionStateStore : IDisposable
         public ReceiptTranscriptCursor? ReceiptCursor;
     }
 
+    private readonly SessionWorkingPublisher? _working;
+
     internal sealed class Lease(SessionStateStore owner, Entry entry) : IDisposable
     {
         internal readonly Entry _entry = entry;
         private bool _disposed;
+
+        /// <summary>CARD-2933: a committed publication under this lease flipped the session's Working state; the hint goes out
+        /// when the lease releases the gate.</summary>
+        internal bool WorkingChanged { get; set; }
         public Guid SessionId => entry.Id;
         public SessionStateSnapshot Snapshot => entry.Fault is null && entry.State is not null
             ? entry.State : throw new InvalidOperationException("Session state is unavailable.");
@@ -425,6 +432,7 @@ public sealed class SessionStateStore : IDisposable
             if (_disposed) return;
             _disposed = true;
             owner.Return(entry, releaseGate: true);
+            if (WorkingChanged) owner._working?.TryNotify(entry.Id);
         }
     }
 
