@@ -526,6 +526,51 @@ public sealed class C2541QuarantineAutoReleaseTests
         }
     }
 
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    public async Task C2923_Trim_settled_dirty_folder_never_grants_whole_tree_release(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "only-copy");
+        Plant(lease.Path, "src/P/bin/out");
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA, TaskSettled: true), ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Clock.Advance(TimeSpan.FromHours(2));
+        await pool.MaintainAsync(ct);
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.Reason.ShouldBe("dirty");
+        row.IsOpen.ShouldBeTrue();
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+        File.ReadAllText(lease.Path + "/only-copy").ShouldBe("x");
+        Directory.Exists(lease.Path + "/src/P/bin").ShouldBeFalse();
+        TrimmedBytes(pool).ShouldBe(1);
+    }
+
+    [Test]
+    [NativeLinuxOnly(LinuxTrim)]
+    public async Task C2923_Trim_roots_share_the_metadata_inventory_budget(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.Disk.Physical = new();
+        using var pool = scratch.Pool();
+        var (lease, _) = await QuarantineHistoryAsync(scratch, pool, true, ct);
+        foreach (var name in new[] { "bin", "obj" })
+        {
+            var root = Directory.CreateDirectory(lease.Path + "/src/P/" + name);
+            using var file = File.Create(Path.Combine(root.FullName, "sparse"));
+            file.SetLength(11 * FakeDisk.GiB);
+        }
+        scratch.Clock.Advance(TimeSpan.FromHours(2));
+        await pool.MaintainAsync(ct);
+        TrimmedBytes(pool).ShouldBeNull();
+        pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: unproven_content");
+        File.Exists(lease.Path + "/src/P/bin/sparse").ShouldBeTrue();
+        File.Exists(lease.Path + "/src/P/obj/sparse").ShouldBeTrue();
+    }
+
     private static long? TrimmedBytes(RunnerWorkspaceSlotPool pool)
     {
         using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
