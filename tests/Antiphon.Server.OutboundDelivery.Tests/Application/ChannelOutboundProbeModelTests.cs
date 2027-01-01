@@ -11,7 +11,7 @@ namespace Antiphon.Tests.Application;
 // stage fails this guard even when the runtime generator could recover.
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<OutboundDeliveryProcessLimit>]
 public sealed class ChannelOutboundProbeModelTests
 {
     [Test]
