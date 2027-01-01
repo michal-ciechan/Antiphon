@@ -130,6 +130,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
         // branch that meanwhile reached the reviewed SHA lands as Equal, with no fast-forward.
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var b = h.Git.AdvanceRemoteSource();
         h.Fault.RequestResolution = LandSourceResolutionState.Observed;
         h.Fault.AfterCommit = true;
@@ -235,6 +236,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var original = await h.AddSourceAsync();
         h.Fault.Phase = LandPhase.Prepared;
         h.Fault.AfterCommit = true;
@@ -260,6 +262,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var original = await h.AddSourceAsync();
         h.Verifier.Passed = false;
         await h.RequestAsync(filter: "/*/*/Required/*", expectedSourceSha: original);
@@ -425,6 +428,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var original = await h.AddSourceAsync();
         h.Verifier.Passed = false;
         await h.RequestAsync(filter: "/*/*/Required/*", expectedSourceSha: original);
@@ -1455,6 +1459,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         await h.AddSourceAsync();
         h.Git.AfterCommand = (_, args, result) =>
         {

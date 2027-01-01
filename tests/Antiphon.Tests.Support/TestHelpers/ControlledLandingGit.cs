@@ -920,8 +920,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Contains("rebase"))
         {
             var onto = args[^1];
-            // Nothing to replay: Git keeps the commit, or moves to the base when the base already has it.
-            if (!IsAncestor(onto, tree.Head))
+            // Nothing to replay: Git keeps the commit, or moves to the base when the base already has it. A merge
+            // commit above the base is flattened, so that history is always replayed.
+            if (!IsLinearFrom(onto, tree.Head))
             {
                 if (IsAncestor(tree.Head, onto)) Move(onto);
                 else
@@ -935,6 +936,16 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             return new(0, "", "") { RebaseHeadSha = tree.Head };
         }
         throw Unsupported(args);
+    }
+
+    private bool IsLinearFrom(string onto, string head)
+    {
+        while (head != onto)
+        {
+            if (_objects[head].Parents is not [var parent]) return false;
+            head = parent;
+        }
+        return true;
     }
 
     /// <summary>The tree of <paramref name="onto"/> with the changes <paramref name="head"/> made since they parted. Two

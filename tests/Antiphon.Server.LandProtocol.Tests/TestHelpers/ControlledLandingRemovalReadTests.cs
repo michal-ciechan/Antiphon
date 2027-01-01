@@ -15,7 +15,7 @@ public sealed class ControlledLandingRemovalReadTests
         using var controlled = new ControlledLandingGit();
         using var real = new ScratchGitRepo();
         await real.GitAsync("config", "core.autocrlf", "false");
-        foreach (var name in new[] { "keep.txt", "fixture-owner.txt" })
+        foreach (var name in new[] { ".gitignore", "keep.txt", "fixture-owner.txt" })
             File.Copy(Path.Combine(controlled.Source, name), Path.Combine(real.Path, name));
         await real.GitAsync("add", ".");
         await real.GitAsync("commit", "-m", "seed");
@@ -92,6 +92,6 @@ public sealed class ControlledLandingRemovalReadTests
             actual.WroteStandardError.ShouldBe(!expected.Ok);
         }
         (await controlled.RequiredAsync(controlled.Source, "ls-files", "-z"))
-            .ShouldBe("fixture-owner.txt\0keep.txt\0", "hash-object must not stage the files it reads");
+            .ShouldBe(".gitignore\0fixture-owner.txt\0keep.txt\0", "hash-object must not stage the files it reads");
     }
 }

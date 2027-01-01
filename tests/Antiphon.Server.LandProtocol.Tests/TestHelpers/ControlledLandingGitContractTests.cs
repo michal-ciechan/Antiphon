@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -22,6 +23,11 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("target-moved")]
     [Arguments("dirty")]
     [Arguments("locked")]
+    [Arguments("merged")]
+    [Arguments("already-present")]
+    [Arguments("resumed-Prepared")]
+    [Arguments("resumed-PushStarted")]
+    [Arguments("resumed-CleanupStarted")]
     public async Task The_model_answers_a_land_as_real_git_does(string shape)
     {
         var id = Guid.NewGuid();
@@ -33,7 +39,7 @@ public sealed partial class ControlledLandingGitContractTests
                 throw new ShouldAssertException($"call {i + 1} of {real.Count} (model: {model.Count}) differs"
                     + $"\nreal : {real.ElementAtOrDefault(i)}\nmodel: {model.ElementAtOrDefault(i)}"
                     + $"\nafter: {real.ElementAtOrDefault(i - 1)}");
-        real.Count.ShouldBeGreaterThan(100, "the recorder must see the whole land");
+        real.Count.ShouldBeGreaterThan(50, "the recorder must see the whole land; the shortest has 74 calls");
     }
 
     private static async Task<List<string>> RealAsync(string shape, Guid id)
@@ -46,6 +52,20 @@ public sealed partial class ControlledLandingGitContractTests
         if (shape == "target-moved") await h.Fixture.PushIndependentAsync("stranger");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "loose.txt"), "loose\n");
         if (shape == "locked") await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "lock", h.Fixture.Source);
+        if (shape == "already-present") await h.Fixture.RequiredAsync(h.Fixture.Source, "push", h.Fixture.Remote, "HEAD:" + h.Fixture.TargetRef);
+        if (shape == "merged")
+        {
+            var target = await h.Fixture.PushIndependentAsync("stranger");
+            await h.Fixture.RequiredAsync(h.Fixture.Source, "fetch", "--no-tags", "--no-write-fetch-head", h.Fixture.Remote, h.Fixture.TargetRef);
+            await h.Fixture.RequiredAsync(h.Fixture.Source, "merge", "--no-edit", target);
+        }
+        if (InterruptedAt(shape) is { } phase)
+        {
+            (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
+            await InterruptedAsync(h.RunAsync());
+            (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
+            await h.RestartServicesAsync();
+        }
         return await LinesAsync(h.RunAsync(), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
     }
 
@@ -56,15 +76,44 @@ public sealed partial class ControlledLandingGitContractTests
         var git = LandingGitRecorder.Wrap<ILandingGit>(h.Git, h.Git.Root, calls);
         h.ConfigureServices = s => s.AddSingleton(git);
         await h.InitializeAsync();
-        // The harness gives the removal its Git directly, past the recorder.
-        h.Worktrees.Removal = new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
-            h.Services.GetRequiredService<IWorktreeRemovalEvidence>(), h.Services.GetRequiredService<WorktreeGuardedCleanup>(),
-            h.Services.GetRequiredService<WorktreeIgnoredContentGate>());
+        RecordRemoval();
         await h.AddSourceAsync();
         if (shape == "target-moved") h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Git.Source, "loose.txt"), "loose\n");
         if (shape == "locked") h.Git.LockSource();
+        if (shape == "already-present") h.Git.SetRemoteContainsSource();
+        if (shape == "merged")
+        {
+            var (feature, target) = (h.Git.SourceHead, h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n"));
+            await File.WriteAllTextAsync(Path.Combine(h.Git.Source, "stranger.txt"), "stranger\n");
+            await h.Git.RequiredAsync(h.Git.Source, "add", "stranger.txt");
+            await h.Git.RequiredAsync(h.Git.Source, "commit", "-m", "both sides");
+            h.Git.RewindSource(h.Git.SeedCommit(h.Git.SourceHead, feature, target));
+        }
+        if (InterruptedAt(shape) is { } phase)
+        {
+            (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
+            await InterruptedAsync(h.RunAsync());
+            (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
+            await h.RestartServicesAsync();
+            RecordRemoval();
+        }
         return await LinesAsync(h.RunAsync(), calls, h.Git.Root, h.Git.SeedSha, id);
+
+        // The harness gives the removal its Git directly, past the recorder.
+        void RecordRemoval() => h.Worktrees.Removal = new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
+            h.Services.GetRequiredService<IWorktreeRemovalEvidence>(), h.Services.GetRequiredService<WorktreeGuardedCleanup>(),
+            h.Services.GetRequiredService<WorktreeIgnoredContentGate>());
+    }
+
+    private static LandPhase? InterruptedAt(string shape) =>
+        shape.StartsWith("resumed-", StringComparison.Ordinal) ? Enum.Parse<LandPhase>(shape["resumed-".Length..]) : null;
+
+    /// <summary>The land stops right after it saved the phase, as when the server dies there.</summary>
+    private static async Task InterruptedAsync(Task land)
+    {
+        var error = await Should.ThrowAsync<Exception>(() => land);
+        error.GetType().Name.ShouldBe("InjectedSaveFailure");
     }
 
     private static async Task<List<string>> LinesAsync<T>(Task<T> land, List<(string Question, object? Answer)> calls,
