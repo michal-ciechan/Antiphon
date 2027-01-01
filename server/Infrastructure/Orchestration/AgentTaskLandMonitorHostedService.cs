@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,7 @@ public sealed class AgentTaskLandMonitorHostedService(IServiceScopeFactory scope
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AgentTaskLandMonitorHostedService));
                 await scope.ServiceProvider.GetRequiredService<AgentTaskLandMonitorService>().SweepAsync(stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)

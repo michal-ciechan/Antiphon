@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Globalization;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
@@ -81,6 +82,7 @@ internal sealed class PostgresSnapshotWatchdog(
             return;
 
         await using var scope = scopes.CreateAsyncScope();
+        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(PostgresSnapshotWatchdog));
         var store = scope.ServiceProvider.GetRequiredService<IChannelAlertStore>();
         // Preserve the original missing-alert identity. The recovery uses a different
         // namespace so its single line cannot replace or be grouped with the error.

@@ -11,6 +11,10 @@ public sealed class OperationCosts(IMeterFactory meters, TimeProvider clock, ILo
 {
     public const string MeterName = "Antiphon.Costs";
     private readonly Counter<long> _bytes = meters.Create(MeterName).CreateCounter<long>("antiphon.response.bytes");
+    private readonly Histogram<double> _queryDuration = meters.Create(MeterName)
+        .CreateHistogram<double>("antiphon.query.duration", "s");
+    private readonly Counter<long> _rows = meters.Create(MeterName).CreateCounter<long>("antiphon.query.rows");
+    private readonly CostWindow _queries = new();
     private readonly AsyncLocal<DatabaseTotal?> _current = new();
     private readonly CostWindow _routes = new();
     private ITimer? _timer;
@@ -23,8 +27,12 @@ public sealed class OperationCosts(IMeterFactory meters, TimeProvider clock, ILo
 
     public void BeginRequest() => _current.Value = new();
 
-    public void Command(TimeSpan duration)
+    public void Command(string name, TimeSpan duration, int rows)
     {
+        var tag = new KeyValuePair<string, object?>("query", name);
+        _queryDuration.Record(duration.TotalSeconds, tag);
+        if (rows >= 0) _rows.Add(rows, tag);
+        _queries.Record(name, duration, 0);
         if (_current.Value is { } current)
         {
             Interlocked.Add(ref current.Ticks, duration.Ticks);
@@ -52,7 +60,7 @@ public sealed class OperationCosts(IMeterFactory meters, TimeProvider clock, ILo
         return Task.CompletedTask;
     }
 
-    private void Publish() => logger.LogInformation("Request costs {Routes}", _routes.Drain());
+    private void Publish() => logger.LogInformation("Request costs {Routes} Queries {Queries}", _routes.Drain(), _queries.Drain());
 
     public Task StopAsync(CancellationToken cancellationToken) => _timer?.DisposeAsync().AsTask() ?? Task.CompletedTask;
 

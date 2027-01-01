@@ -22,8 +22,9 @@ internal static class HangfireConfiguration
         ExpectationWatchdogSettings watchdog)
     {
         if (!ExpectationWatchdogJob.ShouldRun(hangfire, watchdog)) return;
-        services.AddHangfireServer(options =>
+        services.AddHangfireServer((provider, options) =>
         {
+            Composition.BackgroundJobCosts.Configure(provider, options);
             options.WorkerCount = 1;
             options.Queues = ["expectations"];
         });

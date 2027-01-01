@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +46,7 @@ public sealed class DiagnoseSweepHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(DiagnoseSweepHostedService));
                 var sweep = scope.ServiceProvider.GetRequiredService<CardDiagnosisSweep>();
                 await sweep.TickAsync(stoppingToken);
             }

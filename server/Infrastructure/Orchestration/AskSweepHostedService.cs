@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -48,6 +49,7 @@ public sealed class AskSweepHostedService(
             try
             {
                 await using var scope = ReviewSystemViewer.CreateScope(scopes, AskService.System);
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AskSweepHostedService));
                 var changes = await scope.ServiceProvider.GetRequiredService<AskService>().SweepAsync(stoppingToken);
                 if (changes > 0)
                     logger.LogDebug("Ask sweep made {Count} change(s)", changes);

@@ -2162,7 +2162,12 @@ internal static class AntiphonComposition
                 hangfirePostgres?.Storage));
         if (hangfireSettings.ServerEnabled)
         {
-            builder.Services.AddHangfireServer(options => { options.WorkerCount = 1; options.Queues = ["default"]; });
+            builder.Services.AddHangfireServer((services, options) =>
+            {
+                BackgroundJobCosts.Configure(services, options);
+                options.WorkerCount = 1;
+                options.Queues = ["default"];
+            });
         }
         HangfireConfiguration.AddExpectationWorker(builder.Services, hangfireSettings,
             builder.Configuration.GetSection(ExpectationWatchdogSettings.SectionName)

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Antiphon.Server.Application.Interfaces;
@@ -106,6 +107,7 @@ public sealed class SessionRuntimeActionCoordinator(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(SessionRuntimeActionCoordinator));
                 var store = scope.ServiceProvider.GetRequiredService<ISessionRuntimeActionStore>();
                 var now = clock.GetUtcNow().UtcDateTime;
                 var sessions = await store.ReadDueSessionsAsync(now, cursor, PageSize, ct);

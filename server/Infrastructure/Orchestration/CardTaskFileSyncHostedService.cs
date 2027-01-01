@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +72,7 @@ public sealed class CardTaskFileSyncHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(CardTaskFileSyncHostedService));
                 var sync = scope.ServiceProvider.GetRequiredService<CardTaskFileService>();
                 await sync.SyncAllAsync(dryRun: false, stoppingToken);
             }

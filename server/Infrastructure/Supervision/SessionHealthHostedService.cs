@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -55,6 +56,7 @@ public sealed class SessionHealthHostedService : BackgroundService
                     try
                     {
                         await using var scope = _scopeFactory.CreateAsyncScope();
+                        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(SessionHealthService));
                         await scope.ServiceProvider.GetRequiredService<SessionHealthService>().TickAsync(stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -72,6 +74,7 @@ public sealed class SessionHealthHostedService : BackgroundService
                     try
                     {
                         await using var scope = _scopeFactory.CreateAsyncScope();
+                        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(RemoteControlModalWatchService));
                         await scope.ServiceProvider.GetRequiredService<RemoteControlModalWatchService>().TickAsync(stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

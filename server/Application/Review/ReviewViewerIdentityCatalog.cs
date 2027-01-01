@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
@@ -111,6 +112,7 @@ public sealed class ReviewViewerIdentityCatalog : IReviewViewerIdentityCatalog, 
         if (_scopes is null)
             return;
         using var scope = _scopes.CreateScope();
+        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ReviewViewerIdentityCatalog));
         ReloadOnce(scope.ServiceProvider.GetRequiredService<IReviewViewerIdentityStore>());
     }
 

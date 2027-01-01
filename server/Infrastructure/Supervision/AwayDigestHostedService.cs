@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,7 @@ public sealed class AwayDigestHostedService : BackgroundService
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AwayDigestHostedService));
             await call(scope.ServiceProvider.GetRequiredService<T>());
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }

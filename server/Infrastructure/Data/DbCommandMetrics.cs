@@ -111,10 +111,33 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
         return ValueTask.FromResult(result);
     }
 
-    private void Completed(CommandEndEventData data, bool success)
+    // Unlike the internal diagnostic counter, exported series admit only exact code-owned query names.
+    // The fallback's suffix is a caller, not another query.
+    private static string QueryName(string sql)
+    {
+        if (!sql.StartsWith("-- ", StringComparison.Ordinal)) return "untagged";
+        var line = sql.AsSpan(3);
+        var end = line.IndexOfAny('\r', '\n');
+        if (end >= 0) line = line[..end];
+        if (line.StartsWith("session-state.fallback.", StringComparison.Ordinal)) return "session-state.fallback";
+        return line switch
+        {
+            "session-state.seed" or "session-state.pins" or "session-state.fallback" or "session-state.identity"
+                or "session-state.binding" or "rt.check.completion-note" or "rt.reconcile.exit-evidence"
+                or "rt.runner-binding" or "rt.boot-reply.exists" or "rt.recovery.observe" or "rt.recovery.frontier"
+                or "rt.ingest.prelude" or "rt.activity.write" or "rt.diag.pgss" or "prompt-span.read"
+                or "prompt-span.tail" or "prompt-span.stamp" or "prompt-span.proof" or "CardFileBoardLookup"
+                or "CommitRecoveryObligations.LoadAbandonedForSavedFailure" or "CommitRecoveryObligations.LoadUnresolved"
+                or "Context fullness diagnostic" or "TaskDeadline.BlockedIntervals" or "stale-working.discovery"
+                or "stale-working.reconcile" or "land-reconcile-compiled" or "ReviewRoundGuard" => line.ToString(),
+            _ => "untagged"
+        };
+    }
+
+    private void Completed(CommandEndEventData data, bool success, int rows = -1)
     {
         _timing?.RecordExternal(ExternalOperation.Database, data.Duration, success);
-        _costs?.Command(data.Duration);
+        _costs?.Command(QueryName(data.Command.CommandText), data.Duration, rows);
     }
 
     public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
@@ -126,9 +149,9 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
     public override ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
     { Completed(eventData, true); return ValueTask.FromResult(result); }
     public override int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData, int result)
-    { Completed(eventData, true); return result; }
+    { Completed(eventData, true, result); return result; }
     public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
-    { Completed(eventData, true); return ValueTask.FromResult(result); }
+    { Completed(eventData, true, result); return ValueTask.FromResult(result); }
     public override void CommandFailed(DbCommand command, CommandErrorEventData eventData) =>
         Completed(eventData, false);
     public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)

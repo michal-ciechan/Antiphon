@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Flows;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -35,6 +36,7 @@ public sealed class FlowHostedService(
                     try
                     {
                         await using var scope = ReviewSystemViewer.CreateScope(scopes, Actor);
+                        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(FlowHostedService));
                         var touched = await scope.ServiceProvider.GetRequiredService<FlowService>().SweepAsync(stoppingToken);
                         logger.LogDebug("The flow sweep touched {Count} change(s)", touched);
                     }

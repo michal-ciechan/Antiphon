@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -133,7 +134,9 @@ public sealed class HostLoadDerivedWorker(IServiceScopeFactory scopes, IOptions<
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), time);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
-                using var scope = scopes.CreateScope(); var service = scope.ServiceProvider.GetRequiredService<HostLoadDerivedService>();
+                using var scope = scopes.CreateScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(HostLoadDerivedWorker));
+                var service = scope.ServiceProvider.GetRequiredService<HostLoadDerivedService>();
                 await service.DeriveOnceAsync(linked.Token);
                 if (await service.RetentionDueAsync(linked.Token)) await service.RetainOnceAsync(linked.Token);
             }

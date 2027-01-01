@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,7 @@ public sealed class RunAttemptStallHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(RunAttemptStallHostedService));
                 var detector = scope.ServiceProvider.GetRequiredService<RunAttemptStallDetector>();
                 await detector.ScanAsync(stoppingToken);
             }
