@@ -2111,6 +2111,11 @@ public sealed class AgentTaskLandService
     private static string[] BuildTargets(string worktree, CancellationToken ct)
     {
         // A root entry point owns its dependencies. Only search below it when the root has no entry point.
+        // The root uses the same choice as `dotnet build` in that folder (MSBuild ProcessProjectSwitch).
+        var root = RootEntryPoint(worktree);
+        if (root is not null)
+            return root;
+
         var directories = new Stack<string>();
         directories.Push(worktree);
         var solutions = new List<string>();
@@ -2137,6 +2142,82 @@ public sealed class AgentTaskLandService
         }
         return (solutions.Count == 0 ? projects : solutions).Order(StringComparer.Ordinal).ToArray();
     }
+
+    /// <summary>
+    /// The file <c>dotnet build</c> picks in <paramref name="worktree"/> itself, or every candidate when that
+    /// choice is ambiguous. Null when the folder has no project, solution, or solution filter.
+    /// </summary>
+    private static string[]? RootEntryPoint(string worktree)
+    {
+        var projects = new List<string>();
+        foreach (var path in Directory.GetFiles(worktree, "*.*proj"))
+        {
+            if (IsReparsePoint(path) || path.EndsWith("~", StringComparison.CurrentCultureIgnoreCase))
+                continue;
+            projects.Add(path);
+        }
+
+        var solutions = new List<string>();
+        var filters = new List<string>();
+        foreach (var path in Directory.GetFiles(worktree, "*.sln?"))
+        {
+            if (IsReparsePoint(path))
+                continue;
+            var extension = Path.GetExtension(path);
+            if (extension.Equals(".slnf", StringComparison.OrdinalIgnoreCase))
+                filters.Add(path);
+            else if (extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase))
+                solutions.Add(path);
+        }
+
+        if (projects.Count == 0 && solutions.Count == 0 && filters.Count == 0)
+            return null;
+
+        string? chosen = null;
+        if (projects.Count == 1 && solutions.Count == 1)
+        {
+            if (string.Equals(Path.GetFileNameWithoutExtension(solutions[0]), Path.GetFileNameWithoutExtension(projects[0]), StringComparison.OrdinalIgnoreCase))
+                chosen = solutions[0];
+        }
+        else if (solutions.Count > 1)
+        {
+            chosen = null;
+        }
+        else if (projects.Count > 1)
+        {
+            if (projects.Count == 2)
+            {
+                var first = Path.GetExtension(projects[0]);
+                var second = Path.GetExtension(projects[1]);
+                if (!first.Equals(second, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (first.Equals(".proj", StringComparison.OrdinalIgnoreCase))
+                        chosen = projects[0];
+                    else if (second.Equals(".proj", StringComparison.OrdinalIgnoreCase))
+                        chosen = projects[1];
+                }
+            }
+        }
+        else
+        {
+            chosen = solutions.Count == 1 ? solutions[0]
+                : projects.Count == 1 ? projects[0]
+                : filters.Count == 1 ? filters[0]
+                : null;
+        }
+
+        if (chosen is not null)
+            return [Path.GetRelativePath(worktree, chosen)];
+
+        return projects.Concat(solutions).Concat(filters)
+            .Select(path => Path.GetRelativePath(worktree, path))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static bool IsReparsePoint(string path)
+        => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static async Task<LandVerification> VerifyCommandsAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, IBuildSlotGate? buildSlots, LandProcessRunner runProcess,
