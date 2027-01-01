@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Antiphon.HostCleanup.Checkpoints;
 
@@ -17,8 +18,10 @@ public sealed class RunStateStore
         WriteIndented = true,
     };
 
-    // One instance: options made per save are looked up or built again at each one.
-    private static readonly JsonSerializerOptions HistoryLine = new(Json) { WriteIndented = false };
+    private const string HistoryEnd = "{\"historyLimitReached\":true}\n";
+    private string? _historyPath;
+    private long _remaining;
+    private JsonElement _previous;
 
     public string? Write(string path, RunState state)
     {
@@ -56,14 +59,76 @@ public sealed class RunStateStore
         }
         try
         {
-            var line = JsonSerializer.Serialize(state, HistoryLine) + "\n";
-            write.Append(history, line, ownership);
+            AppendHistory(write, ownership, history, json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // An append can fail after writing. Resume with a fresh byte count and snapshot.
+            _historyPath = null;
         }
 
         return null;
+    }
+
+    // The starter, executor and terminal recovery each begin with a full snapshot. Only the
+    // current writer owns subsequent appends. History is diagnostic, state.json is authoritative.
+    private void AppendHistory(CheckpointWrite write, WriteOwnership ownership, string path, string json)
+    {
+        if (_historyPath != path)
+        {
+            var io = _context.Io;
+            _remaining = EvidenceContentPolicy.FileLimit(io.EnvironmentVariable) - (io.FileExists(path) ? io.Length(path) : 0);
+            _previous = default;
+            _historyPath = path;
+        }
+        if (_remaining < HistoryEnd.Length)
+            return;
+
+        // Compare the exact publication, never the mutable scheduler objects.
+        var current = JsonSerializer.Deserialize<JsonElement>(json);
+        var line = (_previous.ValueKind == JsonValueKind.Undefined
+            ? JsonSerializer.Serialize(current)
+            : JsonSerializer.Serialize(Changes(_previous, current))) + "\n";
+        var bytes = Encoding.UTF8.GetByteCount(line);
+        if (bytes > _remaining - HistoryEnd.Length)
+        {
+            _remaining = 0;
+            write.Append(path, HistoryEnd, ownership);
+        }
+        else if (write.Append(path, line, ownership) is null)
+        {
+            _remaining -= bytes;
+            _previous = current;
+        }
+    }
+
+    // A changed value replaces the old one, including null. Stable-length progress arrays
+    // use zero-based index replacements so a finished row is recorded only once.
+    private static Dictionary<string, object> Changes(JsonElement previous, JsonElement current)
+    {
+        var changes = new Dictionary<string, object> { ["delta"] = true };
+        foreach (var property in current.EnumerateObject())
+        {
+            var value = property.Value;
+            var before = previous.GetProperty(property.Name);
+            if (value.ValueKind == JsonValueKind.Array && before.ValueKind == JsonValueKind.Array
+                && value.GetArrayLength() == before.GetArrayLength())
+            {
+                var entries = new Dictionary<int, JsonElement>();
+                var index = 0;
+                foreach (var (oldItem, item) in before.EnumerateArray().Zip(value.EnumerateArray()))
+                {
+                    if (!JsonElement.DeepEquals(oldItem, item))
+                        entries[index] = item;
+                    index++;
+                }
+                if (entries.Count > 0)
+                    changes[property.Name] = entries;
+            }
+            else if (!JsonElement.DeepEquals(before, value))
+                changes[property.Name] = value;
+        }
+        return changes;
     }
 
     public RunState? TryRead(string path) => TryRead(path, out _);

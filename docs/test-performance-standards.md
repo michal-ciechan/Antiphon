@@ -1177,3 +1177,44 @@ dependencies. Reuse the native build across each project's Final rows. CP-1
 selects just the two methods. CP-2 selects the two recurring-job methods.
 Inspect their TRX and the expanded direct, impact and invariant selections in
 the [verification plan](superpowers/plans/2026-12-31-card-2900-json-packages.md).
+
+### CARD-2937 checkpoint history
+
+The Linux red run `20270101-232013-5830` at `5aa9849beb` took 2.64 s
+for the 60-row writer case. With one build per row, four build updates and
+three row updates, the old writer appended 423 full states. The first,
+30th and last row added 301,609, 455,177 and 614,176 bytes respectively
+(mean 457,837). Total history was 27,601,867 bytes, above the 25 MiB
+per-file cap. This is one sample for CARD-2937. The first green run
+supplies the comparison. No new timeout uses this as a p95.
+
+To read `state.history.jsonl`, start at a full snapshot. This includes
+every line in older runs. On a line with `"delta":true`, replace each
+supplied property, including explicit nulls. For `rows` and `builds`,
+an object replaces individual elements by zero-based index and an array
+replaces the list. A new writer or an interrupted append starts a fresh
+snapshot. The writer reserves room for `{"historyLimitReached":true}`
+and stops diagnostic appends when the next event would use that space.
+It leaves an existing file alone if even the marker cannot fit. Read
+`state.json` for current progress and the report and TRX for proof.
+
+**R11 Code.** The new RunStateStoreTests cases start zero children in
+setup, writing and cleanup on either OS, so the Windows launch allowance
+is zero. They need no host, shared setup, process limiter, deadline, sleep
+or global lock. Each owns its own state. Three small cases seed virtual
+files and faults directly, including 100 bytes of remaining space at the
+smallest configurable limit. Only the 60-row case uses real appends in
+an isolated directory because the virtual file copies its entire prefix
+on every append. It checks the pack, each transition and the final state
+in process. No assertion depends on speed or command text.
+
+The writer reuses the published JSON and one prior snapshot under the
+existing publication lock. It accounts for existing bytes once per writer
+and compares array entries in one pass. Doubling both rows and events
+still roughly quadruples the work of publishing and comparing full states.
+With fixed changes per event the journal grows linearly. The red selection
+is RunStateStoreTests alone. Reuse each project's native build within
+each Final batch. The requested whole checkpoint logic assembly covers
+state readers, scheduler, recovery and evidence producers. Inspect the
+TRX for all five writer methods, expanded cases and the separately
+selected contract, impact and repository invariant rows.
