@@ -47,15 +47,19 @@ public sealed class PreDispatchFailureDeliveryTests
         await parent.Queue.FlushStrandedQueuesAsync(ct);
         await RecoverAsync(provider, ct);
 
+        await db.Entry(task).ReloadAsync(ct);
+        task.Status.ShouldBe(AgentTaskStatus.Failed);
+        task.DispatchedAt.ShouldBeNull();
+        var reason = task.FailureReason.ShouldNotBeNull();
+        reason.ShouldContain("repoPath: Path must be a git working tree.");
         var failed = await db.AgentTaskEvents.SingleAsync(
             e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Failed, ct);
-        var reason = failed.Detail.ShouldNotBeNull();
-        reason.ShouldContain("repoPath: Path must be a git working tree.");
+        failed.Detail.ShouldBe(reason);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == task.Id, ct);
         note.SourceEventId.ShouldBe(failed.Id);
         note.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
         note.ParentSessionId.ShouldBe(parent.SessionId);
-        note.ContentDigest.ShouldBe(DelegationNoteDigest.Compute(reason));
+        AssertFailureNoteDigest(task, note.ContentDigest, "field-only worktree refusal");
         note.Body.ShouldContain(reason);
         await AssertReceiptAsync(parent, note, task.Id, ct);
     }
