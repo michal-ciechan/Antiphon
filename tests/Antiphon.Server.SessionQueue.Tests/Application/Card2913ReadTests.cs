@@ -24,9 +24,10 @@ public sealed class Card2913ReadTests
     private static readonly DateTime At = new(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Receipt_matches_the_full_ordered_scan_but_only_sends_pages_through_the_hit(bool completion)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Receipt_matches_the_full_ordered_scan_but_only_sends_pages_through_the_hit(bool completion, bool inTransaction)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var probe = new ReadProbe();
@@ -61,6 +62,8 @@ public sealed class Card2913ReadTests
         rows.Add(Prompt(20005, "prefix " + weak));
         db.TranscriptEntries.AddRange(rows.AsEnumerable().Reverse());
         await db.SaveChangesAsync();
+        // The provider-warning writer already holds a read-committed transaction.
+        await using var transaction = inTransaction ? await db.Database.BeginTransactionAsync() : null;
         var costs = new List<(string Body, int Commands, int Largest)>();
         foreach (var body in new[] { early, late, queued, weak, "absent from this transcript" })
         {
@@ -105,8 +108,8 @@ public sealed class Card2913ReadTests
                 (receipt?.Sequence).ShouldBe(expected?.Sequence, body);
                 (receipt?.Text).ShouldBe(expected?.Text, body);
             }
-            var pages = probe.For("TranscriptEntries");
-            if (!completion) pages.ShouldAllBe(p => ReceiptScanRecognizer.IsReceiptScan(p.Sql));
+            var pages = probe.Reads.Where(r => ReadProbe.IsPromptPage(r.Sql)).ToList();
+            if (!completion && !inTransaction) pages.ShouldAllBe(p => ReceiptScanRecognizer.IsReceiptScan(p.Sql));
             costs.Add((body, pages.Count, pages.Max(p => p.Rows)));
         }
         costs.Max(c => c.Largest).ShouldBeLessThanOrEqualTo(pageSize, "including rows drained by the driver");
@@ -297,9 +300,13 @@ public sealed class Card2913ReadTests
         public List<Read> Reads { get; } = [];
         public List<Read> For(string table) => Reads.Where(r => r.Sql.Contains($"FROM \"{table}\"", StringComparison.Ordinal)).ToList();
 
+        public static bool IsPromptPage(string sql) => sql.Contains("FROM \"TranscriptEntries\"", StringComparison.Ordinal)
+            || sql.StartsWith("FETCH ", StringComparison.Ordinal);
+
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
             DbDataReader result, CancellationToken cancellationToken = default) =>
-            new(command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) ? new CountingReader(result) : result);
+            new(command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) || IsPromptPage(command.CommandText)
+                ? new CountingReader(result) : result);
 
         public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
             DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
@@ -310,7 +317,7 @@ public sealed class Card2913ReadTests
                 while (await reader.ReadAsync(default)) { }
                 var owners = command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<Guid[]>().Sum(a => a.Length);
                 Reads.Add(new Read(command.CommandText, reader.FieldCount, owners, reader.Rows));
-                if (AfterPromptPage is { } after && command.CommandText.Contains("\"TranscriptEntries\"", StringComparison.Ordinal))
+                if (AfterPromptPage is { } after && IsPromptPage(command.CommandText))
                 {
                     AfterPromptPage = null;
                     await after();
