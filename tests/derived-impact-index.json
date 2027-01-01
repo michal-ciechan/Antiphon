@@ -13491,9 +13491,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 615,
+      "classes": 616,
       "reason": "cap",
-      "owed": 590,
+      "owed": 591,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -14082,6 +14082,7 @@
         "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorkerWorkspaceDefaultStorageTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeCleanupPresentationTests",
@@ -16069,9 +16070,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17057,6 +17058,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -17204,9 +17206,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18190,6 +18192,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -18217,9 +18220,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19203,6 +19206,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -19691,9 +19695,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20679,6 +20683,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -20743,9 +20748,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1009,
+      "classes": 1010,
       "reason": "cap",
-      "owed": 984,
+      "owed": 985,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21730,6 +21735,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -21745,9 +21751,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22731,6 +22737,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -23172,9 +23179,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -24158,6 +24165,7 @@
         "WorkingTranscriptRecoveryTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeHealthServiceTests",
@@ -24173,20 +24181,21 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
+        "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
         "ChannelOutboundDeliveryTests",
-        "CheckpointAdmissionBudgetTests",
-        "CheckpointReceiptStallBudgetTests"
+        "CheckpointAdmissionBudgetTests"
       ],
       "owedClasses": [
+        "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
@@ -26999,9 +27008,9 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 168,
+      "classes": 169,
       "reason": "cap",
-      "owed": 143,
+      "owed": 144,
       "first": [
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9LateFailedReportStoreTests",
@@ -27155,7 +27164,8 @@
         "ReviewStoreTests",
         "SessionCompactionFactsReadTests",
         "TransactionPortsTests",
-        "TranscriptUsageReaderTests"
+        "TranscriptUsageReaderTests",
+        "WorkspaceSlotReleaseQueryTests"
       ]
     },
     {
@@ -30714,9 +30724,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -31569,6 +31579,7 @@
         "WorkflowTrackerActivationTests",
         "WorkspaceAdmissionContentionTests",
         "WorkspaceDiskAlertIntakeTests",
+        "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeDefaultCallerTests",
@@ -38632,7 +38643,8 @@
     {
       "path": "server/Application/Interfaces/IWorkspaceSlotReleaseStore.cs",
       "classes": [
-        "WorkspaceSlotReleaseEligibilityTests"
+        "WorkspaceSlotReleaseEligibilityTests",
+        "WorkspaceSlotReleaseQueryTests"
       ]
     },
     {
@@ -53491,7 +53503,8 @@
         "Phase9RemoteWorkspaceStoreTests",
         "PhoneHomeMirrorJoinTests",
         "ProjectCascadeForeignKeyTests",
-        "RemoteWorkspaceServiceUnitTests"
+        "RemoteWorkspaceServiceUnitTests",
+        "WorkspaceSlotReleaseQueryTests"
       ]
     },
     {
@@ -56287,7 +56300,8 @@
     {
       "path": "server/Infrastructure/Data/HotProbeIndexes.cs",
       "classes": [
-        "Card2906HotProbeTests"
+        "Card2906HotProbeTests",
+        "WorkspaceSlotReleaseQueryTests"
       ]
     },
     {
@@ -58213,7 +58227,6 @@
         "C0824WindowsSlotAdmissionTests",
         "C1307CancellationTests",
         "C1307CliCancellationTests",
-        "C1307ToolRemovalTests",
         "C1656RecordReleaseHardeningTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
@@ -58233,7 +58246,8 @@
         "StandingResumeReceiptReadinessTests",
         "StandingSessionSwitchConcurrencyTests",
         "TaskCompletionRestartTests",
-        "WorkingTranscriptRecoveryTests"
+        "WorkingTranscriptRecoveryTests",
+        "WorkspaceSlotReleaseQueryTests"
       ]
     },
     {
