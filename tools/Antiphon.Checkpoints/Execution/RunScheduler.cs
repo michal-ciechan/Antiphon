@@ -233,7 +233,7 @@ public sealed class RunScheduler
                 var exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
                 if (finishedLease is { } handOver)
                 {
-                    if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, null) is { } first && first.Build == handOver.BuildId)
+                    if (Pick(pending, running.Select(item => item.Spec).ToList(), request, buildStates, exclusiveRunning, null) is { } first && first.Build == handOver.BuildId)
                     {
                         // Cleared only once the row owns it: a failed publication inside StartRow leaves it to be released.
                         StartRow(first, handOver.Lease);
@@ -277,7 +277,7 @@ public sealed class RunScheduler
                 while (true)
                 {
                     exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
-                    if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, buildInFlight) is not CheckpointSpec next)
+                    if (Pick(pending, running.Select(item => item.Spec).ToList(), request, buildStates, exclusiveRunning, buildInFlight) is not CheckpointSpec next)
                         break;
                     StartRow(next, null);
                 }
@@ -880,7 +880,7 @@ public sealed class RunScheduler
 
     private static CheckpointSpec? Pick(
         List<CheckpointSpec> pending,
-        int running,
+        IReadOnlyList<CheckpointSpec> running,
         SchedulerRequest request,
         Dictionary<string, BuildProgress> builds,
         bool exclusiveRunning,
@@ -901,13 +901,66 @@ public sealed class RunScheduler
                     continue;
             }
 
+            // CARD-0789: a client npm build and a package install both write client/node_modules.
+            // Skip the blocked row so a later lint can still start. An install is blocked only while
+            // a client build is already running, so a pending install can always start before the build.
+            if (ClientPackageBlocked(row, pending, running))
+                continue;
+
             if (IsExclusive(row, request))
-                return running == 0 && buildInFlight is null ? row : null;
-            return running < Math.Max(1, request.Width) ? row : null;
+                return running.Count == 0 && buildInFlight is null ? row : null;
+            return running.Count < Math.Max(1, request.Width) ? row : null;
         }
 
         return null;
     }
+
+    private static bool ClientPackageBlocked(
+        CheckpointSpec row, IReadOnlyList<CheckpointSpec> pending, IReadOnlyList<CheckpointSpec> running)
+    {
+        if (IsClientBuild(row)
+            && (pending.Any(item => !ReferenceEquals(item, row) && IsPackageInstall(item)) || running.Any(IsPackageInstall)))
+            return true;
+        return IsPackageInstall(row) && running.Any(IsClientBuild);
+    }
+
+    // Install: the command names test-client, or npm with the verb ci or install.
+    private static bool IsPackageInstall(CheckpointSpec row)
+    {
+        var command = row.Command;
+        if (string.IsNullOrWhiteSpace(command)) return false;
+        if (CommandToken(command, "test-client")) return true;
+        return CommandToken(command, "npm") && (CommandToken(command, "ci") || CommandToken(command, "install"));
+    }
+
+    // Client build: npm run build, and either the command names client or the group is a client-build.
+    private static bool IsClientBuild(CheckpointSpec row)
+    {
+        var command = row.Command;
+        if (string.IsNullOrWhiteSpace(command) || !CommandToken(command, "npm")) return false;
+        if (!command.Contains("run build", StringComparison.Ordinal)) return false;
+        return CommandToken(command, "client")
+            || row.Group?.Contains("client-build", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static bool CommandToken(string command, string token)
+    {
+        var start = 0;
+        while (start < command.Length)
+        {
+            var found = command.IndexOf(token, start, StringComparison.Ordinal);
+            if (found < 0) return false;
+            var before = found == 0 || !IsCommandTokenChar(command[found - 1]);
+            var end = found + token.Length;
+            var after = end >= command.Length || !IsCommandTokenChar(command[end]);
+            if (before && after) return true;
+            start = found + 1;
+        }
+
+        return false;
+    }
+
+    private static bool IsCommandTokenChar(char value) => char.IsAsciiLetterOrDigit(value) || value is '_' or '-';
 
     // A project has one output. Another build of the same project (a different repeat) would overwrite the files that a
     // running row has loaded, or that a row still to run needs, so it waits until the earlier build's rows have finished.
