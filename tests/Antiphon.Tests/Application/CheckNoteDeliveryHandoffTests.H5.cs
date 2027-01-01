@@ -19,6 +19,14 @@ public partial class CheckNoteDeliveryHandoffTests
         await AssertLegacyReceiptAsync(mutate: null, expectRecovered: true);
 
     [Test]
+    public async Task Legacy_invalid_nonempty_result_cannot_recover_the_seat() =>
+        await AssertLegacyReceiptAsync((publication, db) =>
+        {
+            db.AgentTasks.Local.Single(t => t.Id == publication.InterpretationTaskId).Result = "I am closing the session.";
+            return Task.CompletedTask;
+        }, expectRecovered: false);
+
+    [Test]
     public async Task Legacy_suppressed_note_never_recovers_the_seat() =>
         await AssertLegacyReceiptAsync(publication => publication.State = LegacyCheckNoteState.Suppressed, expectRecovered: false);
 
@@ -54,7 +62,7 @@ public partial class CheckNoteDeliveryHandoffTests
             db.AgentTasks.Add(new AgentTask
             {
                 Id = other, RootTaskId = other, Title = "other", Goal = "read", Role = AgentTaskRole.Check,
-                Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded, Result = "other useful reading",
+                Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded, Result = "On track: other useful reading",
                 AgentId = publication.PhysicalAgentId, AgentSessionId = publication.InterpreterSessionId,
                 ParentSessionId = publication.ParentSessionId, WorkingDirectory = Path.GetTempPath(), CreatedAt = now,
             });
@@ -156,7 +164,7 @@ public partial class CheckNoteDeliveryHandoffTests
             new AgentTask
             {
                 Id = runId, RootTaskId = runId, Title = "read", Goal = "interpret", Role = AgentTaskRole.Check,
-                Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded, Result = "useful reading",
+                Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded, Result = Reading,
                 AgentId = agentId, AgentSessionId = sessionId, ParentSessionId = parentId,
                 WorkingDirectory = Path.GetTempPath(), CreatedAt = now.AddMinutes(-5),
             });
@@ -220,6 +228,7 @@ public partial class CheckNoteDeliveryHandoffTests
         else
         {
             episode.State.ShouldBe(CheckCompactionRecoveryState.AwaitingCheck);
+            episode.UsefulCheckTaskId.ShouldBeNull();
             (await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == noteId)).ConfirmedAt.ShouldBeNull();
         }
     }

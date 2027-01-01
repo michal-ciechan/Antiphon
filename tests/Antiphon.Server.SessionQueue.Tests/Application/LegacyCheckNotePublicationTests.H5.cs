@@ -16,6 +16,54 @@ namespace Antiphon.Tests.Application;
 public partial class LegacyCheckNotePublicationTests
 {
     [Test]
+    [Arguments("capture")]
+    [Arguments("old-run")]
+    [Arguments("old-snapshot")]
+    [Arguments("invalid")]
+    public async Task C0689_recovery_publishes_only_the_selected_reading(string cut)
+    {
+        var world = await SeedAsync();
+        await using (world.Schema)
+        await using (world.Harness)
+        await using (world.Db)
+        {
+            const string reading = "On track: tests passed.";
+            const string noise = "[antiphon-report:12345678 done]\nI am closing the session.";
+            var raw = cut == "invalid" ? noise : reading + "\n" + noise;
+            var run = await world.Db.AgentTasks.SingleAsync(t => t.Id == world.RunId);
+            run.Result = raw;
+            await world.Db.SaveChangesAsync();
+            if (cut == "capture")
+            {
+                await Should.ThrowAsync<InvalidOperationException>(() =>
+                    Publisher(world.Db, new ThrowBeforeProduce()).TryPublishAsync(
+                        world.Subject, 1, reading, "event", world.RunId, false, null, CancellationToken.None, world.Episode.Id));
+            }
+            else
+            {
+                var old = await CapturedWithoutRunAsync(world);
+                old.InterpretationTaskId = world.RunId;
+                if (cut == "old-snapshot") old.InterpretationSnapshotJson = raw;
+                await world.Db.SaveChangesAsync();
+            }
+
+            await using var restart = world.Schema.CreateDbContext();
+            var captured = await restart.LegacyCheckNotePublications.SingleAsync();
+            captured.State.ShouldBe(LegacyCheckNoteState.Captured);
+            if (cut == "capture")
+                captured.InterpretationSnapshotJson.ShouldBe(reading);
+            await Publisher(restart).RecoverCapturedAsync(captured.Id, CancellationToken.None);
+
+            await using var verify = world.Schema.CreateDbContext();
+            var produced = await verify.LegacyCheckNotePublications.SingleAsync();
+            produced.State.ShouldBe(LegacyCheckNoteState.Produced);
+            produced.InterpretationSnapshotJson.ShouldBe(cut == "invalid" ? null : reading);
+            produced.Body.ShouldBe(cut == "invalid" ? "Captured check could not be interpreted." : reading);
+            (await verify.AgentTaskLandNotifications.SingleAsync()).Body.ShouldBe(produced.Body);
+        }
+    }
+
+    [Test]
     public Task Legacy_capture_retry_does_not_probe_again() =>
         new LegacyCheckNotePublicationUnitTests().Legacy_capture_retry_does_not_probe_again();
 
