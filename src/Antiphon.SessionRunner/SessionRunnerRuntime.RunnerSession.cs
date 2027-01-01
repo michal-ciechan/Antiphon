@@ -768,10 +768,12 @@ public sealed partial class SessionRunnerRuntime
         }
 
         public async Task StartAsync(RunnerLaunchRequest request, PtyHostLauncher launcher,
-            string backendRequest, string pipeName, CancellationToken ct)
+            string backendRequest, string pipeName, Action<string>? step, CancellationToken ct)
         {
+            step?.Invoke("folders");
             Directory.CreateDirectory(_settings.SessionLogPath);
             Directory.CreateDirectory(_settings.PtyHostLogDir);
+            step?.Invoke("transcript");
             RememberTranscriptBeforeLaunch(request);
             _ansiLogPath = Path.Combine(_settings.SessionLogPath, $"{_sessionId:N}.ansi.log");
             _screen = new TerminalScreen(request.Cols, request.Rows);
@@ -779,6 +781,7 @@ public sealed partial class SessionRunnerRuntime
 
             try
             {
+                step?.Invoke("spawnHost");
                 _hostPid = await launcher.LaunchDetachedAsync(
                     _sessionId,
                     _settings.PtyHostManifestDir,
@@ -797,6 +800,7 @@ public sealed partial class SessionRunnerRuntime
                     acceptedStartedAt: _acceptedStartedAt,
                     ct: ct);
 
+                step?.Invoke("hostIdentity");
                 using (var host = System.Diagnostics.Process.GetProcessById(_hostPid))
                     _hostStartTimeUtc = host.StartTime.ToUniversalTime();
                 var linuxCustodyHost = VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup
@@ -811,6 +815,7 @@ public sealed partial class SessionRunnerRuntime
                 PtyHostPeerPolicy.ConnectPolicyObserver.Value?.Invoke(policy);
                 try
                 {
+                    step?.Invoke("connect");
                     _client = await PtyHostClient.ConnectAsync(
                         pipeName,
                         TimeSpan.FromSeconds(_settings.PtyHostConnectTimeoutSec),
@@ -851,6 +856,7 @@ public sealed partial class SessionRunnerRuntime
 
                 _linuxTrackedLaunchMayHaveBeenSent = OperatingSystem.IsLinux() &&
                     VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup;
+                step?.Invoke("launchPty");
                 var launched = await _client.LaunchAsync(
                     new LaunchMessage(
                         request.Exe,
@@ -866,6 +872,7 @@ public sealed partial class SessionRunnerRuntime
                         request.AcceptedStartedAt),
                     ct);
 
+                step?.Invoke("running");
                 _childPid = launched.ChildPid;
                 _startedAt = launched.ChildStartTimeUtc;
                 lock (_gate)
@@ -880,6 +887,7 @@ public sealed partial class SessionRunnerRuntime
 
                 // CARD-0683: the session is published as Running, so its caller's cancellation no longer
                 // ends it. The client bounds each attach by its own request limit.
+                step?.Invoke("attach");
                 if (await _client.AttachAsync(0, CancellationToken.None) is { } resync)
                 {
                     // Impossible on a fresh host (nothing can have left the ring yet) — but if it
@@ -890,6 +898,7 @@ public sealed partial class SessionRunnerRuntime
                     await _client.AttachAsync(resync.LastSeq, CancellationToken.None);
                 }
 
+                step?.Invoke("tailer");
                 StartTailerFor(request, _startedAt);
             }
             catch

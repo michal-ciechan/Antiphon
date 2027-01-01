@@ -64,6 +64,8 @@ public interface IPhoneHomeRuntimeSurface
         processMayExist();
         return StartAsync(request, ct);
     }
+    Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, Action processMayExist, Action<string> step, CancellationToken ct) =>
+        StartAsync(request, processMayExist, ct);
     RunnerBufferDto GetBuffer(Guid sessionId);
     Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct);
 
@@ -853,7 +855,7 @@ public sealed class PhoneHomeCommandDispatcher
         PhoneHomeFrame request, DispatchTrace trace, LaunchRun run, CancellationToken connection)
     {
         var launch = run.Launch;
-        TaskCompletionSource? placementFinished = null;
+        var timing = run.Timing;
         // Until the runner accepts the launch, the end of its connection is the end of it.
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(connection, run.Stop);
         try
@@ -862,7 +864,8 @@ public sealed class PhoneHomeCommandDispatcher
             await RejectSignedOutGrokAsync(launch, waiting.Token);
             await RejectSignedOutCodexAsync(launch, waiting.Token);
             launch = WithConfiguredExecutable(launch, _settings.Executables);
-            return await AdmitLaunchAsync() ?? await StartLaunchAsync();
+            var reply = await MutateAsync(request, _ => Task.FromResult(AdmitLaunch()), waiting.Token, admission: run);
+            return reply ?? await StartLaunchAsync();
         }
         catch (OperationCanceledException) when (run.StopRequested || run.Stop.IsCancellationRequested)
         {
@@ -877,13 +880,14 @@ public sealed class PhoneHomeCommandDispatcher
         }
         finally
         {
-            placementFinished?.SetResult();
             _launches.TryRemove(run, out _);
             run.Finish();
+            timing.LogIfSlow(_logger, request, launch.SessionId);
         }
 
-        Task<PhoneHomeFrame?> AdmitLaunchAsync() => MutateAsync<PhoneHomeFrame?>(request, async () =>
+        PhoneHomeFrame? AdmitLaunch()
         {
+            timing.Step("sessions");
             // CARD-0679 D-9: a Launch retried after its ack was lost in a reconnect. The same
             // generation is the same launch: answer with the session already running, and do it
             // before capacity, which that very session occupies. Any other generation is a typed
@@ -915,6 +919,7 @@ public sealed class PhoneHomeCommandDispatcher
             // runner restart, either of which can land inside the desktop's pre-ack retry window. The
             // persisted watermark does not: a generation at or below the one already accepted for this
             // id is refused, so it cannot start twice. A newer generation (a resume) passes.
+            timing.Step("generationRead");
             if (launch.AcceptedStartedAt is { } generation
                 && _launchGenerations.Read(launch.SessionId) is { } accepted
                 && SessionGeneration.Compare(generation, accepted) <= 0)
@@ -927,6 +932,7 @@ public sealed class PhoneHomeCommandDispatcher
                     409);
             }
 
+            timing.Step("capacity");
             if (_runtime.OwnedSessionCount >= _capacity.Capacity)
                 throw new PhoneHomeAdmissionException(
                     PhoneHomeProblemTypes.Capacity,
@@ -935,48 +941,89 @@ public sealed class PhoneHomeCommandDispatcher
             // CARD-1834. RejectUnsupportedLaunch lstats the standing checkout before the sign-in
             // probes. Re-check here, still before the generation is consumed and before the
             // process starts, so a symlink that replaced the leaf in between is refused.
+            timing.Step("workspace");
             RejectLinkedStandingCheckout(launch.Cwd);
             // A release can be cleaning this directory, or interrupted until the first slot command.
             // Refuse before consuming the generation, including for a retired or replaced directory.
             if (SlotIdForPath(launch.Cwd) is not null) RequireLeasedSlot(launch.Cwd);
+            timing.Step("model");
             _runtime.RequireSupportedCodexModel(launch);
-            var placement = launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup;
-            if (placement)
+            timing.Step("reserve");
+            if (launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup)
                 run.BeginPlacement();
-            // Durable before the process exists: a crash between the two can only refuse a re-send.
-            if (launch.AcceptedStartedAt is { } accepting)
-                _launchGenerations.Record(launch.SessionId, accepting);
             // CARD-1677 D-2: retention keeps a tree one of this runner's sessions was launched in.
             _workspaceActivity.RecordLaunch(launch.SessionId, launch.Cwd);
-            if (!placement)
-                return await StartLaunchAsync();
-
-            // Reserve the admission turn before releasing the lock for the Linux shim handshake.
-            // Capacity, duplicate generation checks and workspace mutations stay ordered until
-            // the runtime has published the session or finished cleaning up its failed start.
-            placementFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _pendingPlacement = (launch.SessionId, placementFinished.Task);
+            // The reservation lasts through publication or failed-start cleanup, even on disconnect.
+            run.Reserved = true;
             return null;
-        }, waiting.Token);
+        }
 
         async Task<PhoneHomeFrame> StartLaunchAsync()
         {
+            // The reservation excludes another launch of this id. Make its watermark durable
+            // before any process can exist, without making another session wait for the flush.
+            timing.Step("generationWrite");
+            if (launch.AcceptedStartedAt is { } accepting)
+                _launchGenerations.Record(launch.SessionId, accepting);
             var processMayExist = false;
             run.StartClock();
             try
             {
-                var started = await _runtime.StartAsync(launch, () => processMayExist = true, run.Stop);
+                timing.Step("runtime");
+                var started = await _runtime.StartAsync(launch, () => processMayExist = true, timing.Step, run.Stop);
+                timing.Step("reply");
                 run.Started = true;
                 trace.Outcome = "started";
                 return Result(request, started);
             }
             catch when (!processMayExist && launch.AcceptedStartedAt is not null)
             {
+                timing.Step("withdraw");
                 // Nothing of this generation exists, so the record must not refuse its re-send,
                 // unless a stop ended it.
                 run.UnlessStopped(() => WithdrawGeneration(launch.SessionId, launch.AcceptedStartedAt.Value));
                 throw;
             }
+        }
+    }
+
+    // Step names are constants from the dispatcher and runtime. Never collect launch arguments or paths.
+    private sealed class LaunchTiming(TimeProvider time)
+    {
+        private readonly List<(string Name, long At)> _steps = [];
+        private long _waitMs;
+        private long _holdMs;
+        private long? _start;
+
+        public void Step(string name) => _steps.Add((name, time.GetTimestamp()));
+
+        public void Acquired(long waiting, long acquired)
+        {
+            _waitMs = (long)time.GetElapsedTime(waiting, acquired).TotalMilliseconds;
+            _steps.Add(("admission", acquired));
+        }
+
+        public void Released(long holdMs, long released)
+        {
+            _holdMs = holdMs;
+            _start = released;
+            _steps.Add(("dispatch", released));
+        }
+
+        public void LogIfSlow(ILogger logger, PhoneHomeFrame request, Guid sessionId)
+        {
+            if (_start is not { } start) return;
+            var end = time.GetTimestamp();
+            var startMs = (long)time.GetElapsedTime(start, end).TotalMilliseconds;
+            if (_holdMs <= 5000 && startMs <= 5000) return;
+            var steps = _steps.Select((step, i) =>
+            {
+                var until = i + 1 < _steps.Count ? _steps[i + 1].At : end;
+                return $"{step.Name}Ms={(long)time.GetElapsedTime(step.At, until).TotalMilliseconds}";
+            });
+            logger.LogInformation(
+                "Runner launch timing owner={OwnerLabel} requestId={RequestId} session={SessionId} waitMs={WaitMs} holdMs={HoldMs} startMs={StartMs} steps={Steps}",
+                request.Operation, request.RequestId, sessionId, _waitMs, _holdMs, startMs, string.Join(" ", steps));
         }
     }
 
@@ -991,11 +1038,14 @@ public sealed class PhoneHomeCommandDispatcher
         public LaunchRun(RunnerLaunchRequest launch, TimeProvider time)
         {
             Launch = launch;
+            Timing = new(time);
             _stop = new(Timeout.InfiniteTimeSpan, time);
             Stop = _stop.Token;
         }
 
         public RunnerLaunchRequest Launch { get; }
+        public LaunchTiming Timing { get; }
+        public bool Reserved { get; set; }
         public CancellationToken Stop { get; }
         public Task Finished => _finished.Task;
 
@@ -1578,14 +1628,13 @@ public sealed class PhoneHomeCommandDispatcher
 
     /// <summary>
     /// Runs <paramref name="action"/> under the mutation lock. <paramref name="ct"/> ends only the wait
-    /// for the lock (CARD-0683: a launch may hold it for its whole time limit, and the end of a
-    /// connection joins its requests). Nothing here stops an action that has started.
+    /// for the lock and any conflicting launch reservation. Nothing here stops an action that has started.
     /// </summary>
     private Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, CancellationToken ct,
         Guid? releaseSessionId = null) => MutateAsync(request, _ => action(), ct, releaseSessionId);
 
     private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<RunSlotCleanup, Task<T>> action,
-        CancellationToken ct, Guid? releaseSessionId = null)
+        CancellationToken ct, Guid? releaseSessionId = null, LaunchRun? admission = null)
     {
         long waiting = 0, acquired = 0;
         await EnterAsync(ct);
@@ -1610,30 +1659,63 @@ public sealed class PhoneHomeCommandDispatcher
             while (true)
             {
                 await MutationLock.WaitAsync(token);
-                if (_pendingPlacement is not { Finished.IsCompleted: false } pending)
+                acquired = _time.GetTimestamp();
+                Task? pending;
+                try { pending = BlockingStart(admission, releaseSessionId); }
+                catch
                 {
-                    _pendingPlacement = null;
-                    break;
+                    MutationLock.Release();
+                    throw;
                 }
-                // ReleaseSlot may bypass placement of a different session only.
-                if (releaseSessionId is { } id && id != pending.SessionId)
+                if (pending is null)
                     break;
                 MutationLock.Release();
-                await pending.Finished.WaitAsync(token);
+                await pending.WaitAsync(token);
             }
-            acquired = _time.GetTimestamp();
+            admission?.Timing.Acquired(waiting, acquired);
         }
 
         void Exit()
         {
             var waitMs = (long)_time.GetElapsedTime(waiting, acquired).TotalMilliseconds;
-            var holdMs = (long)_time.GetElapsedTime(acquired).TotalMilliseconds;
+            var released = _time.GetTimestamp();
+            var holdMs = (long)_time.GetElapsedTime(acquired, released).TotalMilliseconds;
             MutationLock.Release();
+            admission?.Timing.Released(holdMs, released);
             if (waitMs >= 250 || holdMs >= 250)
                 _logger.LogInformation(
                     "Runner lock timing lock={LockName} owner={OwnerLabel} waitMs={WaitMs} holdMs={HoldMs} requestId={RequestId}",
                     "workspace-mutation", request.Operation, waitMs, holdMs, request.RequestId);
         }
+    }
+
+    // Called under MutationLock. Only admission sets Reserved, and removal from _launches
+    // follows the entire start, including any generation withdrawal and host teardown.
+    private Task? BlockingStart(LaunchRun? admission, Guid? releaseSessionId)
+    {
+        var pending = _launches.Keys.Where(run => run.Reserved).ToArray();
+        if (pending.Length == 0) return null;
+        foreach (var run in pending)
+        {
+            var current = run.Launch;
+            // CARD-2084: only release of another session can pass Linux custody placement.
+            if (current.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup
+                && releaseSessionId is { } id && id != current.SessionId)
+                continue;
+            if (admission is null || current.VerificationBinding is not null
+                || admission.Launch.VerificationBinding is not null
+                || current.SessionId == admission.Launch.SessionId
+                || RunnerWorkspaceUseGate.Overlaps(current.Cwd, admission.Launch.Cwd))
+                return run.Finished;
+        }
+        if (admission is null) return null;
+
+        // Starting sessions already occupy a runtime seat. Read the list before the count:
+        // a registration in between can only make us wait, never give away the same seat twice.
+        var sessions = _runtime.List();
+        var unlisted = pending.Count(run => !sessions.Any(s => s.SessionId == run.Launch.SessionId && s.Status != "Exited"));
+        return _runtime.OwnedSessionCount + unlisted >= _capacity.Capacity
+            ? Task.WhenAny(pending.Select(run => run.Finished)) : null;
     }
 
     // Input is serialized by SessionRunnerRuntime's per-session launch gate. It neither
@@ -1821,5 +1903,4 @@ public sealed class PhoneHomeCommandDispatcher
             ErrorCode: code, ErrorDetail: detail, StatusCode: status);
 
     private SemaphoreSlim MutationLock => _slots.MutationLock;
-    private (Guid SessionId, Task Finished)? _pendingPlacement;
 }
