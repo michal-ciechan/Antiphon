@@ -37,7 +37,7 @@ namespace Antiphon.Scripts
 
         internal const string Usage = AgentContextCheckOptions.Usage + " | " + TaskCommitOptions.Usage + " | " + NewReviewScratchOptions.Usage
             + " | " + RemoveReviewScratchOptions.Usage + " | " + Antiphon.Nightly.TrxFailures.Usage + " | " + WatchMasterOptions.Usage + " | " + WatchTasksOptions.Usage
-            + " | " + StageValueReportOptions.Usage + " | " + AntiphonLogsOptions.Usage + " | " + HangfireDashboardOptions.Usage + " | " + GithubSyncOptions.Usage
+            + " | " + StageValueReportOptions.Usage + " | " + AntiphonLogsOptions.Usage + " | " + AntiphonLogs.CostsUsage + " | " + HangfireDashboardOptions.Usage + " | " + GithubSyncOptions.Usage
             + " | " + CheckpointTaskOptions.Usage + " | " + DistillerLedgerOptions.Usage;
 
         private static string Api => Environment.GetEnvironmentVariable("ANTIPHON_API");
@@ -86,6 +86,9 @@ namespace Antiphon.Scripts
                 NightlyReport.HttpTransport(timeout: BoardCli.Deadline));
 
         // Exit 0 printed; 1 a missing log, no live session, a failed request or ssh.
+        internal static int RunRequestCosts(string[] args) =>
+            AntiphonLogs.RequestCosts(args.Skip(1).ToArray(), SourceCheckout.Root(), Host(), new FileSystem(), Console.In);
+
         internal static int RunLogs(string[] args) =>
             AntiphonLogs.Run(AntiphonLogsOptions.Parse(args.Skip(1).ToArray(), SourceCheckout.Root(), Path.GetTempPath(), Api, TaskToken,
                 OperatorCommands.OperatorTokenFile()), Host(), new FileSystem(), NightlyReport.HttpTransport(timeout: AntiphonLogs.Deadline));
