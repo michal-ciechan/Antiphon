@@ -36136,6 +36136,7 @@
       "classes": [
         "LandFailureDiagnosticTests",
         "LandVerificationBuildSlotTests",
+        "LandWarmArtifactsTests",
         "RepositoryGitMaintenanceTests"
       ]
     },
@@ -36174,7 +36175,8 @@
       "classes": [
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineStatusTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandWarmArtifactsTests"
       ]
     },
     {
