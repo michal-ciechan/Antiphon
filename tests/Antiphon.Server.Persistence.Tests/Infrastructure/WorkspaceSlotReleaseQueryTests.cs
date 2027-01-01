@@ -34,21 +34,23 @@ public sealed class WorkspaceSlotReleaseQueryTests
 
         // Clone the two templates in Postgres. Reuse slot names across generations, with
         // 13 still occupied, a much larger released population and non-slot tasks.
-        await db.Database.ExecuteSqlRawAsync("""
+        // Use the full desktop profile on demand. The smaller fixture still has more
+        // than 2,000 event pages, so a global history scan fails the same bound.
+        var copies = Environment.GetEnvironmentVariable("ANTIPHON_SLOT_QUERY_PROFILE") == "1" ? 50999 : 3999;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentSessions"
-            SELECT c.* FROM "AgentSessions" s CROSS JOIN generate_series(1, 50999) i
+            SELECT c.* FROM "AgentSessions" s CROSS JOIN generate_series(1, {copies}) i
             CROSS JOIN LATERAL jsonb_populate_record(s, jsonb_build_object('Id', md5('session' || i)::uuid)) c;
             """);
-        await db.Database.ExecuteSqlRawAsync("""
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentTasks"
-            SELECT c.* FROM "AgentTasks" t CROSS JOIN generate_series(1, 50999) i
+            SELECT c.* FROM "AgentTasks" t CROSS JOIN generate_series(1, {copies}) i
             CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object(
                 'Id', md5('task' || i)::uuid, 'RootTaskId', md5('task' || i)::uuid,
                 'AgentSessionId', md5('session' || i)::uuid, 'CompletedAt', t."CompletedAt" - i * interval '1 minute',
                 'RemoteWorkspaceSlotId', CASE WHEN i <= 13 OR i % 3 = 0 THEN 'ws-' || i % 40 END,
                 'RemoteWorkspaceSlotGeneration', 2000 - i / 40,
                 'RemoteWorkspaceSlotReleasedAt', CASE WHEN i > 13 AND i % 3 = 0 THEN t."CompletedAt" END)) c;
-
             """);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "TaskWorktreeMirrorBindings" ("Id", "TaskId", "Attempt", "RunnerId", "RunnerStoreId",
@@ -64,11 +66,11 @@ public sealed class WorkspaceSlotReleaseQueryTests
                 || ' task attempt 1 on runner ''runner'' preparation ' || b."PreparationId", false
             FROM "AgentTasks" t JOIN "TaskWorktreeMirrorBindings" b ON b."TaskId" = t."Id";
             """);
-        for (var start = 1; start <= 20; start += 4)
+        for (var i = 1; i <= 20; i++)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "AgentTaskEvents" ("Id", "AgentTaskId", "At", "Type", "Detail", "IsLandTerminal")
-                SELECT gen_random_uuid(), "Id", "CreatedAt" + i * interval '1 second', i % 14, repeat('history ', 20), false
-                FROM "AgentTasks" CROSS JOIN generate_series({start}, {start + 3}) i;
+                SELECT gen_random_uuid(), "Id", "CreatedAt" + {i} * interval '1 second', {i % 14}, repeat('history ', 20), false
+                FROM "AgentTasks";
                 """);
         await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks", "AgentTaskEvents", "TaskWorktreeMirrorBindings";""");
         db.ChangeTracker.Clear();
@@ -85,7 +87,7 @@ public sealed class WorkspaceSlotReleaseQueryTests
         using var json = JsonDocument.Parse(plan);
         var root = json.RootElement[0].GetProperty("Plan");
         var blocks = root.GetProperty("Shared Hit Blocks").GetInt64() + root.GetProperty("Shared Read Blocks").GetInt64();
-        Console.WriteLine($"Owed blocks={blocks}, ms={json.RootElement[0].GetProperty("Execution Time")}");
+        Console.WriteLine($"Owed tasks={copies + 1} blocks={blocks}, ms={json.RootElement[0].GetProperty("Execution Time")}");
         PrintPlan(root);
         plan.ShouldContain(HotProbeIndexes.UnreleasedSlotName);
         // A whole-history pass over unrelated tasks costs thousands of buffers.
@@ -174,7 +176,7 @@ public sealed class WorkspaceSlotReleaseQueryTests
     {
         node.TryGetProperty("Relation Name", out var relation);
         node.TryGetProperty("Index Name", out var index);
-        Console.WriteLine($"{indent}{node.GetProperty("Node Type")} {relation} {index} rows={node.GetProperty("Actual Rows")} " +
+        Console.WriteLine($"{indent}{node.GetProperty("Node Type")} {relation} {index} rows={node.GetProperty("Actual Rows")} est={node.GetProperty("Plan Rows")} " +
             $"loops={node.GetProperty("Actual Loops")} ms={node.GetProperty("Actual Total Time")} " +
             $"hit={node.GetProperty("Shared Hit Blocks")} read={node.GetProperty("Shared Read Blocks")}");
         if (node.TryGetProperty("Plans", out var children))
