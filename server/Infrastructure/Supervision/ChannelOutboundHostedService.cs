@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,7 @@ public sealed class ChannelOutboundHostedService(
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 { logger.LogError(ex, "Outbound source discovery tick failed"); }
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ChannelOutboundHostedService));
                 await scope.ServiceProvider.GetRequiredService<ChannelOutboundDeliveryPump>()
                     .TickAsync(stoppingToken);
                 if (CycleCompletedAsync is { } completed) await completed(stoppingToken);

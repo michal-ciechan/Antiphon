@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -26,6 +27,7 @@ public sealed class SeatOccupancyHostedService(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(SeatOccupancyHostedService));
                 var sampler = scope.ServiceProvider.GetRequiredService<SeatOccupancySampler>();
                 await sampler.SampleOnceAsync(stoppingToken);
             }

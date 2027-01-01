@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Threading.Channels;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -12,7 +13,7 @@ namespace Antiphon.Server.Infrastructure.HostLoad;
 /// <summary>Two pending 1MiB pages per runner. Refusal retains the runner spool's unacknowledged page.</summary>
 public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunnerDirectory directory,
     IOptions<HostLoadHistorySettings> settings, TimeProvider time, ILogger<HostLoadIngestPump> logger,
-    HostLoadRunnerKeys? keys = null) : BackgroundService
+    HostLoadRunnerKeys? keys = null, BackgroundCosts? costs = null) : BackgroundService
 {
     private readonly HostLoadRunnerKeys _keys = keys ?? HostLoadRunnerKeys.Default;
     private readonly Channel<HostLoadIngestBatch> _queue = Channel.CreateBounded<HostLoadIngestBatch>(256);
@@ -141,6 +142,7 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(settings.Value.PollIntervalMs), time);
         do
         {
+            using var passCost = costs?.Start(nameof(HostLoadIngestPump));
             foreach (var runner in directory.KnownRunnerIds.Distinct(StringComparer.Ordinal).Take(128))
             {
                 try { await PollScheduledRunnerAsync(runner, ct); }

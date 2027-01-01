@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -27,6 +28,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly HostLoadCounterCache? _historyCounters;
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
+    private readonly BackgroundCosts? _costs;
     private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<WorkspaceDiskAlertVolume, PendingDiskObservations> _diskCaptures = [];
     private const int MaxDiskSamplesPerVolume = 16;
@@ -38,7 +40,7 @@ public sealed class HostStatsPollService : BackgroundService
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
         TimeProvider time, ILogger<HostStatsPollService> logger,
         IOptions<DelegationSettings>? delegation = null, HostLoadCounterCache? historyCounters = null,
-        WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null)
+        WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null, BackgroundCosts? costs = null)
     {
         _directory = directory;
         _cache = cache;
@@ -51,6 +53,7 @@ public sealed class HostStatsPollService : BackgroundService
         _historyCounters = historyCounters;
         _diskPressure = diskPressure;
         _scopes = scopes;
+        _costs = costs;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -79,6 +82,7 @@ public sealed class HostStatsPollService : BackgroundService
             _cache.Project();
             return;
         }
+        using var passCost = _costs?.Start(nameof(HostStatsPollService));
         _cache.BeginTick();
         var ids = _directory.KnownRunnerIds
             .Select(id => RunnerRequestIntent.IsDesktopAlias(id) ? RunnerPlatformWire.DesktopId : id)

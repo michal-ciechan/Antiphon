@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -250,6 +251,7 @@ public sealed class ReviewTriggerCoverageWorker(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ReviewTriggerCoverageWorker));
                 var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerCoverageStore>();
                 while (await store.PruneBatchAsync(now - ReviewTriggerCoverage.Retention, stoppingToken) > 0)
                     stoppingToken.ThrowIfCancellationRequested();

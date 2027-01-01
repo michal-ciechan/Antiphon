@@ -3,6 +3,7 @@ using System.Diagnostics.Metrics;
 using Antiphon.Observability;
 using Antiphon.Resilience;
 using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Stats;
@@ -48,19 +49,25 @@ public static class ObservabilityComposition
         {
             builder.Services.TryAddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<OperationCosts>();
+            builder.Services.AddSingleton<BackgroundCosts>();
             builder.Services.AddHostedService(sp => sp.GetRequiredService<OperationCosts>());
             builder.Services.AddSingleton<IStartupFilter, RequestCostFilter>();
             builder.Services.ConfigureOpenTelemetryMeterProvider((services, metrics) =>
             {
                 var scope = services.GetRequiredService<IMeterFactory>();
-                metrics.AddMeter(OperationCosts.MeterName, "Microsoft.AspNetCore.Hosting")
+                metrics.AddMeter(OperationCosts.MeterName, BackgroundCosts.MeterName, "Microsoft.AspNetCore.Hosting", "Npgsql")
                     .AddView(instrument => instrument.Meter.Name switch
                     {
-                        OperationCosts.MeterName or "Microsoft.AspNetCore.Hosting" when instrument.Meter.Scope != scope
+                        OperationCosts.MeterName or BackgroundCosts.MeterName or "Microsoft.AspNetCore.Hosting" when instrument.Meter.Scope != scope
                             => MetricStreamConfiguration.Drop,
                         "Microsoft.AspNetCore.Hosting" when instrument.Name == "http.server.request.duration"
                             => new MetricStreamConfiguration { TagKeys = ["method", "route", "status_class"] },
                         "Microsoft.AspNetCore.Hosting" => MetricStreamConfiguration.Drop,
+                        // Npgsql 9 reports whole-driver totals. Drop every pool/connection label.
+                        "Npgsql" when instrument.Name is "db.client.commands.duration" or
+                            "db.client.commands.bytes_written" or "db.client.commands.bytes_read"
+                            => new MetricStreamConfiguration { TagKeys = [] },
+                        "Npgsql" => MetricStreamConfiguration.Drop,
                         _ => null
                     });
             });

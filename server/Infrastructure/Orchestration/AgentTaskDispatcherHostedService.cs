@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -78,6 +79,7 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
                 }
                 ct.ThrowIfCancellationRequested();
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AgentTaskDispatcherHostedService) + ".Admission");
                 var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
                 // Ready signals coalesce in RepositoryLeaseWaiters. They never reset this deadline,
                 // and a due full pass wins even when timer and signal become ready together.
@@ -104,6 +106,7 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
             {
                 await Task.Delay(interval, _clock, ct);
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AgentTaskDispatcherHostedService) + ".Maintenance");
                 var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RunMaintenanceAsync(ct);
                 if (result.SweepFailures > 0)
                     _logger.LogWarning("Delegation maintenance ran DEGRADED: {SweepFailures} sweeps failed (see the errors above)",

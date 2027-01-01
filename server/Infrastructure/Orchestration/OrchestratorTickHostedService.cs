@@ -37,6 +37,7 @@ public sealed class OrchestratorTickHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(OrchestratorTickHostedService));
                 var orchestrator = scope.ServiceProvider.GetRequiredService<OrchestratorService>();
                 await orchestrator.PollTickAsync(stoppingToken);
                 if (_failures.Succeed() is > 0 and var failed)

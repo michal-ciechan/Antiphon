@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,6 +56,7 @@ public sealed class ScheduleSweepHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ScheduleSweepHostedService));
                 var schedules = scope.ServiceProvider.GetRequiredService<ScheduleService>();
                 // GitHub #185: arm the event schedules the raised events match, and disable or hand over schedules whose
                 // creating task finished or key was revoked, before the claim, so an armed schedule fires this tick.

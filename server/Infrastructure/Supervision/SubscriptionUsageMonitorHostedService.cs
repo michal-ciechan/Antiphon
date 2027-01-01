@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +52,7 @@ public sealed class SubscriptionUsageMonitorHostedService(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(SubscriptionUsageMonitorHostedService));
             var service = scope.ServiceProvider.GetRequiredService<SubscriptionUsageMonitorService>();
             if (standing)
                 await service.SweepStandingAsync(ct);

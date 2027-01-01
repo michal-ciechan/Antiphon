@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -110,6 +111,7 @@ public sealed class AgentSupervisorHostedService : BackgroundService
                 try
                 {
                     await using var scope = _scopeFactory.CreateAsyncScope();
+                    using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AgentSupervisorHostedService));
                     var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
                     await scope.ServiceProvider.GetRequiredService<StandingSpecialistSeatService>().ReconcileAsync(stoppingToken);
                     await scope.ServiceProvider.GetRequiredService<StandingSpecialistHealthService>().ReconcileAsync(stoppingToken);

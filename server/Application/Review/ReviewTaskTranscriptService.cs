@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -46,6 +47,7 @@ internal sealed class ReviewTaskTranscriptService(IServiceScopeFactory scopes, I
         try
         {
             await using var scope = scopes.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ReviewTaskTranscriptService));
             var work = scope.ServiceProvider.GetRequiredService<IReviewTaskTranscriptWorkStore>();
             var runner = scope.ServiceProvider.GetRequiredService<ISessionRunnerClient>();
             var capture = new ReviewNativeTranscriptCapture(artifacts, runner, time);

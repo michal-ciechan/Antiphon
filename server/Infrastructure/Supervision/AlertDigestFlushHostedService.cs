@@ -46,6 +46,7 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
                 try
                 {
                     await using var scope = _scopeFactory.CreateAsyncScope();
+                    using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AlertDigestFlushHostedService));
                     await scope.ServiceProvider.GetRequiredService<AlertDigestFlusher>().FlushDueAsync(stoppingToken);
 
                     if (DateTime.UtcNow - _lastPruneUtc >= PrunePeriod)

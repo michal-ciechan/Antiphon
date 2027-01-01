@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -34,6 +35,7 @@ public sealed class ChangeAutoFixHostedService(
                 try
                 {
                     await using var scope = ReviewSystemViewer.CreateScope(scopes, Actor);
+                    using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ChangeAutoFixHostedService));
                     var changes = scope.ServiceProvider.GetRequiredService<ChangeService>();
                     var linked = await changes.LinkRecentAsync(LinkDays, stoppingToken);
                     if (linked > 0)

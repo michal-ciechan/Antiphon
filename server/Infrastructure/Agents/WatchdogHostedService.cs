@@ -42,6 +42,7 @@ public sealed class WatchdogHostedService : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(WatchdogHostedService));
                 var watchdog = scope.ServiceProvider.GetRequiredService<WatchdogService>();
                 await watchdog.ScanAsync(stoppingToken);
                 if (_failures.Succeed() is > 0 and var failed)
