@@ -28,6 +28,14 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("resumed-Prepared")]
     [Arguments("resumed-PushStarted")]
     [Arguments("resumed-CleanupStarted")]
+    [Arguments("late-staged")]
+    [Arguments("late-unstaged")]
+    [Arguments("late-untracked")]
+    [Arguments("late-.antiphon/report.md")]
+    [Arguments("late-obj/cache.txt")]
+    [Arguments("late-detach")]
+    [Arguments("late-switch")]
+    [Arguments("late-advance")]
     public async Task The_model_answers_a_land_as_real_git_does(string shape)
     {
         var id = Guid.NewGuid();
@@ -64,6 +72,7 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
+            await LateChangeAsync(shape, h.Fixture.Source, h.Fixture.RequiredAsync);
             await h.RestartServicesAsync();
         }
         return await LinesAsync(h.RunAsync(), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
@@ -95,6 +104,7 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
+            await LateChangeAsync(shape, h.Git.Source, h.Git.RequiredAsync);
             await h.RestartServicesAsync();
             RecordRemoval();
         }
@@ -107,7 +117,27 @@ public sealed partial class ControlledLandingGitContractTests
     }
 
     private static LandPhase? InterruptedAt(string shape) =>
-        shape.StartsWith("resumed-", StringComparison.Ordinal) ? Enum.Parse<LandPhase>(shape["resumed-".Length..]) : null;
+        shape.StartsWith("resumed-", StringComparison.Ordinal) ? Enum.Parse<LandPhase>(shape["resumed-".Length..])
+        : shape.StartsWith("late-", StringComparison.Ordinal) ? LandPhase.CleanupStarted : null;
+
+    private delegate Task<string> RunGit(string directory, params string[] arguments);
+
+    /// <summary>Somebody uses the worktree again after the land was published and before it is removed.</summary>
+    private static async Task LateChangeAsync(string shape, string source, RunGit git)
+    {
+        if (!shape.StartsWith("late-", StringComparison.Ordinal)) return;
+        var change = shape["late-".Length..];
+        if (change == "detach") await git(source, "checkout", "--detach");
+        else if (change == "switch") await git(source, "checkout", "-b", "new-owner");
+        else if (change == "advance") await git(source, "commit", "--allow-empty", "-m", "new owner");
+        else
+        {
+            var file = Path.Combine(source, change switch { "staged" or "unstaged" => "keep.txt", "untracked" => "new.txt", _ => change });
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, "new owner bytes\n");
+            if (change == "staged") await git(source, "add", "keep.txt");
+        }
+    }
 
     /// <summary>The land stops right after it saved the phase, as when the server dies there.</summary>
     private static async Task InterruptedAsync(Task land)
