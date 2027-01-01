@@ -14628,9 +14628,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 165,
+      "classes": 164,
       "reason": "cap",
-      "owed": 140,
+      "owed": 139,
       "first": [
         "CardTaskSettlementUnitTests",
         "HomeTaskServiceIntegrationTests",
@@ -14658,7 +14658,6 @@
         "AttentionScaleProbeTests",
         "AttentionSettlementTests",
         "BoardProjectArchiveTests",
-        "BoardServiceDefaultsTests",
         "BoardServiceNeedsHumanReviewTests",
         "BoardSummaryTerminalCapTests",
         "C0824PublishedBranchDeletionTests",
@@ -55249,6 +55248,7 @@
         "AgentStartRecoveryTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "CardCorrectionIntegrationTests",
         "CardFileBoardLookupTests",
         "CardFilePrivacyOwnershipAcceptanceTests",
