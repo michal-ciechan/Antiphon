@@ -518,6 +518,11 @@ public static class AgentTaskRoles
     /// not by inheriting it here.
     /// </summary>
     public static bool CarriesFullInlineInput(AgentTaskRole role) => role is AgentTaskRole.Check;
+
+    /// <summary>
+    /// The settled body is one reading line (CARD-0689). Distill and Diagnose keep the whole result.
+    /// </summary>
+    public static bool PresentsSingleReading(AgentTaskRole role) => role is AgentTaskRole.Check;
 }
 
 /// <summary>

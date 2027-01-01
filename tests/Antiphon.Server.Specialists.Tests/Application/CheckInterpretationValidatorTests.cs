@@ -109,6 +109,20 @@ public class CheckInterpretationValidatorTests
             AgentTaskStatus.Succeeded, report).IsValid.ShouldBeFalse();
     }
 
+    [Test]
+    public void Card0689_keeps_the_first_valid_line_and_drops_the_talk()
+    {
+        var reading = "On track: the parser work is still in progress.";
+        var text = "This concludes an earlier session.\n"
+            + reading + " [antiphon-report:deadbeef done] [antiphon-task:cafebabe]\n"
+            + "This concludes the final comprehensive session of Antiphon CHECK bundle interpretations.\n"
+            + "[antiphon-report:aaaaaaaa done]\n";
+        CheckInterpretationValidator.FirstValidReading(text).ShouldBe(reading);
+        CheckInterpretationValidator.FirstValidReading("On track: " + new string('a', 241)).ShouldBeNull();
+        CheckInterpretationValidator.FirstValidReading(
+            "This concludes the session.\n[antiphon-report:aaaaaaaa done]").ShouldBeNull();
+    }
+
     private static CheckReadingValidation Validate(string reading)
     {
         var taskId = Guid.NewGuid();

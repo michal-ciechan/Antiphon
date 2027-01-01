@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
@@ -40,6 +41,34 @@ public static class CheckInterpretationValidator
             return Invalid("The reading needs a current classification and an evidence clause.");
         return new(true, reading, null);
     }
+
+    /// <summary>
+    /// The first physical line of a legacy Check result that <see cref="Validate"/> accepts.
+    /// Report and task markers are removed from that line. Later lines, including narration
+    /// and a closing token, are not part of the reading. Null when no line is a reading.
+    /// </summary>
+    public static string? FirstValidReading(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        foreach (var raw in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var line = Marker.Replace(raw, "").Trim();
+            if (line.Length == 0)
+                continue;
+            var validation = Validate(ReadingProbeId, 1, ReadingProbeId, 1, AgentTaskStatus.Succeeded,
+                line + "\n" + DelegationReportFormatter.ReportToken(ReadingProbeId, "done"));
+            if (validation.IsValid)
+                return validation.Reading;
+        }
+        return null;
+    }
+
+    private static readonly Guid ReadingProbeId = Guid.Parse("06890689-0689-0689-0689-068906890689");
+
+    private static readonly Regex Marker = new(
+        @"\[antiphon-(?:task|report):[^\]]*\]",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static bool HasPrefix(string reading, string prefix) =>
         reading.StartsWith(prefix, StringComparison.Ordinal)
