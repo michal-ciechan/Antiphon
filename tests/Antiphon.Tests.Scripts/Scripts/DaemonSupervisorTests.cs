@@ -30,11 +30,11 @@ public sealed class DaemonSupervisorTests
     private static readonly DateTime SupervisorStart = new(2026, 9, 7, 9, 58, 0, DateTimeKind.Utc);
     private static readonly DateTimeOffset RecordClock = new(2026, 9, 7, 10, 0, 0, TimeSpan.Zero);
 
-    private sealed class FakeService(int pid, DateTime? started, Func<int> run) : IDaemonService
+    private sealed class FakeService(int pid, DateTime? started, Func<Action?, int> run) : IDaemonService
     {
         public int Pid => pid;
         public DateTime? StartTimeUtc => started;
-        public int WaitForExit() => run();
+        public int WaitForExit(Action? maintain) => run(maintain);
         public void Dispose() { }
     }
 
@@ -67,6 +67,7 @@ public sealed class DaemonSupervisorTests
         public Func<int, int> BuildExit { get; set; } = _ => 0;
         public List<DaemonServiceStart> Starts { get; } = [];
         public Func<DaemonServiceStart, int, int> Service { get; set; } = (_, _) => 0;
+        public Action<Action?>? DuringWait { get; set; }
         public DaemonServiceStarter? Starter { get; set; }
         public string Log => Fixture.PathOf("svc.log");
         public string State => Fixture.PathOf("svc.state");
@@ -93,8 +94,9 @@ public sealed class DaemonSupervisorTests
         {
             Starts.Add(start);
             var index = Starts.Count;
-            return new FakeService(7000 + index, RecordClock.UtcDateTime, () =>
+            return new FakeService(7000 + index, RecordClock.UtcDateTime, maintain =>
             {
+                DuringWait?.Invoke(maintain);
                 File.ReadAllText(Pid).Trim().ShouldBe((7000 + index).ToString(), "the wrapper's PID is the service PID file while it runs");
                 return Service(start, index);
             });
@@ -134,6 +136,28 @@ public sealed class DaemonSupervisorTests
         w.Starts.Count.ShouldBe(2);
         File.Exists(pid).ShouldBeTrue("the supervisor must republish ownership after a PID file is lost");
         File.ReadAllText(pid).Trim().ShouldBe(Supervisor.ToString());
+    }
+
+    [Test]
+    public void Live_supervisor_repairs_only_a_missing_record_for_the_same_launcher()
+    {
+        using var w = new World();
+        var pid = w.Fixture.PathOf("session-runner.supervisor.pid");
+        w.DuringWait = maintain =>
+        {
+            File.Delete(pid);
+            maintain.ShouldNotBeNull().Invoke();
+            File.ReadAllText(pid).Trim().ShouldBe(Supervisor.ToString());
+            File.WriteAllText(pid, "1234");
+            maintain();
+            File.ReadAllText(pid).ShouldBe("1234");
+            File.Delete(pid);
+            w.Processes.Start(Supervisor, SupervisorStart.AddMinutes(5));
+            maintain();
+            File.Exists(pid).ShouldBeFalse();
+        };
+        w.Run("session-runner", false).ShouldBe(0);
+        w.Starts.Count.ShouldBe(1);
     }
 
     [Test]
