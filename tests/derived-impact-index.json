@@ -3125,10 +3125,10 @@
         "RemoteWorkspaceServiceUnitTests",
         "LandingGitTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
-        "AgentTaskLandPublicationTests"
+        "AgentTaskLandPublicationControlledTests"
       ],
       "owedClasses": [
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "DispatcherRemotePrepStarvationTests",
         "LandRequestWriteDiagnosticTests",
@@ -8283,7 +8283,7 @@
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandContractEndpointTests",
         "AgentTaskLandDispatchYieldTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSweepTests",
         "AgentTaskMidTurnRefineTests",
@@ -13535,9 +13535,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 618,
+      "classes": 619,
       "reason": "cap",
-      "owed": 593,
+      "owed": 594,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13605,6 +13605,7 @@
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandNotificationRescanTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
@@ -24621,9 +24622,9 @@
     },
     {
       "path": "src/Antiphon.GitApi/LandingGitResult.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "PostLandMutationCleanupTests",
@@ -24646,6 +24647,7 @@
         "AgentTaskLandIndexLockTests",
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandPreparationIdentityTests",
+        "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRemoteSourceRetentionATests",
@@ -30781,21 +30783,21 @@
       "reason": "cap",
       "owed": 35,
       "first": [
-        "AgentTaskLandHalfResetWindowsTests",
         "C0824WorkspaceSlotServerTests",
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "LandIndexCustodyTests",
         "LandVerificationWindowTests",
-        "LandingGitBatchingTests"
+        "LandingGitBatchingTests",
+        "LandingSourceOptionalLockTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandBoundaryTests",
-        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandHoldVisibilityTests",
+        "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
@@ -34706,7 +34708,7 @@
         "AgentTaskLandCleanupSafetyTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandNestedRepositoryCleanupTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandSourceFreshnessTests",
@@ -51407,7 +51409,7 @@
     {
       "path": "server/Application/Settings/WorktreeCleanupSettings.cs",
       "classes": [
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "C2244WorktreeRootResolutionTests",
         "FileSystemEvidenceRetentionTests",
         "HostCleanupMaintenanceTests",
@@ -58628,7 +58630,7 @@
     {
       "path": "server/Infrastructure/Git/FileSystemEvidenceRetention.cs",
       "classes": [
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "C2244WorktreeRootResolutionTests",
         "FileSystemEvidenceRetentionTests"
       ]
@@ -60850,7 +60852,7 @@
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandHalfResetTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskPipelineStatusTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
@@ -73627,7 +73629,7 @@
         "AgentTaskLandBoundaryControlledTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandPersistenceFailureTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemovalMatrixTests",
         "LandSourceIdentityTests",
@@ -73691,7 +73693,7 @@
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandObservation.cs",
       "classes": [
         "AgentTaskLandBoundaryTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandRefusedRetryTests",
         "LandingGitTests",
         "LandingSourceFreshnessTests",
@@ -73762,7 +73764,7 @@
         "AgentTaskLandIndexLockControlledTests",
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandPersistenceFailureTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRemovalControlledTests",
         "AgentTaskLandSourceFreshnessTests",
@@ -76745,7 +76747,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
       "classes": [
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "AgentTaskLandTargetRaceTests",
         "GitTreeTemplateTests",
@@ -77595,7 +77597,7 @@
       "path": "tests/Shared/NativeWindowsGate.cs",
       "classes": [
         "AgentRegistrySettingsTests",
-        "AgentTaskLandPublicationTests",
+        "AgentTaskLandPublicationControlledTests",
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
         "ChannelReplyAttachmentReaderWindowsTests",
