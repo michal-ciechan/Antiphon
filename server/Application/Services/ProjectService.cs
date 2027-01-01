@@ -62,8 +62,11 @@ public class ProjectService
     {
         var projects = await _store.ListAsync(includeArchived, cancellationToken);
 
+        // CARD-2928: the list answers without the card-file Git checks, which cost a Git probe per project on every load.
+        // CardFileWarnings is null ("not checked yet"); GET /api/projects/{id} runs today's checks for one project, fresh.
         var results = new List<ProjectDto>();
-        foreach (var project in projects) results.Add(await WithWarningsAsync(project, false, cancellationToken));
+        foreach (var project in projects)
+            results.Add(ToDto(project) with { Pipeline = await _runtime.ResolvePipelineAsync(project, cancellationToken), CardFileWarnings = null });
         return results;
     }
 

@@ -63,7 +63,7 @@ public sealed class BootstrapCheckTests
             run.Lines.ShouldContain(line);
         run.Output.ShouldNotContain(Secret);
         run.Output.ShouldNotContain("[WARN]");
-        machine.Gets.ShouldBe(["http://stub.invalid:9/api/projects"]);
+        machine.Gets.ShouldBe(["http://stub.invalid:9/api/projects", "http://stub.invalid:9/api/projects/p1", "http://stub.invalid:9/api/projects/p2"]);
         machine.StackRuns.ShouldBe(1);
         machine.TcpCalls.ShouldBe([("127.0.0.1", 17280, 2000)]);
         // Only reads: the version probes, docker's inspections, pg_isready, the user-secrets list and git's HEAD.
@@ -472,7 +472,9 @@ public sealed class BootstrapCheckTests
         public int? OpenRemoteTcpPort { get; set; }
         public List<(string Host, int Port, int TimeoutMs)> TcpCalls { get; } = [];
         public HashSet<string> Tasks { get; } = [BootstrapCheck.AppHostTask, BootstrapCheck.RunnerTask];
-        public NightlyReportHttpResponse Projects { get; set; } = new(200, "[{\"cardFileWarnings\":[]},{\"cardFileWarnings\":[]}]");
+        public NightlyReportHttpResponse Projects { get; set; } = new(200, "[{\"id\":\"p1\",\"cardFileWarnings\":null},{\"id\":\"p2\",\"cardFileWarnings\":null}]");
+        /// <summary>CARD-2928: each project's own read (GET api/projects/{id}) carries its warnings.</summary>
+        public NightlyReportHttpResponse Project { get; set; } = new(200, "{\"cardFileWarnings\":[]}");
         public List<string> Gets { get; } = [];
         public Func<NightlyHost, int> Stack { get; set; } = host =>
         {
@@ -504,7 +506,7 @@ public sealed class BootstrapCheckTests
         {
             timeout.ShouldBe(TimeSpan.FromSeconds(10));
             Gets.Add(url);
-            return Projects;
+            return url.EndsWith("/api/projects", StringComparison.Ordinal) ? Projects : Project;
         }
 
         public int VerifyDevStack(NightlyHost host)

@@ -379,3 +379,26 @@ it('C506 S3F1 row-link-keeps-params', async () => {
     window.history.pushState({}, '', '/')
   }
 })
+
+it('CARD-2928 the dialog asks the opened project for its card-file warnings and shows them when they arrive', async () => {
+  let release: () => void = () => {}
+  const answered = new Promise<void>(resolve => { release = resolve })
+  const asked: string[] = []
+  server.use(http.get('/api/projects', () => HttpResponse.json([{ ...project, cardFileWarnings: null }])),
+    http.get('/api/boards', () => HttpResponse.json([])), http.get('/api/github/repos', () => HttpResponse.json([])),
+    http.get('/api/projects/readiness', () => HttpResponse.json([emptyReadiness])), http.get('/api/projects/:id/api-keys', () => HttpResponse.json([])),
+    http.get('/api/projects/:id', async ({ params }) => {
+      asked.push(String(params.id))
+      await answered
+      return HttpResponse.json({ ...project, cardFileWarnings: ['card_files_ignore_missing'] })
+    }))
+  renderWithProviders(<ProjectConfig />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit project' }))
+  // The list's null is "not checked", never "no warnings".
+  expect(await screen.findByTestId('card-file-warnings-checking')).toBeInTheDocument()
+  expect(screen.queryByText(/card_files_ignore_missing/)).not.toBeInTheDocument()
+  release()
+  expect(await screen.findByText(/card_files_ignore_missing: review card-file ignore protection/)).toBeInTheDocument()
+  expect(screen.queryByTestId('card-file-warnings-checking')).not.toBeInTheDocument()
+  expect(asked).toEqual(['project-1'])
+})

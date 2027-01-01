@@ -38,6 +38,7 @@ import {
 } from 'react-icons/tb'
 import { useLocation, useNavigate } from 'react-router'
 import {
+  useProject,
   useProjects,
   useUpdateProject,
   useTestGitConnectivity,
@@ -514,7 +515,7 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
             </Alert>
           )}
           <Select label="Repository visibility" description="Configured locally; not checked with the provider. Unknown blocks publication." data={['Unknown', 'Private', 'Public']} value={formVisibility} onChange={(v) => { setFormVisibility((v as RepositoryVisibility) ?? 'Unknown'); setVisibilityEdited(true) }} />
-          {(editingProject?.cardFileWarnings ?? []).map((w) => <Text key={w} c="orange">{w}: review card-file ignore protection and pending cleanup.</Text>)}
+          <CardFileWarnings projectId={editingProject?.id} />
           <TextInput
             label="Local Repository Path"
             placeholder="D:\src\MyProject"
@@ -748,6 +749,23 @@ function ProjectBoardsCell({ boards }: { boards: BoardSummaryDto[] }) {
           </Group>
         </Stack>
       </Modal>
+    </>
+  )
+}
+
+/**
+ * CARD-2928: the project list answers without the card-file Git checks, so the dialog asks for this project's warnings
+ * (GET /projects/{id}, today's checks, always fresh) and shows them when the answer arrives.
+ */
+function CardFileWarnings({ projectId }: { projectId: string | undefined }) {
+  const project = useProject(projectId)
+  if (!projectId) return null
+  if (project.isPending) return <Text size="sm" c="dimmed" data-testid="card-file-warnings-checking">Checking card-file setup…</Text>
+  if (project.isError || project.data?.cardFileWarnings == null)
+    return <Text size="sm" c="orange" data-testid="card-file-warnings-unavailable">Card-file setup could not be checked.</Text>
+  return (
+    <>
+      {project.data.cardFileWarnings.map((w) => <Text key={w} c="orange">{w}: review card-file ignore protection and pending cleanup.</Text>)}
     </>
   )
 }

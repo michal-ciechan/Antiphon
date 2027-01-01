@@ -18,7 +18,8 @@ export type ProviderEndpointMap = Record<string, ProviderEndpointDto>
 
 export interface ProjectDto {
   repositoryVisibility?: RepositoryVisibility
-  cardFileWarnings?: string[]
+  /** Card-file setup warnings. Null: not checked. The list (GET /projects) leaves the Git checks out (CARD-2928); GET /projects/{id} answers them. */
+  cardFileWarnings?: string[] | null
   id: string
   name: string
   gitRepositoryUrl: string

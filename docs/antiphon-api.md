@@ -451,6 +451,9 @@ search may scan the scoped cards; no text index is claimed. Use
 > `GET /api/boards` and `GET /api/projects` hide archived rows unless `?includeArchived=true`
 > (the same query name the board-detail endpoint already uses for archived cards). Archive is
 > reversible hide, not delete; `scripts/antiphon prune-test-data` (dry run unless `--execute`) is the bulk front door.
+>
+> `GET /api/projects` leaves the card-file Git checks out (CARD-2928): each row's `cardFileWarnings` is `null`, meaning
+> not checked (never "no warnings"). `GET /api/projects/{id}` runs them for that project on every read; nothing is remembered.
 
 Shared pipeline definitions are named, versioned orders of stage roles. The board pointer
 overrides the project default, which falls back to the code-owned Standard pipeline. The

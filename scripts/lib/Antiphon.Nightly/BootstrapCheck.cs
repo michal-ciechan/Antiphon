@@ -491,8 +491,9 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>
-        /// CARD-0408 V-30: the projects' card-file setup warnings, read with one GET of api/projects. Each warning WARNs; a project
-        /// without the field (an older server) WARNs as unavailable; an unreadable answer WARNs. It never writes anything.
+        /// CARD-0408 V-30: the projects' card-file setup warnings. The list (GET api/projects) names the projects; since CARD-2928 it
+        /// leaves the Git checks out, so each project's warnings come from GET api/projects/{id}. Each warning WARNs; a project
+        /// without an id or without the field WARNs as unavailable; an unreadable answer WARNs. It never writes anything.
         /// </summary>
         public static BootstrapCheckLine CardFiles(string api, IBootstrapCheckPlatform platform)
         {
@@ -505,8 +506,18 @@ namespace Antiphon.Nightly
                 var projects = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement.EnumerateArray().ToArray() : new[] { document.RootElement };
                 var warnings = new List<string>();
                 var unavailable = false;
-                foreach (var project in projects)
+                foreach (var listed in projects)
                 {
+                    var id = Child(listed, "id") is JsonElement idField ? Scalar(idField) : null;
+                    if (string.IsNullOrEmpty(id))
+                    {
+                        unavailable = true;
+                        continue;
+                    }
+                    var one = platform.Get(api + "/api/projects/" + Uri.EscapeDataString(id), TimeSpan.FromSeconds(10));
+                    if (!OperatorApi.Succeeded(one)) throw new InvalidOperationException(OperatorApi.Failure(one));
+                    using var detail = JsonDocument.Parse(one.Body ?? "");
+                    var project = detail.RootElement;
                     if (!(Child(project, "cardFileWarnings") is JsonElement field) || field.ValueKind == JsonValueKind.Null)
                     {
                         unavailable = true;
