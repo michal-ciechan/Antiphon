@@ -7265,17 +7265,27 @@ public sealed partial class AgentTaskDispatcher
         // old session's, all-or-none, exactly as dispatch committed it (G-20); a relaunch that
         // dropped it would re-run the brief on the desktop under a task routed to server2.
         var previous = await _store.ReadPreviousSessionBindingAsync(oldSessionId, ct);
-        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+        try
         {
-            var context = await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).RequireRemoteExecutionAsync(task, ct);
-            if (task.AgentSessionId != oldSessionId || previous is null
-                || previous.RunnerId != task.RunnerId || previous.RunnerCwd != context.ExecutionDirectory
-                || previous.RunnerStoreId is null || previous.RunnerStoreId == Guid.Empty
-                || _runners?.GetLiveStoreId(task.RunnerId) != previous.RunnerStoreId
-                || !RefOnlyCommittedSource.BaselineMatches(task, context,
-                    TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)))
-                throw new ConflictException("ref_only_execution_binding_required");
+            if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+            {
+                var context = await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).RequireRemoteExecutionAsync(task, ct);
+                if (task.AgentSessionId != oldSessionId || previous is null
+                    || previous.RunnerId != task.RunnerId || previous.RunnerCwd != context.ExecutionDirectory
+                    || previous.RunnerStoreId is null || previous.RunnerStoreId == Guid.Empty
+                    || _runners?.GetLiveStoreId(task.RunnerId) != previous.RunnerStoreId
+                    || !RefOnlyCommittedSource.BaselineMatches(task, context,
+                        TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)))
+                    throw new ConflictException("ref_only_execution_binding_required");
+            }
         }
+        catch (ConflictException ex) when (grokStart is not null)
+        {
+            _logger.LogWarning(ex, "Task {TaskId} cannot replace the Grok launch without its remote workspace", taskId);
+            return false;
+        }
+        if (grokStart is not null && (program?.Kind != AgentKind.Grok || previous is null))
+            return false;
         var previousDefinition = previous?.DefinitionName;
         var session = new AgentSession
         {
@@ -7305,29 +7315,6 @@ public sealed partial class AgentTaskDispatcher
         {
             if (grokStart is not null && !await CanReplaceGrokStartAsync(task, agentId, grokStart, ct))
                 return false;
-            _store.Add(session);
-            task.AgentSessionId = session.Id;
-            task.DispatchedAt = now;
-            await ResolveCeilingAsync(task, ct);
-            task.BootWedgeRelaunchCount++;
-            task.ConcurrencyToken = Guid.NewGuid();
-            agent.PersistentSessionId = session.Id.ToString("D");
-            agent.Status = AgentStatus.Running;
-            agent.UpdatedAt = now;
-            // CARD-0167: only the new process's own spec can stamp its provider projection.
-            if (agent.IsPoolDelegate)
-            {
-                agent.PoolProviderProjectionJson = ProviderEndpointLayers.UnknownPoolProjection;
-                agent.PoolClaudeEffort = null;
-            }
-            _store.Tasks.AddTaskEvent(new AgentTaskEvent
-            {
-                Id = Guid.NewGuid(),
-                AgentTaskId = task.Id,
-                Type = AgentTaskEventType.Warning,
-                Detail = $"{cause} relaunch {task.BootWedgeRelaunchCount}/{limit}",
-                At = now,
-            });
             try
             {
                 if (program is not null && task.SourceLandingOperationId is not null)
@@ -7339,11 +7326,42 @@ public sealed partial class AgentTaskDispatcher
                     verificationBinding = await _verification.ReserveAsync(task, session, ct);
                 }
 
+                _store.Add(session);
+                task.AgentSessionId = session.Id;
+                task.DispatchedAt = now;
+                await ResolveCeilingAsync(task, ct);
+                task.BootWedgeRelaunchCount++;
+                task.ConcurrencyToken = Guid.NewGuid();
+                agent.PersistentSessionId = session.Id.ToString("D");
+                agent.Status = AgentStatus.Running;
+                agent.UpdatedAt = now;
+                // CARD-0167: only the new process's own spec can stamp its provider projection.
+                if (agent.IsPoolDelegate)
+                {
+                    agent.PoolProviderProjectionJson = ProviderEndpointLayers.UnknownPoolProjection;
+                    agent.PoolClaudeEffort = null;
+                }
+                _store.Tasks.AddTaskEvent(new AgentTaskEvent
+                {
+                    Id = Guid.NewGuid(),
+                    AgentTaskId = task.Id,
+                    Type = AgentTaskEventType.Warning,
+                    Detail = $"{cause} relaunch {task.BootWedgeRelaunchCount}/{limit}",
+                    At = now,
+                });
                 await _store.SaveAsync(ct);
                 await transaction.CommitAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // Refused reservations have not staged a session or changed the task. Keep
+                // the tracked old dispatch so the sweep can settle its original failure.
+                if (grokStart is not null && task.AgentSessionId == oldSessionId
+                    && ex is ConflictException or RunnerLaunchDeferredException)
+                {
+                    _logger.LogWarning(ex, "Task {TaskId} cannot reserve a replacement Grok launch", taskId);
+                    return false;
+                }
                 await transaction.RollbackAsync(CancellationToken.None);
                 _store.Discard();
                 // CARD-2463 Review f6f28f14 D-1: a custody read the server's own limiter refused is
@@ -7394,6 +7412,9 @@ public sealed partial class AgentTaskDispatcher
                 _logger.LogWarning(
                     ex, "Task {ShortId}: boot-wedge relaunch could not start session {SessionId}",
                     DelegationReportFormatter.Short(task.Id), session.Id);
+                // A committed Starting row belongs to interrupted-launch recovery. Never
+                // bypass the rules barrier because spec construction or enqueue failed.
+                if (grokStart is not null) return true;
             }
         }
 

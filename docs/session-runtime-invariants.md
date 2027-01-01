@@ -1334,6 +1334,17 @@ isolates each item and reports errors after processing the remaining batch.
   during that window. The gate still requires a settled positive composer.
   A failed retry records both windows in one bounded local capture.
 
+  **Grok can replace a cold start once (CARD-2925).** A deadline on
+  `Starting session…` records `GrokStartingSessionDeadline`. After the normal
+  dead-session grace, the dispatcher may replace that failed pool worker only
+  when the runner confirms the old process ended, its final transcript is empty
+  and no input was attempted. The initial rules read can already be queued.
+  A missing runner listing alone cannot authorize a launch. The same task and
+  attempt keep their workspace and runner. A new session consumes the one
+  relaunch and goes through readiness and the rules acknowledgement before the
+  queue submits the brief. A second deadline follows ordinary failure handling.
+  See `GrokStartupReadyOrderingTests`.
+
 - **Runner branch publication (CARD-0779).** A runner task's owned branch is published only as a
   fast-forward of its dispatch baseline. Settlement may publish the runner mirror's fast-forward
   tip on the task's behalf, then re-observes origin before moving the desktop checkout. A mirror
