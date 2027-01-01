@@ -316,20 +316,35 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<Agent> ResolveStandingAgentAsync(string reference, string fieldName, CancellationToken ct) =>
         StandingAgentResolver.ResolveAsync(db, reference, fieldName, ct);
 
-    public async Task<List<AgentTaskStatusCount>> CountNonSpecialistByStatusAsync(CancellationToken ct)
+    public async Task<AgentTaskTotals> LoadNonSpecialistTotalsAsync(CancellationToken ct)
     {
-        var rows = await db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
-            .GroupBy(t => t.Status)
-            .Select(group => new { Status = group.Key, Count = group.Count() })
-            .ToListAsync(ct);
-        return rows.Select(group => new AgentTaskStatusCount(group.Status, group.Count)).ToList();
+        // One grouped row over a constant key: conditional counts per status, COUNT(DISTINCT root) and SUM(cost). No rows
+        // at all gives no group, read as empty totals.
+        var row = await db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
+            .GroupBy(t => 1)
+            .Select(g => new
+            {
+                Queued = g.Count(t => t.Status == AgentTaskStatus.Queued),
+                Dispatched = g.Count(t => t.Status == AgentTaskStatus.Dispatched),
+                Working = g.Count(t => t.Status == AgentTaskStatus.Working),
+                Blocked = g.Count(t => t.Status == AgentTaskStatus.Blocked),
+                Succeeded = g.Count(t => t.Status == AgentTaskStatus.Succeeded),
+                Failed = g.Count(t => t.Status == AgentTaskStatus.Failed),
+                Canceled = g.Count(t => t.Status == AgentTaskStatus.Canceled),
+                Runs = g.Select(t => t.RootTaskId).Distinct().Count(),
+                Cost = g.Sum(t => t.CostUsd),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null) return new AgentTaskTotals([], 0, 0m);
+        var byStatus = new List<AgentTaskStatusCount>
+        {
+            new(AgentTaskStatus.Queued, row.Queued), new(AgentTaskStatus.Dispatched, row.Dispatched),
+            new(AgentTaskStatus.Working, row.Working), new(AgentTaskStatus.Blocked, row.Blocked),
+            new(AgentTaskStatus.Succeeded, row.Succeeded), new(AgentTaskStatus.Failed, row.Failed),
+            new(AgentTaskStatus.Canceled, row.Canceled),
+        };
+        return new AgentTaskTotals(byStatus.Where(s => s.Count > 0).ToList(), row.Runs, row.Cost);
     }
-
-    public Task<int> CountNonSpecialistRunsAsync(CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist).Select(t => t.RootTaskId).Distinct().CountAsync(ct);
-
-    public Task<decimal> SumNonSpecialistCostAsync(CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist).SumAsync(t => t.CostUsd, ct);
 
     public async Task<List<AgentTaskScopeCandidateRow>> ListNonSpecialistScopeRowsAsync(CancellationToken ct)
     {

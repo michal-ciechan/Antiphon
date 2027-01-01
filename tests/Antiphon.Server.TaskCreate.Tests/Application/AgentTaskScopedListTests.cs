@@ -335,10 +335,35 @@ public class AgentTaskScopedListTests
         var summary = await ScopedAgentTaskListFixture.CreateService(measure)
             .GetListSummaryAsync(CancellationToken.None);
         summary.Active.ShouldBe(9);
-        counter.Commands.ShouldNotBeEmpty();
+        // CARD-2933: one statement, not three serial aggregates, on the every-page summary poll.
+        counter.Commands.Count.ShouldBe(1);
         counter.LabelSelects().ShouldBe(0);
         foreach (var sql in counter.Commands)
             AssertNoTaskBodyColumns(sql);
+
+        // The same totals as counting the rows themselves: every status bucket with tasks, distinct roots, summed cost.
+        var rows = await measure.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
+            .Select(t => new { t.Status, t.RootTaskId, t.CostUsd }).ToListAsync();
+        rows.Select(t => t.RootTaskId).Distinct().Count().ShouldBeLessThan(rows.Count, "the fleet mixes roots with children");
+        summary.ByStatus.OrderBy(p => p.Key).ShouldBe(rows.GroupBy(t => t.Status.ToString()).ToDictionary(g => g.Key, g => g.Count()).OrderBy(p => p.Key));
+        summary.Runs.ShouldBe(rows.Select(t => t.RootTaskId).Distinct().Count());
+        summary.TotalCostUsd.ShouldBe(rows.Sum(t => t.CostUsd));
+        summary.Blocked.ShouldBe(rows.Count(t => t.Status == AgentTaskStatus.Blocked));
+    }
+
+    [Test]
+    public async Task Unscoped_summary_of_no_tasks_is_all_zero()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = ScopedAgentTaskListFixture.CreateContext(schema.ConnectionString);
+
+        var summary = await ScopedAgentTaskListFixture.CreateService(db).GetListSummaryAsync(CancellationToken.None);
+
+        summary.Active.ShouldBe(0);
+        summary.Blocked.ShouldBe(0);
+        summary.Runs.ShouldBe(0);
+        summary.TotalCostUsd.ShouldBe(0m);
+        summary.ByStatus.ShouldBeEmpty();
     }
 
     [Test]
