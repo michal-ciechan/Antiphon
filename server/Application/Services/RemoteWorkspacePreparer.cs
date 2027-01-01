@@ -332,8 +332,8 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                 caught = ex;
                 // D-10: name the transport code (phone_home_request_timeout, ...) when there is one.
                 var reason = ex is Antiphon.SessionRunner.Contracts.PhoneHomeTransportException transport
-                    ? $"{transport.Code}: {ex.Message}"
-                    : ex.Message;
+                    ? $"{transport.Code}: {DispatchFailureText.Detail(ex)}"
+                    : DispatchFailureText.Detail(ex);
                 failure = $"The runner could not mirror the task branch ({reason}); the task stays Queued.";
                 if (!string.IsNullOrEmpty(task.RunnerId) && !await remote.SupportsRepositoryMirrorsAsync(task.RunnerId, ct))
                     failure += $" Runner '{task.RunnerId}' does not advertise workspaceRepositoryV1 and mirrors only its primary repository; upgrade it (CARD-0727) or pin another runner.";
@@ -356,9 +356,11 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                 Id = Guid.NewGuid(),
                 AgentTaskId = taskId,
                 Type = slotHold ? AgentTaskEventType.Held : AgentTaskEventType.Warning,
-                Detail = slotHold
-                    ? $"{WorkspaceSlotCodes.Unavailable}: {bound}. Runner '{task.RunnerId ?? RunnerPlatformWire.DesktopId}' has no workspace slot within its bound; the task stays Queued and is retried, never given a per-task mirror."
-                    : failure,
+                Detail = ColumnText.ClipOrNull(
+                    slotHold
+                        ? $"{WorkspaceSlotCodes.Unavailable}: {bound}. Runner '{task.RunnerId ?? RunnerPlatformWire.DesktopId}' has no workspace slot within its bound; the task stays Queued and is retried, never given a per-task mirror."
+                        : failure,
+                    DispatchFailureText.FailureColumn),
                 At = now,
             });
             await unitOfWork.SaveAsync(CancellationToken.None);

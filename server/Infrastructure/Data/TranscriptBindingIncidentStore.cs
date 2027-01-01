@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -44,7 +45,7 @@ public sealed class TranscriptBindingIncidentStore(AppDbContext db) : ITranscrip
     public string DescribeWriteFailure(Exception exception) =>
         exception is DbUpdateException update
             ? DescribeDbFailure(update)
-            : exception.GetBaseException().Message;
+            : DispatchFailureText.Detail(exception.GetBaseException());
 
     /// <summary>
     /// The same naming as <c>AgentService.DescribeDbFailure</c> (CARD-0056), which the Application layer can no
@@ -69,6 +70,6 @@ public sealed class TranscriptBindingIncidentStore(AppDbContext db) : ITranscrip
             return string.IsNullOrEmpty(constraint) ? kind : $"{kind} on {constraint}";
         }
 
-        return ex.GetBaseException().Message;
+        return DispatchFailureText.Detail(ex.GetBaseException());
     }
 }
