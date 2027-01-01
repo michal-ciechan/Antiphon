@@ -12216,14 +12216,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DesktopLegacyReleasePolicyUnitTests",
         "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "WorktreeDefaultCallerTests",
         "WorktreeManagerFilterChildTests",
-        "WorktreeResidueRecoveryTests",
-        "WorktreeRetirementRaceTests"
+        "WorktreeResidueRecoveryTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -12251,7 +12251,6 @@
         "C0824RefOnlyProvisionTests",
         "C0824RefOnlyReadTests",
         "CapacityRecoveryRefusalTests",
-        "CardFileIgnoreAcceptanceTests",
         "CardFileIgnoreTests",
         "CardFilePrivacyGitTests",
         "CardFilePrivacyRecoveryTests",
@@ -12278,6 +12277,7 @@
         "DelegationWorktreeServiceUnitTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
+        "DesktopLegacyReleasePolicyUnitTests",
         "DispatchBaseInspectionDiagnosticsTests",
         "DispatchHoldAttributionTests",
         "DispatchHoldVisibilityTests",
@@ -50448,9 +50448,9 @@
         "AgentTaskWorktreeLockOutcomeTests",
         "C2244WorktreeRootResolutionTests",
         "CardFileGitFailureAcceptanceTests",
+        "CardFileIgnoreAcceptanceTests",
         "DelegationTestServicesTests",
         "DelegationWorktreeTests",
-        "DesktopLegacyReleasePolicyUnitTests",
         "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "FileSystemEvidenceRetentionTests",
