@@ -424,19 +424,20 @@ public sealed class AgentTaskLandRecoveryTests
             }
             return Task.CompletedTask;
         };
+        var phase = boundary switch
+        {
+            "local-advance" => LandPhase.PublicationConfirmed, // The canonical fast-forward follows publication.
+            "push" => LandPhase.PushStarted,
+            _ => LandPhase.CleanupStarted,
+        };
         SimulatedServerInterruption? observedCrash = null;
-        try { await h.RunAsync(); }
+        try { await RunToInterruptionAsync(h, phase); }
         catch (SimulatedServerInterruption ex) { observedCrash = ex; }
         hit.ShouldBeTrue($"the successful {boundary} command must reach the interruption hook");
         observedCrash.ShouldBeSameAs(crash, "the interruption must escape cleanup, not become a completed residue result");
         var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
         Console.WriteLine($"V16 {boundary} operation={interrupted.ChildOperation is not null} pid={interrupted.ChildProcessId.HasValue} ticks={interrupted.ChildProcessStartTicks.HasValue}");
-        interrupted.Phase.ShouldBe(boundary switch
-        {
-            "local-advance" => LandPhase.PublicationConfirmed, // CARD-0688 D-4: the canonical fast-forward follows publication
-            "push" => LandPhase.PushStarted,
-            _ => LandPhase.CleanupStarted,
-        });
+        interrupted.Phase.ShouldBe(phase);
         interrupted.VerifiedSourceSha.ShouldBe(sha);
         if (boundary is "local-advance" or "push")
             AssertIdentifiedChild(interrupted);
@@ -458,7 +459,6 @@ public sealed class AgentTaskLandRecoveryTests
             attempt.InitialCompletedAt.ShouldBeNull();
             attempt.LastGitOutcomeJson.ShouldBeNull();
         }
-        h.Fixture.Git.AfterCommand = null;
         h.Fixture.Git.Trace.Clear();
         await h.RestartServicesAsync();
         await h.RunAsync(); // New provider, DbContext, queue and service; only durable evidence survives.
@@ -699,29 +699,24 @@ public sealed class AgentTaskLandRecoveryTests
         return (op, request.Id);
     }
 
-    // Linux can reap Git before its start time is read. CARD-0661 covers that distinct
-    // unknown-child refusal. These crash cuts require a recorded, subsequently exited child.
-    private static async Task<AgentTaskLanding> CrashAfterIdentifiedRebaseAsync(
-        LandingSafetyHarness h)
+    private static async Task RunToInterruptionAsync(LandingSafetyHarness h, LandPhase phase)
     {
-        using var hold = OperatingSystem.IsLinux() ? ShellHold.Create() : null;
+        // Registration removal uses file I/O and a cleanup journal, with no owned Git process.
+        using var hold = OperatingSystem.IsLinux() && phase != LandPhase.CleanupStarted ? ShellHold.Create() : null;
         if (hold is not null)
+            await h.HoldGitUntilIdentifiedAsync(hold, phase);
+        try { await h.RunAsync(); }
+        finally
         {
-            var hooks = Directory.CreateDirectory(Path.Combine(h.Fixture.Root, "rebase-hooks")).FullName;
-            await FixtureExecutable.WriteAsync(Path.Combine(hooks, "pre-rebase"), "#!/bin/sh\n" + hold.ReadCommand + "\n");
-            h.Fixture.Git.HooksPathOverride = hooks;
-            h.Fault.AfterSaveAcknowledged = db =>
-            {
-                if (db.ChangeTracker.Entries<AgentTaskLanding>()
-                    .Any(e => e.Entity.Phase == LandPhase.RebaseStarted && e.Entity.ChildProcessId.HasValue))
-                    hold.Release();
-                return Task.CompletedTask;
-            };
+            h.Fixture.Git.AfterCommand = null;
+            h.Fixture.Git.HooksPathOverride = null;
+            h.Fault.AfterSaveAcknowledged = null;
         }
-        await Should.ThrowAsync<SimulatedServerCrash>(() => h.RunAsync());
-        h.Fixture.Git.AfterCommand = null;
-        h.Fixture.Git.HooksPathOverride = null;
-        h.Fault.AfterSaveAcknowledged = null;
+    }
+
+    private static async Task<AgentTaskLanding> CrashAfterIdentifiedRebaseAsync(LandingSafetyHarness h)
+    {
+        await Should.ThrowAsync<SimulatedServerCrash>(() => RunToInterruptionAsync(h, LandPhase.RebaseStarted));
         var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
         AssertIdentifiedChild(interrupted);
         return interrupted;
