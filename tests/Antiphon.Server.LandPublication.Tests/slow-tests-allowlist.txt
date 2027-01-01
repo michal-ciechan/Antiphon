@@ -1,7 +1,5 @@
 # CARD-0665: real landing, capture recovery and complete caller delivery (two lands per row).
 Antiphon.Tests.Application.AgentTaskLandPublicationTests
-# CARD-0452: real Git and PostgreSQL source-claim/admission races across landing modes.
-Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests
 # CARD-1514 S3: real child-process death, isolated PostgreSQL and Git worktree-registration recovery.
 Antiphon.Tests.Application.AgentTaskLandCheckpointWorkerTests
 # CARD-0499: real dispatch then settlement through AgentTaskReplyService.

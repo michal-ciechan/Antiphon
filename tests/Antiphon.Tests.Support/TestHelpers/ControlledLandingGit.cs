@@ -250,7 +250,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<string> CanonicalDirectoryAsync(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+        // Resolving a path asks the disk, not Git, so it is the product's own answer.
+        return Task.FromResult(Antiphon.Server.Infrastructure.Git.LandingGit.Canonicalize(path));
     }
 
     public async Task<string> CommonDirectoryAsync(string repository, CancellationToken ct)

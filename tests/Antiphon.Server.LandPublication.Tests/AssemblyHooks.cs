@@ -17,7 +17,7 @@ internal static partial class AssemblyHooks
         // Check each limiter in the assembly that owns it.
         RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandCheckpointWorkerTests), typeof(AgentTaskLandNotificationRecoveryTests),
             typeof(AgentTaskLandRecoveryTests), typeof(WorkerModeTests));
-        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandActiveSourceClaimTests), typeof(AgentTaskLandAdoptionTests), typeof(AgentTaskLandPublicationTests),
+        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionTests), typeof(AgentTaskLandPublicationTests),
             typeof(AgentTaskLandStageOutcomeTests), typeof(LandDispatchHandoffTests), typeof(LandRestartReplayTests),
             typeof(RepairSourceDispatchTests), typeof(RepairSourceLandRefusalTests), typeof(RepairSourceRecoveryLandingTests),
             typeof(RepairSourceSettlementTests), typeof(StartRefRepairAdoptionTests));

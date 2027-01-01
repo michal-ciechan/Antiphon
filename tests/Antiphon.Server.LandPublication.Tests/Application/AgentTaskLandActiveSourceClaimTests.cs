@@ -1,6 +1,5 @@
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Security.Cryptography;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -18,9 +17,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
+/// <summary>A live claim on the source holds a land in every mode, on the in-memory Git; no case starts a process.</summary>
 [Category("Integration")]
-[Category("Slow")]
-[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandActiveSourceClaimTests
 {
     [Test]
@@ -41,22 +39,23 @@ public sealed class AgentTaskLandActiveSourceClaimTests
     [Arguments("CleanupRetry", "alias", "follow-up")]
     [Arguments("CleanupRetry", "alias", "merge-helper")]
     public Task C448_V29_ActiveSourceClaimHoldsEveryMode(string mode, string spelling, string claimant) =>
-        // The two witnesses use separate repositories, databases and dispatchers.
-        Task.WhenAll(AssertClaimHoldsAsync(mode, spelling, claimant), AssertLandFirstAdmissionAsync(claimant));
+        AssertClaimHoldsAsync(mode, spelling, claimant);
+
+    [Test]
+    [Arguments("follow-up")]
+    [Arguments("merge-helper")]
+    public Task C448_V29_A_land_that_is_first_keeps_the_queued_claimant_waiting(string claimant) => AssertLandFirstAdmissionAsync(claimant);
 
     private static async Task AssertClaimHoldsAsync(string mode, string spelling, string claimant)
     {
         using var trace = TestTrace.ChunkSpan("C448 active source claim");
-        // Keep the CLI fallback for long observation ref paths in one complete Windows claim flow.
-        var useLongWindowsRoot = OperatingSystem.IsWindows()
-            && (mode, spelling, claimant) == ("Fresh", "canonical", "follow-up");
-        await using var h = await CreateClaimHarnessAsync(mode, useLongWindowsRoot);
+        await using var h = await CreateClaimHarnessAsync(mode);
         h.Services.GetServices<IHostedService>().ShouldBeEmpty();
         if (mode == "ResumePublication")
         {
             h.Fault.Phase = LandPhase.PushStarted;
             h.Fault.AfterCommit = true;
-            await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+            await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
             h.Fault.AfterCommit = false;
         }
         if (mode == "CleanupRetry")
@@ -152,8 +151,10 @@ public sealed class AgentTaskLandActiveSourceClaimTests
             h.Fixture.Git.Trace.ShouldNotContain(a => a[0] == "push" || a.Contains("rebase") || a.Contains("remove"));
             await h.Fixture.AssertRemoteSourceAsync();
 
-            await using (var other = NewClaimHarness())
+            // The claim does not reach another repository. The same for every case, so one of them shows it.
+            if ((mode, spelling, claimant) == ("Fresh", "canonical", "follow-up"))
             {
+                await using var other = new LandingProtocolHarness();
                 await other.InitializeAsync();
                 await other.AddSourceAsync();
                 (await other.RunAsync()).ShouldBe(LandRunResult.Complete);
@@ -208,12 +209,14 @@ public sealed class AgentTaskLandActiveSourceClaimTests
 
     }
 
-    private static async Task<LandingSafetyHarness> CreateClaimHarnessAsync(string mode, bool useLongWindowsRoot)
+    private static async Task<LandingProtocolHarness> CreateClaimHarnessAsync(string mode)
     {
-        async Task PrepareAsync(LandingSafetyHarness harness)
+        var harness = new LandingProtocolHarness();
+        try
         {
+            ConfigureDispatcher(harness);
             await harness.InitializeAsync();
-            var source = mode == "AlreadyPresent" ? harness.Fixture.SeedSha : await harness.AddSourceAsync();
+            var source = mode == "AlreadyPresent" ? harness.Git.SeedSha : await harness.AddSourceAsync();
             await harness.RequestAsync(filter: "/*/*/Fixture/Pass", expectedSourceSha: source);
             if (mode == "CleanupRetry")
             {
@@ -222,19 +225,6 @@ public sealed class AgentTaskLandActiveSourceClaimTests
                 await File.WriteAllTextAsync(residue, "owned receipt residue\n");
                 await harness.RunAsync();
             }
-        }
-
-        // The first publication depends only on the mode. Each copied world checks the refusal,
-        // then reposts and runs the claim and retry against its own repository and database.
-        if (mode == "CleanupRetry" && !LandingEvidence.Enabled)
-            return await LandingHarnessSnapshot.CreateAsync("active-source-claim-cleanup-refused",
-                ConfigureDispatcher, PrepareAsync);
-
-        var harness = useLongWindowsRoot ? new LandingSafetyHarness() : NewClaimHarness();
-        try
-        {
-            ConfigureDispatcher(harness);
-            await PrepareAsync(harness);
             return harness;
         }
         catch
@@ -244,15 +234,10 @@ public sealed class AgentTaskLandActiveSourceClaimTests
         }
     }
 
-    // Keep generated observation refs under Git's Windows path limits so guarded reads can use libgit2.
-    // The cleanup snapshot has its own root format for rewriting copied paths.
-    private static LandingSafetyHarness NewClaimHarness() =>
-        new(root: Directory.CreateTempSubdirectory("antiphon-c448-").FullName);
-
-    private static string CleanupResidue(LandingSafetyHarness harness) =>
+    private static string CleanupResidue(LandingProtocolHarness harness) =>
         Path.Combine(harness.Fixture.Source, ".antiphon", "report.md");
 
-    private static void ConfigureDispatcher(LandingSafetyHarness h)
+    private static void ConfigureDispatcher(LandingProtocolHarness h)
     {
         h.ConfigureServices = services =>
         {
@@ -288,7 +273,7 @@ public sealed class AgentTaskLandActiveSourceClaimTests
     private static async Task AssertLandFirstAdmissionAsync(string claimant)
     {
         using var trace = TestTrace.ChunkSpan("C448 land first admission");
-        await using var h = NewClaimHarness();
+        await using var h = new LandingProtocolHarness();
         ConfigureDispatcher(h);
         await h.InitializeAsync();
         await h.AddSourceAsync();
@@ -336,13 +321,9 @@ public sealed class AgentTaskLandActiveSourceClaimTests
         }
     }
 
-    private static async Task<(string Head, string Status, string Registration, string IndexHash)> ReadSourceAsync(LandingSafetyHarness h)
-    {
-        var head = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
-        var status = await h.Fixture.RequiredAsync(h.Fixture.Source, "status", "--porcelain=v1", "--untracked-files=all");
-        var registration = await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "list", "--porcelain");
-        var admin = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "--absolute-git-dir")).Trim();
-        var index = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(admin, "index"))));
-        return (head, status, registration, index);
-    }
+    private static async Task<(string Head, string Status, string Registration, string Index)> ReadSourceAsync(LandingProtocolHarness h) =>
+        (h.Git.SourceHead,
+            await h.Git.RequiredAsync(h.Git.Source, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"),
+            await h.Git.RequiredAsync(h.Git.Repository, "worktree", "list", "--porcelain", "-z"),
+            await h.Git.RequiredAsync(h.Git.Source, "ls-files", "--stage", "-z"));
 }

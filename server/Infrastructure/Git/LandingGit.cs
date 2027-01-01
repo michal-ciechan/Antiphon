@@ -945,7 +945,7 @@ public class LandingGit : ILandingGit
         return Task.FromResult(canonical);
     }
 
-    private static string Canonicalize(string path)
+    internal static string Canonicalize(string path)
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full)!;
