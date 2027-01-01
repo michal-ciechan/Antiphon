@@ -6,7 +6,7 @@ using static Antiphon.SessionRunner.RunnerWorkspaceNoFollowDelete;
 
 namespace Antiphon.SessionRunner;
 
-/// <summary>Runner-owned evidence roots and stale .NET IPC leaves. Keep every candidate whose custody is uncertain.</summary>
+/// <summary>Runner-owned evidence roots and stale CLR debug FIFOs. Keep every candidate whose custody is uncertain.</summary>
 internal sealed class RunnerEvidenceRetention(
     string workRoot, string tempRoot, IWorkspaceHolderScan holders, Func<string, int?> ownerUid,
     int runnerUid, TimeProvider clock, Func<Guid, CancellationToken, Task<bool>> terminal)
@@ -18,8 +18,9 @@ internal sealed class RunnerEvidenceRetention(
     private const string SlotReceipts = "retained";
     private static readonly string[] Roots = ["evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence", SlotReceipts];
     private static readonly Regex EvidenceName = new(@"^task-(?<id>[0-9a-f]{8}|[0-9a-f]{32})\z", RegexOptions.CultureInvariant);
-    private static readonly Regex DiagnosticName = new(
-        @"^(?:(?<socket>dotnet-diagnostic-)(?<pid>[1-9][0-9]{0,9})-[0-9]+-socket|clr-debug-pipe-(?<pid>[1-9][0-9]{0,9})-[0-9]+-(?:in|out))\z",
+    // A missing local PID cannot rule out a listener using the same socket through another container or mount.
+    private static readonly Regex DebugPipeName = new(
+        @"^clr-debug-pipe-(?<pid>[1-9][0-9]{0,9})-[0-9]+-(?:in|out)\z",
         RegexOptions.CultureInvariant);
 
     private static readonly HashSet<string> ProtectedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -28,10 +29,11 @@ internal sealed class RunnerEvidenceRetention(
         "docker", "volumes", "secrets", "credentials", "keyring",
     };
 
-    private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null, int IpcKind = 0);
+    private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null);
 
     public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost)> SweepAsync(
-        PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, Func<string, HolderScan> inspectHolders,
+        PhoneHomeTempSweepRequest request, IReadOnlyList<string> tempNames, int entryBudget, long byteBudget,
+        Func<string, HolderScan> inspectHolders,
         Func<Guid?, string, CancellationToken, Task>? authorize, RunnerTempSweepDispositionJournal? dispositions,
         CancellationToken ct)
     {
@@ -94,15 +96,11 @@ internal sealed class RunnerEvidenceRetention(
                 }
             }
 
-            foreach (var path in Children(tempRoot))
+            foreach (var leaf in tempNames)
             {
-                var leaf = Path.GetFileName(path);
-                if (!leaf.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal)
-                    && !leaf.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
-                    continue;
-                var match = DiagnosticName.Match(leaf);
+                var match = DebugPipeName.Match(leaf);
                 if (match.Success && int.TryParse(match.Groups["pid"].Value, out var pid))
-                    yield return new(tempRoot, leaf, path, Diagnostics, null, pid, match.Groups["socket"].Success ? 0xc000 : 0x1000);
+                    yield return new(tempRoot, leaf, Path.Combine(tempRoot, leaf), Diagnostics, null, pid);
             }
         }
 
@@ -132,7 +130,7 @@ internal sealed class RunnerEvidenceRetention(
                 if (ownerUid(candidate.Path) != runnerUid)
                     return Keep(TempSweepCodes.ForeignOwner);
                 var directory = leaf.Kind == 0x4000;
-                if (candidate.IpcKind != 0 ? leaf.Kind != candidate.IpcKind
+                if (candidate.Family == Diagnostics ? leaf.Kind != 0x1000
                     : candidate.Family == Receipts ? !directory : !directory && leaf.Kind != 0x8000)
                     return Keep(TempSweepCodes.UnprovenContent);
                 var minimumHours = candidate.Family == Receipts

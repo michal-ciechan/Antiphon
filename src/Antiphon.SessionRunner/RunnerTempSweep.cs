@@ -307,10 +307,22 @@ public sealed class RunnerTempSweep
                 Reason: "retention_authority_unavailable", Root: _tempRoot);
         }
 
+        // Evidence retention and registered families share one top-level inventory per tick.
+        List<string> names;
+        try
+        {
+            names = Directory.EnumerateFileSystemEntries(_tempRoot).Select(entry => Path.GetFileName(entry)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Detail: ex.GetType().Name, Root: _tempRoot);
+        }
+        names.Sort(StringComparer.Ordinal);
+
         var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
         var evidenceResult = evidence is null
             ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
-            : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, path => holderSnapshot.Value(path),
+            : await _evidenceRetention.SweepAsync(request, names, maxEntries, maxBytes, path => holderSnapshot.Value(path),
                 CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct);
         if (evidenceResult.AuthorityLost)
             return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
@@ -345,17 +357,6 @@ public sealed class RunnerTempSweep
             var current = unregistered.TryGetValue(prefix, out var value) ? value : (0, 0L, true);
             unregistered[prefix] = (current.Item1 + 1, current.Item2 + bytes, current.Item3 && complete);
         }
-
-        List<string> names;
-        try
-        {
-            names = Directory.EnumerateFileSystemEntries(_tempRoot).Select(entry => Path.GetFileName(entry)).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Detail: ex.GetType().Name, Root: _tempRoot);
-        }
-        names.Sort(StringComparer.Ordinal);
 
         foreach (var name in names)
         {

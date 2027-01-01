@@ -1608,7 +1608,8 @@ CARD-2126 adds four historical families with no repository producer: `land-clone
 | Heavy children of task evidence | 24 hours | Known immediate build, dependency, source-copy and archive names inside a terminal task's evidence directory. A Git directory or linked checkout keeps the candidate. |
 | Registered review scratch checkout | 24 hours | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
 | Registered producer temp files and dirs | 24 hours | Exact producer family, runner-owned, old and unheld. Task-bound scratch also needs the owner proof described below. |
-| .NET diagnostic socket or CLR debug FIFO | 24 hours | Exact top-level name and native type, runner-owned, with a definitely dead PID in the runner namespace. |
+| .NET diagnostic socket (`dotnet-diagnostic-*`) | Never eligible | Both dry run and execution skip these sockets. A PID absent from the runner's namespace cannot rule out a listener in another container sharing the directory under a different path. |
+| CLR debug FIFO (`clr-debug-pipe-*`) | 24 hours | Only evidence retention (`dotnet-ipc`) considers an exact top-level name with native FIFO type, runner ownership, a definitely dead PID in the runner namespace and no holder. |
 | Finished task's isolated `bin-*` outputs | At slot release or guarded mirror retirement | Slot release checks holders, retains bounded receipts and cleans the workspace before marking it Free. The mirror lane uses its existing Git and terminal-owner checks. |
 
 Age uses the newest file write. An unreadable owner, a live workspace session, an open holder, an unknown path or
@@ -1673,6 +1674,10 @@ Emergency mode prioritizes heavy evidence and raises the pass limit from 128 ent
 can run before residue bookkeeping writes when Postgres shares the pressured volume. The dispatch
 hold remains in effect until each affected volume reports recovery.
 
+The runner reads the top-level temp directory once per tick. Evidence retention and the registered
+families share that listing. Only evidence retention can remove CLR debug FIFOs. Diagnostic sockets
+stay in place and never consume the removal budget, regardless of the evidence setting.
+
 The runner (`src/Antiphon.SessionRunner/RunnerTempSweep.cs`) acts on a **registered family**: a top-level `/tmp`
 name matching one of its exact, anchored regexes, each
 pinned to the repository file that creates it (`C1677TempFamilyRegistryTests`): `c487-probe`, `c487`,
@@ -1680,7 +1685,7 @@ pinned to the repository file that creates it (`C1677TempFamilyRegistryTests`): 
 `land-verify`, `bridge-queue`, `rcspeed`, plus `claude-scratch` (`/tmp/claude-1654/-work-worktrees-task-<8hex>`,
 the Claude CLI scratchpad; its own flag `TempSweep:Families:claude-scratch` stays false, and even when on it
 needs `/work/worktrees/task-<id>` gone and no `task-<id>.*` in the retiring root). An entry is removed only
-when it is not denied (`antiphon-pty-hosts`, `antiphon-pty-*`, `CoreFxPipe_*`, `dotnet-diagnostic-*`, `.X*`,
+when it is not denied (`antiphon-pty-hosts`, `antiphon-pty-*`, `CoreFxPipe_*`, `dotnet-diagnostic-*`, `clr-debug-pipe-*`, `.X*`,
 `systemd-*`, `node-compile-cache` and the CARD-0826 `IsDenied` names), not a symlink, owned with every
 descendant by the runner uid, within 100,000 entries and 1 GiB, its newest regular-file write older than
 `MinAgeHours` (24), and the fail-closed holder scan finds no process with a cwd or fd inside. At most
