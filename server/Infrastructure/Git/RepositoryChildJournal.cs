@@ -164,10 +164,7 @@ internal sealed class RepositoryChildJournal : IDisposable
 
     // Linux, after dropping our copy on handoff. An unreadable process may have
     // closed its streams while retaining an inherited copy of this entry's lock.
-    internal void StreamsClosedIfUnlocked()
-    {
-        if (RepositoryChildLock.Read(_path) == ChildLockState.Free) Remove();
-    }
+    internal bool IsUnlocked => RepositoryChildLock.Read(_path) == ChildLockState.Free;
 
     /// <summary>Process.Start definitely created no child (LandingGit.CreatedNoChild), so none needs fencing.</summary>
     public void NotStarted() => Remove();

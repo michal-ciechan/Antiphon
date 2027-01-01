@@ -601,17 +601,25 @@ public class LandingGit : ILandingGit
             var members = await owned!.TerminateLinuxMembersAsync(process, write);
             if (members.State != OwnedGitMembershipState.Empty)
             {
-                // EOF proves nothing about a survivor that closed its outputs. Drop our
-                // lock copy and leave the durable entry for inherited-lock recovery.
-                var pendingPipe = members.Survivors == 0 && !StreamsDrained(streams) && RootExited(process);
+                // An unreadable neighbour can keep the census inconclusive after
+                // EOF. Require the same inherited-lock proof on either side of EOF.
+                var canCheckLock = members.Survivors == 0 && RootExited(process);
                 journal?.Dispose();
+                var closed = StreamsDrained(streams);
+                if (canCheckLock && closed && journal?.IsUnlocked == true)
+                {
+                    write(DecisionLine("repository_child_journal_release", process, report, closed, "removed"));
+                    return false; // Caller owns the normal exit and journal removal.
+                }
+                var pendingPipe = canCheckLock && !closed;
                 write(DecisionLine("repository_child_journal_handoff", process, report,
-                    StreamsDrained(streams), pendingPipe ? "pipe_open" : "join_unconfirmed"));
+                    closed, pendingPipe ? "pipe_open" : "join_unconfirmed"));
                 ObserveAbandoned(streams, () =>
                 {
                     try
                     {
-                        if (pendingPipe && StreamsDrained(streams)) journal?.StreamsClosedIfUnlocked();
+                        if (pendingPipe && StreamsDrained(streams) && journal?.IsUnlocked == true)
+                            journal.StreamsClosed();
                     }
                     finally
                     {
