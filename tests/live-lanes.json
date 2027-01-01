@@ -2833,6 +2833,19 @@
     },
     {
       "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "Card0415_V05_child_environment_keeps_the_stub_and_drops_the_parent_session",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Api",
       "class": "CallerWakeTests",
       "method": "Adopted_native_recipient_reads_its_report",
