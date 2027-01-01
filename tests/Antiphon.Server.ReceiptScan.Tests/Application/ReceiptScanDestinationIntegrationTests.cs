@@ -162,7 +162,8 @@ public sealed class ReceiptScanDestinationIntegrationTests
         // roster truncates each statement, so the facts table is matched by its leading column.
         passes[0].Roster.Split('\n').Count(sql => sql.Contains("SELECT s.\"AgentSessionId\", s.\"AdditiveCacheCreationTokens\"", StringComparison.Ordinal))
             .ShouldBe(1, roster);
-        passes.Select(p => p.Commands).ShouldBe([12, 1, 1], roster);
+        // This TurnEnd has no ApiCallId, so admission skips the duplicate lookup (CARD-2919).
+        passes.Select(p => p.Commands).ShouldBe([11, 1, 1], roster);
         passes[0].PullsB.ShouldBe(1);
         passes[0].PullsA.ShouldBe(0);
         passes.Select(p => p.ReceiptSelects).ShouldBe([1, 0, 0]);
