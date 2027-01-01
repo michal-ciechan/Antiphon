@@ -802,10 +802,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   nonempty primary log ending at HEAD. On a settled release a failed read defers the
   same lease on its own budget (`LingerRetries`, counted apart from lingering holders),
   then quarantines. Origin refresh failures have the separate rule below.
-  Confirmed unpublished work quarantines at once. An autostash
-  quarantine names the file and its commit; to keep that work, push the commit to a
-  rescue branch on origin (`git push origin <sha>:refs/heads/rescue/<name>`), then use
-  `Pushed`. `AcceptLoss` keeps `git show` of it in `autostash.patch`.
+  Confirmed unpublished work quarantines at once. An autostash quarantine names
+  the file and its commit. Only an authorized operator may review the full outgoing
+  history and publish it to a new rescue ref. Verify the exact tip on origin before
+  using `Pushed`. `AcceptLoss` keeps `git show` of it in `autostash.patch`.
 - CARD-2912. A failed origin refresh keeps the requested release Leased with
   `ReleaseRequested` set, even on the first failure. This costs one slot and its
   current bytes per pending release. A launch, publication or lease replay cannot
@@ -855,6 +855,17 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   refuses that attempt (`identity`); only another task's lease, or a directory that was never leased, makes the row
   unsettled. Pinned by `SlotResetHolderScanTests`.
   `AutoReleaseVerifiedQuarantines` defaults to true. Dirty and unpublished rows stay in custody.
+- CARD-2923. A settled Linux phone-home release records the lease generation on a
+  `custody/unpushed` quarantine. Only a positive generation with a task, branch,
+  full recorded HEAD and successful worktree lock qualifies for an automatic check.
+  Older rows without this grant remain manual regardless of age or error text.
+  At startup and on activity after 15 minutes, the runner checks up to four rows,
+  least recently checked first, including at most one `unpushed` row. The runner
+  never pushes a rescue ref. Only fresh proof of the entire history above, exact
+  directory and lease ownership, clear use and qualification gates, an empty holder
+  scan, clean index and tree, nested custody, evidence retention and the bounded
+  no-follow inventory allow automatic `Pushed` removal. The successor lease stays
+  in place. Remote refs may move after the check.
 - CARD-2908. Linux quarantine disposal after publication and the Linux trim above
   exclude regular file lengths inside whole Git-ignored `bin/` and `obj/` roots
   from the metadata inventory byte charge. The walk still checks every entry,
@@ -1381,8 +1392,12 @@ isolates each item and reports errors after processing the remaining batch.
   and outside the state gate. Queue lock -> state gate is permitted; the inverse is forbidden.
   Ingestion and retention refuse ambient/shared transactions that would publish before commit.
   Retention holds the gate through deletion and reseed; session deletion yields Missing.
-  Board and project cascade deletion acquires those sessions' gates in id order, holds them
-  across the outer commit, and reseeds through the same mutation. A commit that does not land
+  Board and project cascade deletion acquires session gates in id order before opening the
+  transaction. It locks cards, then board columns, then boards, each in id order, with
+  `FOR UPDATE` so foreign-key checks for new sessions and cards wait (CARD-0720). A card
+  move takes its card before its target column, and a card insert checks its column before
+  its board. A new card or a changed session set releases the transaction and gates before
+  retry. The gates stay held across commit and reseed. A commit that does not land
   leaves the cached snapshot untouched. A commit whose outcome is unknown reloads, so a landed
   delete cannot stay Ready.
 
@@ -2839,10 +2854,21 @@ a UserPrompt that reached the server before its neighbours.
 
 Roll either endpoint first. Without subprotocol acceptance the runner sends single
 objects and the server continues to accept them. Both new endpoints negotiate
-per-message deflate without context takeover for transcript sends. Other messages
-stay uncompressed. A proxy declining compression leaves the same JSON protocol.
+per-message deflate without context takeover for transcript sends and successful
+Snapshot and Buffer replies of at least 1 KiB of JSON. A paint changes the PTY
+validator, so the next read can repeat most of the previous raw screen tail.
+Compression preserves that complete reply and the uncompressed size limit.
+Other messages stay uncompressed. A proxy declining compression leaves the same JSON protocol.
 After the rollout no older peer is required. There is no change to local SSE,
 the tailers, the replay cursor or the receipt decision.
+
+The runner connection line reports the accepted subprotocol (`single` for no
+selection) and deflate separately. The first completed data send at or after
+each hour, including a heartbeat, logs the interval's logical event count,
+frame count, JSON and WebSocket bytes, both maxima and events/frames/JSON/wire by kind.
+Counts cover runner sends on that connection, including results. WebSocket bytes
+include the mask and header before TLS. No session content is recorded. Compare
+SessionOutput with List LastSequence and use SessionTranscript for transcript traffic.
 
 After the successful List, each listed session waits for its own bounded replay
 before its FIFO becomes ready. Held keys occupy no workers. Active sessions, and

@@ -22,10 +22,19 @@ internal static class SessionStateDeletion
         if (work.InTransaction || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("Cascade deletion must own its commit boundary.");
 
-        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
-        var mutation = await FenceAsync(store, states, boardIds, ct);
-        try
+        for (var attempt = 0; attempt < 8; attempt++)
         {
+            // Wait for ingest outside the transaction. A changed membership releases both
+            // the row locks and the old gates before we acquire the new set in ID order.
+            var ids = states is null ? [] : await store.SessionIdsAsync(boardIds, ct);
+            await using var mutation = states is null
+                ? SessionStateStore.InactiveMutation()
+                : await states.BeginMutationAsync(ids, ct);
+            await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+            if (states is not null && (!await store.TryLockMembershipAsync(boardIds, ct)
+                || !Same(ids, await store.SessionIdsAsync(boardIds, ct))))
+                continue;
+
             try
             {
                 await deleteWithinTransaction(ct);
@@ -41,27 +50,7 @@ internal static class SessionStateDeletion
             // The delete is durable even if reloading the affected sessions fails.
             onCommitted();
             await mutation.PublishCommittedAsync(CancellationToken.None);
-        }
-        finally
-        {
-            await mutation.DisposeAsync();
-        }
-    }
-
-    private static async Task<SessionStateStore.SessionStateMutation> FenceAsync(
-        ISessionStateDeletionStore store, SessionStateStore? states, IReadOnlyList<Guid> boardIds, CancellationToken ct)
-    {
-        if (states is null)
-            return SessionStateStore.InactiveMutation();
-
-        for (var attempt = 0; attempt < 8; attempt++)
-        {
-            var ids = await store.SessionIdsAsync(boardIds, ct);
-            var mutation = await states.BeginMutationAsync(ids, ct);
-            var again = await store.SessionIdsAsync(boardIds, ct);
-            if (Same(ids, again))
-                return mutation;
-            await mutation.DisposeAsync();
+            return;
         }
 
         throw new InvalidOperationException("Session membership did not settle during cascade deletion.");

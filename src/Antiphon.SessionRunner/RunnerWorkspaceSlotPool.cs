@@ -2053,6 +2053,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return Task.CompletedTask;
             });
         var storedError = error.Length > ErrorLimit ? error[..ErrorLimit] : error;
+        // CARD-2923. Only a settled Linux phone-home release grants future checks of private history.
+        // A terminal inventory, an interrupted lease and an older unstamped row grant no such authority.
+        var settledHistory = cls == "custody" && reason == "unpushed" && OperatingSystem.IsLinux()
+            && !_ledger.IsDirect && slot.ReleaseRequested && !slot.TerminalReleaseVerified;
         return new QuarantinedDirectoryRecord
         {
             DirId = Guid.NewGuid().ToString("N")[..12],
@@ -2069,7 +2073,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             // Recorded also while the error names a live process. The process decides when a removal may be tried;
             // the lease decides what that removal must prove.
             SettledLeaseGeneration = slot.SettledRelease
-                && ((cls == "custody" && reason == "lingering") || IsRecheckableReset(cls, reason, storedError, gone: true))
+                && (settledHistory || (cls == "custody" && reason == "lingering")
+                    || IsRecheckableReset(cls, reason, storedError, gone: true))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
             Locked = locked.ExitCode == 0,
@@ -2349,6 +2354,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     {
         if (!entry.IsOpen)
             return false;
+        if (entry.Class == "custody" && entry.Reason == "unpushed")
+            return OperatingSystem.IsLinux() && entry.SettledLeaseGeneration is > 0 && entry.Locked
+                && entry.TaskId is { } task && task != Guid.Empty && !string.IsNullOrWhiteSpace(entry.Branch)
+                && entry.Head is { } head && IsFullSha(head);
         // CARD-2688. Read once. The recheck that follows still scans holders and proves custody before any removal.
         var gone = ProcWorkspaceSlotProcessProbe.NamedProcessesGone(entry.Error);
         if (IsColdResetCleanRefusal(entry, gone))
@@ -2393,11 +2402,19 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     {
         var entries = _ledger.Read().QuarantinedDirectories
             .Where(IsAutoRecheckable)
-            .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
-            .Take(QuarantineChecksPerPass).ToList();
+            .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At);
+        var remaining = QuarantineChecksPerPass;
+        var checkedHistory = false;
         foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
+            // Skip additional history rows without spending the remaining checks on them.
+            if (entry.Reason == "unpushed")
+            {
+                if (_ledger.IsDirect || checkedHistory)
+                    continue;
+                checkedHistory = true;
+            }
             string? held;
             try
             {
@@ -2427,6 +2444,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             _logger?.LogInformation(
                 "Workspace slot quarantine {DirId} slot {SlotId} task {TaskId} automatic recheck: {Outcome}",
                 entry.DirId, entry.SlotId, entry.TaskId, held ?? "removed");
+            if (--remaining == 0)
+                break;
         }
     }
 

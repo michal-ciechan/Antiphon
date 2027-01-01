@@ -1373,6 +1373,17 @@ and `MaxQuarantinedDirectories=100` when the named rollout recreates each runner
 does not forward these two keys from `stack.env`. While any quarantine is open, new leases also
 require the larger of 20 GiB and 10% free on the worktree volume.
 
+After rolling out CARD-2923, compare distinct open directories, bytes, age and
+refresh failure causes for 24 hours against the preceding day. Check new settled
+`custody/unpushed` rows for `settledLeaseGeneration`. Older unstamped rows still
+need operator review. Startup and each active 15-minute pass check at most one
+such row among four total. An idle runner waits for activity. A later publication
+can produce one automatic `Pushed` receipt after the
+[full custody checks](session-runtime-invariants.md#runner-workspace-slots-card-0824-s1).
+Verify retained evidence and the successor lease. The runner never publishes private
+history. If a removal is unsafe, disable `AutoReleaseVerifiedQuarantines` in the
+runner configuration and recreate the runner through the staged rollout.
+
 The Linux runner image puts the proc read capabilities on the root-owned
 `antiphon-workspace-holder-probe` executable. Its input is a candidate path and its response
 contains only holder PIDs and kinds. It performs no filesystem writes or process control. The

@@ -153,7 +153,7 @@ public static class PhoneHomeFraming
     public static Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct) =>
         WriteFrameAsync(socket, frame, maxUtf8Bytes, countOnlyPool: false, ct);
 
-    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
+    public static async Task<int> WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
         bool countOnlyPool, CancellationToken ct)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
@@ -173,7 +173,13 @@ public static class PhoneHomeFraming
             frame = frame with { Payload = JsonSerializer.SerializeToElement(fields, Json) };
             bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
         }
-        await WriteMessageAsync(socket, bytes, maxUtf8Bytes, compress: false, ct);
+        // A moving PTY invalidates its match key on every paint. The next poll repeats
+        // most of the raw tail. Keep small replies (including unchanged reads) plain.
+        var compress = frame.Kind == PhoneHomeFrameKind.Result
+            && frame.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.Buffer
+            && bytes.Length >= 1024;
+        await WriteMessageAsync(socket, bytes, maxUtf8Bytes, compress, ct);
+        return bytes.Length;
     }
 
     public static ValueTask WriteMessageAsync(WebSocket socket, ReadOnlyMemory<byte> bytes,
@@ -182,7 +188,7 @@ public static class PhoneHomeFraming
         if (bytes.Length > maxUtf8Bytes)
             throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
                 $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");
-        // Leave commands, replies, heartbeats and other potentially sensitive traffic uncompressed.
+        // Without negotiated per-message deflate the socket still writes plain JSON.
         var flags = WebSocketMessageFlags.EndOfMessage;
         if (!compress)
             flags |= WebSocketMessageFlags.DisableCompression;

@@ -198,10 +198,18 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             ?? throw new InvalidOperationException("Empty registration response.");
 
         ticket.EventWindow?.Validate();
+        PhoneHomeWireStream? wire = null;
+        using var transport = new HttpMessageInvoker(new SocketsHttpHandler
+        {
+            UseCookies = false,
+            PlaintextStreamFilter = (context, _) =>
+                ValueTask.FromResult<Stream>(wire = new PhoneHomeWireStream(context.PlaintextStream)),
+        });
         var ws = new ClientWebSocket();
         try
         {
             ws.Options.SetRequestHeader(PhoneHomeProtocol.TicketHeader, ticket.Ticket);
+            ws.Options.CollectHttpResponseDetails = true;
             ws.Options.AddSubProtocol(PhoneHomeEventPayload.TranscriptProtocol);
             ws.Options.DangerousDeflateOptions = new WebSocketDeflateOptions
             {
@@ -213,7 +221,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             var connect = new Uri($"{wsScheme}://{origin.Authority}/api/session-runners/{Uri.EscapeDataString(_settings.RunnerId)}/connect");
             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             connectCts.CancelAfter(TimeSpan.FromSeconds(_settings.ConnectTimeoutSeconds));
-            await ws.ConnectAsync(connect, connectCts.Token);
+            await ws.ConnectAsync(connect, transport, connectCts.Token);
         }
         catch
         {
@@ -227,16 +235,17 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         registrationTiming?.Complete();
         registrationTiming?.Dispose();
         var connectedAt = _clock.GetTimestamp();
-        await RunConnectedAsync(ws, ticket, ct);
+        await RunConnectedAsync(ws, ticket, ct, wire);
         return _clock.GetElapsedTime(connectedAt);
     }
 
-    internal Task RunConnectedAsync(WebSocket ws, PhoneHomeRegistrationResponse ticket, CancellationToken ct)
+    internal Task RunConnectedAsync(WebSocket ws, PhoneHomeRegistrationResponse ticket, CancellationToken ct,
+        PhoneHomeWireStream? wire = null)
     {
         var deadline = ticket.HeartbeatDeadlineSeconds is int seconds && seconds > 0
             ? TimeSpan.FromSeconds(seconds)
             : (TimeSpan?)null;
-        return RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ticket.MaxMessageUtf8Bytes, ct);
+        return RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ticket.MaxMessageUtf8Bytes, ct, wire);
     }
 
     /// <summary>
@@ -256,7 +265,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         RunConnectedAsync(ws, epoch, options, heartbeatDeadline, _settings.Limits.MaxMessageUtf8Bytes, ct);
 
     private async Task RunConnectedAsync(WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options,
-        TimeSpan? heartbeatDeadline, int? peerLimit, CancellationToken ct)
+        TimeSpan? heartbeatDeadline, int? peerLimit, CancellationToken ct, PhoneHomeWireStream? wire = null)
     {
         if (BeforeEventSubscriptionForTest is { } subscriptionGate)
             await subscriptionGate.WaitAsync(ct);
@@ -264,7 +273,11 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         _eventWindow = window;
         Interlocked.Exchange(ref _epoch, epoch);
         var connectedAt = _clock.GetTimestamp();
-        _logger.LogInformation("Phone-home connection epoch={Epoch} connected (capacity {Capacity})", epoch, _capacity.Capacity);
+        var deflate = ws is ClientWebSocket client
+            && client.HttpResponseHeaders?.TryGetValue("Sec-WebSocket-Extensions", out var extensions) == true
+            && extensions.Any(value => value.Contains("permessage-deflate", StringComparison.OrdinalIgnoreCase));
+        _logger.LogInformation("Phone-home connection epoch={Epoch} connected (capacity {Capacity}) protocol={Protocol} deflate={Deflate}",
+            epoch, _capacity.Capacity, ws.SubProtocol ?? "single", deflate);
         using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var overflow = false;
         var reader = _runtime.SubscribeBounded(
@@ -281,7 +294,8 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         var requests = new ConcurrentDictionary<Guid, Task>();
         var limit = _settings.Limits.MaxMessageUtf8Bytes;
         if (peerLimit is > 0) limit = Math.Min(limit, peerLimit.Value);
-        var writer = new PhoneHomeConnectionWriter(ws, limit) { CountOnlyPool = peerLimit is not > 0 };
+        var traffic = wire is null ? null : new PhoneHomeTraffic(wire, epoch, _clock, _logger);
+        var writer = new PhoneHomeConnectionWriter(ws, limit, traffic) { CountOnlyPool = peerLimit is not > 0 };
         Interlocked.Exchange(ref _livenessEnded, 0);
         Interlocked.Exchange(ref _deadlineWaits, 0);
         Interlocked.Exchange(ref _acceptedFrames, 0);

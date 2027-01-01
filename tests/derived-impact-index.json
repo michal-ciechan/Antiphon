@@ -24800,20 +24800,21 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "PhoneHomeTrafficTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
         "ResumeReceiptReadinessTests",
         "RunnerCapacityCountTests",
         "RunnerCustodyReleaseTests",
         "RunnerSessionGenerationTests",
-        "RunnerTaskConversationTests",
-        "TranscriptSinceReadTests"
+        "RunnerTaskConversationTests"
       ],
       "owedClasses": [
+        "PhoneHomeTrafficTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
         "ResumeReceiptReadinessTests",
@@ -24924,9 +24925,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs",
-      "classes": 164,
+      "classes": 165,
       "reason": "cap",
-      "owed": 139,
+      "owed": 140,
       "first": [
         "MultiRunnerProjectionTests",
         "PhoneHomeHeartbeatDeadlineTests",
@@ -25034,6 +25035,7 @@
         "PhoneHomeStandingLaunchTests",
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskCreateTests",
+        "PhoneHomeTrafficTests",
         "PhoneHomeTranscriptIncidentTests",
         "PtyConditionalReadTests",
         "PtyDeliveryCeilingsTests",
@@ -25081,9 +25083,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeFraming.cs",
-      "classes": 116,
+      "classes": 117,
       "reason": "cap",
-      "owed": 91,
+      "owed": 92,
       "first": [
         "C1514HostLoadHistoryTests",
         "C1960QuarantineReleaseRouteTests",
@@ -25160,6 +25162,7 @@
         "PhoneHomeStandingLaunchTests",
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PhoneHomeTrafficTests",
         "PhoneHomeTranscriptIncidentTests",
         "PtyConditionalReadClientTests",
         "PtyConditionalReadTests",
@@ -25451,9 +25454,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 608,
+      "classes": 609,
       "reason": "cap",
-      "owed": 583,
+      "owed": 584,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -25844,6 +25847,7 @@
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskCreateTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PhoneHomeTrafficTests",
         "PhoneHomeTranscriptIncidentTests",
         "PolicyRefreshServiceTests",
         "PostClaimCallerNoteTests",
@@ -26211,9 +26215,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeCommandDispatcher.cs",
-      "classes": 50,
+      "classes": 51,
       "reason": "cap",
-      "owed": 25,
+      "owed": 26,
       "first": [
         "C2126HeartbeatHostStatsTests",
         "Card1619RunnerExitTests",
@@ -26243,6 +26247,7 @@
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyConditionalReadTests",
         "RunnerCapacityCountTests",
         "RunnerMultilinePromptDeliveryTests",
@@ -26254,10 +26259,11 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeRuntimeAdapter.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "RunnerPlatformContractTests",
         "RunnerWorkspaceServiceTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests",
@@ -26269,6 +26275,7 @@
         "C1677RetentionDispatchTests",
         "CompletedCardWorkspaceContractTests",
         "RunnerCapabilitiesTests",
+        "RunnerPlatformContractTests",
         "RunnerWorkspaceServiceTests",
         "TerminalSeatReleaseTests",
         "UnixPtyArgvAdmissionTests"
@@ -26276,9 +26283,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeSettings.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "AgentTaskInputFallbackTests",
         "BlockedParkWireTests",
@@ -26318,6 +26325,7 @@
         "PhoneHomeSessionReconnectTests",
         "PhoneHomeSpillTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PhoneHomeTrafficTests",
         "PtyConditionalReadTests",
         "RepositoryAnalyzerTableGuardTests",
         "RunnerBoundaryAnalyzerTests",
@@ -26446,9 +26454,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.DecisionPaths.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
@@ -26509,6 +26517,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
@@ -26537,9 +26546,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.HerdrHost.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
@@ -26600,6 +26609,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
@@ -26628,9 +26638,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.Reconnect.cs",
-      "classes": 100,
+      "classes": 101,
       "reason": "cap",
-      "owed": 75,
+      "owed": 76,
       "first": [
         "SessionBufferBoundsTests",
         "C1022BackendLaunchTests",
@@ -26696,6 +26706,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
@@ -26721,9 +26732,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 105,
+      "classes": 106,
       "reason": "cap",
-      "owed": 80,
+      "owed": 81,
       "first": [
         "SessionBufferBoundsTests",
         "C1022BackendLaunchTests",
@@ -26794,6 +26805,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
@@ -26819,9 +26831,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.TempSweep.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
@@ -26882,6 +26894,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
@@ -26910,9 +26923,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 100,
+      "classes": 101,
       "reason": "cap",
-      "owed": 75,
+      "owed": 76,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
@@ -26973,6 +26986,7 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
         "PtyHostAdoptionStopTests",
@@ -28355,9 +28369,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 886,
+      "classes": 887,
       "reason": "cap",
-      "owed": 861,
+      "owed": 862,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -28875,6 +28889,7 @@
         "PhoneHomeTaskCreateTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PhoneHomeTaskRoutingTests",
+        "PhoneHomeTrafficTests",
         "PhoneHomeTranscriptIncidentTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
@@ -29559,9 +29574,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/PhoneHomeTestHost.cs",
-      "classes": 87,
+      "classes": 88,
       "reason": "cap",
-      "owed": 62,
+      "owed": 63,
       "first": [
         "DefaultRunnerEligibilityTests",
         "PhoneHomeDirectoryTests",
@@ -29618,6 +29633,7 @@
         "PhoneHomeRunnerRetirementCycleTests",
         "PhoneHomeSessionRoutingTests",
         "PhoneHomeSpillTransportTests",
+        "PhoneHomeTrafficTests",
         "PhoneHomeTranscriptIncidentTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
@@ -47403,7 +47419,8 @@
     {
       "path": "server/Application/Services/ProjectCascade.cs",
       "classes": [
-        "ProjectCascadeUnitTests"
+        "ProjectCascadeUnitTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -48807,6 +48824,12 @@
         "AgentSessionRuntimeTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/SessionStateDeletion.cs",
+      "classes": [
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -56732,7 +56755,8 @@
     {
       "path": "server/Infrastructure/Data/ProjectCascadeStore.cs",
       "classes": [
-        "Phase9ProjectCascadeStoreTests"
+        "Phase9ProjectCascadeStoreTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -57777,7 +57801,8 @@
     {
       "path": "server/Infrastructure/Data/SessionStateDeletionStore.cs",
       "classes": [
-        "Phase9SessionStateDeletionStoreTests"
+        "Phase9SessionStateDeletionStoreTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -62694,6 +62719,7 @@
         "PhoneHomeHeartbeatDeadlineTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "RunnerCodexCliEvidenceTests"
       ]
     },
@@ -62745,6 +62771,7 @@
         "HerdrEventPumpCancellationTests",
         "PhoneHomeBackpressureTests",
         "PhoneHomeConnectionServiceTests",
+        "PhoneHomeTrafficTests",
         "PtyHostAdoptionTests",
         "PtyHostReconnectTests",
         "RunnerSessionGenerationTests",
@@ -63324,6 +63351,7 @@
         "HostTopConsumerIngestTests",
         "HostTopConsumerTests",
         "HostTopConsumerUpgradeReplayTests",
+        "PhoneHomeTrafficTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
@@ -64528,6 +64556,7 @@
         "PhoneHomeHeartbeatDeadlineTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "RunnerCodexCliEvidenceTests"
       ]
     },
@@ -64541,6 +64570,7 @@
         "PhoneHomeBackpressureTests",
         "PhoneHomeConnectionServiceTests",
         "PhoneHomeHeartbeatDeadlineTests",
+        "PhoneHomeTrafficTests",
         "RunnerCodexCliEvidenceTests"
       ]
     },
@@ -64574,11 +64604,11 @@
         "PhoneHomeMirrorJoinTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
+        "PhoneHomeTrafficTests",
         "PtyConditionalReadTests",
         "RunnerAbsenceEvidencePhoneHomeTests",
         "RunnerCapacityCountTests",
         "RunnerCodexCliEvidenceTests",
-        "RunnerPlatformContractTests",
         "TranscriptSinceReadTests"
       ]
     },
@@ -64610,6 +64640,12 @@
         "RunnerWorkspaceBindingTests",
         "StandingRunnerCwdTests",
         "TranscriptSinceReadTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/PhoneHomeWireStream.cs",
+      "classes": [
+        "PhoneHomeTrafficTests"
       ]
     },
     {
@@ -65112,6 +65148,7 @@
       "classes": [
         "C0824WorkspaceSlotColdResetTests",
         "C0824WorkspaceSlotCustodyTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests"
       ]
@@ -65196,6 +65233,7 @@
       "classes": [
         "C0824WorkspaceSlotServerTests",
         "C1677RetentionEngineTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "HerdrAttachWorkspaceGuardTests",
@@ -68311,7 +68349,8 @@
     {
       "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeHostedRunner.cs",
       "classes": [
-        "PhoneHomeBackpressureTests"
+        "PhoneHomeBackpressureTests",
+        "PhoneHomeTrafficTests"
       ]
     },
     {
@@ -76634,6 +76673,7 @@
         "PhoneHomeDeferredKillTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRestartResumeTests",
+        "PhoneHomeTrafficTests",
         "SessionRuntimeActionTests",
         "WorktreeRetirementRaceTests"
       ]

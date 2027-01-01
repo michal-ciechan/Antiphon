@@ -12,7 +12,7 @@ namespace Antiphon.SessionRunner;
 /// loses its frame. It belongs to exactly one connection: a task that outlives its connection
 /// keeps this writer and this socket, and can never send onto the replacement.
 /// </summary>
-internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Bytes)
+internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Bytes, PhoneHomeTraffic? traffic = null)
 {
     private static readonly TimeSpan CloseGateWait = TimeSpan.FromSeconds(5);
 
@@ -32,7 +32,9 @@ internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Byt
         await _gate.WaitAsync(ct);
         try
         {
-            await PhoneHomeFraming.WriteFrameAsync(Socket, frame, MaxUtf8Bytes, CountOnlyPool, ct);
+            var before = traffic?.Written ?? 0;
+            var bytes = await PhoneHomeFraming.WriteFrameAsync(Socket, frame, MaxUtf8Bytes, CountOnlyPool, ct);
+            traffic?.Record(frame, bytes, before);
         }
         finally
         {
@@ -66,8 +68,10 @@ internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Byt
         await _gate.WaitAsync(ct);
         try
         {
+            var before = traffic?.Written ?? 0;
             await PhoneHomeFraming.WriteMessageAsync(Socket, buffer.WrittenMemory, MaxUtf8Bytes,
                 compress: name == SessionRunnerEventNames.SessionTranscript, ct);
+            traffic?.RecordEvents(name, events.Count, buffer.WrittenCount, before);
         }
         finally
         {
