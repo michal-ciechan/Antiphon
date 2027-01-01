@@ -166,10 +166,33 @@ public sealed class CommitOnSettlePolicyTests
         var off = await projects.UpdateAsync(created.Id, Update(created, "Off"), CancellationToken.None);
         off.CommitOnSettle.ShouldBe("Off");
         off.EffectiveCommitOnSettle.ShouldBeFalse();
+        off.GlobalCommitOnSettle.ShouldBeTrue();
 
         var ex = await Should.ThrowAsync<ValidationException>(
             () => projects.UpdateAsync(created.Id, Update(created, "Sideways"), CancellationToken.None));
         ex.Errors.ShouldContainKey("CommitOnSettle");
+    }
+
+    [Test]
+    public async Task Project_reports_the_global_commit_default_beside_an_On_override()
+    {
+        await using var db = CreateContext();
+        var projects = CreateProjectService(db, commitOnSettle: false);
+        var created = await projects.CreateAsync(
+            new CreateProjectRequest(
+                $"c803-{Guid.NewGuid():N}",
+                "https://example.test/repo.git",
+                null,
+                false,
+                false,
+                @"D:\src\c803",
+                "master"),
+            CancellationToken.None);
+
+        var on = await projects.UpdateAsync(created.Id, Update(created, "On"), CancellationToken.None);
+        on.CommitOnSettle.ShouldBe("On");
+        on.EffectiveCommitOnSettle.ShouldBeTrue();
+        on.GlobalCommitOnSettle.ShouldBeFalse();
     }
 
     [Test]
@@ -253,13 +276,17 @@ public sealed class CommitOnSettlePolicyTests
             NullLogger<AgentTaskService>.Instance);
     }
 
-    private static ProjectService CreateProjectService(AppDbContext db) =>
-        new(
+    private static ProjectService CreateProjectService(AppDbContext db, bool? commitOnSettle = null)
+    {
+        var settings = new DelegationSettings();
+        if (commitOnSettle is bool value) settings.CommitOnSettle = value;
+        return new(
             new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db),
             new StubHttpClientFactory(),
             Options.Create(new GithubSettings()),
             NullLogger<ProjectService>.Instance,
-            delegation: Options.Create(new DelegationSettings()));
+            delegation: Options.Create(settings));
+    }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

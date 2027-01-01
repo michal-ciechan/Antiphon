@@ -551,7 +551,7 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
             data={[
               {
                 value: 'Inherit',
-                label: editingProject?.effectiveCommitOnSettle === false ? 'Inherit (off)' : 'Inherit (on)',
+                label: editingProject?.globalCommitOnSettle === false ? 'Inherit (off)' : 'Inherit (on)',
               },
               { value: 'On', label: 'On' },
               { value: 'Off', label: 'Off' },
