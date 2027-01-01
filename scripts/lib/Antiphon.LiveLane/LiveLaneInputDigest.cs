@@ -223,7 +223,7 @@ namespace Antiphon.LiveLane
         /// CARD-0774 adds the Unix output-pipe witness to the Windows exclusions; reseals this pin.
         /// CARD-1852 renames the three pipe-holder witnesses and adds Linux hook and shared-helper cases.
         /// </summary>
-        public const string Pinned = "21a3da38371a14e971cc4609f3cbbfed9a15bd4d0045ac1b96e46f375c6f7338";
+        public const string Pinned = "02ebbc48f93c2f20d8d3a74d324dca573ad7a38214c4efed45462e694524748c";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
