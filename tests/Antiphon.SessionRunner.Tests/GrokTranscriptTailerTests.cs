@@ -892,7 +892,7 @@ public class GrokTranscriptTailerTests
 
     // CARD-0376: a capacity retry with no attempt. The text, URL and provider ids must stay out of the log.
     private const string C0376CapacityPrompt =
-        """{"timestamp":1757000200,"method":"_x.ai/session/update","params":{"sessionId":"grok-session-should-stay-out","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"https://example.invalid/secret-conversation-token ping the private thread"},"_meta":{"eventId":"evt-prompt-should-stay-out","agentTimestampMs":1757000200000}}}""";
+        """{"timestamp":1757000200,"method":"_x.ai/session/update","params":{"sessionId":"grok-session-should-stay-out","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"https://example.invalid/secret-conversation-token ping the private thread"}},"_meta":{"eventId":"evt-prompt-should-stay-out","agentTimestampMs":1757000200000}}}""";
 
     private const string C0376CapacityRetry =
         """{"timestamp":1757000201,"method":"_x.ai/session/update","params":{"sessionId":"grok-session-should-stay-out","update":{"sessionUpdate":"retry_state","type":"retrying","max_retries":15,"reason":"API error (status 500 Internal Server Error): The model is currently at capacity https://example.invalid/secret-conversation-token"},"_meta":{"eventId":"evt-should-stay-out","agentTimestampMs":1757000201000}}}""";
