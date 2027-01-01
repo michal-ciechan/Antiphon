@@ -48,9 +48,8 @@ afterEach(() => {
 })
 
 // Only this query can settle while the other page requests are held open.
-/** The agent list's next poll tick (CARD-2933: it polls by SignalR state). */
-const agentPoll = () =>
-  useConnectionStore.getState().status === 'connected' ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected
+/** The light agent list's next poll tick (CARD-2933 review: every 10 s, whatever the connection). */
+const agentPoll = () => AGENT_LIST_POLL_MS.light
 
 async function refresh(client: QueryClient, key: readonly string[], ms: number) {
   notifyManager.setScheduler(queueMicrotask)

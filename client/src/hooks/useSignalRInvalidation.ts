@@ -229,7 +229,8 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
       const handler = (payload: EventPayload) => {
         const keys = mapping.getKeys(payload)
         for (const key of keys) {
-          if (key[0] === 'attention') refreshOnce(key)
+          // CARD-2933 review: the agent lists share the attention queue, so mixed events never cancel and restart a read.
+          if (key[0] === 'attention' || (key[0] === 'agents' && key[1] === 'list')) refreshOnce(key)
           else queryClient.invalidateQueries({ queryKey: key })
         }
       }
@@ -253,9 +254,10 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
     connection.on('SessionWorkingChanged', working)
     handlers.push({ event: 'SessionWorkingChanged', handler: working })
 
-    // Hints sent while the connection was down are lost: a reconnect refreshes the lists once.
+    // Hints sent while the connection was down are lost: every return to connected refreshes the lists once, whether it
+    // came back through SignalR's reconnect ('reconnecting') or through a fresh start after the retries ran out.
     const unsubscribe = useConnectionStore.subscribe((state, previous) => {
-      if (state.status === 'connected' && previous.status === 'reconnecting') refreshOnce(['agents', 'list'])
+      if (state.status === 'connected' && previous.status !== 'connected') refreshOnce(['agents', 'list'])
     })
 
     return () => {

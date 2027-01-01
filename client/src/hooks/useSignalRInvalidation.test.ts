@@ -261,7 +261,7 @@ it('CARD-2933 SessionWorkingChanged refreshes mounted agent lists once per burst
   view.unmount()
 })
 
-it('CARD-2933 a SignalR reconnect refreshes the agent lists once', async () => {
+it('CARD-2933 review: every return to connected refreshes the agent lists once, through reconnecting or a fresh start', async () => {
   const { useConnectionStore } = await import('../stores/connectionStore')
   const ref = { current: { on: vi.fn(), off: vi.fn() } as unknown as HubConnection }
   let reads = 0
@@ -271,29 +271,116 @@ it('CARD-2933 a SignalR reconnect refreshes the agent lists once', async () => {
   })
   try {
     await waitFor(() => expect(view.result.current.data).toBe(1))
+    let expected = 1
+    for (const path of [['reconnecting'], ['disconnected', 'connecting'], ['connecting'], ['disconnected']] as const) {
+      for (const status of path) act(() => useConnectionStore.getState().setStatus(status))
+      expect(reads).toBe(expected)
+      act(() => useConnectionStore.getState().setStatus('connected'))
+      expected++
+      await waitFor(() => expect(view.result.current.data).toBe(expected))
+    }
+    // Staying connected (a repeated status) reads nothing more.
     act(() => useConnectionStore.getState().setStatus('connected'))
-    act(() => useConnectionStore.getState().setStatus('reconnecting'))
-    expect(reads).toBe(1)
-    act(() => useConnectionStore.getState().setStatus('connected'))
-    await waitFor(() => expect(view.result.current.data).toBe(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(reads).toBe(expected)
   } finally {
     view.unmount()
     useConnectionStore.getState().setStatus('disconnected')
   }
 })
 
-it('CARD-2933 the agent list polls only as a safety net: 60 s connected, 30 s otherwise', async () => {
+it('CARD-2933 review: mixed agent events while a list read runs share one follow-up and never cancel the read', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const responses: Array<(value: number) => void> = []
+  const aborted: boolean[] = []
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useQuery({
+      queryKey: ['agents', 'list'],
+      initialData: 0,
+      staleTime: Infinity,
+      queryFn: ({ signal }) => new Promise<number>((resolve) => {
+        const index = responses.length
+        aborted.push(false)
+        signal.addEventListener('abort', () => { aborted[index] = true })
+        responses.push(resolve)
+      }),
+    })
+  })
+  act(() => callbacks.get('AgentChanged')!({ agentId: 'a1' }))
+  await waitFor(() => expect(responses).toHaveLength(1))
+  act(() => {
+    callbacks.get('SessionWorkingChanged')!({ sessionId: 's1' })
+    callbacks.get('AgentQueueChanged')!({ agentId: 'a1' })
+    callbacks.get('SessionFinished')!({ agentId: 'a2' })
+    callbacks.get('AgentChanged')!({ agentId: 'a3' })
+  })
+  expect(responses).toHaveLength(1)
+  expect(aborted).toEqual([false])
+  await act(async () => responses[0](1))
+  await waitFor(() => expect(responses).toHaveLength(2))
+  await act(async () => responses[1](2))
+  await waitFor(() => expect(view.result.current.data).toBe(2))
+  expect(responses).toHaveLength(2)
+  expect(aborted).toEqual([false, false])
+  view.unmount()
+})
+
+it('CARD-2933 review: a hung agent list read is aborted after 20 s and the queued refresh runs', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const { useAgentList, AGENT_LIST_TIMEOUT_MS } = await import('../api/agents')
+  vi.useFakeTimers()
+  let aborted = false
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
+      const signal = options?.signal
+      signal?.addEventListener('abort', () => {
+        aborted = true
+        reject(signal.reason)
+      }, { once: true })
+    }))
+    .mockImplementation(async () => Response.json([]))
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useAgentList()
+  })
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    act(() => callbacks.get('SessionWorkingChanged')!({ sessionId: 's1' }))
+    await act(async () => vi.advanceTimersByTimeAsync(AGENT_LIST_TIMEOUT_MS - 1))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(aborted).toBe(false)
+
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(aborted).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(view.queryClient.getQueryData(['agents', 'list'])).toEqual([])
+  } finally {
+    view.unmount()
+    fetch.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('CARD-2933 review: the light agent list polls every 10 s; the full list keeps 60 s connected, 30 s otherwise', async () => {
   const { useConnectionStore } = await import('../stores/connectionStore')
   const { useAgentList } = await import('../api/agents')
   server.use(http.get('/api/agents', () => HttpResponse.json([])))
-  const interval = (view: ReturnType<typeof renderHookWithProviders>) =>
-    (view.queryClient.getQueryCache().findAll({ queryKey: ['agents', 'list'] })[0]?.observers[0]?.options as { refetchInterval?: unknown })?.refetchInterval
+  const interval = (view: ReturnType<typeof renderHookWithProviders>, key: readonly unknown[]) =>
+    (view.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.observers[0]?.options as { refetchInterval?: unknown })?.refetchInterval
   try {
     act(() => useConnectionStore.getState().setStatus('disconnected'))
-    const view = renderHookWithProviders(() => useAgentList())
-    expect(interval(view)).toBe(30_000)
+    const view = renderHookWithProviders(() => {
+      useAgentList()
+      useAgentList({ includeStoppedWorkers: true })
+    })
+    expect(interval(view, ['agents', 'list'])).toBe(10_000)
+    expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(30_000)
     act(() => useConnectionStore.getState().setStatus('connected'))
-    await waitFor(() => expect(interval(view)).toBe(60_000))
+    await waitFor(() => expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(60_000))
+    expect(interval(view, ['agents', 'list'])).toBe(10_000)
     view.unmount()
   } finally {
     useConnectionStore.getState().setStatus('disconnected')
