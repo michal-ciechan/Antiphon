@@ -43,7 +43,6 @@ public sealed partial class DiagnosticsRedactor
         s = BearerRegex().Replace(s, "Bearer ***");
         s = TelegramBotTokenRegex().Replace(s, "***TELEGRAM_TOKEN***");
         s = ConnectionStringPasswordRegex().Replace(s, "Password=***");
-        s = UrlUserInfoRegex().Replace(s, "$1***:***@");
 
         if (!_includePaths)
         {
@@ -94,9 +93,9 @@ public sealed partial class DiagnosticsRedactor
     [GeneratedRegex(@"\{\{key:[^}]+\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPlaceholderRegex();
 
-    // OpenAI / Anthropic-shaped secret keys. Only at the start of a word, so
-    // feat/card-task-deadbeef is not read as a key named sk-deadbeef.
-    [GeneratedRegex(@"\bsk-[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant)]
+    // Skip the "sk-" in a word starting with "task-" (feat/card-task-deadbeef).
+    // Keys can follow word characters, including the 'n' of a JSON newline escape.
+    [GeneratedRegex(@"(?<!\bta)sk-[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant)]
     private static partial Regex SkKeyRegex();
 
     [GeneratedRegex(@"xox[bp]-[A-Za-z0-9-]+", RegexOptions.CultureInvariant)]
@@ -116,10 +115,6 @@ public sealed partial class DiagnosticsRedactor
 
     [GeneratedRegex(@"Password=[^;\r\n]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ConnectionStringPasswordRegex();
-
-    // scheme://user:password@ — mask the user information and keep the host.
-    [GeneratedRegex(@"([a-z][a-z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex UrlUserInfoRegex();
 
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WindowsUserProfileRegex();
