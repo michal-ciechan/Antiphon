@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -27,8 +28,18 @@ internal sealed class InMemoryWorktreeHealthStore : IWorktreeHealthStore
     public InMemoryRows<WorktreeHealthFinding> Findings { get; }
     public InMemoryUnitOfWork UnitOfWork { get; }
 
-    public Task<List<WorktreeHealthTaskFacts>> LoadTasksAsync(CancellationToken ct) =>
+    public Task<List<WorktreeHealthSource>> LoadSourcesAsync(CancellationToken ct) =>
         Task.FromResult(Tasks.Snapshot()
+            .Where(t => t.RepoPath != null && (!string.IsNullOrWhiteSpace(t.WorktreePath)
+                || !string.IsNullOrWhiteSpace(t.WorktreeBranch)))
+            .GroupBy(t => t.RepoPath!)
+            .Select(g => new WorktreeHealthSource(g.Key,
+                g.Where(t => t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly).Select(t => t.Id).ToArray()))
+            .ToList());
+
+    public Task<List<WorktreeHealthTaskFacts>> LoadTasksAsync(IReadOnlySet<string> shortIds, CancellationToken ct) =>
+        Task.FromResult(Tasks.Snapshot()
+            .Where(t => shortIds.Contains(DelegationReportFormatter.Short(t.Id)))
             .Select(t => new WorktreeHealthTaskFacts(
                 t.Id, t.Status, t.RepoPath, t.WorktreePath, t.WorktreeBranch,
                 t.DesktopWorkspaceKind, t.TaskRefWorkspaceBindingId))
