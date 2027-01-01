@@ -402,9 +402,17 @@ public sealed partial class AgentTaskDispatcherStore
                     || s.Status == SessionStatus.Running),
             ct);
 
-    public async Task<List<TaskPopulationRow>> ListDispatchPopulationAsync(CancellationToken ct)
+    public Task<List<TaskPopulationRow>> ListDispatchPopulationAsync(CancellationToken ct) =>
+        ReadDispatchPopulationAsync(db, ct);
+
+    // Read under the parallel admission lock. DispatchConcurrencyPolicy counts these three states and no other, so a
+    // finished task is never loaded.
+    internal static async Task<List<TaskPopulationRow>> ReadDispatchPopulationAsync(AppDbContext db, CancellationToken ct)
     {
         var rows = await db.AgentTasks.AsNoTracking()
+            .Where(t => t.Status == AgentTaskStatus.Queued
+                || t.Status == AgentTaskStatus.Dispatched
+                || t.Status == AgentTaskStatus.Working)
             .Select(t => new
             {
                 t.Id,

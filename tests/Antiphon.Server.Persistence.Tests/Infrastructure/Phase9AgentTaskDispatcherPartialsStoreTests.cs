@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -62,6 +63,37 @@ public sealed class Phase9AgentTaskDispatcherPartialsStoreTests
         (await store.BootStallOwnershipAsync(session.Id, null, marker, default))!.Brief.ShouldBe(QueuedMessageStatus.Sent);
         (await store.BootStallOwnershipAsync(session.Id, null, "[task none]", default))!.Brief.ShouldBeNull();
         (await store.BootStallOwnershipAsync(Guid.NewGuid(), null, marker, default)).ShouldBeNull();
+        db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task The_dispatch_population_leaves_out_only_tasks_the_policy_does_not_count()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var tasks = new List<AgentTask>();
+        foreach (var status in Enum.GetValues<AgentTaskStatus>())
+            foreach (var role in Enum.GetValues<AgentTaskRole>())
+            {
+                var task = Phase9Rows.Task(At.AddSeconds(tasks.Count), status: status);
+                task.Role = role;
+                tasks.Add(task);
+            }
+        db.AgentTasks.AddRange(tasks);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var population = await AgentTaskDispatcherStore.ReadDispatchPopulationAsync(db, default);
+
+        population.Select(row => row.Status).Distinct().Order().ShouldBe(
+            new[] { AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working }.Order());
+        var all = DispatchConcurrencyPolicy.Count(tasks.Select(t => new TaskPopulationRow(
+            t.Id, t.ProjectId, t.Role, t.Status, t.CreatedAt, t.CapacityWaitRetained, t.Title)), null);
+        var counted = DispatchConcurrencyPolicy.Count(population, null);
+        counted.OpenRows.ShouldBe(all.OpenRows);
+        counted.ParallelRows.ShouldBe(all.ParallelRows);
+        counted.QueuedRows.ShouldBe(all.QueuedRows);
+        counted.Roles.ShouldBe(all.Roles);
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
 

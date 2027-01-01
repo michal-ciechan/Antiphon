@@ -385,6 +385,7 @@ public interface IAgentTaskDispatcherStore
 
     Task<bool> CallerSessionIsListeningAsync(Guid parentSessionId, CancellationToken ct);
 
+    /// <summary>Every Queued, Dispatched or Working task: what <see cref="DispatchConcurrencyPolicy.Count"/> counts.</summary>
     Task<List<TaskPopulationRow>> ListDispatchPopulationAsync(CancellationToken ct);
 
     Task<AgentTask?> LockPreviousTokenOwnerAsync(Guid sessionId, Guid claimedId, CancellationToken ct);
