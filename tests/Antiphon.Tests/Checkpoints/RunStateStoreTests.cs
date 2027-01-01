@@ -65,10 +65,26 @@ public sealed class RunStateStoreTests : CheckpointTestBase
         var events = File.ReadLines(history).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToList();
         events.Count.ShouldBe(423);
         events[^1].GetProperty("phase").GetString().ShouldBe("done");
-        var completed = events.Where(e => e.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Object)
-            .SelectMany(e => e.GetProperty("rows").EnumerateObject()).Select(p => p.Value)
-            .Where(row => row.GetProperty("state").GetString() == "green");
-        completed.Select(row => row.GetProperty("line").GetString()).ShouldBe(state.Rows.Select(row => row.Line));
+        events[1].GetProperty("rows").GetArrayLength().ShouldBe(60);
+        events[1].GetProperty("builds").GetArrayLength().ShouldBe(60);
+        for (var i = 0; i < state.Rows.Count; i++)
+        {
+            JsonElement Entry(int offset, string key)
+            {
+                var entry = events[2 + i * 7 + offset].GetProperty(key).EnumerateObject().Single();
+                entry.Name.ShouldBe(i.ToString());
+                return entry.Value;
+            }
+            Entry(0, "builds").GetProperty("state").GetString().ShouldBe("building");
+            Entry(1, "builds").GetProperty("slot").GetString().ShouldBe("acquiring");
+            Entry(2, "builds").GetProperty("slot").GetString().ShouldBe("granted");
+            Entry(3, "builds").GetProperty("state").GetString().ShouldBe("ok");
+            Entry(4, "rows").GetProperty("slot").GetString().ShouldBe("acquiring");
+            Entry(5, "rows").GetProperty("slot").GetString().ShouldBe("granted");
+            var completed = Entry(6, "rows");
+            completed.GetProperty("state").GetString().ShouldBe("green");
+            completed.GetProperty("line").GetString().ShouldBe(state.Rows[i].Line);
+        }
         store.TryRead(path)!.Rows.Select(row => row.Line).ShouldBe(state.Rows.Select(row => row.Line));
     }
 
@@ -79,10 +95,7 @@ public sealed class RunStateStoreTests : CheckpointTestBase
         var history = Path.Combine(f.Run, "state.history.jsonl");
         var store = new RunStateStore(f.Context);
         store.Write(f.StatePath, f.State).ShouldBeNull();
-        f.Io.Before = (operation, _) => { if (operation == "append") throw new IOException("history unavailable"); };
         f.State.Builds[0].Source.BuildSource = "unknown";
-        store.Write(f.StatePath, f.State).ShouldBeNull();
-        f.Io.Before = null;
         f.State.Rows[0].Slot = "released";
         f.State.ExitCode = null;
         store.Write(f.StatePath, f.State).ShouldBeNull();
@@ -100,15 +113,40 @@ public sealed class RunStateStoreTests : CheckpointTestBase
     }
 
     [Test]
-    public void a_new_writer_respects_the_bytes_already_in_a_legacy_history()
+    public void an_interrupted_append_restarts_with_all_intervening_changes()
     {
         var f = new HostCleanupReceiptFixture(seed: false);
+        var store = new RunStateStore(f.Context);
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.Io.Before = (operation, _) => { if (operation == "append") throw new IOException("history unavailable"); };
+        f.State.Builds[0].Source.BuildSource = "unknown";
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.Io.Before = null;
+        f.State.Rows[0].Slot = "released";
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.State.Nonce++;
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        var lines = f.Io.Text(Path.Combine(f.Run, "state.history.jsonl")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Length.ShouldBe(3);
+        var resumed = JsonSerializer.Deserialize<RunState>(lines[1], RunStateStore.Json)!;
+        resumed.Builds.Single().Source.BuildSource.ShouldBe("unknown");
+        resumed.Rows.Single().Slot.ShouldBe("released");
+        var next = JsonSerializer.Deserialize<JsonElement>(lines[2]);
+        next.GetProperty("nonce").GetInt32().ShouldBe(1);
+        next.TryGetProperty("builds", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public void a_new_writer_respects_the_bytes_already_in_a_legacy_history()
+    {
+        var f = new HostCleanupReceiptFixture();
         f.Io.Environment[EvidenceContentPolicy.FileLimitVariable] = "1";
         var history = Path.Combine(f.Run, "state.history.jsonl");
         var legacy = JsonSerializer.Serialize(f.State, new JsonSerializerOptions(RunStateStore.Json) { WriteIndented = false });
         var prefix = legacy.PadRight((1 << 20) - 101) + "\n";
         f.Io.Put(history, prefix);
         var store = new RunStateStore(f.Context);
+        store.TryRead(f.StatePath)!.RunId.ShouldBe("verified-run");
         store.Write(f.StatePath, f.State).ShouldBeNull();
         f.State.Nonce++;
         store.Write(f.StatePath, f.State).ShouldBeNull();
