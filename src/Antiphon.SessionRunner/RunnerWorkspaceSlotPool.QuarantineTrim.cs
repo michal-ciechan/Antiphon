@@ -38,8 +38,9 @@ public sealed partial class RunnerWorkspaceSlotPool
                 "status", "--no-renames", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
             if (status.ExitCode != 0 || status.Stdout.Length > 0 && !status.Stdout.EndsWith('\0'))
                 throw new Refusal("dirty_or_status_unknown", path);
-            knownIgnored = StatusEntries(status.Stdout).Where(item => item.Code == "!!" && item.Path.EndsWith('/'))
-                .Select(item => item.Path[..^1]).ToHashSet(StringComparer.Ordinal);
+            var roots = new HashSet<string>(StringComparer.Ordinal);
+            CollectIgnoredOutput(status.Stdout, roots);
+            knownIgnored = roots;
         }
         var ignored = candidates.Select(candidate => candidate.TrimEnd('/')).Where(knownIgnored.Contains)
             .ToHashSet(StringComparer.Ordinal);

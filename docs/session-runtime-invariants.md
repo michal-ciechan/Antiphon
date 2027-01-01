@@ -875,6 +875,25 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   separately. Shared and exclusive holders, holder tokens, other locks, modules
   and uncertain probes keep the quarantine open. Outside writes after admission
   are unsupported and can invalidate the proof.
+- CARD-2923. With `AutoReleaseVerifiedQuarantines` enabled, a Linux phone-home
+  quarantine older than one hour can give back verified build output while
+  staying open. The terminal release grant must match the task and lease on
+  the registered, locked directory. Blocked and parked owners grant nothing.
+  The same path, mount, use gate, qualification fence, holder scan and checkpoint
+  lock rules apply. A settled manual hold such as dirty or nested work can
+  authorize this trim alone. A started whole-tree removal uses its own recovery.
+  The four rechecks share a 60-second census and one 100,000-entry, 20 GiB
+  metadata inventory for trimming, charging logical file lengths even in output.
+  Over-budget selections wait with the folder intact.
+  Only whole Git-ignored `bin/` and `obj/` beside an indexed C#, F# or VB
+  project qualify. Tracked paths, links, nested repositories, dependencies and
+  evidence (including `.antiphon`, `TestResults`, TRX and logs) protect an entire
+  output root. No reset, checkout, stash or publication runs for a trim.
+  Before unlinking in place, the ledger records the selected directory identities
+  and logical bytes in `outputTrim`. Recovery proves remaining roots again.
+  The final ledger write clears the intent, reduces `bytes` to the measured
+  remainder and records `trimmedOutputBytes` once. The original hold and later
+  publication checks remain in effect. Pinned by `C2541QuarantineAutoReleaseTests`.
 - CARD-2908. Linux quarantine disposal after publication and the Linux trim above
   exclude regular file lengths inside whole Git-ignored `bin/` and `obj/` roots
   from the metadata inventory byte charge. The walk still checks every entry,
