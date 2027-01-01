@@ -2055,9 +2055,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return Task.CompletedTask;
             });
         var storedError = error.Length > ErrorLimit ? error[..ErrorLimit] : error;
-        // CARD-2923. Only a settled Linux phone-home release grants future checks of private history.
+        // CARD-2923. A settled Linux phone-home release also grants output trim on manual holds.
+        // IsAutoRecheckable still decides independently whether the whole directory can be released.
         // A terminal inventory, an interrupted lease and an older unstamped row grant no such authority.
-        var settledHistory = cls == "custody" && reason == "unpushed" && OperatingSystem.IsLinux()
+        var settledOutput = (cls == "custody" || cls == "filesystem" && reason is "reset" or "evidence") && OperatingSystem.IsLinux()
             && !_ledger.IsDirect && slot.ReleaseRequested && !slot.TerminalReleaseVerified;
         return new QuarantinedDirectoryRecord
         {
@@ -2075,7 +2076,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             // Recorded also while the error names a live process. The process decides when a removal may be tried;
             // the lease decides what that removal must prove.
             SettledLeaseGeneration = slot.SettledRelease
-                && (settledHistory || (cls == "custody" && reason == "lingering")
+                && (settledOutput || (cls == "custody" && reason == "lingering")
                     || IsRecheckableReset(cls, reason, storedError, gone: true))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
@@ -2357,9 +2358,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         if (!entry.IsOpen)
             return false;
         if (entry.Class == "custody" && entry.Reason == "unpushed")
-            return OperatingSystem.IsLinux() && entry.SettledLeaseGeneration is > 0 && entry.Locked
-                && entry.TaskId is { } task && task != Guid.Empty && !string.IsNullOrWhiteSpace(entry.Branch)
-                && entry.Head is { } head && IsFullSha(head);
+            return OperatingSystem.IsLinux() && HasSettledOwner(entry);
         // CARD-2688. Read once. The recheck that follows still scans holders and proves custody before any removal.
         var gone = ProcWorkspaceSlotProcessProbe.NamedProcessesGone(entry.Error);
         if (IsColdResetCleanRefusal(entry, gone))
@@ -2402,14 +2401,21 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
 
     private async Task RecheckSettledQuarantinesAsync(WorktreeMounts mounts, CancellationToken ct)
     {
-        var entries = _ledger.Read().QuarantinedDirectories
-            .Where(IsAutoRecheckable)
+        var state = _ledger.Read();
+        var trim = OperatingSystem.IsLinux() && !_ledger.IsDirect && Settings.AutoReleaseVerifiedQuarantines
+            && DistinctRoots(state) ? new QuarantineTrimPass(_clock, ct) : null;
+        var entries = state.QuarantinedDirectories.Where(entry => entry.IsOpen)
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At);
         var remaining = QuarantineChecksPerPass;
         var remainingHistory = HistoryChecksPerPass;
         foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
+            var release = IsAutoRecheckable(entry);
+            var output = trim is not null && HasSettledOwner(entry) && !entry.AutoRemovalStarted
+                && entry.TrimmedOutputBytes is null && entry.At != default && _clock.GetUtcNow() - entry.At > TimeSpan.FromHours(1)
+                ? trim : null;
+            if (!release && output is null) continue;
             // Skip additional history rows without spending the remaining checks on them.
             if (entry.Reason == "unpushed")
             {
@@ -2420,7 +2426,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             string? held;
             try
             {
-                held = mounts.Refusal(entry.Path) ?? await CheckAndRemoveSettledQuarantineAsync(entry, ct);
+                held = mounts.Refusal(entry.Path) ?? await CheckAndRemoveSettledQuarantineAsync(entry, ct,
+                    trim: output, release: release);
             }
             catch (PhoneHomeAdmissionException)
             {
@@ -2467,7 +2474,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
 
     // Null is confirmed removal. Any other result leaves the quarantine open with a stable reason.
     private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct,
-        string? pushedReason = null)
+        string? pushedReason = null, QuarantineTrimPass? trim = null, bool release = true)
     {
         if (_ledger.Read().Slots.Any(slot => WorkspaceSlotStates.IsActive(slot.State)
             && RunnerWorkspaceService.PathsEqual(slot.Path, entry.Path)))
@@ -2515,13 +2522,21 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             if (!scan.Complete || scan.Holders.Count > 0)
                 return scan.Complete ? "holders" : "holder_scan_incomplete";
 
-            if (await RefreshOriginAsync(ct) is not null)
-                return "origin_unavailable";
+            // Finish an interrupted trim before considering a whole-tree disposal. A manual
+            // hold can grant trim without ever authorizing an automatic Pushed disposition.
+            var trimOnly = !release || trim is not null && entry.OutputTrim is not null;
+            var unavailable = !trimOnly && await RefreshOriginAsync(ct) is not null;
+            if (unavailable && trim is null) return "origin_unavailable";
             if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
                 return "unpushed_or_history_unknown";
             // Acquire before restoring a partially deleted tree. The same descriptor covers
             // the removal intent, worktree unlink and journalled registration removal.
             using var checkpoint = HoldCheckpointLock(owned.AdminDir);
+            if (trimOnly || unavailable)
+            {
+                await TrimQuarantineAsync(entry, owned, checkpoint, trim!, ct);
+                return unavailable ? "origin_unavailable" : entry.Reason;
+            }
             // A started removal has already deleted tracked files. Restore only paths that are
             // absent: -f would overwrite a file a person wrote back. The exit code is not a
             // decision. core.hooksPath keeps a repository hook from running; checkout-index has
@@ -2530,7 +2545,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 _ = await SlotGitAsync(owned.Path, ct, "-c", "core.hooksPath=/dev/null", "checkout-index", "--all");
             var output = new HashSet<string>(StringComparer.Ordinal);
             if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
+            {
+                if (trim is not null) await TrimQuarantineAsync(entry, owned, checkpoint, trim, ct);
                 return refusal;
+            }
 
             try
             {
