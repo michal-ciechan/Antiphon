@@ -475,9 +475,6 @@ public interface IAgentTaskDispatcherStore
     /// <summary>Check notes nobody typed yet. A note a land notification of the legacy check kind owns is not listed.</summary>
     Task<List<PendingCheckNoteRow>> ListPendingUntypedCheckNotesAsync(CancellationToken ct);
 
-    /// <summary>The queued message's text, or null when the row is gone.</summary>
-    Task<string?> ReadQueuedBodyAsync(Guid messageId, CancellationToken ct);
-
     Task<List<Guid>> ListReleasedSeatAnswerTaskIdsAsync(CancellationToken ct);
 
     /// <summary>Tracked <c>Single</c> by id. Throws when the row is missing or duplicated.</summary>
