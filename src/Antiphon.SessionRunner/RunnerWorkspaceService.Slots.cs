@@ -12,6 +12,9 @@ public sealed partial class RunnerWorkspaceService
 
     internal string PublishedBranch => _publishedBranch;
 
+    internal Task VerifyPrimaryOriginAsync(CancellationToken ct) =>
+        VerifyOriginAsync(_repository, ResolveRepository(_cloneSource).Source, ct);
+
     /// <summary>Set only when <c>PhoneHome:WorkspaceSlots:Enabled</c> is true.</summary>
     internal RunnerWorkspaceSlotPool? SlotPool { get; set; }
 

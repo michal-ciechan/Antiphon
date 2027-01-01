@@ -4,7 +4,7 @@ namespace Antiphon.SessionRunner;
 
 public sealed partial class RunnerWorkspaceService
 {
-    [GeneratedRegex(@"^(?:error: Could not read (?<id>[0-9a-f]{40})|fatal: (?:bad object |unable to parse commit )(?<id>[0-9a-f]{40})|fatal: bad revision '(?<id>[0-9a-f]{40})\^\{commit\}')\r?$",
+    [GeneratedRegex(@"^(?:error: Could not read (?<id>[0-9a-f]{40})|fatal: (?:bad object |unable to parse commit )(?<id>[0-9a-f]{40})|fatal: bad revision '\^?(?<id>[0-9a-f]{40})\^\{commit\}')\r?$",
         RegexOptions.Multiline | RegexOptions.NonBacktracking)]
     private static partial Regex MissingCommit();
 

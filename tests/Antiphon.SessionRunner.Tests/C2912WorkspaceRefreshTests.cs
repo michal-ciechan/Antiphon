@@ -207,7 +207,8 @@ public sealed class C2912WorkspaceRefreshTests
                 answer.Detail.ShouldNotBeNull().ShouldContain("ls-remote");
                 answer.Detail.ShouldContain("4s");
             }
-            var warning = Heartbeat(pool).OriginFailure.ShouldNotBeNull();
+            Heartbeat(pool).Degraded.ShouldBeFalse("the first timeout is recorded without degrading the pool");
+            var warning = pool.Ledger().LastOriginFailure.ShouldNotBeNull().Detail;
             warning.ShouldContain("fetch");
             warning.ShouldContain("11s");
         }

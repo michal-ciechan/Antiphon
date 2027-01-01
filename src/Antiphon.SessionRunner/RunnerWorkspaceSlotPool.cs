@@ -939,21 +939,28 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             return Deferred(slot, attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        var narrow = slot.ReleaseRequested && slot.SettledRelease && !slot.TerminalReleaseVerified;
+        var (refresh, live) = await RefreshOriginAsync(narrow ? slot.Branch : null, ct);
         var published = new System.Runtime.CompilerServices.StrongBox<string>();
-        if (await PreservationRefusalAsync(owned!, slot.Branch, ct, refreshOrigin: true, publishedTip: published) is { } failure)
+        var failure = refresh is not null && live is null ? new HistoryFailure(refresh.Detail)
+            : await PreservationRefusalAsync(owned!, slot.Branch, ct, publishedTip: published, live: live);
+        if (failure is not null)
         {
             // A shared repository outage says nothing about this directory. Keep the release
             // intent and generation, including across recovery. All checks run again on retry.
-            if (failure.Refresh && slot.ReleaseRequested)
+            if (refresh is not null && slot.ReleaseRequested)
             {
+                // A different head might contain the only published copy. A narrow miss
+                // cannot prove the task has private history, even after repeated attempts.
+                var detail = live is null ? refresh.Detail : Bound("rev-list proof incomplete. " + refresh.Detail);
                 await MutateAsync(state =>
                 {
                     var record = state.Slot(slot.Id)!;
                     record.State = WorkspaceSlotStates.Leased;
                     record.NextLingerAt = _clock.GetUtcNow();
-                    record.Detail = failure.Detail;
+                    record.Detail = detail;
                 });
-                return Deferred(slot, failure.Detail);
+                return Deferred(slot, detail);
             }
             // A settled task has a reconciler to retry the same lease. Never defer known unpublished work.
             // History failures have their own budget, so holder deferrals cannot use it up, or the reverse.
@@ -1426,7 +1433,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         var (owned, broken) = ProveOwnership(slot);
         if (broken is not null)
             return broken;
-        return await PreservationRefusalAsync(owned!, null, ct, refreshOrigin: false) is { } unpushed
+        return await PreservationRefusalAsync(owned!, null, ct) is { } unpushed
             ? new Failure("custody", "unpushed", unpushed.Detail)
             : null;
     }
@@ -1714,7 +1721,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    private sealed record HistoryFailure(string Detail, bool Unreadable = true, bool Refresh = false);
+    private sealed record HistoryFailure(string Detail, bool Unreadable = true);
 
     /// <summary>
     /// CARD-2689. The one preservation check before anything destroys a slot's history. Every commit named by
@@ -1722,21 +1729,18 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     /// registration (both sides of each reflog entry), a stopped rebase or merge autostash (CARD-2690), the task
     /// branch and its reflog, and a quarantine's recorded head. Other worktrees' branches never count. An
     /// unreadable, malformed or failed read keeps the directory, including a Git that cannot start or times out;
-    /// caller cancellation propagates. With <paramref name="refreshOrigin"/> the origin heads are fetched once
-    /// with pruning, so a branch deleted on origin proves nothing. A caller that already refreshed in the same operation passes false, as do the
-    /// Free-slot checks, whose task history the release already proved and deleted.
+    /// caller cancellation propagates. Callers refresh with pruning or supply exact live heads.
+    /// Free slots already had their task history proved and deleted at release.
     /// </summary>
     private async Task<HistoryFailure?> PreservationRefusalAsync(Owned owned, string? branch, CancellationToken ct,
-        bool refreshOrigin, string? requiredHead = null, bool terminal = false,
-        System.Runtime.CompilerServices.StrongBox<string>? publishedTip = null, QuarantineRegistrationProof? recovery = null)
+        string? requiredHead = null, bool terminal = false, System.Runtime.CompilerServices.StrongBox<string>? publishedTip = null,
+        QuarantineRegistrationProof? recovery = null, LiveHeads? live = null)
     {
         try
         {
-            if (refreshOrigin && await RefreshOriginAsync(ct) is { } failure)
-                return new(failure.Detail, Refresh: true);
             if (publishedTip is not null)
             {
-                if (await RemoteTipAsync(_service.PublishedBranch, ct) is not { } published)
+                if ((live?.PublishedTip ?? await RemoteTipAsync(_service.PublishedBranch, ct)) is not { } published)
                     return new("published tip read failed");
                 publishedTip.Value = published;
             }
@@ -1800,9 +1804,13 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return new("terminal commit history is unreadable");
 
             // N-4: on stdin, so a long history cannot pass the Windows command-line limit. --stdin precedes --not.
-            var missing = await _service.AuditHistoryAsync(_service.PrimaryRepository, owned.Path,
-                ["-c", "core.longpaths=true", "--no-replace-objects", "rev-list", "--max-count=1", "--stdin", "--not", "--remotes=origin"],
-                string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n")), ct);
+            string[] walk = ["-c", "core.longpaths=true", "--no-replace-objects", "rev-list", "--max-count=1", "--stdin"];
+            var input = string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n"));
+            if (live is null)
+                walk = [.. walk, "--not", "--remotes=origin"];
+            else
+                input += "^" + live.TaskTip + "^{commit}\n^" + live.PublishedTip + "^{commit}\n";
+            var missing = await _service.AuditHistoryAsync(_service.PrimaryRepository, owned.Path, walk, input, ct);
             if (missing.Output is null)
                 return new(missing.Missing ?? "unpushed check failed: rev-list");
             var commit = missing.Output.Trim();
@@ -2185,7 +2193,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             return new("custody", "identity", "replacement HEAD differs from the recorded creation");
         if (await CheckFreeContentsAsync(registration, ct) is { } failure)
             return failure;
-        if (await PreservationRefusalAsync(registration, null, ct, refreshOrigin: false) is { } unpushed)
+        if (await PreservationRefusalAsync(registration, null, ct) is { } unpushed)
             return new("custody", "unpushed", unpushed.Detail);
         if (registration.NeedsStamp)
             WriteStamp(registration.AdminDir, replacement.Id, replacement.DirectoryGeneration, 0, null, null);
@@ -2263,8 +2271,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         var lease = QuarantineLease(entry);
         if (ProveOwnership(lease, requireLease: entry.SettledLeaseGeneration is not null).Owned is not { } owned)
             return "identity";
-        return (await PreservationRefusalAsync(owned, QuarantineBranch(entry), ct, refreshOrigin: true,
-            requiredHead: entry.Head))?.Detail;
+        if (await RefreshOriginAsync(ct) is { } failure) return failure.Detail;
+        return (await PreservationRefusalAsync(owned, QuarantineBranch(entry), ct, requiredHead: entry.Head))?.Detail;
     }
 
     // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
@@ -2469,9 +2477,9 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         quarantine is null ? Settings.ScheduledExecute : Settings.AutoReleaseVerifiedQuarantines;
 
     private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
-        CancellationToken ct, bool terminal = false, HashSet<string>? ignoredBuildOutput = null)
+        CancellationToken ct, bool terminal = false, HashSet<string>? ignoredBuildOutput = null, LiveHeads? live = null)
     {
-        if (await PreservationRefusalAsync(owned, branch, ct, refreshOrigin: false, requiredHead, terminal) is not null)
+        if (await PreservationRefusalAsync(owned, branch, ct, requiredHead, terminal, live: live) is not null)
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null
             || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true, ignoredBuildOutput) is not null)
@@ -2532,7 +2540,9 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             // Finish an interrupted trim before considering a whole-tree disposal. A manual
             // hold can grant trim without ever authorizing an automatic Pushed disposition.
             var trimOnly = !release || trim is not null && entry.OutputTrim is not null;
-            var unavailable = !trimOnly && await RefreshOriginAsync(ct) is not null;
+            var narrow = pushedReason is null && !entry.AutoRemovalStarted && HasSettledOwner(entry);
+            var (refresh, live) = trimOnly ? default : await RefreshOriginAsync(narrow ? entry.Branch : null, ct);
+            var unavailable = refresh is not null && live is null;
             if (unavailable && trim is null) return "origin_unavailable";
             if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
                 return "unpushed_or_history_unknown";
@@ -2551,7 +2561,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             if (entry.AutoRemovalStarted)
                 _ = await SlotGitAsync(owned.Path, ct, "-c", "core.hooksPath=/dev/null", "checkout-index", "--all");
             var output = new HashSet<string>(StringComparer.Ordinal);
-            if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
+            if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct,
+                    ignoredBuildOutput: output, live: live) is { } refusal)
             {
                 // A history hold precedes status. For a dirty tree, reuse that same status
                 // and never retry a failed or incomplete read as authority to trim.
@@ -2571,7 +2582,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return "evidence_retention_failed";
             }
 
-            if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains, checkpoint) is { } held)
+            if (await DisposeScheduledWorktreeAsync(lease, ct, entry, output.Contains, checkpoint, owned) is { } held)
             {
                 // A pipe or nested checkout outside the output can stop the whole-tree
                 // inventory before disposal starts. Reuse its exact Git ignore proof.
@@ -2652,7 +2663,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
 
             // Include the recorded branch and its reflog even when HEAD is detached or already unlinked.
             if (await PreservationRefusalAsync(new Owned(_service.PrimaryRepository, registration), entry.Branch, ct,
-                    refreshOrigin: false, requiredHead: entry.Head, recovery: proof) is { } history)
+                    requiredHead: entry.Head, recovery: proof) is { } history)
                 return history.Detail;
             var scan = ScanHolders(worktree, ct);
             if (!scan.Complete || scan.Holders.Count > 0)
@@ -2783,7 +2794,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     // is removed after the descriptor-based disposal has proved the worktree is gone.
     private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
         QuarantinedDirectoryRecord? quarantine = null, Func<string, bool>? ignoredBuildOutput = null,
-        RunnerWorkspaceNoFollowDelete.LinuxLock? checkpoint = null)
+        RunnerWorkspaceNoFollowDelete.LinuxLock? checkpoint = null, Owned? admitted = null)
     {
         await _repository.WaitAsync(ct);
         using var activity = _activity?.EnterLease();
@@ -2791,19 +2802,21 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         {
             // An unsettled quarantine has no lease stamp to prove.
             var requireLease = quarantine?.SettledLeaseGeneration is not null;
-            if (ProveOwnership(slot, requireLease).Owned is not { } owned)
+            if ((admitted ?? ProveOwnership(slot, requireLease).Owned) is not { } owned)
                 return "identity";
             var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
             var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.Path, treeLeaf.Identity, ct,
                 allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path, ignoredBuildOutput: ignoredBuildOutput);
 
-            // Compare Git custody after the inventory. A change between these checks
-            // and unlink must still pass the held identity and inventory checks.
-            if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
-                return "dirty_or_status_unknown";
-            if (await PreservationRefusalAsync(owned, quarantine is null ? null : QuarantineBranch(quarantine), ct,
-                    refreshOrigin: false, requiredHead: quarantine?.Head) is not null)
-                return "unpushed_or_history_unknown";
+            // Quarantine admission already proved the index, tree and history. Idle
+            // retirement has its own admission. Outside writes are unsupported.
+            if (admitted is null)
+            {
+                if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
+                    return "dirty_or_status_unknown";
+                if (await PreservationRefusalAsync(owned, null, ct) is not null)
+                    return "unpushed_or_history_unknown";
+            }
             // CARD-2505: nested repositories inside the worktree (never its own root .git) need their own custody.
             if (await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, owned.Path,
                     WorkspaceSlotNestedRepositories.Signatures(entries, skipRoot: true)
