@@ -44,9 +44,16 @@ public sealed class OrchestratorInstructionsStore(AppDbContext db) : IOrchestrat
 
     public async Task<List<OrchestratorInstructionsSession>> ListSessionsAsync(Guid[] sessionIds, CancellationToken ct)
     {
-        var rows = await db.AgentSessions.AsNoTracking()
-            .Where(session => sessionIds.Contains(session.Id))
-            .Select(session => new
+        var activity = db.TranscriptEntries
+            .Where(entry => sessionIds.Contains(entry.AgentSessionId))
+            .GroupBy(entry => entry.AgentSessionId)
+            .Select(group => new { SessionId = group.Key, LastTranscriptAt = group.Max(entry => (DateTime?)entry.CreatedAt) });
+        var rows = await (
+            from session in db.AgentSessions.AsNoTracking()
+            where sessionIds.Contains(session.Id)
+            join last in activity on session.Id equals last.SessionId into matches
+            from last in matches.DefaultIfEmpty()
+            select new
             {
                 session.Id,
                 session.StandingAgentId,
@@ -56,9 +63,7 @@ public sealed class OrchestratorInstructionsStore(AppDbContext db) : IOrchestrat
                 session.OrchestratorInstructionsVersion,
                 session.StartedAt,
                 session.LaunchResumedAt,
-                LastTranscriptAt = db.TranscriptEntries
-                    .Where(entry => entry.AgentSessionId == session.Id)
-                    .Max(entry => (DateTime?)entry.CreatedAt),
+                last.LastTranscriptAt,
             })
             .ToListAsync(ct);
         return rows.Select(row => new OrchestratorInstructionsSession(

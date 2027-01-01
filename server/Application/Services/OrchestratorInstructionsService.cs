@@ -261,13 +261,14 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         var queue = services.GetRequiredService<SessionMessageQueueService>();
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
         var activeWithin = settings.OrchestratorInstructions.NotifyActiveWithinMinutes;
-        var population = await LoadPopulationAsync(store, ct).ConfigureAwait(false);
+        var notify = settings.OrchestratorInstructions.Notify;
+        var population = await LoadPopulationAsync(store, notify, ct).ConfigureAwait(false);
         var chosen = OrchestratorInstructionsRecipients.Select(
             population.Agents,
             population.Sessions,
             population.Tasks,
             version,
-            settings.OrchestratorInstructions.Notify,
+            notify,
             activeSince: activeWithin > 0 ? now.AddMinutes(-activeWithin) : null);
         if (chosen.Count == 0)
             return;
@@ -336,7 +337,8 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         if (!settings.OrchestratorInstructions.Enabled)
             return null;
 
-        var population = await LoadPopulationAsync(services.GetRequiredService<IOrchestratorInstructionsStore>(), ct);
+        var population = await LoadPopulationAsync(services.GetRequiredService<IOrchestratorInstructionsStore>(),
+            OrchestratorInstructionsNotify.All, ct);
         var chosen = OrchestratorInstructionsRecipients.Select(
             population.Agents,
             population.Sessions,
@@ -356,7 +358,8 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
     internal static async Task<(
         List<OrchestratorInstructionsAgent> Agents,
         List<OrchestratorInstructionsSession> Sessions,
-        List<OrchestratorInstructionsTask> Tasks)> LoadPopulationAsync(IOrchestratorInstructionsStore store, CancellationToken ct)
+        List<OrchestratorInstructionsTask> Tasks)> LoadPopulationAsync(
+            IOrchestratorInstructionsStore store, OrchestratorInstructionsNotify notify, CancellationToken ct)
     {
         var bundleIds = await store.ListOrchestratorBundleAgentIdsAsync(ct)
             .ConfigureAwait(false);
@@ -374,8 +377,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         var tasks = await store.ListActiveTasksAsync(ct)
             .ConfigureAwait(false);
 
-        var sessionIds = agents.Select(agent => agent.PersistentSessionId).OfType<Guid>()
-            .Concat(tasks.Select(task => task.SessionId).OfType<Guid>())
+        var sessionIds = OrchestratorInstructionsRecipients.CandidateSessionIds(agents, tasks, notify)
             .Distinct()
             .ToArray();
         var sessions = sessionIds.Length == 0
