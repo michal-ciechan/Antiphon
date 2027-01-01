@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,6 +68,43 @@ public class SpecialistToolPolicyTests
     [Test]
     [Timeout(180_000)]
     public Task Card0415_V05_Claude_warm_small_diagnostic() => RunAsync(true, null, 0, "small", 2);
+
+    // Exercise the canary's actual seat setup and launch queue without requiring a Windows CLI.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Card0415_V05_fixture_launch_arms_only_the_protected_seat_and_queues_no_probe(bool protectedSeat)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(protectedSeat, new()
+        {
+            ConnectionString = schema.ConnectionString,
+            Delegation = new() { CheckInterpreterAgentSlug = "c415-" + Guid.NewGuid().ToString("N") },
+        });
+        await using var db = h.CreateObserverContext();
+        var agent = await PrepareSeatAsync(h, db, protectedSeat);
+        await db.SaveChangesAsync();
+
+        await SystemPromptLaunchWorld.StartAsync(h, fresh: true);
+        var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == adapter.StartedSessionId);
+        session.Status.ShouldBe(SessionStatus.Running);
+        (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == session.Id)
+            .Select(m => m.Origin).ToListAsync()).ShouldBeEmpty();
+        CheckSpecialistLaunchPolicy.IsArmed(agent.WorkingDirectory).ShouldBe(protectedSeat);
+    }
+
+    private static async Task<Agent> PrepareSeatAsync(BridgeQueueHarness h, AppDbContext db, bool protectedSeat)
+    {
+        await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+        var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
+        agent.Slug = protectedSeat ? h.Delegation.CheckInterpreterAgentSlug : "ordinary-tool-control";
+        agent.PersistentSessionId = null;
+        agent.Kind = AgentKind.ClaudeCode;
+        agent.ModelLevel = AgentModelLevel.Low;
+        agent.SystemPromptAppend = protectedSeat ? CheckInterpretation.Contract : null;
+        return agent;
+    }
 
     private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
     {
@@ -147,14 +185,8 @@ public class SpecialistToolPolicyTests
             RealCliStubBServerHarness.StartEventBridge(runner, h.Runtime);
             await using var scope = h.Provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
-            var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
-            agent.Slug = protectedSeat ? delegation.CheckInterpreterAgentSlug : "ordinary-tool-control";
+            var agent = await PrepareSeatAsync(h, db, protectedSeat);
             agent.WorkingDirectory = cwd;
-            agent.PersistentSessionId = null;
-            agent.Kind = AgentKind.ClaudeCode;
-            agent.ModelLevel = AgentModelLevel.Low;
-            agent.SystemPromptAppend = protectedSeat ? CheckInterpretation.Contract : null;
             agent.LaunchEnvJson = JsonSerializer.Serialize(overlay.Env);
             await db.SaveChangesAsync();
             var taskId = Guid.NewGuid();
