@@ -122,6 +122,7 @@ public sealed class GrokStartupReadyOrderingTests
     [Arguments("unconfirmed")]
     [Arguments("attempted")]
     [Arguments("late-prompt")]
+    [Arguments("lost-binding")]
     [Arguments("other-screen")]
     public async Task C2925_Only_an_untouched_starting_session_with_a_confirmed_end_relaunches_once(string outcome)
     {
@@ -146,7 +147,10 @@ public sealed class GrokStartupReadyOrderingTests
         {
             Id = id, RootTaskId = id, AgentId = agent.Id, AgentSessionId = session.Id,
             Title = "Grok launch", Goal = Nonce, Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Code,
-            AgentKind = AgentKind.Grok, ModelLevel = AgentModelLevel.Frontier, Workspace = WorkspaceMode.Shared,
+            AgentKind = AgentKind.Grok, ModelLevel = AgentModelLevel.Frontier,
+            Workspace = outcome is "ready" or "lost-binding" ? WorkspaceMode.Worktree : WorkspaceMode.Shared,
+            WorktreePath = outcome is "ready" or "lost-binding" ? h.TempRoot : null,
+            DesktopWorkspaceKind = outcome == "lost-binding" ? DesktopWorkspaceKind.RefOnly : DesktopWorkspaceKind.Checkout,
             WorkingDirectory = session.Cwd, RunnerId = session.RunnerId, ReplyTo = AgentTaskReplyTo.None,
             Status = AgentTaskStatus.Dispatched, CreatedAt = session.StartedAt, DispatchedAt = session.StartedAt,
             ConcurrencyToken = Guid.NewGuid(), Attempt = 1,
@@ -196,6 +200,8 @@ public sealed class GrokStartupReadyOrderingTests
             runner.Starts.ShouldBe([session.Id]);
             runner.Writes.ShouldBeEmpty();
             task.BootWedgeRelaunchCount.ShouldBe(0);
+            if (outcome == "lost-binding")
+                task.Status.ShouldBe(AgentTaskStatus.Failed);
             return;
         }
 
