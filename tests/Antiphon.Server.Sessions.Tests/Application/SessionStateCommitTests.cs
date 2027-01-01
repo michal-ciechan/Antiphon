@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
@@ -37,6 +38,56 @@ public class SessionStateCommitTests
         var after = await reader;
         after.Working.ShouldBeTrue(); after.Count.ShouldBe(1); after.Revision.ShouldBeGreaterThan(before.Revision);
         (await f.Store.ReadAsync(f.SessionId, default)).ShouldBe(after);
+    }
+
+    [Test]
+    public async Task A_committed_working_edge_is_published_once_and_a_replay_or_failed_save_publishes_nothing()
+    {
+        // CARD-2933: the agent lists refresh on SessionWorkingChanged instead of polling every five seconds.
+        var fault = new SaveFault();
+        await using var f = await SessionStateTestFixture.CreateAsync(fault);
+        var bus = (MockEventBus)f.Services.GetRequiredService<IEventBus>();
+        var publisher = f.Services.GetRequiredService<SessionWorkingPublisher>();
+        await publisher.StartAsync(default);
+        try
+        {
+            await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1, uuid: "prompt-1")]);
+            (await f.Store.ReadAsync(f.SessionId, default)).Working.ShouldBeTrue();
+            await WorkingEventsAsync(bus, f.SessionId, 1);
+
+            // The same row again: the state stays Working, nothing is sent.
+            await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1, uuid: "prompt-1")]);
+            // A failed save publishes no state, so no edge either.
+            fault.ThrowBefore = true;
+            await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(2, "TurnEnd")]);
+            fault.ThrowBefore = false;
+
+            await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(2, "TurnEnd")]);
+            (await f.Store.ReadAsync(f.SessionId, default)).Working.ShouldBeFalse();
+            await WorkingEventsAsync(bus, f.SessionId, 2);
+            await Task.Delay(200);
+            (await WorkingEventsAsync(bus, f.SessionId, 2)).ShouldBe(2);
+        }
+        finally { await publisher.StopAsync(default); }
+    }
+
+    [Test]
+    public async Task An_ingest_never_waits_for_the_working_hint_to_be_sent()
+    {
+        // The publisher is not running: hints queue (or drop when full) and every commit completes.
+        await using var f = await SessionStateTestFixture.CreateAsync();
+        for (var i = 1; i <= 6; i++)
+            await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(i, i % 2 == 0 ? "TurnEnd" : "AssistantText", uuid: $"row-{i}")]);
+        (await f.Store.ReadAsync(f.SessionId, default)).Working.ShouldBeFalse();
+    }
+
+    private static async Task<int> WorkingEventsAsync(MockEventBus bus, Guid sessionId, int atLeast)
+    {
+        int Count() => bus.PublishedEvents.Count(e => e.EventName == SessionWorkingPublisher.EventName
+            && (Guid?)e.Payload.GetType().GetProperty("sessionId")?.GetValue(e.Payload) == sessionId);
+        for (var i = 0; i < 100 && Count() < atLeast; i++) await Task.Delay(20);
+        Count().ShouldBeGreaterThanOrEqualTo(atLeast);
+        return Count();
     }
 
     [Test]
@@ -169,7 +220,7 @@ public class SessionStateCommitTests
 
     private sealed class SaveFault : SaveChangesInterceptor
     {
-        public bool ThrowBefore { get; init; }
+        public bool ThrowBefore { get; set; }
         public bool ThrowAfter { get; init; }
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)

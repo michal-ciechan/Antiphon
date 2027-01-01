@@ -60,6 +60,7 @@ internal sealed class SessionStateTestFixture : IAsyncDisposable
             var loader = new SessionStateLoader(sp.GetRequiredService<IServiceScopeFactory>());
             return _decorate?.Invoke(loader) ?? loader;
         });
+        services.AddSingleton<SessionWorkingPublisher>();
         services.AddSingleton<SessionStateStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();

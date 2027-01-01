@@ -1347,6 +1347,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IFileSystemWatcher, WorkflowFileSystemWatcher>();
         builder.Services.Configure<SessionStateSettings>(builder.Configuration.GetSection("SessionState"));
         builder.Services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
+        builder.Services.AddSingleton<SessionWorkingPublisher>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<SessionWorkingPublisher>());
         builder.Services.AddSingleton<SessionStateStore>();
         // Startup barrier before any state-dependent hosted consumer.
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>();
