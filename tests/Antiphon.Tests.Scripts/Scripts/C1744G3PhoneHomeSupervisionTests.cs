@@ -242,7 +242,7 @@ public sealed class C1744G3PhoneHomeSupervisionTests
         {
             public int Pid => 7001;
             public DateTime? StartTimeUtc => null;
-            public int WaitForExit() => run();
+            public int WaitForExit(Action? maintain) => run();
             public void Dispose() { }
         }
     }

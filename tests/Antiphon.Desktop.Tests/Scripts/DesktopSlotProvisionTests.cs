@@ -450,7 +450,7 @@ public sealed class DesktopSlotProvisionTests
     {
         public int Pid => 7001;
         public DateTime? StartTimeUtc => null;
-        public int WaitForExit() => run();
+        public int WaitForExit(Action? maintain) => run();
         public void Dispose() { }
     }
 
