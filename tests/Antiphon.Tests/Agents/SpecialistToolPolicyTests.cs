@@ -124,8 +124,21 @@ public class SpecialistToolPolicyTests
     }
 
     private static Dictionary<string, string> ChildEnvironment(
-        RealCliStubEnv.LaunchOverlay overlay, IEnumerable<string> inheritedNames) =>
-        new(overlay.Env, StringComparer.OrdinalIgnoreCase);
+        RealCliStubEnv.LaunchOverlay overlay, IEnumerable<string> inheritedNames)
+    {
+        // ModernConPty removes an inherited variable for an empty override. The stub and
+        // launch composer supply the child's own provider settings and Antiphon identity.
+        var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
+        {
+            ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
+        };
+        foreach (var name in inheritedNames)
+            if (name.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("ANTHROPIC", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("ANTIPHON_", StringComparison.OrdinalIgnoreCase))
+                env.TryAdd(name, "");
+        return env;
+    }
 
     private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
     {
@@ -134,8 +147,6 @@ public class SpecialistToolPolicyTests
         var cwd = Path.Combine(root, "seat");
         var config = Path.Combine(root, "config");
         Directory.CreateDirectory(cwd);
-        var previousConfig = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", config);
         try
         {
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -182,6 +193,7 @@ public class SpecialistToolPolicyTests
             }
             var delegation = new DelegationSettings
             {
+                ApiBaseUrl = stub.BaseUrl,
                 CheckInterpreterAgentSlug = "c415-" + Guid.NewGuid().ToString("N"),
                 ModernPtyBriefInlineMaxBytes = 128, ModernPtySingleWriteMaxBytes = 128,
             };
@@ -368,7 +380,6 @@ public class SpecialistToolPolicyTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", previousConfig);
             // Preserve only the owned synthetic conversation files, never a CLI home/config.
             // Native file order is part of the canary evidence, including a failed assertion.
             if (Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR") is { Length: > 0 } evidenceRoot
