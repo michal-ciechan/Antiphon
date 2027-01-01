@@ -7,7 +7,10 @@ internal sealed record OriginRefreshFailure(string Kind, string Detail, bool Deg
 
 public sealed partial class RunnerWorkspaceSlotPool
 {
-    private static readonly TimeSpan OriginRefreshTimeout = TimeSpan.FromSeconds(15);
+    private const int RefreshSeconds = 15;
+    // Leave room for fetch's two-second SIGTERM grace and one exact lookup.
+    private const int LookupSeconds = 4;
+    private sealed record LiveHeads(string TaskTip, string PublishedTip);
 
     // Only a local Git diagnostic is authority. A remote's progress line, a bare ref name,
     // a list of locks or a path we would have to normalize is never an unlink request.
@@ -15,27 +18,80 @@ public sealed partial class RunnerWorkspaceSlotPool
         RegexOptions.Multiline | RegexOptions.NonBacktracking)]
     private static partial Regex ExistingLock();
 
-    private async Task<OriginRefreshFailure?> RefreshOriginAsync(CancellationToken ct)
+    private async Task<OriginRefreshFailure?> RefreshOriginAsync(CancellationToken ct) =>
+        (await RefreshOriginAsync(null, ct)).Failure;
+
+    // A narrow proof never clears a failed full refresh. The caller may use these
+    // tips only for this task's walk, never as a complete view of origin.
+    private async Task<(OriginRefreshFailure? Failure, LiveHeads? Heads)> RefreshOriginAsync(
+        string? taskBranch, CancellationToken ct)
     {
-        // One deadline and one repository lease cover fetch, custody and the single retry.
+        if (!OperatingSystem.IsLinux() || _ledger.IsDirect || taskBranch == _service.PublishedBranch)
+            taskBranch = null;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(OriginRefreshTimeout);
+        budget.CancelAfter(TimeSpan.FromSeconds(RefreshSeconds));
         try
         {
             await _repository.WaitAsync(budget.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return await RecordOriginResultAsync(new("timeout", "origin refresh failed (timeout) waiting for the repository lock"));
+            return (await RecordOriginResultAsync(new("timeout",
+                $"origin refresh failed (timeout) waiting for the repository lock ({RefreshSeconds}s)")), null);
         }
         using var lease = _activity?.EnterLease();
         try
         {
-            var result = await FetchOriginAsync(budget.Token);
+            var seconds = taskBranch is null ? RefreshSeconds : RefreshSeconds - LookupSeconds;
+            using var fetch = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+            fetch.CancelAfter(TimeSpan.FromSeconds(seconds));
+            var result = await FetchOriginAsync(seconds, fetch.Token);
             ct.ThrowIfCancellationRequested();
-            return await RecordOriginResultAsync(result);
+            LiveHeads? heads = null;
+            if (taskBranch is not null && (result is { Kind: "timeout" }
+                || result is { Kind: "git" } && _ledger.Read().LastOriginFailure is not null))
+            {
+                using var lookup = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+                lookup.CancelAfter(TimeSpan.FromSeconds(LookupSeconds));
+                var step = $"ls-remote ({LookupSeconds}s limit)";
+                try
+                {
+                    heads = await ReadLiveHeadsAsync(taskBranch, lookup.Token);
+                    lookup.Token.ThrowIfCancellationRequested();
+                    step += heads is null ? " missing or inconsistent heads" : " limited to task and published heads";
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    heads = null;
+                    step += " timeout";
+                }
+                catch (PhoneHomeAdmissionException ex)
+                {
+                    step += ex.Message.Contains("timed out.", StringComparison.Ordinal) ? " timeout" : " unavailable";
+                }
+                ct.ThrowIfCancellationRequested();
+                result = result with { Detail = Bound(step + ". " + result.Detail) };
+            }
+            return (await RecordOriginResultAsync(result), heads);
         }
         finally { _repository.Release(); }
+    }
+
+    private async Task<LiveHeads?> ReadLiveHeadsAsync(string branch, CancellationToken ct)
+    {
+        await _service.VerifyPrimaryOriginAsync(ct);
+        var task = "refs/heads/" + branch;
+        var published = "refs/heads/" + _service.PublishedBranch;
+        var reply = await SlotGitAsync(_service.PrimaryRepository, ct, "ls-remote", "--refs", "origin", task, published);
+        if (reply.ExitCode != 0 || reply.Stdout.Split('\n') is not [var first, var second, ""])
+            return null;
+        if (first.EndsWith("\t" + published, StringComparison.Ordinal))
+            (first, second) = (second, first);
+        if (first.Split('\t') is not [var tip, var name] || name != task || !IsFullSha(tip)
+            || second.Split('\t') is not [var reset, var target] || target != published || !IsFullSha(reset)
+            || reset != await RemoteTipAsync(_service.PublishedBranch, ct))
+            return null;
+        return new(tip, reset);
     }
 
     private async Task<OriginRefreshFailure?> RecordOriginResultAsync(OriginRefreshFailure? failure)
@@ -54,7 +110,7 @@ public sealed partial class RunnerWorkspaceSlotPool
         });
     }
 
-    private async Task<OriginRefreshFailure?> FetchOriginAsync(CancellationToken ct)
+    private async Task<OriginRefreshFailure?> FetchOriginAsync(int seconds, CancellationToken ct)
     {
         try
         {
@@ -87,8 +143,8 @@ public sealed partial class RunnerWorkspaceSlotPool
             return Failure(ex.Message.Contains("timed out.", StringComparison.Ordinal) ? "timeout" : "git", ex.Message);
         }
 
-        static OriginRefreshFailure Failure(string kind, string message) =>
-            new(kind, $"origin refresh failed ({kind}) " + RunnerGitProcess.FetchDiagnostic(message));
+        OriginRefreshFailure Failure(string kind, string message) =>
+            new(kind, $"origin refresh failed ({kind}) git fetch ({seconds}s limit) " + RunnerGitProcess.FetchDiagnostic(message));
     }
 
     // Called only under _repository. Outside writers after admission are unsupported (CARD-2590).

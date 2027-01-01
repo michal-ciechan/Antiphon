@@ -1374,7 +1374,10 @@ does not forward these two keys from `stack.env`. While any quarantine is open, 
 require the larger of 20 GiB and 10% free on the worktree volume.
 
 After rolling out CARD-2923, compare distinct open directories, bytes, age and
-refresh failure causes for 24 hours against the preceding day. Check new settled
+refresh failure causes for 24 hours against the preceding day. A fetch timeout
+or repeated Git failure can leave the full-refresh warning in place even when
+the two live origin heads prove a task safe to release. Check the fetch and
+`ls-remote` steps and their limits in the runner log. Check new settled
 `custody/unpushed` rows for `settledLeaseGeneration`. Older unstamped rows still
 need operator review. Startup and each active 15-minute pass check up to three
 such rows among four total. With only 30 eligible history rows, one rotation

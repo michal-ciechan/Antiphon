@@ -806,7 +806,18 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   the file and its commit. Only an authorized operator may review the full outgoing
   history and publish it to a new rescue ref. Verify the exact tip on origin before
   using `Pushed`. `AcceptLoss` keeps `git show` of it in `autostash.patch`.
-- CARD-2912. A failed origin refresh keeps the requested release Leased with
+- CARD-2923. Settled Linux phone-home releases and fresh automatic checks of
+  their quarantines try the full refresh first. Within the same 15-second
+  repository budget, allow 11 seconds for fetch and up to four for one
+  `ls-remote --refs origin` after a fetch timeout or repeated Git failure.
+  A network or lock refusal keeps the original hold. Verify the configured
+  origin, require exactly the task and published heads and match the published
+  tip to the local reset target. Only those two live IDs can exclude commits
+  from the offline history walk. One missing commit can still be recovered.
+  Only a completed empty walk proves publication. A miss leaves the release
+  pending or the quarantine open because a third head might contain the work.
+  Operator and interrupted removal checks still require the full refresh.
+- CARD-2912. Without that proof a failed origin refresh keeps the requested release Leased with
   `ReleaseRequested` set, even on the first failure. This costs one slot and its
   current bytes per pending release. A launch, publication or lease replay cannot
   use that slot. The next release attempt or maintenance pass retries the ordinary
