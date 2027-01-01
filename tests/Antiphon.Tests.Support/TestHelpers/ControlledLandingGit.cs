@@ -79,6 +79,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Func<IReadOnlyList<string>, Task>? BeforeObservedCommand { get; set; }
     public Func<Task>? OnFirstRemoteObservation { get; set; }
     public Func<Task>? OnSecondRemoteObservation { get; set; }
+    public Action<LandingDestination, string, LandingRemoteObservation>? AfterObservation { get; set; }
     public Func<Task>? OnAncestorCheck { get; set; }
     public int ShowRefExistsErrorExit { get => _existsErrorExit ?? 0; set => _existsErrorExit = value; }
     public string? OverrideCommonDirectory { get; set; }
@@ -341,12 +342,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (!fetch.Succeeded) return new(null, false, "remote_fetch_failed");
         var observed = _remoteTarget;
         var ancestry = await RunAsync(repository, ["merge-base", "--is-ancestor", sourceSha, observed], ct);
-        return ancestry.ExitCode switch
+        LandingRemoteObservation result = ancestry.ExitCode switch
         {
             0 => new(observed, true, null),
             1 => new(observed, false, null),
             _ => new(null, false, "remote_ancestry_error"),
         };
+        AfterObservation?.Invoke(destination, sourceSha, result);
+        return result;
     }
 
     public async Task<LandingSourceObservation> ObserveSourceAsync(string repository, string sourceFullRef,
@@ -1008,6 +1011,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         var spec = args.Last(a => a != "rev-parse" && a != "--verify" && !a.StartsWith("--", StringComparison.Ordinal));
         if (spec.EndsWith("^{commit}", StringComparison.Ordinal)) spec = spec[..^9];
         if (spec is "HEAD") return new(0, HeadOf(repository) + "\n", "");
+        // The remote has its own branches; the local ones have the same names.
+        if (IsRemote(repository) && spec == TargetRef) return new(0, _remoteTarget + "\n", "");
+        if (IsRemote(repository) && spec == SourceRef && !RemoteSourceMissing) return new(0, _remoteSource + "\n", "");
         if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))
             return new(0, sha + "\n", "");
         if (_objects.ContainsKey(spec)) return new(0, spec + "\n", "");
