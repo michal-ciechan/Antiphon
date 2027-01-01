@@ -23,7 +23,8 @@ if(process.argv[2]==='scp'){
  fs.cpSync(src,dst,{recursive:true});process.exit(0);
 }
 if(process.argv[2]!=='ssh')throw Error('transport mode');
-let cmd=args.includes('-s')?fs.readFileSync(0,'utf8'):args.at(-1);
+const packet=args.includes('-s');
+let cmd=packet?fs.readFileSync(0,'utf8'):args.at(-1);
 cmd=cmd.replace(/printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d \| bash/g,(_,encoded)=>
  "printf '%s' '"+Buffer.from(map(Buffer.from(encoded,'base64').toString('utf8'))).toString('base64')+"' | base64 -d | bash");
 cmd=map(cmd);
@@ -40,7 +41,7 @@ if(m){
  const file=root+'/manual-host-'+process.pid+'.sh';fs.writeFileSync(file,source);
  cmd=cmd.replace(m[0],"bash '"+file+"'");
 }
-fs.appendFileSync(root+'/manual-ssh-trace',JSON.stringify({packet:args.includes('-s'),hostCase:!!m,caseName:cmd.match(/export C590_CASE='([a-z-]+)'/)?.[1]||null})+'\n');
+fs.appendFileSync(root+'/manual-ssh-trace',JSON.stringify({packet,hostCase:!!m,caseName:cmd.match(/export C590_CASE='([a-z-]+)'/)?.[1]||null})+'\n');
 fs.writeFileSync(root+'/manual-command-'+process.pid+'.sh',cmd,{mode:0o600});
 if(cmd.includes("export C1609_EXCHANGE='1'")){
  const child=cp.spawn('bash',['-c',cmd],{env:process.env,stdio:['pipe','pipe','pipe']});
@@ -51,7 +52,8 @@ if(cmd.includes("export C1609_EXCHANGE='1'")){
  child.once('error',()=>{log.end();process.exitCode=2;});
  child.once('close',code=>{process.stdin.unpipe(child.stdin);process.stdin.pause();log.end(()=>process.exit(code??2));});
 }else{
- const r=cp.spawnSync('bash',['-c',cmd],{env:process.env,encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
+ // Keep bash -s packets on stdin. A manual attestation can exceed Linux's single-argument limit.
+ const r=cp.spawnSync('bash',packet?['-s']:['-c',cmd],{input:packet?cmd:undefined,env:process.env,encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
  fs.writeFileSync(root+'/manual-command-'+process.pid+'.log',(r.stdout||'')+(r.stderr||''),{mode:0o600});
  process.stdout.write(r.stdout||'');process.stderr.write(r.stderr||'');process.exit(r.status??2);
 }
