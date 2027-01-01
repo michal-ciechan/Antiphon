@@ -77560,6 +77560,8 @@
         "C0824WorkspaceSlotServerTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "CheckpointRecoveryWindowsTests",
+        "CheckpointTempScopeTests",
+        "CheckpointWarmCompilerTests",
         "DesktopAppHostProcessLifetimeTests",
         "DirectoryLinkFixtureWindowsTests",
         "HerdrLabelFollowSchedulingTests",
