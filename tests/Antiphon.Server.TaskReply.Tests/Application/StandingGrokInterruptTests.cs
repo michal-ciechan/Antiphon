@@ -214,6 +214,7 @@ public sealed class StandingGrokInterruptTests(StandingGrokFactory factory)
             new(_session, 41, TranscriptKinds.CompactBoundary, Guid.NewGuid().ToString(), null, now, "system",
                 "Context compacted (auto)", null, null, null, null, null),
         ];
+        Runner.LastSequence = Runner.NextEntries[_session][^1].Sequence;
         await scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>().PersistTranscriptAsync(_session, Runner.NextEntries[_session]);
     }
 }
