@@ -99,6 +99,9 @@ public class SpecialistToolPolicyTests
         await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
         var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
         agent.Slug = protectedSeat ? h.Delegation.CheckInterpreterAgentSlug : "ordinary-tool-control";
+        // Mirror the provisioned primary. The slug alone still gets an ordinary boot probe.
+        agent.StandingSpecialistRole = protectedSeat ? AgentTaskRole.Check : null;
+        agent.StandingSpecialistOwnerId = protectedSeat ? agent.Id : null;
         agent.PersistentSessionId = null;
         agent.Kind = AgentKind.ClaudeCode;
         agent.ModelLevel = AgentModelLevel.Low;
