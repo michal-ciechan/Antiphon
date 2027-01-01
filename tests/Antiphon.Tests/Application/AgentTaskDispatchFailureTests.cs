@@ -81,6 +81,39 @@ public class AgentTaskDispatchFailureTests
         note[0].NoteHeader!.ShouldStartWith($"[task {DelegationReportFormatter.Short(task.Id)} failed]");
     }
 
+    // CARD-0619. The two-argument ValidationException puts the field only on Errors.
+    // A path that is not a git tree is that shape; the stored failure and the caller note both name it.
+    [Test]
+    public async Task a_field_only_validation_refusal_names_the_field_for_the_caller()
+    {
+        using var notGit = new TempWorkspace();
+        var parentSessionId = Guid.NewGuid();
+        await SeedParentSessionAsync(parentSessionId);
+
+        var (dispatcher, _) = CreateHarness();
+        var task = await SeedQueuedWorktreeTaskAsync(
+            notGit.Path,
+            parentSessionId: parentSessionId,
+            replyTo: AgentTaskReplyTo.Session);
+        await DrainOtherQueuedAsync(task.Id);
+
+        await dispatcher.TickAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var stored = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        stored.Status.ShouldBe(AgentTaskStatus.Failed);
+        stored.FailureReason.ShouldNotBeNull();
+        stored.FailureReason.ShouldContain("repoPath");
+        stored.FailureReason.ShouldContain("Path must be a git working tree.");
+
+        var note = await verify.SessionQueuedMessages
+            .Where(m => m.AgentSessionId == parentSessionId && m.SourceTaskId == task.Id)
+            .ToListAsync();
+        note.ShouldHaveSingleItem();
+        note[0].Body.ShouldContain("repoPath");
+        note[0].Body.ShouldContain("Path must be a git working tree.");
+    }
+
     // The clock only ends a hang. Nothing here waits for it: the held repository has a one second budget of its own, and the
     // healthy one has the product's limit, so a busy host cannot time it out as well.
     [Test]
