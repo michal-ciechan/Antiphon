@@ -11,17 +11,21 @@ internal sealed class LandVerificationPolicy(ILandingGit git)
     internal async Task<Decision> DecideAsync(string repository, string targetRef, string targetSha,
         string? candidateSha, string? filter, bool forceBuild, CancellationToken ct)
     {
-        if (forceBuild) return new(false, "forced-build");
-        if (!string.IsNullOrWhiteSpace(filter)) return new(false, "selected-tests");
-        if (targetRef != "refs/heads/master") return new(false, "target-requires-build");
-        if (!GitObjectId.IsFull(targetSha) || !GitObjectId.IsFull(candidateSha)) return new(false, "invalid-object-id");
+        if (!GitObjectId.IsFull(targetSha) || !GitObjectId.IsFull(candidateSha))
+            return new(false, "invalid-object-id", LintClient: null);
+        bool? lintClient = null;
         try
         {
             // No worktree/index diff, external diff helper, text conversion, or task prose participates.
             var diff = await git.RunAsync(repository,
                 ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff",
                     "--no-textconv", "--find-renames", targetSha, candidateSha!, "--"], ct);
-            if (!diff.Succeeded || !OnlyDocumentation(diff.Output)) return new(false, "diff-requires-build");
+            var docsOnly = diff.Succeeded && OnlyDocumentation(diff.Output, out lintClient);
+            // Overrides control the build, never whether a client change needs lint.
+            if (forceBuild) return new(false, "forced-build", LintClient: lintClient);
+            if (!string.IsNullOrWhiteSpace(filter)) return new(false, "selected-tests", LintClient: lintClient);
+            if (targetRef != "refs/heads/master") return new(false, "target-requires-build", LintClient: lintClient);
+            if (!docsOnly) return new(false, "diff-requires-build", LintClient: lintClient);
             var candidate = await git.RunAsync(repository, ["ls-tree", "-r", "-z", candidateSha!], ct);
             if (!candidate.Succeeded || !LandVerificationBuildGraph.TryReadGraph(candidate.Output, out var candidateDigest, out var candidateCount))
                 return new(false, "unrecognized-build-graph");
@@ -49,14 +53,18 @@ internal sealed class LandVerificationPolicy(ILandingGit git)
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            return new(false, "policy-read-failed");
+            return new(false, "policy-read-failed", LintClient: lintClient);
         }
     }
 
-    private static bool OnlyDocumentation(string raw)
+    // A null selection means the pinned diff was unreadable. A build alone cannot clear it.
+    private static bool OnlyDocumentation(string raw, out bool? lintClient)
     {
-        if (raw.Length == 0) return true;
+        lintClient = null;
+        if (raw.Length == 0) { lintClient = false; return true; }
         if (!raw.EndsWith('\0') || raw.Contains('\uFFFD')) return false;
+        var docsOnly = true;
+        var lint = false;
         var fields = raw.Split('\0');
         var i = 0;
         while (i < fields.Length - 1)
@@ -70,16 +78,35 @@ internal sealed class LandVerificationPolicy(ILandingGit git)
             var status = header[4];
             var rename = status.StartsWith('R') && status.Length > 1
                 && status[1..].All(char.IsAsciiDigit) && int.TryParse(status[1..], out var score) && score <= 100;
-            if (!(status is "A" or "D" or "M" || rename)) return false;
+            if (!(status is "A" or "D" or "M" or "T" || rename)) return false;
             // Only ordinary, non-executable files. Symlinks, gitlinks and all mode/type changes build.
-            if (oldMode != (status == "A" ? "000000" : "100644")
-                || newMode != (status == "D" ? "000000" : "100644")) return false;
+            docsOnly &= status != "T" && oldMode == (status == "A" ? "000000" : "100644")
+                && newMode == (status == "D" ? "000000" : "100644");
             if (header[2].All(c => c == '0') != (status == "A")
                 || header[3].All(c => c == '0') != (status == "D")) return false;
-            if (i >= fields.Length - 1 || !DocumentationPath(fields[i++])) return false;
-            if (rename && (i >= fields.Length - 1 || !DocumentationPath(fields[i++]))) return false;
+            for (var paths = rename ? 2 : 1; paths > 0; paths--)
+            {
+                if (i >= fields.Length - 1 || fields[i].Length == 0) return false;
+                var path = fields[i++];
+                docsOnly &= DocumentationPath(path);
+                lint |= ClientLintInput(path);
+            }
         }
-        return i == fields.Length - 1;
+        lintClient = lint;
+        return docsOnly;
+    }
+
+    private static bool ClientLintInput(string path)
+    {
+        if (!path.StartsWith("client/", StringComparison.Ordinal)) return false;
+        var relative = path["client/".Length..];
+        if (relative.StartsWith("dist/", StringComparison.Ordinal)
+            || relative.StartsWith("storybook-static/", StringComparison.Ordinal)
+            || relative.StartsWith("node_modules/", StringComparison.Ordinal)) return false;
+        // eslint.config.js adds TypeScript to ESLint's default JS extensions.
+        return Path.GetExtension(relative) is ".ts" or ".tsx" or ".js" or ".mjs" or ".cjs"
+            || relative is "eslint.config.mts" or "eslint.config.cts" or "package.json" or "package-lock.json"
+                or "npm-shrinkwrap.json" or ".npmrc";
     }
 
     private static bool DocumentationPath(string path) => SafePath(path)

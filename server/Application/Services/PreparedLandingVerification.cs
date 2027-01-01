@@ -13,6 +13,7 @@ public sealed record PreparedLandingVerification(
 {
     public DesktopWorkspaceKind SourceDesktopWorkspaceKind { get; init; }
     public Guid? SourceTaskRefWorkspaceBindingId { get; init; }
+    public bool LintClient { get; init; }
 }
 
 internal sealed class LandRepositoryLeaseScope(IRepositoryMutationLease leases, ILandingGit git,

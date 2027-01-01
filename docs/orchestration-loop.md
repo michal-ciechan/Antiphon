@@ -2276,8 +2276,18 @@ scripts/antiphon delegate land <original-code-task> --expected-source-sha <full-
 # Optional: --review-evidence-id <review-outcome-guid> --verify "<treenode-filter>"
 ```
 
-The server performs the fetch, rebase, conditional build and optional named test, fast-forward,
-push, worktree removal, and branch deletion. The request is a row (`LandRequestedAt`); the
+The server performs the fetch, rebase, conditional build, client lint when selected, optional
+named test, fast-forward, push, worktree removal and branch deletion.
+
+CARD-0612. The pinned target-to-candidate diff selects whole-client `npm run lint` for changes
+to TypeScript, TSX, JS, MJS, CJS, ESLint configuration or npm inputs under `client/`. Both
+sides of a rename count. The verifier installs dependencies and lints in the candidate's
+`client/` after the build, even without `--verify`. Warnings or errors block the push.
+Install failures, an unreadable diff or expiry of the shared seven-minute install and lint
+budget refuse publication with `client_lint_infrastructure`. The verifier logs each phase's
+duration. Release qualification keeps its existing lint checks.
+
+The request is a row (`LandRequestedAt`); the
 in-process channel is only a hand-off. A restart re-runs anything still pending that this
 process does not hold. `scripts/antiphon delegate land` prints "Queued land" or "Requeued land" from the
 202 `{ status: "queued" | "requeued" }`. A 409 `land_running` means a land is running in this

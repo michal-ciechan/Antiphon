@@ -44,7 +44,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
                     if (build.Ok || build.ExitCode == 1) generation?.Complete();
                     else if (generation is not null)
                         observer.Line($"land_artifacts unfinished exit={build.ExitCode?.ToString() ?? "unknown"} {generation.Path}");
-                });
+                }, lintClient: correlation.LintClient);
             // No build child ran (a build-slot timeout): the generation is as Prepare found it.
             if (!built) generation?.Complete();
             return Reported(result);
