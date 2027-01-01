@@ -58,8 +58,15 @@ public sealed class WorkspaceReservationJournal(
         using var admissionLock = new AdmissionLock(admissionSettings, logger, admissionWait);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await admissionLock.AcquireAsync(db, ct);
-        var blocking = await db.WorkspaceUseReservations
+        // Every retired worktree keeps its fence, so these are thousands of rows, read under the admission lock to be
+        // compared and nothing else: only the compared columns, and not tracked.
+        var blocking = await db.WorkspaceUseReservations.AsNoTracking()
             .Where(r => r.Active && (r.Kind == WorkspaceReservationKind.Retirement || r.Kind == WorkspaceReservationKind.HistoricalFence))
+            .Select(r => new WorkspaceUseReservation
+            {
+                CanonicalPath = r.CanonicalPath, SourceFullRef = r.SourceFullRef, CommonDirectory = r.CommonDirectory,
+                TaskId = r.TaskId,
+            })
             .ToListAsync(ct);
         if ((await OverlapAsync(db, blocking, command.Key, command.TaskId, ct)).Count != 0)
         {
