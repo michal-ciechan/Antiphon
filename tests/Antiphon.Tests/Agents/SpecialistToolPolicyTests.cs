@@ -140,6 +140,21 @@ public class SpecialistToolPolicyTests
         return env;
     }
 
+    [Test]
+    public void Card2889_idle_Claude_receipt_requires_the_entire_specialist_prompt()
+    {
+        const string expected = "HEAD café\nMIDDLE\nTAIL";
+        static string IdlePaste(string text) => $"\n\n<pasted_content id=\"f40e\">\n{text}\n</pasted_content id=\"f40e\">\n";
+        CompleteReceipt(expected, expected).ShouldBeTrue();
+        CompleteReceipt(expected, IdlePaste(expected)).ShouldBeTrue();
+        CompleteReceipt(expected, IdlePaste(expected[..^1])).ShouldBeFalse();
+        CompleteReceipt(expected, IdlePaste(expected.Replace("MIDDLE", "CHANGE"))).ShouldBeFalse();
+        CompleteReceipt(expected, IdlePaste(expected + "!")).ShouldBeFalse();
+    }
+
+    private static bool CompleteReceipt(string expected, string? recorded) =>
+        SpecialistInputPolicy.CompletePromptEquals(expected, recorded);
+
     private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
     {
         RealCliStubGate.SkipIfNotEligible(AgentKind.ClaudeCode);
@@ -316,7 +331,7 @@ public class SpecialistToolPolicyTests
             queued.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered, "only the complete native UserPrompt confirms the envelope");
             queued.Body.ShouldBe(expected);
             var prompts = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt).ToListAsync();
-            prompts.ShouldContain(t => SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+            prompts.ShouldContain(t => CompleteReceipt(expected, t.Text));
             if (tool is not null)
             {
                 var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30));
@@ -350,7 +365,7 @@ public class SpecialistToolPolicyTests
             }
             if (gridShape is not null)
             {
-                var prompt = prompts.Last(t => SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+                var prompt = prompts.Last(t => CompleteReceipt(expected, t.Text));
                 var until = DateTime.UtcNow.AddSeconds(30);
                 while (DateTime.UtcNow < until && !await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
                     && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence))
@@ -360,7 +375,7 @@ public class SpecialistToolPolicyTests
                 }
                 (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence)).ShouldBeTrue();
                 var native = await runner.GetTranscriptAsync(sessionId, CancellationToken.None);
-                native.Entries.ShouldContain(t => t.Kind == TranscriptKinds.UserPrompt && SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+                native.Entries.ShouldContain(t => t.Kind == TranscriptKinds.UserPrompt && CompleteReceipt(expected, t.Text));
                 var evidenceDir = Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR");
                 if (!string.IsNullOrWhiteSpace(evidenceDir))
                 {
