@@ -150,7 +150,6 @@ public sealed class GrokStartupReadyOrderingTests
             AgentKind = AgentKind.Grok, ModelLevel = AgentModelLevel.Frontier,
             Workspace = outcome is "ready" or "lost-binding" ? WorkspaceMode.Worktree : WorkspaceMode.Shared,
             WorktreePath = outcome is "ready" or "lost-binding" ? h.TempRoot : null,
-            DesktopWorkspaceKind = outcome == "lost-binding" ? DesktopWorkspaceKind.RefOnly : DesktopWorkspaceKind.Checkout,
             WorkingDirectory = session.Cwd, RunnerId = session.RunnerId, ReplyTo = AgentTaskReplyTo.None,
             Status = AgentTaskStatus.Dispatched, CreatedAt = session.StartedAt, DispatchedAt = session.StartedAt,
             ConcurrencyToken = Guid.NewGuid(), Attempt = 1,
@@ -170,6 +169,12 @@ public sealed class GrokStartupReadyOrderingTests
         runner.KillGenerationCalls.ShouldBe(1);
         var read = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == session.Id, ct);
         read.DeliveryAttempts.ShouldBe(0);
+        if (outcome == "lost-binding")
+        {
+            // The committed remote owner is no longer resolvable when the sweep tries to replace it.
+            (await db.AgentTasks.SingleAsync(t => t.Id == id, ct)).DesktopWorkspaceKind = DesktopWorkspaceKind.RefOnly;
+            await db.SaveChangesAsync(ct);
+        }
         if (outcome == "attempted")
         {
             read.DeliveryAttempts = 1;
