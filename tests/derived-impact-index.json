@@ -494,9 +494,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 196,
+      "classes": 197,
       "reason": "cap",
-      "owed": 171,
+      "owed": 172,
       "first": [
         "CheckpointSourceStateTests",
         "DelegationWorktreeTests",
@@ -4490,9 +4490,9 @@
     },
     {
       "path": "server/Application/Review/ReviewDtos.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
         "ReviewBackgroundLiveSettingsTests",
         "ReviewEndToEndApiTests",
