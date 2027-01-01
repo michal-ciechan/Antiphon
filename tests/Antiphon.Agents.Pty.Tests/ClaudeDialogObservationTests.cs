@@ -44,6 +44,14 @@ public class ClaudeDialogObservationTests
         var shortPath = screen.Replace("\n  " + path, @" C:\Claude\CLAUDE.md");
         ClaudeDialogObservation.Observe(shortPath).State.ShouldBe(ClaudeDialogState.Clear);
 
+        // The same seat after the body write, before the guarded Enter.
+        const string paste = "[Pasted text #1 +28 lines]";
+        var pasted = screen.Replace(">\u00a0", ">\u00a0" + paste)
+            .Replace(hint, "  paste again to expand" + new string(' ', 67) + "ctrl+y to paste deleted text");
+        ClaudeDialogObservation.Observe(pasted).State.ShouldBe(ClaudeDialogState.Clear);
+        ClaudeScreen.TryReadComposer(pasted, out var body).ShouldBeTrue();
+        body.ShouldBe(paste);
+
         foreach (var other in new[]
         {
             screen.Replace("no longer load here", "need approval"),
@@ -51,6 +59,7 @@ public class ClaudeDialogObservationTests
             screen.Replace(path, "2. No"),
             screen.Replace(path, @"some text about config\CLAUDE.md"),
             screen.Replace(hint, ""),
+            pasted.Replace("paste again to expand", "Enter to confirm"),
             screen + "\n" + Permission,
             screen + "\n> /resume   Resume a conversation",
         })
