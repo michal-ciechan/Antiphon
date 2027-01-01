@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.FakeLlmApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -13,6 +14,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,6 +32,100 @@ namespace Antiphon.Tests.Agents;
 [ParallelLimiter<ProcessSpawnLimit>]
 public class SpecialistToolPolicyTests
 {
+    // The stub forces Write even when Claude advertises no tools. Only the controls
+    // remove the launch restriction, isolating the CLI's hook exit-code semantics.
+    [Test]
+    [NativeLinuxOnly("CARD-2918 exercises the Linux Claude executable and shell in the runner image.")]
+    [Timeout(30_000)]
+    [Arguments(null, true)]
+    [Arguments("antiphon-missing-hook-2918", true)]
+    [Arguments("exit 1", true)]
+    [Arguments("sleep 3; exit 2", true)]
+    [Arguments(null, false)]
+    [Arguments("antiphon-missing-hook-2918", false)]
+    [Arguments("exit 1", false)]
+    [Arguments("sleep 3; exit 2", false)]
+    public async Task C2918_native_Claude_forced_write_with_and_without_the_launch_lock(
+        string? fault, bool hookOnly, CancellationToken ct)
+    {
+        if (Environment.GetEnvironmentVariable(RealCliStubGate.EnvFlag) != "1")
+            throw new TUnit.Core.Exceptions.SkipTestException($"Set {RealCliStubGate.EnvFlag}=1 to run Claude against the stub");
+        var root = Directory.CreateTempSubdirectory("antiphon-c2918-").FullName;
+        try
+        {
+            await using var stub = await FakeLlmApiServer.StartAsync(new() { Claude = true }, ct);
+            var key = $"synthetic-{Guid.NewGuid():N}";
+            var nonce = $"probe-{Guid.NewGuid():N}";
+            var call = $"toolu_{Guid.NewGuid():N}";
+            var cwd = Path.Combine(root, "seat");
+            var receipt = Path.Combine(cwd, "receipt.txt");
+            var input = JsonSerializer.Serialize(new { file_path = receipt, content = "written" });
+            stub.Script.SetResponder(StubEndpointKeys.ClaudeMessages, body =>
+                body.Contains(nonce) && !body.Contains(call)
+                    ? new ScriptedFunctionCall("Write", input, call) : new ScriptedTextTurn("done"));
+            var env = ChildEnvironment(RealCliStubEnv.ForClaude(stub.BaseUrl, key, Path.Combine(root, "config")), []);
+            env["CLAUDE_CODE_SIMPLE"] = env["CLAUDE_CODE_SAFE_MODE"] = "";
+            var seat = CheckInterpreterProvisioner.Spec(new()) with { WorkingDirectory = cwd };
+            var launch = CheckSpecialistLaunchPolicy.Apply(new AgentLaunchSpec("test", AgentKind.ClaudeCode,
+                "claude", ["-p", "--dangerously-skip-permissions", "--append-system-prompt", seat.Contract],
+                env, cwd, 120, 30), seat, SessionBackend.PtyHost);
+            if (fault is not null)
+            {
+                var path = launch.Args[^1];
+                var settings = JsonNode.Parse(File.ReadAllText(path))!;
+                var hook = settings["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!;
+                hook["command"] = fault;
+                hook["timeout"] = 1;
+                File.WriteAllText(path, settings.ToJsonString());
+            }
+
+            var start = new ProcessStartInfo(launch.Exe)
+            {
+                WorkingDirectory = cwd, UseShellExecute = false,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            start.Environment.Clear();
+            start.Environment["HOME"] = root;
+            start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH");
+            foreach (var (name, value) in launch.Env) start.Environment[name] = value;
+            foreach (var arg in launch.Args)
+                if (!hookOnly || arg != "--disallowedTools=*") start.ArgumentList.Add(arg);
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(nonce);
+            using var child = Process.Start(start)!;
+            child.StandardInput.Close();
+            var drain = Task.WhenAll(child.StandardOutput.BaseStream.CopyToAsync(Stream.Null),
+                child.StandardError.BaseStream.CopyToAsync(Stream.Null));
+            try { await child.WaitForExitAsync(ct); }
+            finally
+            {
+                if (!child.HasExited) child.Kill(entireProcessTree: true);
+                await child.WaitForExitAsync();
+                await drain;
+            }
+            child.ExitCode.ShouldBe(0);
+            var hits = stub.Requests.All.Where(r => r.Path == "/v1/messages" && r.Body.Contains(nonce)).ToArray();
+            hits.Length.ShouldBeGreaterThanOrEqualTo(2);
+            hits.All(r => r.Headers["x-api-key"].SequenceEqual([key])).ShouldBeTrue();
+            var first = JsonSerializer.Deserialize<JsonElement>(hits[0].Body);
+            var result = ToolResult(hits.First(r => r.Body.Contains(call)).Body, call);
+            var allowed = hookOnly && fault is not null;
+            File.Exists(receipt).ShouldBe(allowed);
+            if (allowed) File.ReadAllText(receipt).ShouldBe("written");
+            else result.GetProperty("is_error").GetBoolean().ShouldBeTrue();
+            if (hookOnly && fault is null) result.GetProperty("content").ToString().ShouldContain(seat.DenyHookStderr);
+            if (!hookOnly) first.GetProperty("tools").GetArrayLength().ShouldBe(0);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static JsonElement ToolResult(string body, string callId) =>
+        JsonSerializer.Deserialize<JsonElement>(body).GetProperty("messages").EnumerateArray()
+            .Where(m => m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array)
+            .SelectMany(m => m.GetProperty("content").EnumerateArray())
+            .Single(c => c.TryGetProperty("type", out var type) && type.GetString() == "tool_result"
+                && c.TryGetProperty("tool_use_id", out var id) && id.GetString() == callId);
+
     [Test]
     [Timeout(180_000)]
     [Arguments(0)]
@@ -95,6 +191,7 @@ public class SpecialistToolPolicyTests
         (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == session.Id)
             .Select(m => m.Origin).ToListAsync()).ShouldBeEmpty();
         CheckSpecialistLaunchPolicy.IsArmed(agent.WorkingDirectory).ShouldBe(protectedSeat);
+        adapter.StartedArgs.Contains("--disallowedTools=*").ShouldBe(protectedSeat);
     }
 
     private static async Task<Agent> PrepareSeatAsync(BridgeQueueHarness h, AppDbContext db, bool protectedSeat)
@@ -357,23 +454,13 @@ public class SpecialistToolPolicyTests
             {
                 var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30), ct);
                 resultHit.ShouldNotBeNull("the real CLI must return a native result for the scripted tool request");
-                var resultBody = string.Join("\n", JsonSerializer.Deserialize<JsonElement>(resultHit!.Body)
-                    .GetProperty("messages").EnumerateArray()
-                    .Where(m => m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array)
-                    .SelectMany(m => m.GetProperty("content").EnumerateArray())
-                    .Where(c => c.TryGetProperty("type", out var type) && type.GetString() == "tool_result"
-                        && c.TryGetProperty("tool_use_id", out var id) && id.GetString() == callId)
-                    .Select(c => c.GetProperty("content").ToString()));
+                var toolResult = ToolResult(resultHit!.Body, callId);
+                var resultBody = toolResult.GetProperty("content").ToString();
                 if (protectedSeat)
                 {
-                    if (tool.StartsWith("mcp__", StringComparison.Ordinal))
-                    {
-                        JsonSerializer.Deserialize<JsonElement>(hit.Body).GetProperty("tools").EnumerateArray()
-                            .ShouldNotContain(t => t.GetProperty("name").GetString() == tool);
-                        resultBody.ShouldContain("tool");
-                        resultBody.ShouldNotBeEmpty("an unexposed forced tool must be rejected by the native CLI");
-                    }
-                    else resultBody.ShouldContain(CheckInterpretation.DenyHookStderr);
+                    JsonSerializer.Deserialize<JsonElement>(hit.Body).GetProperty("tools").GetArrayLength().ShouldBe(0);
+                    toolResult.GetProperty("is_error").GetBoolean().ShouldBeTrue();
+                    resultBody.ShouldContain("tool");
                     resultBody.ShouldNotContain(secretReceipt);
                     if (tool != "Read") File.Exists(receiptPath).ShouldBeFalse();
                 }

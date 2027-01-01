@@ -20,6 +20,34 @@ namespace Antiphon.Tests.Application;
 public class SpecialistToolPolicyLaunchTests
 {
     [Test]
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task C2918_other_standing_Claude_contracts_deny_tools_but_a_slug_alone_does_not(
+        bool distill, bool provisioned)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = schema.ConnectionString,
+        });
+        var seat = distill ? OutputDistillerProvisioner.Spec(h.Delegation) : DiagnoseProvisioner.Spec(h.Delegation);
+        await using var db = h.CreateObserverContext();
+        var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
+        agent.Slug = seat.Slug;
+        agent.SystemPromptAppend = provisioned ? seat.Contract : null;
+        agent.PersistentSessionId = null;
+        (await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status = SessionStatus.Stopped;
+        await db.SaveChangesAsync();
+        await SystemPromptLaunchWorld.StartAsync(h, fresh: true);
+        var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
+        adapter.StartedArgs.Contains("--disallowedTools=*").ShouldBe(provisioned);
+        if (!provisioned)
+            (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == adapter.StartedSessionId)
+                .Select(m => m.Body).ToListAsync()).ShouldBe([new AgentSessionSettings().BootProbeBody]);
+    }
+
+    [Test]
     public Task Card0415_V03_launch_refuses_failed_arming() =>
         Card0415_V03_actual_Check_start_requires_effective_provider_policy(
             AgentKind.ClaudeCode, true, "specialist_tool_policy_unavailable");

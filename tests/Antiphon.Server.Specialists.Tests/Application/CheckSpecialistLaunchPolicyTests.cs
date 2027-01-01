@@ -13,6 +13,70 @@ namespace Antiphon.Tests.Application;
 public class CheckSpecialistLaunchPolicyTests
 {
     [Test]
+    public void C2918_all_specialists_render_for_the_seat_on_either_server()
+    {
+        SpecialistSpec[] specialists =
+        [
+            CheckInterpreterProvisioner.Spec(new()), DiagnoseProvisioner.Spec(new()),
+            OutputDistillerProvisioner.Spec(new()),
+        ];
+        foreach (var spec in specialists)
+        {
+            var windows = spec with { WorkingDirectory = @"C:\agents\seat" };
+            var unc = spec with { WorkingDirectory = @"\\desktop\agents\seat" };
+            var linux = spec with { WorkingDirectory = "/work/agents/seat" };
+            var original = $$"""
+                {
+                  "hooks": {
+                    "PreToolUse": [
+                      {
+                        "matcher": "*",
+                        "hooks": [
+                          {
+                            "type": "command",
+                            "command": "powershell -NoProfile -Command \"[Console]::Error.WriteLine('{{spec.DenyHookStderr}}'); exit 2\""
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+            windows.DenyAllToolsSettingsJson.ShouldBe(original);
+            unc.DenyAllToolsSettingsJson.ShouldBe(original);
+            var command = Command(linux.DenyAllToolsSettingsJson);
+            command.ShouldStartWith("printf ");
+            command.ShouldContain(spec.DenyHookStderr);
+            command.ShouldEndWith("exit 2");
+        }
+    }
+
+    [Test]
+    public void C2918_check_pins_the_runner_and_denies_even_without_a_working_hook()
+    {
+        using var scratch = new TempWorkspace();
+        var spec = CheckInterpreterProvisioner.Spec(new()) with { WorkingDirectory = scratch.Path };
+        var launch = CheckSpecialistLaunchPolicy.Apply(Launch(spec), spec, SessionBackend.PtyHost);
+        launch.RequiredPlatform.ShouldBe(OperatingSystem.IsWindows() ? "windows" : "linux");
+        launch.Args.ShouldContain("--disallowedTools=*");
+        var project = File.ReadAllText(Path.Combine(scratch.Path, SpecialistSpec.DenyHookRelativePath));
+        var path = launch.Args[^1];
+        var armed = JsonNode.Parse(File.ReadAllText(path))!;
+        Command(armed.ToJsonString()).ShouldBe(Command(project));
+        CheckSpecialistLaunchPolicy.IsArmed(scratch.Path).ShouldBeTrue();
+        var other = spec with { WorkingDirectory = OperatingSystem.IsWindows() ? "/seat" : @"D:\seat" };
+        armed["hooks"] = JsonNode.Parse(other.DenyAllToolsSettingsJson)!["hooks"]!.DeepClone();
+        File.WriteAllText(path, armed.ToJsonString());
+        CheckSpecialistLaunchPolicy.IsArmed(scratch.Path).ShouldBeFalse();
+        Should.Throw<ConflictException>(() => CheckSpecialistLaunchPolicy.Apply(
+            Launch(spec) with { RequiredPlatform = launch.RequiredPlatform == "windows" ? "linux" : "windows" },
+            spec, SessionBackend.PtyHost));
+    }
+
+    private static string Command(string settings) =>
+        JsonNode.Parse(settings)!["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]!.GetValue<string>();
+
+    [Test]
     [Arguments("check-tool-policy-v1.json")]
     [Arguments("check-no-mcp-v1.json")]
     public void Card0415_V08_changed_owned_policy_file_invalidates_arming(string file)
