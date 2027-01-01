@@ -121,6 +121,7 @@ public sealed class GrokStartupReadyOrderingTests
     [Arguments("again")]
     [Arguments("unconfirmed")]
     [Arguments("attempted")]
+    [Arguments("late-prompt")]
     [Arguments("other-screen")]
     public async Task C2925_Only_an_untouched_starting_session_with_a_confirmed_end_relaunches_once(string outcome)
     {
@@ -169,6 +170,8 @@ public sealed class GrokStartupReadyOrderingTests
             read.DeliveryAttempts = 1;
             await db.SaveChangesAsync(ct);
         }
+        if (outcome == "late-prompt")
+            runner.RecordLatePrompt();
         if (outcome == "ready")
         {
             runner.ReleaseReady();
@@ -290,6 +293,7 @@ public sealed class GrokStartupReadyOrderingTests
         public ISessionRunnerClient Resolve(string? runnerId) => this;
         public Guid? GetLiveStoreId(string? runnerId) => runnerId == "runner-a" ? StoreId : null;
         public IReadOnlyList<string> KnownRunnerIds => ["runner-a"];
+        public IReadOnlyCollection<Guid> LiveRemoteSessionIds() => _id == Guid.Empty || _killed ? [] : [_id];
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult<SessionRunnerOwner?>(new("runner-a", StoreId, "/work/remote"));
         public async Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) =>
@@ -309,6 +313,7 @@ public sealed class GrokStartupReadyOrderingTests
         public List<string> Writes { get; } = [];
         public List<string> SubmittedBodies { get; } = [];
         public void ReleaseReady() => _ready.TrySetResult();
+        public void RecordLatePrompt() => Append(TranscriptKinds.UserPrompt, Nonce);
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new("test", "test", "test", false,
                 Features: [GrokRulesTransport.Capability]));
