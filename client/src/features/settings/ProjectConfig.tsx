@@ -99,6 +99,9 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [setupModalOpen, setSetupModalOpen] = useState(false)
   const [editingProject, setEditingProject] = useState<ProjectDto | null>(null)
+  // Older servers report only the effective value, which an override can mask.
+  const inheritedCommitOnSettle = editingProject?.globalCommitOnSettle
+    ?? (editingProject?.commitOnSettle == null ? editingProject?.effectiveCommitOnSettle : undefined)
   const [deletingProject, setDeletingProject] = useState<ProjectDto | null>(null)
   const [testResult, setTestResult] = useState<{
     success: boolean
@@ -551,7 +554,7 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
             data={[
               {
                 value: 'Inherit',
-                label: editingProject?.globalCommitOnSettle === false ? 'Inherit (off)' : 'Inherit (on)',
+                label: inheritedCommitOnSettle == null ? 'Inherit' : `Inherit (${inheritedCommitOnSettle ? 'on' : 'off'})`,
               },
               { value: 'On', label: 'On' },
               { value: 'Off', label: 'Off' },
