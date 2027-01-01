@@ -47,16 +47,21 @@ public class CardFileIgnoreAcceptanceTests
         var file = Path.Combine(world.Repo.Path, ".gitignore");
         await File.WriteAllTextAsync(file, "# BEGIN ANTIPHON CARD FILES\n# malformed\n");
         await using var db = world.Db();
-        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var repository = new CardFileTestRepository();
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db, repository: repository));
         var created = await service.CreateAsync(new($"c2928-list-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
         try
         {
             created.CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
 
+            // Review: the list must not run the checks and only then drop them; it asks Git nothing at all.
+            var probes = repository.IgnoreProbes;
             var listed = (await service.GetAllAsync(default)).Single(p => p.Id == created.Id);
             listed.CardFileWarnings.ShouldBeNull();
+            repository.IgnoreProbes.ShouldBe(probes);
 
             (await service.GetByIdAsync(created.Id, default)).CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
+            repository.IgnoreProbes.ShouldBe(probes + 1);
             // Fixed on disk: the next project read says so at once (nothing remembered).
             await File.WriteAllTextAsync(file, "");
             await new CardFileRepository(new GitProcessGate(), Options.Create(new GitSettings()), NullLogger<CardFileRepository>.Instance).InstallIgnoreAsync(world.Repo.Path, default);

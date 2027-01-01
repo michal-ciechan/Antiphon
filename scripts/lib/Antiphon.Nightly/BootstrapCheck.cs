@@ -11,7 +11,8 @@
 // answers), the two logon Scheduled Tasks, an LLM provider key's presence (user-secrets, then the gitignored overlays, then the
 // environment; a value is never printed), the Data Protection key ring, the repository's .claude/skills and the user's
 // CLAUDE.md, the client bundle's staleness and the tracked config (Git:DefaultBranch, Git:WorkspacePath). Phase B (skipped by
-// --no-stack): the projects' card-file warnings (one GET <ANTIPHON_API>/api/projects; never a repair) and verify-dev-stack
+// --no-stack): the projects' card-file warnings (GET <ANTIPHON_API>/api/projects, then GET /api/projects/{id} per project; never a
+// repair) and verify-dev-stack
 // --skip-browser in this process, its lines passed through. With --no-stack the Docker network create probe runs instead (the
 // network is removed again): the only side effect.
 //
@@ -506,6 +507,7 @@ namespace Antiphon.Nightly
                 var projects = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement.EnumerateArray().ToArray() : new[] { document.RootElement };
                 var warnings = new List<string>();
                 var unavailable = false;
+                var unread = 0;
                 foreach (var listed in projects)
                 {
                     var id = Child(listed, "id") is JsonElement idField ? Scalar(idField) : null;
@@ -514,25 +516,21 @@ namespace Antiphon.Nightly
                         unavailable = true;
                         continue;
                     }
-                    var one = platform.Get(api + "/api/projects/" + Uri.EscapeDataString(id), TimeSpan.FromSeconds(10));
-                    if (!OperatorApi.Succeeded(one)) throw new InvalidOperationException(OperatorApi.Failure(one));
-                    using var detail = JsonDocument.Parse(one.Body ?? "");
-                    var project = detail.RootElement;
-                    if (!(Child(project, "cardFileWarnings") is JsonElement field) || field.ValueKind == JsonValueKind.Null)
+                    // CARD-2928 review: one project that cannot be read (deleted meanwhile, 404) keeps the others' warnings.
+                    switch (ProjectCardFileWarnings(api, id, platform, warnings))
                     {
-                        unavailable = true;
-                        continue;
-                    }
-                    var items = field.ValueKind == JsonValueKind.Array ? field.EnumerateArray().ToArray() : new[] { field };
-                    // Where-Object { $_ }: an empty string, false and null are no warning.
-                    foreach (var item in items)
-                    {
-                        var text = item.ValueKind == JsonValueKind.False ? null : Scalar(item);
-                        if (!string.IsNullOrEmpty(text)) warnings.Add(text);
+                        case null: unread++; break;
+                        case false: unavailable = true; break;
                     }
                 }
+                var incomplete = unread > 0
+                    ? string.Format(CultureInfo.InvariantCulture, "inspection incomplete: {0} of {1} projects could not be read", unread, projects.Length)
+                    : null;
                 if (warnings.Count > 0)
-                    return new BootstrapCheckLine(Warn, string.Join(", ", warnings), "Review docs/card-file-privacy.md; this check does not repair ignores or publish files.");
+                    return new BootstrapCheckLine(Warn, string.Join(", ", warnings) + (incomplete == null ? "" : " (" + incomplete + ")"),
+                        "Review docs/card-file-privacy.md; this check does not repair ignores or publish files.");
+                if (incomplete != null)
+                    return new BootstrapCheckLine(Warn, "Project card-file readiness " + incomplete + ".", "Read-only warning; retry when the API is available.");
                 if (unavailable)
                     return new BootstrapCheckLine(Warn, "Publication status unavailable from this server.", "Review docs/card-file-privacy.md.");
                 return new BootstrapCheckLine(Pass, "No project card-file setup warnings; publication still requires explicit opt-in.", "");
@@ -541,6 +539,32 @@ namespace Antiphon.Nightly
                 || e is JsonException || e is UriFormatException || e is ArgumentException)
             {
                 return new BootstrapCheckLine(Warn, "Project card-file readiness could not be inspected.", "Read-only warning; retry when the API is available.");
+            }
+        }
+
+        // One project's card-file warnings, added to warnings: true when read, false when its answer has no warnings field
+        // (publication status unavailable), null when the project could not be read.
+        private static bool? ProjectCardFileWarnings(string api, string id, IBootstrapCheckPlatform platform, List<string> warnings)
+        {
+            try
+            {
+                var one = platform.Get(api + "/api/projects/" + Uri.EscapeDataString(id), TimeSpan.FromSeconds(10));
+                if (!OperatorApi.Succeeded(one)) return null;
+                using var detail = JsonDocument.Parse(one.Body ?? "");
+                if (!(Child(detail.RootElement, "cardFileWarnings") is JsonElement field) || field.ValueKind == JsonValueKind.Null)
+                    return false;
+                var items = field.ValueKind == JsonValueKind.Array ? field.EnumerateArray().ToArray() : new[] { field };
+                // Where-Object { $_ }: an empty string, false and null are no warning.
+                foreach (var item in items)
+                {
+                    var text = item.ValueKind == JsonValueKind.False ? null : Scalar(item);
+                    if (!string.IsNullOrEmpty(text)) warnings.Add(text);
+                }
+                return true;
+            }
+            catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException || e is IOException || e is JsonException)
+            {
+                return null;
             }
         }
 

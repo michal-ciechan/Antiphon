@@ -402,3 +402,42 @@ it('CARD-2928 the dialog asks the opened project for its card-file warnings and 
   expect(screen.queryByTestId('card-file-warnings-checking')).not.toBeInTheDocument()
   expect(asked).toEqual(['project-1'])
 })
+
+it('CARD-2928 review: reopened, the dialog withholds the earlier answer while it checks again, and shows a failed check as failed', async () => {
+  let answer: 'warning' | 'fixed-slow' | 'fails' = 'warning'
+  let release: () => void = () => {}
+  server.use(http.get('/api/projects', () => HttpResponse.json([{ ...project, cardFileWarnings: null }])),
+    http.get('/api/boards', () => HttpResponse.json([])), http.get('/api/github/repos', () => HttpResponse.json([])),
+    http.get('/api/projects/readiness', () => HttpResponse.json([emptyReadiness])), http.get('/api/projects/:id/api-keys', () => HttpResponse.json([])),
+    http.get('/api/projects/:id', async () => {
+      if (answer === 'fails') return HttpResponse.json({ title: 'busy' }, { status: 503 })
+      if (answer === 'fixed-slow') {
+        await new Promise<void>(resolve => { release = resolve })
+        return HttpResponse.json({ ...project, cardFileWarnings: [] })
+      }
+      return HttpResponse.json({ ...project, cardFileWarnings: ['card_files_ignore_missing'] })
+    }))
+  renderWithProviders(<ProjectConfig />)
+  const reopen = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByTestId('card-file-warnings-checking')).not.toBeInTheDocument())
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit project' }))
+  }
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit project' }))
+  expect(await screen.findByText(/card_files_ignore_missing: review/)).toBeInTheDocument()
+
+  // Fixed on disk meanwhile; the fresh read is slow.
+  answer = 'fixed-slow'
+  await reopen()
+  expect(await screen.findByTestId('card-file-warnings-checking')).toBeInTheDocument()
+  expect(screen.queryByText(/card_files_ignore_missing: review/)).not.toBeInTheDocument()
+  release()
+  await waitFor(() => expect(screen.queryByTestId('card-file-warnings-checking')).not.toBeInTheDocument())
+  expect(screen.queryByText(/card_files_ignore_missing: review/)).not.toBeInTheDocument()
+
+  // The next read fails: the failure shows, not the last answer.
+  answer = 'fails'
+  await reopen()
+  expect(await screen.findByTestId('card-file-warnings-unavailable')).toBeInTheDocument()
+  expect(screen.queryByText(/card_files_ignore_missing: review/)).not.toBeInTheDocument()
+})

@@ -111,11 +111,13 @@ export function useProjects(enabled = true) {
   })
 }
 
-export function useProject(id: string | undefined) {
+/** `fresh`: read again on every mount, even with a cached answer (CARD-2928: the card-file checks are today's). */
+export function useProject(id: string | undefined, { fresh = false }: { fresh?: boolean } = {}) {
   return useQuery({
     queryKey: [...PROJECTS_KEY, id],
     queryFn: () => apiGet<ProjectDto>(`/projects/${id}`),
     enabled: !!id,
+    ...(fresh ? { refetchOnMount: 'always' as const } : {}),
   })
 }
 
