@@ -13,6 +13,22 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewCliTranscriptTests
 {
     [Test]
+    public async Task Partial_and_final_artifacts_mask_environment_keys_and_command_output()
+    {
+        var store = new MemoryStore();
+        var transcript = new ReviewCliTranscript(store, default, 1, TimeProvider.System);
+        await transcript.CaptureAsync("""{"type":"assistant","env":{"ANTIPHON_TASK_TOKEN":"sample-a"},"text":"PATH=here\nSERVICE_TOKEN=sample-b"}""");
+        var partial = store.Snapshot;
+        await transcript.FinishAsync("completed", CancellationToken.None);
+        foreach (var snapshot in new[] { partial, store.Snapshot })
+        {
+            var entry = JsonNode.Parse(snapshot.Split('\n')[1])!;
+            entry["env"]!["ANTIPHON_TASK_TOKEN"]!.GetValue<string>().ShouldBe("***");
+            entry["text"]!.GetValue<string>().ShouldBe("PATH=here\nSERVICE_TOKEN=***");
+        }
+    }
+
+    [Test]
     public async Task Truncated_snapshot_keeps_the_opening_latest_events_and_bounded_tool_summaries()
     {
         var store = new MemoryStore();
