@@ -49,8 +49,7 @@ internal sealed class ReceiptScanRecognizer : DbCommandInterceptor
             || text.Contains("t.\"Kind\" IN ('UserPrompt', 'QueuedUserPrompt')", StringComparison.Ordinal))
         && (text.Contains("t.\"Sequence\" > @", StringComparison.Ordinal)
             || text.Contains("t.\"Timestamp\" >= @", StringComparison.Ordinal))
-        && text.EndsWith("ORDER BY t.\"Sequence\"", StringComparison.Ordinal)
-        && !text.Contains("LIMIT", StringComparison.Ordinal)
+        && System.Text.RegularExpressions.Regex.IsMatch(text, """ORDER BY t\."Sequence" LIMIT @\w+$""")
         && !text.Contains("ToolInput", StringComparison.Ordinal)
         && !text.Contains("ApiErrorTimeZoneId", StringComparison.Ordinal)
         && !text.Contains("ModelCalls", StringComparison.Ordinal);

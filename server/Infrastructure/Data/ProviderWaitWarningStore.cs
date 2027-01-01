@@ -51,7 +51,7 @@ public sealed class ProviderWaitWarningStore(AppDbContext db) : IProviderWaitWar
             clockToleranceSeconds);
         return message.Status == QueuedMessageStatus.Sent && message.DeliveryAttempts > 0
             && message.LastDeliveryGeneration is DateTime delivered && SessionGeneration.Equal(delivered, session.StartedAt)
-            && prompts is not null && await LandNoteReceipt.FirstReceiptAsync(prompts, message.Body, ct) is not null;
+            && prompts is not null && await LandNoteReceipt.FirstReceiptAsync(db, prompts, message.Body, ct) is not null;
     }
 
     public async Task<string?> ReadLastEntryKindAsync(Guid sessionId, CancellationToken ct) =>
