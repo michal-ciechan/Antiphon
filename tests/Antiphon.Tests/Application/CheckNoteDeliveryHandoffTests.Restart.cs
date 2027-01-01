@@ -114,7 +114,7 @@ public partial class CheckNoteDeliveryHandoffTests
         }
 
         await AssertRestartedBriefArrivedWholeAsync(h, interpretation.Id);
-        await SettleInterpretationAsync(h, interpretation.Id, Reading);
+        await SettleInterpretationAsync(h, interpretation.Id, Reading + "\n[antiphon-report:12345678 done]\nClosing the interpreter session.");
         (await run).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
 
         Guid notificationId;
@@ -124,6 +124,7 @@ public partial class CheckNoteDeliveryHandoffTests
             publication.State.ShouldBe(LegacyCheckNoteState.Produced,
                 "the restart's own note is published against the episode, not enqueued blind");
             publication.InterpreterAcceptedStartedAt.ShouldBe(resume.Generation2);
+            publication.InterpretationSnapshotJson.ShouldBe(Reading);
             notificationId = publication.NotificationId;
         }
 

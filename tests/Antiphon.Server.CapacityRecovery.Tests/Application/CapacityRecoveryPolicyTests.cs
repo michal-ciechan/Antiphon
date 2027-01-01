@@ -39,57 +39,22 @@ public class CapacityRecoveryPolicyTests
     }
 
     [Test]
-    public void Card0447_grant_order_key_and_rearm_reasons_are_shared()
+    [Arguments("grant-expired", true)]
+    [Arguments("new-wall-wave", true)]
+    [Arguments("grant-revoked", false)]
+    public void Card0447_grant_order_uses_due_only_for_rearmed_waits(string reason, bool rearmed)
     {
-        var store = Repo("server/Infrastructure/Data/CapacityRecoveryStore.cs");
-        var service = Repo("server/Application/Services/CapacityRecoveryService.cs");
-        var policy = Repo("server/Application/Services/CapacityRecoveryPolicy.cs");
-        var order = Repo("server/Application/Core/CapacityRecoveryGrantOrder.cs");
-        // The store compiles in Persistence, which sees Core and not the Application policy.
-        store.ShouldContain(".OrderBy(CapacityRecoveryGrantOrder.GrantOrderAt)");
-        store.ShouldNotContain("\"grant-expired\"");
-        store.ShouldNotContain("\"new-wall-wave\"");
-        service.ShouldNotContain("\"grant-expired\"");
-        service.ShouldNotContain("\"new-wall-wave\"");
-        service.ShouldContain("CapacityRecoveryGrantOrder.GrantExpiredReason");
-        service.ShouldContain("CapacityRecoveryGrantOrder.NewWallWaveReason");
-        policy.ShouldNotContain("\"grant-expired\"");
-        policy.ShouldNotContain("\"new-wall-wave\"");
-        order.ShouldContain("public const string GrantExpiredReason = \"grant-expired\";");
-        order.ShouldContain("public const string NewWallWaveReason = \"new-wall-wave\";");
-        Count(order, "\"grant-expired\"").ShouldBe(1);
-        Count(order, "\"new-wall-wave\"").ShouldBe(1);
-
         var blocked = new DateTime(2026, 9, 6, 8, 0, 0, DateTimeKind.Utc);
         var due = blocked.AddHours(2);
-        var plain = new CapacityRecoveryWait { Id = WaitA, BlockedAt = blocked, DueAt = due };
-        var expired = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "grant-expired" };
-        var wave = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "new-wall-wave" };
-        var other = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "grant-revoked" };
-        CapacityRecoveryPolicy.CompareGrantOrder(plain, expired).ShouldBeLessThan(0);
-        CapacityRecoveryPolicy.CompareGrantOrder(plain, wave).ShouldBeLessThan(0);
-        CapacityRecoveryPolicy.CompareGrantOrder(plain, other).ShouldBeLessThan(0);
-    }
+        // The ID tie-break favours the candidate. Only a later effective grant time can put it last.
+        var plain = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due.AddHours(1) };
+        var candidate = new CapacityRecoveryWait { Id = WaitA, BlockedAt = blocked, DueAt = due, OutcomeReason = reason };
+        Math.Sign(CapacityRecoveryPolicy.CompareGrantOrder(plain, candidate)).ShouldBe(rearmed ? -1 : 1);
 
-    private static string Repo(string relative)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
-            dir = dir.Parent;
-        dir.ShouldNotBeNull();
-        return File.ReadAllText(Path.Combine(dir!.FullName, relative));
-    }
-
-    private static int Count(string text, string value)
-    {
-        var count = 0;
-        var index = 0;
-        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-        return count;
+        candidate.DueAt = null;
+        CapacityRecoveryPolicy.CompareGrantOrder(plain, candidate).ShouldBeGreaterThan(0);
+        candidate.BlockedAt = blocked.AddMinutes(1);
+        CapacityRecoveryPolicy.CompareGrantOrder(plain, candidate).ShouldBeLessThan(0);
     }
 
     [Test]

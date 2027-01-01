@@ -425,14 +425,14 @@ public partial class CheckNoteDeliveryHandoffTests
     /// interpretation settles — the dispatch and the recovery happen while it waits.
     /// </summary>
     private static async Task<(Task<AgentTaskCheckService.CheckOutcome> Run, Guid Interpretation)>
-        StartCheckAndDeliverTheBriefAsync(Handoff h, Guid taskId, Guid? priorInterpretationId = null)
+        StartCheckAndDeliverTheBriefAsync(Handoff h, Guid taskId, bool invalid = false)
     {
         var run = Task.Run(() => h.Resolve<AgentTaskCheckService>().RunCheckAsync(taskId, CancellationToken.None));
 
         // The interpreter's own first submit is swallowed: the brief stands in its composer
         // unsubmitted, which is exactly the shape the stranded Check briefs were found in.
         h.InterpreterAdapter.SwallowSubmits = 99;
-        var interpretation = await WaitForInterpretationAsync(h, priorInterpretationId);
+        var interpretation = await WaitForInterpretationAsync(h);
         await h.Resolve<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
 
         await using (var db = h.CreateContext())
@@ -452,16 +452,19 @@ public partial class CheckNoteDeliveryHandoffTests
             .ShouldBe(typedBefore, "recovery Enters the standing body, it never retypes it");
 
         await AssertBriefArrivedWholeAsync(h, interpretation.Id);
-        await SettleInterpretationAsync(h, interpretation.Id, Reading);
+        const string noise = "[antiphon-report:12345678 done]\nClosing the interpreter session.";
+        await SettleInterpretationAsync(h, interpretation.Id, invalid ? noise : Reading + "\n" + noise);
         return (run, interpretation.Id);
     }
 
     // ---- the real chain, both recipient shapes ------------------------------------------------
 
     [Test]
-    public async Task A_dispatched_interpretation_reaches_an_already_eligible_recipient_whole()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_dispatched_interpretation_reaches_an_already_eligible_recipient_whole(bool invalid)
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: true);
+        await using var h = await Handoff.CreateAsync(withInterpreter: true, inlineCheckNote: true);
         await h.EnsureInterpreterAsync();
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
@@ -469,7 +472,7 @@ public partial class CheckNoteDeliveryHandoffTests
         // The recipient is idle, so production's own enqueue types the note. Its first Enter is
         // swallowed too: the note stands in the composer and the row falls back to Pending.
         h.Adapter.SwallowSubmits = 99;
-        var (run, _) = await StartCheckAndDeliverTheBriefAsync(h, taskId);
+        var (run, _) = await StartCheckAndDeliverTheBriefAsync(h, taskId, invalid);
         (await run).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
 
         var attempted = await CheckRowAsync(h);
@@ -482,7 +485,12 @@ public partial class CheckNoteDeliveryHandoffTests
         await h.H.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
         h.Adapter.Inputs.Count(i => i != "\r").ShouldBe(typedBefore, "recovery never retypes the body");
-        await AssertNoteArrivedWholeAsync(h, taskId, carries: Reading);
+        await AssertNoteArrivedWholeAsync(h, taskId,
+            carries: invalid ? "unverified digest — interpreter unavailable: the interpretation was empty" : Reading);
+        var prompt = (await h.PromptsAsync(h.SessionId)).ShouldHaveSingleItem();
+        prompt.ShouldNotContain("[antiphon-report:");
+        prompt.ShouldNotContain("Closing the interpreter session.");
+        if (!invalid) prompt.Split("\n\n", 2)[1].ShouldBe(Reading);
     }
 
     [Test]
@@ -513,6 +521,7 @@ public partial class CheckNoteDeliveryHandoffTests
         await h.H.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
         await AssertNoteArrivedWholeAsync(h, taskId, carries: Reading);
+        (await h.PromptsAsync(h.SessionId)).Single().Split("\n\n", 2)[1].ShouldBe(Reading);
     }
 
     // ---- persistence failures on each leg -----------------------------------------------------

@@ -111,13 +111,20 @@ public sealed class FileSystemEvidenceRetentionTests
         var attempt = Guid.NewGuid();
         var destination = Path.Combine(root, task.Id.ToString("N"), attempt.ToString("N"), ".antiphon", "a", "one.jsonl");
         var broken = Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root },
-            destinationDigest: (_, _) => System.Threading.Tasks.Task.FromResult("00"));
+            destinationDigest: (staged, _) =>
+            {
+                Path.GetDirectoryName(staged).ShouldBe(Path.GetDirectoryName(destination));
+                File.Exists(destination).ShouldBeFalse("unverified bytes must never appear at the final path");
+                File.ReadAllBytes(staged).ShouldBe(bytes);
+                return System.Threading.Tasks.Task.FromResult("00");
+            });
 
         var failed = await broken.RetainAsync(task, tree, [".antiphon/a/one.jsonl"], attempt, CancellationToken.None);
 
         failed.Reason.ShouldBe("evidence_retention_verify_failed");
         failed.Root.ShouldBeNull();
         failed.Files.ShouldBeEmpty();
+        Directory.GetFiles(Path.GetDirectoryName(destination)!).ShouldBeEmpty();
         File.Exists(destination).ShouldBeFalse("the half copy is removed so the next retain is not a conflict");
         (await File.ReadAllBytesAsync(Path.Combine(tree, ".antiphon", "a", "one.jsonl"))).ShouldBe(bytes);
 
@@ -128,8 +135,80 @@ public sealed class FileSystemEvidenceRetentionTests
     }
 
     [Test]
+    [Arguments("prefix")]
+    [Arguments("different")]
+    [Arguments("empty")]
+    public async Task C1468_retry_recognises_only_a_nonempty_exact_prefix(string previous)
+    {
+        using var temp = new TempTree();
+        var tree = temp.Dir("tree");
+        var root = Path.Combine(temp.Path, "retained");
+        var task = Task();
+        var attempt = Guid.NewGuid();
+        var bytes = RandomBytes(128);
+        const string relative = ".antiphon/a/one.jsonl";
+        var source = Write(tree, relative, bytes);
+        var partial = previous == "empty" ? Array.Empty<byte>() : bytes[..64];
+        if (previous == "different") partial[^1] ^= 1;
+        var destination = Write(Path.Combine(root, task.Id.ToString("N"), attempt.ToString("N")), relative, partial);
+        var retention = Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root });
+        var result = await retention.RetainAsync(task, tree, [relative], attempt, CancellationToken.None);
+
+        File.ReadAllBytes(source).ShouldBe(bytes);
+        if (previous != "prefix")
+        {
+            result.Reason.ShouldBe("evidence_retention_conflict");
+            File.ReadAllBytes(destination).ShouldBe(partial);
+            return;
+        }
+
+        result.Reason.ShouldBeNull();
+        File.ReadAllBytes(destination).ShouldBe(bytes);
+        result.Files.Single().Sha256.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        var retry = await retention.RetainAsync(task, tree, [relative], attempt, CancellationToken.None);
+        retry.Files.Single().ShouldBe(result.Files.Single());
+    }
+
+    [Test]
+    [Arguments("other")]
+    [Arguments("case")]
+    [Arguments("default")]
+    [Arguments("blank")]
+    public async Task C1468_root_respects_managed_worktrees_and_platform_case(string kind)
+    {
+        using var temp = new TempTree();
+        var tree = temp.Dir("card-task-ab123456");
+        var other = temp.Dir("card-task-cd123456");
+        var git = new GitSettings { WorktreeBasePath = temp.Path };
+        var root = kind switch
+        {
+            "other" => Path.Combine(tree, "..", Path.GetFileName(other), "kept"),
+            "case" => Path.Combine(temp.Path, Path.GetFileName(tree).ToUpperInvariant(), "kept"),
+            "blank" => " ",
+            _ => null,
+        };
+        const string relative = ".antiphon/file";
+        Write(tree, relative, RandomBytes(32));
+        var result = await Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root }, git)
+            .RetainAsync(Task(), tree, [relative], Guid.NewGuid(), CancellationToken.None);
+
+        if (kind == "other" || (kind == "case" && OperatingSystem.IsWindows()))
+        {
+            result.Reason.ShouldBe("evidence_retention_root_inside_worktree");
+            Directory.Exists(root).ShouldBeFalse();
+        }
+        else
+        {
+            result.Reason.ShouldBeNull();
+            var expected = kind == "case" ? root! : Path.Combine(temp.Path, ".retained");
+            result.Files.Single().RetainedPath.ShouldStartWith(expected + Path.DirectorySeparatorChar);
+        }
+    }
+
+    [Test]
     [Arguments("empty")]
     [Arguments("relative")]
+    [Arguments("drive-relative")]
     [Arguments("inside")]
     public async Task C1468_retained_root_is_refused_before_any_copy(string kind)
     {
@@ -147,7 +226,9 @@ public sealed class FileSystemEvidenceRetentionTests
                 git = new GitSettings { WorktreeBasePath = "" };
                 break;
             case "relative":
+            case "drive-relative":
                 stray = "c1468-rel-" + Guid.NewGuid().ToString("N");
+                if (kind == "drive-relative") stray = "C:" + stray;
                 settings = new WorktreeCleanupSettings { RetainedEvidenceRoot = stray };
                 break;
             default:
@@ -162,7 +243,7 @@ public sealed class FileSystemEvidenceRetentionTests
             result.Reason.ShouldBe(kind switch
             {
                 "empty" => "evidence_retention_root_empty",
-                "relative" => "evidence_retention_root_relative",
+                "relative" or "drive-relative" => "evidence_retention_root_relative",
                 _ => "evidence_retention_root_inside_worktree",
             });
             result.Files.ShouldBeEmpty();
