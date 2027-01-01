@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -475,6 +476,76 @@ public class SessionStateWarmupTests
         await using var db = f.Db();
         await Boards(db, f).DeleteAsync(graph.BoardId, default);
         await AssertDeletedSessionStaysMissingAsync(f, clock);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Board_delete_fences_a_session_insert_after_the_membership_check(bool newCard)
+    {
+        await using var f = await SessionStateTestFixture.CreateAsync();
+        var graph = await WarmCardSessionAsync(f);
+        await using var owner = f.Db();
+        await using var writer = f.Db();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await writer.Database.OpenConnectionAsync(ct);
+        var writerPid = ((NpgsqlConnection)writer.Database.GetDbConnection()).ProcessID;
+        var card = await writer.Cards.SingleAsync(c => c.BoardId == graph.BoardId, ct);
+        if (newCard)
+        {
+            card = new Card
+            {
+                Id = Guid.NewGuid(), BoardId = graph.BoardId, BoardColumnId = card.BoardColumnId,
+                Identifier = "CARD-0720", Title = "concurrent"
+            };
+            writer.Cards.Add(card);
+        }
+        var id = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        writer.AgentSessions.Add(new AgentSession
+        {
+            Id = id, CardId = card.Id, DefinitionName = "concurrent", Status = SessionStatus.Running,
+            Cwd = "/synthetic", CreatedAt = now, StartedAt = now, LastSeenAt = now
+        });
+
+        Task? insert = null;
+        try
+        {
+            await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(owner), new EfUnitOfWork(owner),
+                f.Store, [graph.BoardId], async token =>
+                {
+                    // This callback starts exactly between the final membership read and the cascade.
+                    insert = writer.SaveChangesAsync(token);
+                    while (!insert.IsCompleted && !await owner.Database.SqlQuery<bool>(
+                               $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({writerPid})) AS \"Value\"").SingleAsync(token))
+                        await Task.Delay(10, token);
+
+                    if (insert.IsCompleted)
+                    {
+                        // If the insert won, make the stale Working snapshot observable.
+                        await insert;
+                        await f.Runtime.PersistTranscriptAsync(id, [f.Event(1) with { SessionId = id }]);
+                        (await f.Store.ReadAsync(id, token)).Working.ShouldBeTrue();
+                    }
+                    await ProjectCascade.DeleteBoardsAsync(new ProjectCascadeStore(owner), [graph.BoardId], now, token);
+                }, () => { }, ct);
+        }
+        finally
+        {
+            if (insert is not null)
+            {
+                try { await insert; }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                       { SqlState: PostgresErrorCodes.ForeignKeyViolation }) { }
+            }
+        }
+
+        (await owner.Boards.AnyAsync(b => b.Id == graph.BoardId, ct)).ShouldBeFalse();
+        (await owner.AgentSessions.AnyAsync(s => s.Id == id, ct)).ShouldBeFalse();
+        var state = await f.Store.ReadAsync(id, ct);
+        state.Working.ShouldBeFalse();
+        state.Readiness.ShouldBe(SessionStateReadiness.Missing);
     }
 
     [Test]
