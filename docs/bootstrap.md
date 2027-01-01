@@ -80,8 +80,13 @@ A verified 200 that completes after the budget, including identity verification,
 is labeled `http-200-late`; a genuinely unverified 200 is
 `http-200-identity-unconfirmed`. Neither is in-budget success.
 
-The restart stops the recorded service wrapper and runners at this checkout's
+The service wrapper exits with the runner at this checkout's
 `src\Antiphon.SessionRunner\bin\Debug\net9.0\Antiphon.SessionRunner.exe` path.
+The soft path leaves the launcher's PID record intact even if its process
+cannot be read. A hard restart checks supervision before stopping the listener
+and verifies a new supervising CLI after health. See [runner-only restart and
+registration recovery](apphost-runbook.md#restart-only-the-runner) for the
+ownership checks, refusal and supervisor priority report.
 Unlike the former port-blind kill, it leaves other port 17204 listeners alone,
 including worktree and Release builds, even with `--hard`. Expiry output and the
 JSON `portOwner` field identify the observed listener's PID and actual executable
@@ -91,7 +96,8 @@ foreign executable simply because it owns the port.
 
 For deployment, verify the commit is in the canonical checkout, then schedule one
 supervisor refresh (`--hard`) to load these supervisor changes if the supervisor is old.
-Do not re-register the task, create another supervisor or use `--kill-sessions`.
+Reserve task re-registration for the recovery procedure above. Do not create
+another supervisor or use `--kill-sessions`.
 An old supervisor without milestones still supports health observation. Verify new
 supervisor records and the runner's `/capabilities` build identity after rollout;
 HTTP health alone does not prove the intended code loaded. Code-stage verification
