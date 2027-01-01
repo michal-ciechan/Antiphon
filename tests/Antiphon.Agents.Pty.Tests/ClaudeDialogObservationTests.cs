@@ -19,6 +19,47 @@ public class ClaudeDialogObservationTests
         + hints + "\n" + new string(' ', 115) + "/rc";
     private const string Permission = "Bash command\nDo you want to proceed?\n❯ 1. Yes\n  2. No\nEnter to confirm · Esc to cancel";
 
+    // Windows ModernConPTY, Claude 2.1.358, unprotected Read control. The warning is
+    // below the ruled composer, not a prompt to confirm the permission mode.
+    [Test]
+    public void C2889_ConfigDirectoryNoticeLeavesTheComposerReadable()
+    {
+        const string path = @"~\AppData\Local\Temp\antiphon-c415-capability\5963e1d9c2904ad1814788e9f866bb67\config\CLAUDE.md";
+        const string hint = "  ⏵⏵ bypass permissions on (shift+tab to cycle)";
+        var screen = string.Join('\n',
+            new string('─', 106) + " BridgeQueue ─",
+            ">\u00a0",
+            new string('─', 120),
+            "  ⚠ ~/.claude/CLAUDE.md and ~/.claude/rules no longer load here because CLAUDE_CONFIG_DIR is set · to keep using",
+            "  CLAUDE.md, add @~/.claude/CLAUDE.md to",
+            "  " + path,
+            hint);
+
+        ClaudeDialogObservation.Observe(screen).State.ShouldBe(ClaudeDialogState.Clear);
+        ClaudeScreen.TryReadComposer(screen, out var content).ShouldBeTrue();
+        content.ShouldBeEmpty();
+        var draft = screen.Replace(">\u00a0", ">\u00a0zzbcdefgmp");
+        ClaudeScreen.TryReadComposer(draft, out var token).ShouldBeTrue();
+        token.ShouldBe("zzbcdefgmp");
+        var shortPath = screen.Replace("\n  " + path, @" C:\Claude\CLAUDE.md");
+        ClaudeDialogObservation.Observe(shortPath).State.ShouldBe(ClaudeDialogState.Clear);
+
+        foreach (var other in new[]
+        {
+            screen.Replace("no longer load here", "need approval"),
+            screen.Replace("CLAUDE.md, add @~/.claude/CLAUDE.md to", "1. Yes"),
+            screen.Replace(path, "2. No"),
+            screen.Replace(path, @"some text about config\CLAUDE.md"),
+            screen.Replace(hint, ""),
+            screen + "\n" + Permission,
+            screen + "\n> /resume   Resume a conversation",
+        })
+        {
+            ClaudeScreen.TryReadComposer(other, out _).ShouldBeFalse(other);
+            ClaudeDialogObservation.Observe(other).State.ShouldNotBe(ClaudeDialogState.Clear, other);
+        }
+    }
+
     [Test]
     public void C680_OnlyCurrentBoundedDialogsBlock()
     {
