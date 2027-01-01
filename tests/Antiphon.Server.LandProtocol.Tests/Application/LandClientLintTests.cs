@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -6,6 +7,7 @@ using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -92,6 +94,60 @@ public sealed class LandClientLintTests
             op.VerificationFailureOutput.ShouldNotBeNull().ShouldContain("unused variable");
             verify.Outcome.ShouldBe(StageOutcomeKind.Found);
         }
+    }
+
+    [Test]
+    [Arguments("install")]
+    [Arguments("eslint")]
+    [Arguments("caller")]
+    public async Task Cancellation_joins_the_running_child_and_records_the_phase(string stop)
+    {
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "client"));
+            var clock = new FakeTimeProvider();
+            using var caller = new CancellationTokenSource();
+            var observer = new ChildObserver(() =>
+            {
+                if (stop == "caller") caller.Cancel();
+                else clock.Advance(TimeSpan.FromMinutes(stop == "install" ? 7 : 4));
+            });
+            Task<AgentTaskLandService.ProcessResult> RunAsync(string cwd, ILandingChildObserver? obs,
+                CancellationToken token, string file, string[] args)
+            {
+                if (stop == "eslint" && !args.Contains("lint"))
+                {
+                    clock.Advance(TimeSpan.FromMinutes(3));
+                    return Task.FromResult(new AgentTaskLandService.ProcessResult(true, "", "") { ExitCode = 0 });
+                }
+                return AgentTaskLandService.RunProcessAsync(cwd, obs, token, "pwsh", "-NoProfile", "-NonInteractive",
+                    "-Command", "Start-Sleep -Seconds 30");
+            }
+            var verify = AgentTaskLandService.VerifyClientLintAsync(root, observer, RunAsync, clock, caller.Token);
+            if (stop == "caller")
+                await Should.ThrowAsync<OperationCanceledException>(() => verify);
+            else
+            {
+                var result = await verify;
+                result.Step.ShouldBe("client-lint-infrastructure");
+                result.Tail.ShouldContain("budget expired");
+            }
+            observer.Joined.ShouldBeTrue();
+            var phase = stop == "eslint" ? "eslint" : "install";
+            observer.Lines.ShouldContain(line => line.Contains($"phase={phase} elapsed_ms="));
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
+    private sealed class ChildObserver(Action stop) : ILandingChildObserver
+    {
+        public bool Joined { get; private set; }
+        public List<string> Lines { get; } = [];
+        public Task BeforeStartAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task StartedAsync(Process child, CancellationToken ct) { stop(); return Task.CompletedTask; }
+        public Task ExitedAsync(Process child, CancellationToken ct) { Joined = child.HasExited; return Task.CompletedTask; }
+        public void Line(string line) => Lines.Add(line);
     }
 }
 

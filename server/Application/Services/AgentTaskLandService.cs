@@ -857,7 +857,10 @@ public sealed class AgentTaskLandService
         {
             if (op?.RebasedSourceSha is not null && op.Mode != LandOperationMode.CleanupRetry)
                 Record(task, OrchestrationStage.Rebase, RebaseOutcome(op), DurationSeconds(op, OrchestrationStage.Rebase));
-            if (result.Reason is "verification_failed" or "target_build_broken" or "build_target_unresolved")
+            if (result.Reason == "client_lint_infrastructure")
+                Record(task, OrchestrationStage.Verify, StageOutcomeKind.Failed, DurationSeconds(op, OrchestrationStage.Verify),
+                    result.Detail ?? result.Reason, task.WorktreePath);
+            else if (result.Reason is "verification_failed" or "target_build_broken" or "build_target_unresolved")
             {
                 var verifyDetail = op?.VerificationFailureStep is { Length: > 0 } step
                     ? step + " failed\n" + (op.VerificationFailureOutput ?? "")
@@ -2080,18 +2083,18 @@ public sealed class AgentTaskLandService
 
     internal static Task<LandVerification> VerifyWithObserverAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, IBuildSlotGate? buildSlots = null, LandProcessRunner? runProcess = null, string? artifactsPath = null,
-        Action<ProcessResult>? buildExited = null)
+        Action<ProcessResult>? buildExited = null, bool lintClient = false)
     {
         if (artifactsPath is not null) Directory.CreateDirectory(artifactsPath);
         // A supplied compiler owns its build command. The desktop compiler selects its input before requesting a slot.
         if (runProcess is null)
-            return VerifyDotNetAsync(worktree, filter, observer, ct, RunProcessAsync, buildSlots, artifactsPath, buildExited);
-        return VerifyCommandsAsync(worktree, filter, observer, ct, buildSlots, runProcess, artifactsPath, buildExited, []);
+            return VerifyDotNetAsync(worktree, filter, observer, ct, RunProcessAsync, buildSlots, artifactsPath, buildExited, lintClient);
+        return VerifyCommandsAsync(worktree, filter, observer, ct, buildSlots, runProcess, artifactsPath, buildExited, [], lintClient);
     }
 
     internal static Task<LandVerification> VerifyDotNetAsync(string worktree, string? filter, ILandingChildObserver? observer,
         CancellationToken ct, LandProcessRunner runProcess, IBuildSlotGate? buildSlots = null, string? artifactsPath = null,
-        Action<ProcessResult>? buildExited = null)
+        Action<ProcessResult>? buildExited = null, bool lintClient = false)
     {
         worktree = Path.GetFullPath(worktree);
         ct.ThrowIfCancellationRequested();
@@ -2105,7 +2108,7 @@ public sealed class AgentTaskLandService
             return Task.FromResult(LandVerification.Failure("build-target", targets.Length == 0
                 ? "no solution or project found" : "ambiguous build targets: " + string.Join(", ", targets).Replace(Path.DirectorySeparatorChar, '/')));
         return VerifyCommandsAsync(worktree, filter, observer, ct, buildSlots, runProcess, artifactsPath, buildExited,
-            [Path.Combine(worktree, targets[0])]);
+            [Path.Combine(worktree, targets[0])], lintClient);
     }
 
     private static string[] BuildTargets(string worktree, CancellationToken ct)
@@ -2221,10 +2224,10 @@ public sealed class AgentTaskLandService
 
     private static async Task<LandVerification> VerifyCommandsAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, IBuildSlotGate? buildSlots, LandProcessRunner runProcess,
-        string? artifactsPath, Action<ProcessResult>? buildExited, string[] target)
+        string? artifactsPath, Action<ProcessResult>? buildExited, string[] target, bool lintClient)
     {
         var unwrapped = runProcess;
-        // Each verifier child (dotnet build, dotnet run) is one span, so traces show where a land's verification time goes.
+        // Each verifier child is one span, so traces show where a land's verification time goes.
         runProcess = async (cwd, obs, token, file, args) =>
         {
             using var span = VerifierTrace.StartActivity("process-wait " + file + (args.Length > 0 ? " " + args[0] : ""));
@@ -2263,7 +2266,7 @@ public sealed class AgentTaskLandService
                 if (leaseTemp is not null)
                     Antiphon.Build.LeaseTempDirectory.Ambient.Value = leaseTemp.DirectoryPath;
             }
-            var verified = await VerifyUnderSlotAsync(worktree, filter, observer, ct, slot, runProcess, artifactsPath, buildExited, target);
+            var verified = await VerifyUnderSlotAsync(worktree, filter, observer, ct, slot, runProcess, artifactsPath, buildExited, target, lintClient);
             return verified with { MemoryWait = slot?.MemoryWait };
         }
         finally
@@ -2278,7 +2281,7 @@ public sealed class AgentTaskLandService
 
     private static async Task<LandVerification> VerifyUnderSlotAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, BuildSlotHold? slot, LandProcessRunner runProcess, string? artifactsPath,
-        Action<ProcessResult>? buildExited, string[] target)
+        Action<ProcessResult>? buildExited, string[] target, bool lintClient)
     {
         // SDK artifacts isolate both bin and obj by project, outside the source checkout.
         // The disposable temp folder this call creates is removed after success (CARD-0669).
@@ -2300,7 +2303,13 @@ public sealed class AgentTaskLandService
         // CARD-1994: the build child returned an exit status (it was not cancelled or killed by this verifier).
         buildExited?.Invoke(build);
         if (!build.Ok) return Finish(LandVerification.Failure("build", Output(build)));
-        if (string.IsNullOrWhiteSpace(filter)) return Finish(LandVerification.Success("build OK"));
+        if (lintClient)
+        {
+            var lint = await VerifyClientLintAsync(worktree, observer, runProcess, TimeProvider.System, ct);
+            if (!lint.Ok) return Finish(lint);
+        }
+        var passed = lintClient ? "build OK, client lint OK" : "build OK";
+        if (string.IsNullOrWhiteSpace(filter)) return Finish(LandVerification.Success(passed));
         string[] projects;
         try { projects = LandVerificationProjects.Read(worktree); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
@@ -2346,8 +2355,66 @@ public sealed class AgentTaskLandService
             executed += count;
         }
 
-        return Finish(executed > 0 ? LandVerification.Success($"build OK, tests {executed}/{executed}")
+        return Finish(executed > 0 ? LandVerification.Success($"{passed}, tests {executed}/{executed}")
             : LandVerification.Failure("tests", "no_confirmed_passing_tests"));
+    }
+
+    // CARD-0612: the land worktree is cleaned with git clean -fdx. Install from this candidate and
+    // run its whole-client lint script (eslint . --max-warnings 0) under the existing slot and journal.
+    // Cold install + lint measured 168-275s. Seven minutes leaves 91s after a 389s build in a 15m land.
+    internal static async Task<LandVerification> VerifyClientLintAsync(string worktree, ILandingChildObserver? observer,
+        LandProcessRunner runProcess, TimeProvider clock, CancellationToken ct)
+    {
+        var client = Path.Combine(worktree, "client");
+        using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(7), clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
+        var phase = "install";
+        void Log(string message)
+        {
+            try { observer?.Line($"client-lint phase={phase} {message}"); } catch (Exception) { /* Secondary observation only. */ }
+        }
+        async Task<ProcessResult> NpmAsync(string[] args)
+        {
+            deadline.Token.ThrowIfCancellationRequested();
+            var start = clock.GetTimestamp();
+            Log("started");
+            ProcessResult? result = null;
+            try
+            {
+                // Use the same cancellable process tree and stream join as the build, including npm's children.
+                result = OperatingSystem.IsWindows()
+                    ? await runProcess(client, observer, deadline.Token, "cmd.exe", ["/d", "/c", "npm.cmd", .. args])
+                    : await runProcess(client, observer, deadline.Token, "npm", args);
+                deadline.Token.ThrowIfCancellationRequested();
+                return result;
+            }
+            finally
+            {
+                Log($"elapsed_ms={clock.GetElapsedTime(start).TotalMilliseconds:F0} exit={result?.ExitCode?.ToString() ?? "interrupted"}");
+            }
+        }
+        LandVerification Infrastructure(string reason) =>
+            LandVerification.Failure("client-lint-infrastructure", $"client lint {phase}: {reason}");
+        try
+        {
+            var verb = File.Exists(Path.Combine(client, "package-lock.json")) ? "ci" : "install";
+            var install = await NpmAsync([verb, "--no-save", "--prefer-offline", "--no-audit", "--no-fund"]);
+            // npm diagnostics can include registry details. Never forward install output into a landing.
+            if (!install.Ok) return Infrastructure($"npm {verb} exited {install.ExitCode}");
+            phase = "eslint";
+            string[] workers = OperatingSystem.IsWindows() ? ["--concurrency", "4"] : [];
+            var lint = await NpmAsync(["run", "lint", "--", "--cache", "--cache-strategy", "content",
+                "--cache-location", "node_modules/.tmp/eslintcache", .. workers]);
+            return lint.Ok ? LandVerification.Success("client lint OK") : LandVerification.Failure("client-lint", Output(lint));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+        {
+            return Infrastructure("seven-minute client lint budget expired");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return Infrastructure(ex.GetType().Name);
+        }
     }
 
     /// <summary>

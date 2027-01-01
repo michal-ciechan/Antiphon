@@ -48,7 +48,8 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
     internal Task<LandingVerification> VerifyPreparedAsync(PreparedLandingVerification ticket, Guid windowId, CancellationToken ct)
         => verifier.VerifyAsync(ticket.Identity.WorktreePath, ticket.Filter,
             new(ticket.Identity.TaskId, ticket.Identity.OperationId, ticket.Identity.RequestId,
-                CommonDirectory: ticket.Common, WindowId: windowId, TargetRef: ticket.Identity.TargetRef), ct);
+                CommonDirectory: ticket.Common, WindowId: windowId, TargetRef: ticket.Identity.TargetRef,
+                LintClient: ticket.LintClient), ct);
 
     internal Task<LandingProtocolResult> ResumeAsync(AgentTask task, RepositoryLease lease,
         AgentTaskLandRequest request, PreparedLandingVerification ticket, LandingVerification verification, CancellationToken ct)
@@ -391,15 +392,19 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 }
                 else
                 {
+                    if (decision.LintClient is not bool lintClient)
+                        throw new LandingRefusal("client_lint_infrastructure", "cannot read pinned verification diff");
                     await RefuseKnownBrokenTargetAsync(op, ct);
                     // On a resume, another land may have moved the land worktree or a killed build left files in it.
                     var land = landReady ? op.LandWorktreePath! : await PrepareLandWorktreeAsync(op, op.RebasedSourceSha!, ct);
                     op.VerificationCommand = $"{LandVerificationProjects.Describe(land, op.VerificationFilter)}; policy={decision.Reason}";
+                    if (lintClient) op.VerificationCommand += "; client: npm run lint";
                     await SaveAsync(op, ct);
                     if (deferVerification && request is not null)
-                        return new(op, null, []) { Verification = (await CaptureTicketAsync(op, request, ct)).Ticket };
+                        return new(op, null, []) { Verification = (await CaptureTicketAsync(op, request, ct)).Ticket with { LintClient = lintClient } };
                     var verification = await verifier.VerifyAsync(land, op.VerificationFilter,
-                        new(op.TaskId, op.Id, request?.Id, CommonDirectory: common, TargetRef: op.TargetFullRef), ct);
+                        new(op.TaskId, op.Id, request?.Id, CommonDirectory: common, TargetRef: op.TargetFullRef,
+                            LintClient: lintClient), ct);
                     RecordBuildSlot(op, verification, request?.Id);
                     if (!verification.Passed)
                         await RememberFailureAsync(op, verification, ct);
@@ -1533,7 +1538,12 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
     }
 
     private static void RequireVerification(LandingVerification? verification) =>
-        Require(verification?.Passed == true, verification?.FailureStep == "build-target" ? "build_target_unresolved" : "verification_failed",
+        Require(verification?.Passed == true, verification?.FailureStep switch
+            {
+                "build-target" => "build_target_unresolved",
+                "client-lint-infrastructure" => "client_lint_infrastructure",
+                _ => "verification_failed",
+            },
             LandVerificationFailure.EventDetail(verification?.FailureOutput));
 
     private async Task RememberFailureAsync(AgentTaskLanding op, LandingVerification? verification, CancellationToken ct)
