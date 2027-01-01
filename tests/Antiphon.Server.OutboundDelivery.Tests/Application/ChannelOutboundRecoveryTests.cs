@@ -32,8 +32,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[NotInParallel]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<OutboundDeliveryProcessLimit>]
 public sealed class ChannelOutboundRecoveryTests
 {
     [Test]

@@ -443,11 +443,12 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
 
     // A world's teardown after its spare (the gateway's stop, the bridge harness, the schema, the store and the topic:
     // about 0.6 s a world on the HP laptop on AC) runs in the background, so the next world's setup overlaps it. The
-    // spare, a process, is stopped (and its exit confirmed) before DisposeAsync returns, so probe children never
-    // overlap across worlds; a spare that cannot be stopped fails the teardown, which still runs. Each world keeps its
-    // own schema, topic, Slack fake and gateway, so a teardown still running touches nothing the next one uses, and a
-    // new world first waits for every teardown but the latest (AwaitEarlierTeardownsAsync), so at most one overlaps it:
-    // this test's own failure is raised there, two worlds later, naming the failed world, or else at the test's drain.
+    // spare, a process, is stopped (and its exit confirmed) before DisposeAsync returns; a spare that cannot be stopped
+    // fails the teardown, which still runs. Independent tests run side by side up to OutboundDeliveryProcessLimit.Degree,
+    // each with its own probe. Each world keeps its own schema, topic, Slack fake and gateway, so a teardown still
+    // running touches nothing the next one uses. A new world waits until at most that many teardowns are in flight
+    // (AwaitEarlierTeardownsAsync): this test's own failure is raised on a later world of this test, naming the failed
+    // world, or else at the test's drain.
     // Every class that builds worlds drains its test's own teardowns after each test (DrainDisposalsAsync in an
     // After(Test) hook), and before the shared broker can go waits for every teardown still listed, reporting only those
     // no test owns (DrainAllDisposalsAsync in After(Class), which runs outside the process limit beside the other C519
@@ -494,7 +495,7 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
     private static async Task AwaitEarlierTeardownsAsync()
     {
         (string Owner, string World, Task Teardown)[] earlier;
-        lock (TeardownGate) earlier = [.. Teardowns.Take(Math.Max(0, Teardowns.Count - 1))];
+        lock (TeardownGate) earlier = [.. Teardowns.Take(Math.Max(0, Teardowns.Count - OutboundDeliveryProcessLimit.Degree))];
         var current = CurrentTest;
         foreach (var entry in earlier)
         {
@@ -598,7 +599,10 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
         private readonly Stopwatch _age = Stopwatch.StartNew();
         private static string ReadNativeStart(Process child)
         {
-            if (OperatingSystem.IsWindows()) return child.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // Same identity UnifiedRecoveryProbe.NativeStart writes. Linux uses the kernel start tick;
+            // macOS has no /proc, so both sides use StartTime there, and on Windows.
+            if (!OperatingSystem.IsLinux())
+                return child.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var stat = File.ReadAllText($"/proc/{child.Id}/stat");
             return stat[(stat.LastIndexOf(')') + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[19];
         }
