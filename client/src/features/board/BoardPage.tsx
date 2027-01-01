@@ -112,12 +112,14 @@ export function BoardPage() {
     if (!board || !selectedCardId) return null
     return board.columns.flatMap((column) => column.cards).find((card) => card.id === selectedCardId) ?? null
   }, [board, selectedCardId])
+  // CARD-2931 review F5: only on the All view. On one board a cached All view can still hold a card this board's summary
+  // no longer sends; finding it there skipped the fetch below and opened nothing.
   const selectedAllCard = useMemo(() => {
-    if (!selectedCardId) return null
+    if (id || !selectedCardId) return null
     return (allBoards.data ?? [])
       .flatMap((item) => item.columns.flatMap((column) => column.cards))
       .find((card) => card.id === selectedCardId) ?? null
-  }, [allBoards.data, selectedCardId])
+  }, [id, allBoards.data, selectedCardId])
   // The summary sends a terminal column's newest cards only, so a link to an older card (or one "Show older" loaded)
   // is fetched on its own.
   const loadedBoard = id ? board : allBoards.data
@@ -389,7 +391,7 @@ function BoardShapeView({
   const selectedState = searchParams.get('state')
   const showArchived = searchParams.get('archived') === '1'
   // Terminal columns arrive with their newest cards; "Show older" pages the rest in and merges them into `board`.
-  const { board, showOlder, loadingColumns } = useOlderColumnCards(summaryBoard, showArchived)
+  const { board, showOlder, loadingColumns, failedColumns } = useOlderColumnCards(summaryBoard, showArchived)
   const importances = useMemo(
     () => (searchParams.get('imp') ?? '')
       .split(',')
@@ -414,6 +416,8 @@ function BoardShapeView({
   const now = new Date()
   const shape = buildBoardShape(board, filter, now)
   const filtered = isFilterActive(filter)
+  // CARD-2931: cards the summary left out of terminal columns; a filter does not see them until Show older loads them.
+  const unloadedCount = shape.states.reduce((total, state) => total + state.unloadedCount, 0)
   const defaultKey = defaultExpandedState(shape.states)
 
   const setParam = (key: string, value: string | null) => {
@@ -576,6 +580,7 @@ function BoardShapeView({
             )}
             <Text size="xs" c="dimmed">
               {filtered ? `${shape.filteredCount} of ${shape.totalCount} cards` : `${shape.totalCount} cards`}
+              {filtered && unloadedCount > 0 && ` · ${unloadedCount.toLocaleString()} older not searched`}
             </Text>
           </>
         )}
@@ -585,7 +590,11 @@ function BoardShapeView({
   const emptyResult = shape.filteredCount === 0 && filtered && (
     <Paper withBorder p="lg" mt="sm">
       <Stack gap="xs" align="center">
-        <Text c="dimmed">No cards match the current filter.</Text>
+        <Text c="dimmed">
+          {unloadedCount > 0
+            ? `No loaded card matches the current filter; ${unloadedCount.toLocaleString()} older cards are not loaded (Show older).`
+            : 'No cards match the current filter.'}
+        </Text>
         <Button size="xs" variant="light" onClick={clearFilters}>Clear filters</Button>
       </Stack>
     </Paper>
@@ -608,6 +617,7 @@ function BoardShapeView({
           onToggleBand={toggleBand}
           onShowOlder={showOlder}
           loadingColumns={loadingColumns}
+          failedColumns={failedColumns}
         />
       </Box>
     )
@@ -655,6 +665,7 @@ function BoardShapeView({
               onToggleBand={toggleBand}
               onShowOlder={showOlder}
               olderLoading={loadingColumns.has(selected.columnId)}
+              olderFailed={failedColumns.has(selected.columnId)}
             />
           </Box>
         )
@@ -676,6 +687,7 @@ function BoardShapeView({
                 onToggleBand={toggleBand}
                 onShowOlder={showOlder}
                 olderLoading={loadingColumns.has(state.columnId)}
+                olderFailed={failedColumns.has(state.columnId)}
               />
             ))}
           </Stack>

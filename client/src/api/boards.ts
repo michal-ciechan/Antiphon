@@ -54,18 +54,27 @@ export interface BoardColumnDto {
    * sends only its newest cards. Absent on the full view, where `cards` is the whole column.
    */
   cardCount?: number
+  /** CARD-2931: summary view, a terminal column with cards left out: the cursor after its last sent card. */
+  olderBefore?: string
 }
 
-/** A page of one column's cards, newest first, in the summary projection. `nextSkip` is null on the last page. */
+/**
+ * A page of one column's cards, newest first, in the summary projection. `next` is the cursor after its last card (null on
+ * the last page); `pageSize` is the size the server used.
+ */
 export interface BoardColumnCardsDto {
   cards: CardDto[]
   total: number
-  nextSkip: number | null
+  next: string | null
+  pageSize: number
 }
 
-/** The board page's "Show older": one page of a column's cards, newest first, from `skip`. */
-export function fetchColumnCards(boardId: string, columnId: string, skip: number, take: number, includeArchived: boolean) {
-  const query = new URLSearchParams({ skip: String(skip), take: String(take) })
+/**
+ * The board page's "Show older": the page of a column's cards older than the `before` cursor, newest first. The server picks
+ * the page size (capped at its list maximum), so no setting can turn every click into a 422.
+ */
+export function fetchColumnCards(boardId: string, columnId: string, before: string, includeArchived: boolean) {
+  const query = new URLSearchParams({ before })
   if (includeArchived) query.set('includeArchived', 'true')
   return apiGet<BoardColumnCardsDto>(`/boards/${boardId}/columns/${columnId}/cards?${query}`)
 }
@@ -584,8 +593,8 @@ export const boardKeys = {
   detail: (id: string) => ['boards', id] as const,
   detailSummary: (id: string) => ['boards', id, 'summary'] as const,
   /** Under `detail(id)`, so every board invalidation refetches the older pages a "Show older" loaded too. */
-  columnCards: (id: string, columnId: string, includeArchived: boolean, skip: number) =>
-    ['boards', id, 'column-cards', columnId, includeArchived, skip] as const,
+  columnCards: (id: string, columnId: string, includeArchived: boolean, before: string) =>
+    ['boards', id, 'column-cards', columnId, includeArchived, before] as const,
   /**
    * The archived-inclusive board is a SIBLING of `detail`, not a variant of it: the two payloads
    * differ and must not share a cache entry. Nesting it under `['boards', id]` is what keeps every

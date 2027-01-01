@@ -72,7 +72,7 @@ public sealed class BoardServiceDefaultsTests
             throw new NotSupportedException();
 
         public Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
-            Guid boardId, Guid columnId, bool includeArchived, int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+            Guid boardId, Guid columnId, bool includeArchived, ColumnCursor? before, int take, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Board?> FindForArchiveAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 

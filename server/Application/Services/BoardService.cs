@@ -88,7 +88,11 @@ public sealed class BoardService
         detail = detail with
         {
             Columns = detail.Columns
-                .Select(column => column with { CardCount = graph.ColumnCardCounts.GetValueOrDefault(column.Id) })
+                .Select(column => column with
+                {
+                    CardCount = graph.ColumnCardCounts.GetValueOrDefault(column.Id),
+                    OlderBefore = graph.OlderBefore.GetValueOrDefault(column.Id)?.Token,
+                })
                 .ToList(),
         };
         detail = await WithBlockersAsync(detail, ct);
@@ -99,27 +103,36 @@ public sealed class BoardService
     /// One column's cards newest first, in the summary projection: what the board page's "Show older" asks for after the
     /// summary view sent a terminal column's newest cards.
     /// </summary>
+    /// <remarks>CARD-2931: paged by cursor, not offset: <paramref name="before"/> is the <c>Next</c> of the previous page
+    /// (or the column's <c>OlderBefore</c> from the summary), so a card finishing or reopening meanwhile never shifts a page.
+    /// Without <paramref name="take"/> the page is <see cref="DefaultColumnPage"/> capped at <c>Cards:MaxListResults</c>,
+    /// and the answer says the size it used.</remarks>
     public async Task<BoardColumnCardsDto> GetColumnCardsAsync(
-        Guid boardId, Guid columnId, int skip, int? take, bool includeArchived, CancellationToken ct)
+        Guid boardId, Guid columnId, string? before, int? take, bool includeArchived, CancellationToken ct)
     {
-        if (skip < 0) throw new ValidationException("skip", "skip must not be negative.");
+        ColumnCursor? cursor = null;
+        if (before is not null && !ColumnCursor.TryParse(before, out cursor))
+            throw new ValidationException("before", "before must be a cursor this route returned.");
         var limit = Math.Max(1, _cards.MaxListResults);
-        var size = take ?? limit;
+        var size = take ?? Math.Min(DefaultColumnPage, limit);
         if (size <= 0 || size > limit) throw new ValidationException("take", $"take must be between 1 and {limit}.");
         var columns = await _store.ListColumnsAsync(boardId, ct);
         if (columns.Count == 0 && !await _store.ExistsAsync(boardId, ct)) throw new NotFoundException(nameof(Board), boardId);
         if (columns.All(c => c.Id != columnId)) throw new NotFoundException(nameof(BoardColumn), columnId);
 
-        var (cards, total) = await _store.ListColumnCardsAsync(boardId, columnId, includeArchived, skip, size, ct);
+        var (cards, total) = await _store.ListColumnCardsAsync(boardId, columnId, includeArchived, cursor, size, ct);
         var now = DateTime.UtcNow;
         var dtos = cards.Select(card => ToCardDto(card, now)).ToList();
         var blockers = await _runtime.LoadBlockersAsync(dtos.Select(card => card.Id).ToList(), ct);
         var page = dtos
             .Select(card => ToSummaryDto(CardBlockers.AttachSummaries(card, blockers), _cards.SummaryPreviewChars))
             .ToList();
-        var next = skip + cards.Count;
-        return new BoardColumnCardsDto(page, total, cards.Count == size && next < total ? next : null);
+        var next = cards.Count == size ? ColumnCursor.Of(cards[^1]).Token : null;
+        return new BoardColumnCardsDto(page, total, next, size);
     }
+
+    /// <summary>The "Show older" page size when the caller names none; <c>Cards:MaxListResults</c> caps it.</summary>
+    public const int DefaultColumnPage = 200;
 
     private async Task<BoardDetailDto> WithBlockersAsync(BoardDetailDto detail, CancellationToken ct)
     {

@@ -19,6 +19,7 @@ interface StatePagerProps {
   onToggleBand: (bandKey: string) => void
   onShowOlder?: (columnId: string) => void
   loadingColumns?: ReadonlySet<string>
+  failedColumns?: ReadonlySet<string>
 }
 
 const SWIPE_THRESHOLD = 48
@@ -44,6 +45,7 @@ export function StatePager({
   onToggleBand,
   onShowOlder,
   loadingColumns,
+  failedColumns,
 }: StatePagerProps) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const touchStart = useRef<number | null>(null)
@@ -104,7 +106,8 @@ export function StatePager({
       </Group>
       <Text size="xs" c="dimmed" px="xs" pb="xs">{describeSignal(current.signal)}</Text>
 
-      {current.filteredCount === 0
+      {/* With cards still unloaded, an empty filter result is "none among the loaded", not "none": keep Show older. */}
+      {current.filteredCount === 0 && current.unloadedCount === 0
         ? (
           <Text
             size="sm"
@@ -133,6 +136,7 @@ export function StatePager({
             layout="stacked"
             onShowOlder={onShowOlder}
             olderLoading={loadingColumns?.has(current.columnId) ?? false}
+            olderFailed={failedColumns?.has(current.columnId) ?? false}
           />
         )}
 

@@ -48,10 +48,10 @@ public static class BoardEndpoints
             Guid columnId,
             BoardService service,
             CancellationToken cancellationToken,
-            int skip = 0,
+            string? before = null,
             int? take = null,
             bool includeArchived = false) =>
-            Results.Ok(await service.GetColumnCardsAsync(id, columnId, skip, take, includeArchived, cancellationToken)));
+            Results.Ok(await service.GetColumnCardsAsync(id, columnId, before, take, includeArchived, cancellationToken)));
 
         boards.MapPost("/", async (
             HttpContext http,

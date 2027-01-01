@@ -80,19 +80,27 @@ public sealed class BoardStore(AppDbContext db) : IBoardStore
             .ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
         var terminal = board.Columns.Where(c => c.IsTerminal).Select(c => c.Id).ToList();
         var loaded = await WithCardGraph(cards.Where(c => !terminal.Contains(c.BoardColumnId))).ToListAsync(ct);
+        var olderBefore = new Dictionary<Guid, ColumnCursor>();
         foreach (var columnId in terminal)
-            loaded.AddRange(await WithCardGraph(IBoardStore.NewestFirst(cards.Where(c => c.BoardColumnId == columnId)).Take(terminalCards))
-                .ToListAsync(ct));
+        {
+            var newest = await WithCardGraph(IBoardStore.NewestFirst(cards.Where(c => c.BoardColumnId == columnId)).Take(terminalCards))
+                .ToListAsync(ct);
+            loaded.AddRange(newest);
+            // The query's order is the cursor's order, so the last card read is where the older cards start.
+            if (newest.Count > 0 && counts.GetValueOrDefault(columnId) > newest.Count)
+                olderBefore[columnId] = ColumnCursor.Of(newest[^1]);
+        }
         board.Cards = loaded;
-        return new BoardSummaryGraph(board, counts);
+        return new BoardSummaryGraph(board, counts, olderBefore);
     }
 
     public async Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
-        Guid boardId, Guid columnId, bool includeArchived, int skip, int take, CancellationToken ct)
+        Guid boardId, Guid columnId, bool includeArchived, ColumnCursor? before, int take, CancellationToken ct)
     {
         var cards = BoardCards(boardId, includeArchived).Where(c => c.BoardColumnId == columnId);
         var total = await cards.CountAsync(ct);
-        var page = await WithCardGraph(IBoardStore.NewestFirst(cards).Skip(skip).Take(take)).ToListAsync(ct);
+        var older = before is null ? cards : IBoardStore.OlderThan(cards, before);
+        var page = await WithCardGraph(IBoardStore.NewestFirst(older).Take(take)).ToListAsync(ct);
         return (page, total);
     }
 
