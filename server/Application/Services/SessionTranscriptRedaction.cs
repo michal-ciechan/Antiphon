@@ -9,7 +9,7 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Hides keys and passwords in a session's transcript on its way out (the transcript route and the live push), by the same key and
-/// pattern rules as the transcript trace. The stored rows keep the original text: delivery checks compare it. Best effort, like
+/// pattern rules as the transcript trace. Only environment credentials are masked on ingestion. Best effort, like
 /// <see cref="DiagnosticsRedactor"/>: a secret of an unknown shape still shows.
 /// </summary>
 public static partial class SessionTranscriptRedaction
@@ -47,7 +47,8 @@ public static partial class SessionTranscriptRedaction
         }
     }
 
-    private static string MaskText(string text) => TranscriptContent.Redact(SecretFieldRegex().Replace(text, "$1\"***\""));
+    private static string MaskText(string text) =>
+        TranscriptContent.Redact(SecretFieldRegex().Replace(TranscriptEnvironment.Mask(text), "$1\"***\""));
 
     // A secret's JSON field in text that is not whole JSON; the closing quote may be cut off.
     [GeneratedRegex("""("(?:authorization|password|api_key|token|access_token|refresh_token)"\s*:\s*)"(?:[^"\\]|\\.)*"?""",

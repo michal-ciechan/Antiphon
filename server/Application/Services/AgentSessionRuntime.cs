@@ -1609,6 +1609,17 @@ public sealed partial class AgentSessionRuntime
                 var storedSeq = e.Sequence > maxSeq ? e.Sequence : maxSeq + 1;
                 maxSeq = storedSeq;
 
+                // Compute replay identities from the source, then mask both the row and the
+                // original used for the deferred UI delta (including individual-row fallback).
+                var source = originalEntries[sourceIndex];
+                var text = TranscriptEnvironment.Mask(source.Text);
+                var input = TranscriptEnvironment.Mask(source.ToolInput);
+                if (text != source.Text || input != source.ToolInput)
+                {
+                    source = source with { Text = text, ToolInput = input };
+                    e = Sanitize(source);
+                }
+
                 var row = new TranscriptEntry
                 {
                     Id = Guid.NewGuid(),
@@ -1644,7 +1655,7 @@ public sealed partial class AgentSessionRuntime
                     nullUuidIdentities.Add(row, nullUuidIdentity);
                     work.AddNullUuidIdentity(nullUuidIdentity);
                 }
-                pending.Add((row, originalEntries[sourceIndex]));
+                pending.Add((row, source));
             }
 
             await AdmitActionsAsync(work, sessionId, pending, startedAt, ct);
