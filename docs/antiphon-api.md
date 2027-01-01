@@ -515,6 +515,12 @@ POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 
                                              503 input_not_sent: nothing was sent or queued, because the
                                              runner was away or the screen held input (the detail says why).
                                              413 input_too_long: the same, and a second try does not help.
+                                             WhenIdle with interruptCurrentTurn=true requests one guarded
+                                             Ctrl+C for the current standing Grok session (CARD-2824).
+                                             Reuse requestId (GUID) for retries. The response includes
+                                             interruptWritten, interruptedPromptSequence when work may be
+                                             lost, and refinementDelivered. Combining with Now returns 422.
+                                             An ineligible target returns 409 before enqueue.
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/prune     cancel a session's stale notes in one call (CARD-2878); without `confirm` it only
                                              counts: { olderThanHours?: 24, include?: [Ui|Channel|Mention|Scheduled|
