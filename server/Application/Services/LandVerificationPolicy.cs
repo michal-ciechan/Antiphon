@@ -6,7 +6,7 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Classifies pinned Git objects after rebase. Every unknown input requires a build.</summary>
 internal sealed class LandVerificationPolicy(ILandingGit git)
 {
-    internal sealed record Decision(bool Skip, string Reason, string? Graph = null, string? Trust = null);
+    internal sealed record Decision(bool Skip, string Reason, string? Graph = null, string? Trust = null, bool? LintClient = false);
 
     internal async Task<Decision> DecideAsync(string repository, string targetRef, string targetSha,
         string? candidateSha, string? filter, bool forceBuild, CancellationToken ct)

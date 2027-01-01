@@ -12,3 +12,5 @@ Antiphon.Tests.Application.AgentTaskLandLocalContainmentTests
 Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
 # CARD-1537: real Git graph seeding and isolated PostgreSQL landing; native Windows cases take 35-83s.
 Antiphon.Tests.Application.LandNonCodeSkipTests
+# CARD-0612: scratch Git remote and isolated PostgreSQL publication outcomes.
+Antiphon.Tests.Application.LandClientLintTests
