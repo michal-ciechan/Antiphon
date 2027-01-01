@@ -40,6 +40,9 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("resumed-PushStarted")]
     [Arguments("resumed-PublicationConfirmed")]
     [Arguments("resumed-CleanupStarted")]
+    [Arguments("late-verified-advance")]
+    [Arguments("late-verified-switch")]
+    [Arguments("late-verified-staged")]
     [Arguments("late-target-reset")]
     [Arguments("late-target-advance")]
     [Arguments("late-staged")]
@@ -162,7 +165,8 @@ public sealed partial class ControlledLandingGitContractTests
 
     private static LandPhase? InterruptedAt(string shape) =>
         shape.StartsWith("resumed-", StringComparison.Ordinal) ? Enum.Parse<LandPhase>(shape["resumed-".Length..])
-        : shape.StartsWith("late-", StringComparison.Ordinal) ? shape.StartsWith("late-target", StringComparison.Ordinal) ? LandPhase.PushStarted : LandPhase.CleanupStarted : null;
+        : shape.StartsWith("late-", StringComparison.Ordinal) ? shape.StartsWith("late-target", StringComparison.Ordinal) ? LandPhase.PushStarted
+        : shape.StartsWith("late-verified-", StringComparison.Ordinal) ? LandPhase.Verified : LandPhase.CleanupStarted : null;
 
     private delegate Task<string> RunGit(string directory, params string[] arguments);
     private sealed record Place(string Source, string Repository, string Remote, string Seed, string SourceRef, string TargetRef, string Pins);
@@ -171,7 +175,7 @@ public sealed partial class ControlledLandingGitContractTests
     private static async Task LateChangeAsync(string shape, Place at, RunGit git)
     {
         if (!shape.StartsWith("late-", StringComparison.Ordinal)) return;
-        var (change, source) = (shape["late-".Length..], at.Source);
+        var (change, source) = (shape["late-".Length..].Replace("verified-", ""), at.Source);
         if (change is "removed" or "replaced" or "other-checkout") await git(at.Repository, "worktree", "remove", source);
         if (change == "removed") return;
         if (change == "replaced")

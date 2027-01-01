@@ -538,6 +538,37 @@ public sealed class AgentTaskLandBoundaryControlledTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C448_V10_A_source_that_moves_while_its_remote_is_observed_refuses_before_an_operation(bool contained)
+    {
+        await using var h = new LandingProtocolHarness();
+        await h.InitializeAsync();
+        if (!contained) await h.AddSourceAsync();
+        string? moved = null;
+        h.Git.AfterCommand = async (_, args, result) =>
+        {
+            // CARD-0688 D-2: the first fetch is the resolver's observation of the source, before the target's.
+            if (moved is not null || args[0] != "fetch" || !result.Succeeded) return;
+            args.ShouldContain(a => a.StartsWith(h.Git.SourceRef + ":", StringComparison.Ordinal));
+            moved = "";
+            await h.Git.RequiredAsync(h.Git.Source, "commit", "--allow-empty", "-m", "new writer");
+            moved = h.Git.SourceHead;
+        };
+
+        await h.RunAsync();
+
+        moved.ShouldNotBeNullOrEmpty("the observation of the source must be reached");
+        (await h.OperationAsync()).ShouldBeNull("the moved branch refuses before an operation, pin or rebase exists");
+        await using var db = h.CreateContext();
+        (await db.AgentTaskLandRequests.SingleAsync(r => r.TaskId == h.Git.TaskId)).SourceRefusalReason.ShouldBe("source_changed");
+        h.Git.Trace.ShouldNotContain(a => a[0] == "push" || a.Contains("remove") || a.Contains("rebase"));
+        h.Git.SourceHead.ShouldBe(moved);
+        Directory.Exists(h.Git.Source).ShouldBeTrue();
+        await h.Git.AssertRemoteSourceAsync();
+    }
+
+    [Test]
     [Arguments("remote", "advance", false)]
     [Arguments("remote", "dirty", false)]
     [Arguments("remote", "staged", false)]
