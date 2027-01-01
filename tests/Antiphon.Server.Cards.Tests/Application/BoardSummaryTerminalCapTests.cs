@@ -95,15 +95,136 @@ public class BoardSummaryTerminalCapTests
 
         var first = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, doneColumn.OlderBefore, take: 2, includeArchived: false, CancellationToken.None);
         var second = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, first.Next, take: 2, includeArchived: false, CancellationToken.None);
-        var third = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, second.Next, take: 2, includeArchived: false, CancellationToken.None);
 
         first.Total.ShouldBe(7);
         first.PageSize.ShouldBe(2);
         first.Cards.Select(c => c.Id).ShouldBe([done[3], done[2]]);
         second.Cards.Select(c => c.Id).ShouldBe([done[1], done[0]]);
         second.Cards.ShouldAllBe(c => c.Sessions.Count == 0);
-        third.Cards.ShouldBeEmpty();
-        third.Next.ShouldBeNull();
+        first.Next.ShouldNotBeNull();
+        // Review round 2: a full page with nothing after it says so; "more" comes from the cards, never from the count.
+        second.Next.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_column_holding_exactly_the_cap_sends_no_cursor()
+    {
+        var (board, _, done) = await SeedAsync(backlogCards: 0, doneCards: 2);
+        using var scope = _factory.Services.CreateScope();
+        var summary = await CappedService(scope, terminalCards: 2).GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None);
+
+        var doneColumn = summary.Columns.Single(c => c.CardStatus == CardStatus.Done);
+        doneColumn.Cards.Select(c => c.Id).ShouldBe(done, ignoreOrder: true);
+        doneColumn.OlderBefore.ShouldBeNull();
+        doneColumn.OlderVersion.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Pages_carry_the_summary_version_until_the_columns_cards_change()
+    {
+        // Review round 2 blocker 1: a page read before B was archived still held B; the client merged it into the summary read
+        // after, filled the count and hid A. The version says which membership a page was read against.
+        var (board, _, done) = await SeedAsync(backlogCards: 0, doneCards: 3);
+        using var scope = _factory.Services.CreateScope();
+        var service = CappedService(scope, terminalCards: 1);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var doneColumn = (await service.GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None))
+            .Columns.Single(c => c.CardStatus == CardStatus.Done);
+        var page = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, doneColumn.OlderBefore, take: 1, includeArchived: false, CancellationToken.None);
+        doneColumn.OlderVersion.ShouldNotBeNull();
+        page.Version.ShouldBe(doneColumn.OlderVersion);
+
+        await db.Cards.Where(c => c.Id == done[1]).ExecuteUpdateAsync(u => u.SetProperty(c => c.ArchivedAt, DateTime.UtcNow));
+        var afterArchive = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, doneColumn.OlderBefore, take: 1, includeArchived: false, CancellationToken.None);
+        afterArchive.Version.ShouldNotBe(page.Version);
+        afterArchive.Cards.Single().Id.ShouldBe(done[0]);
+        afterArchive.Next.ShouldBeNull();
+        var resummary = (await service.GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None))
+            .Columns.Single(c => c.CardStatus == CardStatus.Done);
+        resummary.OlderVersion.ShouldBe(afterArchive.Version);
+
+        await db.Cards.Where(c => c.Id == done[1]).ExecuteUpdateAsync(u => u.SetProperty(c => c.ArchivedAt, (DateTime?)null));
+        var afterRestore = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, doneColumn.OlderBefore, take: 1, includeArchived: false, CancellationToken.None);
+        afterRestore.Version.ShouldNotBe(afterArchive.Version);
+        afterRestore.Cards.Single().Id.ShouldBe(done[1]);
+        afterRestore.Next.ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task Editing_a_done_card_without_a_completion_time_keeps_its_place()
+    {
+        // Review round 2: ordered by the update time, an edited card jumped above every cursor and no page held it.
+        var (board, _, done) = await SeedAsync(backlogCards: 0, doneCards: 3, withoutCompletion: true);
+        using var scope = _factory.Services.CreateScope();
+        var service = CappedService(scope, terminalCards: 1);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var doneColumn = (await service.GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None))
+            .Columns.Single(c => c.CardStatus == CardStatus.Done);
+        doneColumn.Cards.Single().Id.ShouldBe(done[2]);
+
+        await db.Cards.Where(c => c.Id == done[0]).ExecuteUpdateAsync(u => u.SetProperty(c => c.UpdatedAt, DateTime.UtcNow.AddDays(1)));
+        var page = await service.GetColumnCardsAsync(board.Id, doneColumn.Id, doneColumn.OlderBefore, take: 5, includeArchived: false, CancellationToken.None);
+
+        page.Cards.Select(c => c.Id).ShouldBe([done[1], done[0]]);
+    }
+
+    [Test]
+    public async Task A_card_finishing_between_the_summarys_reads_is_neither_counted_twice_nor_missed()
+    {
+        // Review round 2 blocker 2: the counts and the cards were separate reads; D finishing between them came twice with
+        // the count still 3 and hid A. The summary and the pages read one snapshot.
+        var (board, backlog, done) = await SeedAsync(backlogCards: 2, doneCards: 3);
+        var doneColumnId = board.Columns.Single(c => c.CardStatus == CardStatus.Done).Id;
+        var finish = new FinishBetweenReads(_factory, backlog[0], doneColumnId, FirstDone.AddDays(1));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await using var db = finish.Context(scope);
+            var graph = (await new BoardStore(db).LoadSummaryGraphAsync(board.Id, includeArchived: false, terminalCards: 1, CancellationToken.None))!;
+            finish.Fired.ShouldBeTrue();
+            graph.ColumnCardCounts[doneColumnId].ShouldBe(3);
+            graph.Board.Cards.Where(c => c.BoardColumnId == doneColumnId).Select(c => c.Id).ShouldBe([done[2]]);
+            graph.OlderBefore[doneColumnId].Id.ShouldBe(done[2]);
+        }
+
+        // The page: its count and cards from one snapshot too. D is Done now; E finishes between the page's reads.
+        var finishB = new FinishBetweenReads(_factory, backlog[1], doneColumnId, FirstDone.AddDays(2));
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await using var db = finishB.Context(scope);
+            var page = await new BoardStore(db).ListColumnCardsAsync(board.Id, doneColumnId, includeArchived: false, before: null, take: 10, CancellationToken.None);
+            finishB.Fired.ShouldBeTrue();
+            page.Total.ShouldBe(4);
+            page.Cards.Select(c => c.Id).ShouldBe([backlog[0], done[2], done[1], done[0]]);
+        }
+    }
+
+    /// <summary>After the first aggregate read (the counts), moves a card into a column from another connection, once.</summary>
+    private sealed class FinishBetweenReads(AntiphonWebAppFactory factory, Guid cardId, Guid columnId, DateTime completedAt)
+        : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        public AppDbContext Context(IServiceScope scope) =>
+            new(new DbContextOptionsBuilder<AppDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>())
+                .AddInterceptors(this).Options);
+
+        public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, System.Data.Common.DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Fired && (command.CommandText.Contains("count(", StringComparison.OrdinalIgnoreCase)))
+            {
+                Fired = true;
+                using var scope = factory.Services.CreateScope();
+                var other = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                await other.Cards.Where(c => c.Id == cardId).ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.BoardColumnId, columnId)
+                    .SetProperty(c => c.Status, CardStatus.Done)
+                    .SetProperty(c => c.CompletedAt, completedAt), cancellationToken);
+            }
+            return result;
+        }
     }
 
     [Test]
@@ -218,7 +339,7 @@ public class BoardSummaryTerminalCapTests
     // Done cards finish a minute apart in creation order, so done[^1] is the newest (or all at one moment). Every card is
     // written in one batch: the card service's create per card made the 52-card case take 9 s.
     private async Task<(BoardDetailDto Board, List<Guid> Backlog, List<Guid> Done)> SeedAsync(int backlogCards, int doneCards,
-        bool sameMoment = false)
+        bool sameMoment = false, bool withoutCompletion = false)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -243,15 +364,17 @@ public class BoardSummaryTerminalCapTests
         var backlogColumnId = board.Columns.Single(c => c.CardStatus == CardStatus.Backlog).Id;
         var doneColumnId = board.Columns.Single(c => c.CardStatus == CardStatus.Done).Id;
         var prefix = $"CAP{Guid.NewGuid():N}"[..10].ToUpperInvariant();
-        Card Card(int n, string title, Guid columnId, CardStatus status, DateTime? completedAt) => new()
+        Card Card(int n, string title, Guid columnId, CardStatus status, DateTime? completedAt, DateTime? createdAt = null) => new()
         {
             Id = Guid.NewGuid(), BoardId = board.Id, BoardColumnId = columnId, Identifier = $"{prefix}-{n:0000}", Title = title,
-            Description = "Seeded.", Status = status, CompletedAt = completedAt, CreatedAt = now, UpdatedAt = now
+            Description = "Seeded.", Status = status, CompletedAt = completedAt, CreatedAt = createdAt ?? now, UpdatedAt = now
         };
         var backlog = Enumerable.Range(0, backlogCards)
             .Select(i => Card(i, $"Open {i}", backlogColumnId, CardStatus.Backlog, null)).ToList();
         var done = Enumerable.Range(0, doneCards)
-            .Select(i => Card(backlogCards + i, $"Finished {i}", doneColumnId, CardStatus.Done, sameMoment ? FirstDone : FirstDone.AddMinutes(i)))
+            .Select(i => withoutCompletion
+                ? Card(backlogCards + i, $"Finished {i}", doneColumnId, CardStatus.Done, null, FirstDone.AddMinutes(i))
+                : Card(backlogCards + i, $"Finished {i}", doneColumnId, CardStatus.Done, sameMoment ? FirstDone : FirstDone.AddMinutes(i)))
             .ToList();
         db.Cards.AddRange(backlog);
         db.Cards.AddRange(done);

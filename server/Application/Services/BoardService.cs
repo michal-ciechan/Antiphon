@@ -92,6 +92,7 @@ public sealed class BoardService
                 {
                     CardCount = graph.ColumnCardCounts.GetValueOrDefault(column.Id),
                     OlderBefore = graph.OlderBefore.GetValueOrDefault(column.Id)?.Token,
+                    OlderVersion = graph.OlderVersion.GetValueOrDefault(column.Id),
                 })
                 .ToList(),
         };
@@ -120,15 +121,14 @@ public sealed class BoardService
         if (columns.Count == 0 && !await _store.ExistsAsync(boardId, ct)) throw new NotFoundException(nameof(Board), boardId);
         if (columns.All(c => c.Id != columnId)) throw new NotFoundException(nameof(BoardColumn), columnId);
 
-        var (cards, total) = await _store.ListColumnCardsAsync(boardId, columnId, includeArchived, cursor, size, ct);
+        var (cards, total, version, nextCursor) = await _store.ListColumnCardsAsync(boardId, columnId, includeArchived, cursor, size, ct);
         var now = DateTime.UtcNow;
         var dtos = cards.Select(card => ToCardDto(card, now)).ToList();
         var blockers = await _runtime.LoadBlockersAsync(dtos.Select(card => card.Id).ToList(), ct);
         var page = dtos
             .Select(card => ToSummaryDto(CardBlockers.AttachSummaries(card, blockers), _cards.SummaryPreviewChars))
             .ToList();
-        var next = cards.Count == size ? ColumnCursor.Of(cards[^1]).Token : null;
-        return new BoardColumnCardsDto(page, total, next, size);
+        return new BoardColumnCardsDto(page, total, nextCursor?.Token, size, version);
     }
 
     /// <summary>The "Show older" page size when the caller names none; <c>Cards:MaxListResults</c> caps it.</summary>
