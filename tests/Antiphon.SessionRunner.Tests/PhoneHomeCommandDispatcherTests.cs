@@ -151,6 +151,157 @@ public class PhoneHomeCommandDispatcherTests
     }
 
     [Test]
+    public async Task C2924_An_independent_launch_finishes_while_a_start_owns_its_session_and_folder()
+    {
+        var runtime = new RecordingRuntime();
+        var dispatcher = Dispatcher(runtime);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.BeforeStart = () =>
+        {
+            runtime.BeforeStart = null;
+            entered.SetResult();
+            return finish.Task;
+        };
+        var first = WithGeneration(Request("codex", "/work/worktrees/one")) with { RequiredPlatform = RunnerPlatformWire.Linux };
+        var slow = dispatcher.DispatchAsync(Launch(first) with { Operation = PhoneHomeOperation.LaunchPlatformConstrained }, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var duplicate = dispatcher.DispatchAsync(Launch(first with { Cwd = "/work/worktrees/other" }), default);
+        var sameFolder = dispatcher.DispatchAsync(Launch(Request("claude", first.Cwd)), default);
+        var independent = dispatcher.DispatchAsync(Launch(Request("grok", "/work/worktrees/two")), default);
+        try
+        {
+            await Task.WhenAny(independent, Task.Delay(TimeSpan.FromSeconds(5)));
+            independent.IsCompletedSuccessfully.ShouldBeTrue("a different session and worktree must be able to start");
+            (await independent).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            duplicate.IsCompleted.ShouldBeFalse("a resend must wait for the original session even at a different path");
+            sameFolder.IsCompleted.ShouldBeFalse("the first launch still owns the folder");
+            runtime.StartCalls.ShouldBe(2);
+        }
+        finally
+        {
+            finish.TrySetResult();
+            await Task.WhenAll(slow, duplicate, sameFolder, independent).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        (await duplicate).Payload!.Value.Deserialize<RunnerSessionDto>(PhoneHomeFraming.Json)
+            .ShouldBe((await slow).Payload!.Value.Deserialize<RunnerSessionDto>(PhoneHomeFraming.Json));
+        (await sameFolder).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        runtime.StartCalls.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task C2924_A_registered_start_counts_once_and_reports_slow_preparation_outside_the_lock()
+    {
+        var root = Directory.CreateTempSubdirectory("c2924-");
+        var clock = new FakeTimeProvider();
+        var logs = new List<string>();
+        try
+        {
+            await using var runtime = new SessionRunnerRuntime(
+                Microsoft.Extensions.Options.Options.Create(new SessionRunnerSettings { SessionLogPath = root.FullName, CpuWatchdogEnabled = false }),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<SessionRunnerRuntime>.Instance);
+            var dispatcher = new PhoneHomeCommandDispatcher(new PhoneHomeRuntimeAdapter(runtime, RunnerBuildIdentity.Resolve()),
+                new PhoneHomeSettings { AllowedCwd = "/work", Capacity = 2, CapacityStatePath = TestCapacityPath() },
+                logger: new ListLogger<PhoneHomeCommandDispatcher>(logs), time: clock);
+            var first = WithGeneration(Request("/bin/sh", "/work/worktrees/one"));
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // The real runtime has inserted a Starting row. Stop before any process can be created.
+            runtime.CreationEffectForTest = async (id, _) =>
+            {
+                if (id == first.SessionId)
+                {
+                    entered.TrySetResult();
+                    await finish.Task;
+                }
+                throw new InvalidOperationException("before spawn");
+            };
+            var slow = dispatcher.DispatchAsync(Launch(first), default);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var other = dispatcher.DispatchAsync(Launch(Request("/bin/sh", "/work/worktrees/two")), default);
+            try
+            {
+                await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(5)));
+                other.IsCompletedSuccessfully.ShouldBeTrue("one of the two seats is still free");
+                (await other).ErrorDetail.ShouldBe("before spawn");
+                clock.Advance(TimeSpan.FromSeconds(6));
+            }
+            finally
+            {
+                finish.TrySetResult();
+                await Task.WhenAll(slow, other).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            (await slow).ErrorDetail.ShouldBe("before spawn");
+            var timing = logs.Single(line => line.Contains("Runner launch timing"));
+            timing.ShouldContain("holdMs=0");
+            timing.ShouldContain("startMs=6000");
+            timing.ShouldContain("prepareHostMs=6000");
+            runtime.List().ShouldBeEmpty();
+            (await dispatcher.DispatchAsync(Launch(first), default)).ErrorDetail.ShouldBe("before spawn",
+                "a failed pre-process launch must withdraw its generation");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task C2924_A_failed_start_returns_its_reserved_seat_to_a_waiting_launch()
+    {
+        var runtime = new RecordingRuntime();
+        var dispatcher = Dispatcher(runtime, capacity: 1);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.BeforeStart = async () =>
+        {
+            runtime.BeforeStart = null;
+            entered.SetResult();
+            await finish.Task;
+            throw new InvalidOperationException("failed start");
+        };
+        var first = dispatcher.DispatchAsync(Launch(Request("codex", "/work/worktrees/one")), default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var waiting = dispatcher.DispatchAsync(Launch(Request("grok", "/work/worktrees/two")), default);
+        finish.SetResult();
+        await Task.WhenAll(first, waiting).WaitAsync(TimeSpan.FromSeconds(5));
+        (await first).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        (await waiting).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        runtime.Owned.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(5000, false)]
+    [Arguments(5001, true)]
+    public async Task C2924_Only_a_slow_hold_logs_steps_even_on_refusal(int elapsed, bool slow)
+    {
+        var clock = new FakeTimeProvider();
+        var logs = new List<string>();
+        var runtime = new RecordingRuntime
+        {
+            BeforeAcceptance = () =>
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(elapsed));
+                throw new InvalidOperationException("model refused");
+            },
+        };
+        var dispatcher = new PhoneHomeCommandDispatcher(runtime,
+            new PhoneHomeSettings { AllowedCwd = "/work", CapacityStatePath = TestCapacityPath() },
+            logger: new ListLogger<PhoneHomeCommandDispatcher>(logs), time: clock);
+        var request = Launch(Request("codex", "/work/worktrees/private-folder") with
+        {
+            RequiredPlatform = RunnerPlatformWire.Linux, Args = ["private-argument"],
+        }) with { Operation = PhoneHomeOperation.LaunchPlatformConstrained };
+        (await dispatcher.DispatchAsync(request, default)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        var lines = logs.Where(line => line.Contains("Runner launch timing")).ToArray();
+        lines.Length.ShouldBe(slow ? 1 : 0);
+        if (!slow) return;
+        var line = lines.Single();
+        line.ShouldContain(request.RequestId.ToString());
+        line.ShouldContain("holdMs=5001");
+        line.ShouldContain("modelMs=5001");
+        line.ShouldContain("workspaceMs=0");
+        line.ShouldNotContain("private-");
+    }
+
+    [Test]
     public async Task Capacity_counts_adopted_and_concurrent_launches()
     {
         var runtime = new RecordingRuntime { Owned = 1 };
