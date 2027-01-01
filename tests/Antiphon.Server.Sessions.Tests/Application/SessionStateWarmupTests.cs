@@ -162,6 +162,7 @@ public class SessionStateWarmupTests
         var warmup = new Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService(f.Store,
             NullLogger<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>.Instance);
         await warmup.StartAsync(default);
+        await warmup.FirstPass.WaitAsync(TimeSpan.FromSeconds(20));
         try
         {
             var calls = loader.Calls;
@@ -205,12 +206,20 @@ public class SessionStateWarmupTests
             cold.Working.ShouldBeTrue();
             cold.Count.ShouldBe(1);
             cold.LastKind.ShouldBe("UserPrompt");
+            var seeds = f.SeedQueries;
+            loader.Release.TrySetResult();
+            await warmup.FirstPass.WaitAsync(TimeSpan.FromSeconds(20));
+            var warm = await f.Store.ReadAsync(f.SessionId, default);
+            warm.Working.ShouldBe(cold.Working);
+            warm.Count.ShouldBe(cold.Count);
+            warm.LastSequence.ShouldBe(cold.LastSequence);
+            warm.LastKind.ShouldBe(cold.LastKind);
+            warm.Readiness.ShouldBe(cold.Readiness);
+            f.SeedQueries.ShouldBe(seeds + 1, "the session already read is not seeded again; its pinned neighbour is");
         }
         finally
         {
             loader!.Release.TrySetResult();
-            try { await started.WaitAsync(TimeSpan.FromSeconds(20)); }
-            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
             await warmup.StopAsync(default);
         }
     }
