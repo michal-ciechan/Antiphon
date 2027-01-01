@@ -404,12 +404,6 @@ public sealed class AgentTaskLandRecoveryTests
         var sha = await h.AddSourceAsync();
         var hit = false;
         var crash = new SimulatedServerInterruption();
-        h.Fixture.Git.DelayIdentityFor = boundary switch
-        {
-            "local-advance" => "--ff-only",
-            "push" => "push",
-            _ => null,
-        };
         h.Fixture.Git.AfterCommand = (_, args, result) =>
         {
             if (!hit && result.Succeeded && (boundary switch
@@ -426,7 +420,7 @@ public sealed class AgentTaskLandRecoveryTests
         };
         var phase = boundary switch
         {
-            "local-advance" => LandPhase.PublicationConfirmed, // The canonical fast-forward follows publication.
+            "local-advance" => LandPhase.PublicationConfirmed, // CARD-0688 D-4: the canonical fast-forward follows publication
             "push" => LandPhase.PushStarted,
             _ => LandPhase.CleanupStarted,
         };
@@ -436,7 +430,6 @@ public sealed class AgentTaskLandRecoveryTests
         hit.ShouldBeTrue($"the successful {boundary} command must reach the interruption hook");
         observedCrash.ShouldBeSameAs(crash, "the interruption must escape cleanup, not become a completed residue result");
         var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
-        Console.WriteLine($"V16 {boundary} operation={interrupted.ChildOperation is not null} pid={interrupted.ChildProcessId.HasValue} ticks={interrupted.ChildProcessStartTicks.HasValue}");
         interrupted.Phase.ShouldBe(phase);
         interrupted.VerifiedSourceSha.ShouldBe(sha);
         if (boundary is "local-advance" or "push")
