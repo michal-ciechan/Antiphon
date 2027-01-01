@@ -151,6 +151,40 @@ public class BoardSummaryTerminalCapTests
     }
 
     [Test]
+    public async Task A_member_swap_with_the_same_count_and_older_time_stamps_gives_a_new_version()
+    {
+        // Review round 3 blocker: a tracker sync stamps 10:00 and waits; H finishes at 10:01; A is archived; the sync then
+        // finishes B with 10:00. Count, newest update and cursor stay equal, so a version over count and time let the held page
+        // with A through and B was never reachable. The version is now a fingerprint of the members.
+        var (board, backlog, done) = await SeedAsync(backlogCards: 1, doneCards: 3);
+        using var scope = _factory.Services.CreateScope();
+        var service = CappedService(scope, terminalCards: 1);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stamp = await db.Cards.Where(c => c.Id == done[0]).Select(c => c.UpdatedAt).SingleAsync();
+        await db.Cards.Where(c => c.Id == done[2]).ExecuteUpdateAsync(u => u.SetProperty(c => c.UpdatedAt, stamp.AddMinutes(1)));
+        var before = (await service.GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None))
+            .Columns.Single(c => c.CardStatus == CardStatus.Done);
+        var held = await service.GetColumnCardsAsync(board.Id, before.Id, before.OlderBefore, take: 5, includeArchived: false, CancellationToken.None);
+        held.Cards.Select(c => c.Id).ShouldContain(done[1]);
+
+        // A (done[1]) archived, B (backlog[0]) finished into Done; neither write moves the newest update time past H's.
+        await db.Cards.Where(c => c.Id == done[1]).ExecuteUpdateAsync(u => u.SetProperty(c => c.ArchivedAt, stamp));
+        await db.Cards.Where(c => c.Id == backlog[0]).ExecuteUpdateAsync(u => u
+            .SetProperty(c => c.BoardColumnId, before.Id).SetProperty(c => c.Status, CardStatus.Done)
+            .SetProperty(c => c.CompletedAt, FirstDone.AddSeconds(90)).SetProperty(c => c.UpdatedAt, stamp));
+
+        var after = (await service.GetByIdAsync(board.Id, includeArchived: false, summary: true, CancellationToken.None))
+            .Columns.Single(c => c.CardStatus == CardStatus.Done);
+        after.CardCount.ShouldBe(before.CardCount, "the same count");
+        after.OlderBefore.ShouldBe(before.OlderBefore, "the same cursor");
+        after.OlderVersion.ShouldNotBe(before.OlderVersion);
+        var page = await service.GetColumnCardsAsync(board.Id, after.Id, after.OlderBefore, take: 5, includeArchived: false, CancellationToken.None);
+        page.Version.ShouldBe(after.OlderVersion);
+        page.Version.ShouldNotBe(held.Version);
+        page.Cards.Select(c => c.Id).ShouldBe([backlog[0], done[0]]);
+    }
+
+    [Test]
     public async Task Editing_a_done_card_without_a_completion_time_keeps_its_place()
     {
         // Review round 2: ordered by the update time, an edited card jumped above every cursor and no page held it.

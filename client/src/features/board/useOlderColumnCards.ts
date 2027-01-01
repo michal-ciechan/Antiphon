@@ -24,6 +24,9 @@ interface PageRequest {
  * page was asked after it arrived), so it is not merged and the summary is read again. Whether older cards are left is the
  * server's `next` (or the summary's cursor), never a count.
  */
+/** CARD-2931 review round 3: a column that keeps changing re-reads the summary at most this often. */
+export const SUMMARY_REREAD_MIN_MS = 2_000
+
 export function useOlderColumnCards(board: BoardDetailDto, includeArchived: boolean) {
   const queryClient = useQueryClient()
   const [requested, setRequested] = useState<{ key: string; pages: Record<string, number> }>({ key: '', pages: {} })
@@ -63,14 +66,27 @@ export function useOlderColumnCards(board: BoardDetailDto, includeArchived: bool
     .filter((item): item is string => item !== null)
   const staleKey = stale.join(',')
   const refreshed = useRef(new Set<string>())
+  const lastReread = useRef(0)
+  const pendingReread = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (pendingReread.current) clearTimeout(pendingReread.current) }, [])
   useEffect(() => {
     const fresh = stale.filter((item) => !refreshed.current.has(item))
     if (fresh.length === 0) return
     fresh.forEach((item) => refreshed.current.add(item))
-    void queryClient.invalidateQueries({
-      queryKey: includeArchived ? boardKeys.detailArchived(board.id) : boardKeys.detailSummary(board.id),
-      exact: true,
-    })
+    // Round 3: cards changing all the time would re-read without end; one re-read per SUMMARY_REREAD_MIN_MS at most, the
+    // stale answers meanwhile sharing the one already waiting.
+    if (pendingReread.current) return
+    const reread = () => {
+      pendingReread.current = null
+      lastReread.current = Date.now()
+      void queryClient.invalidateQueries({
+        queryKey: includeArchived ? boardKeys.detailArchived(board.id) : boardKeys.detailSummary(board.id),
+        exact: true,
+      })
+    }
+    const wait = lastReread.current + SUMMARY_REREAD_MIN_MS - Date.now()
+    if (wait <= 0) reread()
+    else pendingReread.current = setTimeout(reread, wait)
     // `staleKey` stands for `stale`, a fresh array every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staleKey, queryClient, board.id, includeArchived])
