@@ -10,8 +10,11 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IWorktreeHealthStore
 {
-    /// <summary>Every task's identity and workspace columns, untracked.</summary>
-    Task<List<WorktreeHealthTaskFacts>> LoadTasksAsync(CancellationToken ct);
+    /// <summary>Distinct scan roots, retaining the identities of RefOnly sources whose branch can name another task.</summary>
+    Task<List<WorktreeHealthSource>> LoadSourcesAsync(CancellationToken ct);
+
+    /// <summary>All tasks with a requested short id, including collisions and tasks without workspace columns.</summary>
+    Task<List<WorktreeHealthTaskFacts>> LoadTasksAsync(IReadOnlySet<string> shortIds, CancellationToken ct);
 
     /// <summary>
     /// The stored, uncleared finding for this repo, branch and shape (tracked), or null. It reads stored rows only:
@@ -27,6 +30,8 @@ public interface IWorktreeHealthStore
     /// <summary>Every stored uncleared finding, untracked, oldest first.</summary>
     Task<List<WorktreeHealthFinding>> LoadLiveAsync(CancellationToken ct);
 }
+
+public sealed record WorktreeHealthSource(string RepoPath, Guid[] RefOnlyTaskIds);
 
 public sealed record WorktreeHealthTaskFacts(
     Guid Id,

@@ -48,20 +48,14 @@ public sealed class WorktreeHealthService
     public async Task<WorktreeHealthReportDto> SweepAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
-        var tasks = (await _store.LoadTasksAsync(ct))
-            .Select(t => new TaskRow(t.Id, t.Status, t.RepoPath, t.WorktreePath, t.WorktreeBranch)
-            { DesktopWorkspaceKind = t.DesktopWorkspaceKind, TaskRefWorkspaceBindingId = t.TaskRefWorkspaceBindingId })
-            .ToList();
-        var byShort = tasks
-            .GroupBy(t => DelegationReportFormatter.Short(t.Id), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
+        var sources = await _store.LoadSourcesAsync(ct);
+        var entries = new List<DelegateWorktreeScanEntry>();
         var seen = new HashSet<(string Repo, string Branch, WorktreeHealthShape Shape)>(
             RepoBranchShapeComparer.Instance);
         var scannedRepos = new HashSet<string>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
-        foreach (var repo in await CollectReposAsync(tasks, ct))
+        foreach (var repo in await CollectReposAsync(sources, ct))
         {
             IReadOnlyList<DelegateWorktreeScanEntry> scan;
             try
@@ -75,7 +69,24 @@ public sealed class WorktreeHealthService
             }
 
             scannedRepos.Add(repo);
-            foreach (var classified in Classify(scan, byShort, tasks.Where(t => t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly).ToList()))
+            entries.AddRange(scan);
+        }
+
+        if (entries.Count > 0)
+        {
+            var shortIds = entries.Select(e => e.ShortId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Classify prefers exact repository/ref ownership over the id in the branch.
+            foreach (var id in sources.SelectMany(s => s.RefOnlyTaskIds))
+                shortIds.Add(DelegationReportFormatter.Short(id));
+
+            var tasks = (await _store.LoadTasksAsync(shortIds, ct))
+                .Select(t => new TaskRow(t.Id, t.Status, t.RepoPath, t.WorktreePath, t.WorktreeBranch)
+                { DesktopWorkspaceKind = t.DesktopWorkspaceKind, TaskRefWorkspaceBindingId = t.TaskRefWorkspaceBindingId })
+                .ToList();
+            var byShort = tasks.GroupBy(t => DelegationReportFormatter.Short(t.Id), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var refOnly = tasks.Where(t => t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly).ToList();
+            foreach (var classified in Classify(entries, byShort, refOnly))
             {
                 seen.Add((classified.RepoPath, classified.Branch, classified.Shape));
                 await UpsertAsync(classified, now, ct);
@@ -227,7 +238,7 @@ public sealed class WorktreeHealthService
     }
 
     private async Task<IReadOnlyList<string>> CollectReposAsync(
-        IReadOnlyList<TaskRow> tasks,
+        IReadOnlyList<WorktreeHealthSource> sources,
         CancellationToken ct)
     {
         var comparer = OperatingSystem.IsWindows()
@@ -238,12 +249,8 @@ public sealed class WorktreeHealthService
         foreach (var known in await _worktrees.ListKnownDelegateRepoPathsAsync(ct))
             AddIfPresent(repos, known);
 
-        foreach (var task in tasks)
-        {
-            if (string.IsNullOrWhiteSpace(task.WorktreePath) && string.IsNullOrWhiteSpace(task.WorktreeBranch))
-                continue;
-            AddIfPresent(repos, task.RepoPath);
-        }
+        foreach (var source in sources)
+            AddIfPresent(repos, source.RepoPath);
 
         foreach (var root in _delegation.AllowedRoots)
             AddIfPresent(repos, root);
