@@ -188,26 +188,58 @@ public class ProjectCardFileWarningCacheTests
         }
     }
 
+    private static ProjectCardFileInputs Inputs(string key, params Guid[] boards) => new(key, boards.ToHashSet());
+
     [Test]
-    public async Task A_board_lookup_invalidation_drops_every_answer()
+    public async Task Answers_are_dropped_per_project_only_when_its_inputs_change_or_a_board_of_it_changes_visibility()
     {
-        // Review F2: every BoardChanged event and every project, board and card-visibility write invalidates the board lookup.
+        // Review round 2, F3b: a plain board-lookup invalidation (any BoardChanged event) no longer drops anything.
         var lookup = new CardFileBoardLookup();
         var time = new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero));
         using var cache = new ProjectCardFileWarningCache(
             new MutableOptions(new ProjectsSettings()), time, refresh: null, logger: null, boardLookup: lookup);
-        await cache.GetAsync(Project, Answer(["old"]), default);
+        var other = Guid.Parse("0c1f9a2e-6d7b-4e58-a3c4-9b2d1e0f7a65");
+        var board = Guid.Parse("5a0e3c71-2b94-4d8f-b6a1-7e3c9d2f0b18");
+        var otherBoard = Guid.Parse("e2b7d4a9-1c63-4f05-8d9e-3a6b0c5f2e71");
+        await cache.GetAsync(Project, Inputs("a", board), Answer(["kept"]), default);
+        await cache.GetAsync(other, Inputs("b", otherBoard), Answer(["other"]), default);
+
         lookup.Invalidate();
-        (await cache.GetAsync(Project, Answer(["after-write"]), default)).ShouldBe(["after-write"]);
+        (await cache.GetAsync(Project, Inputs("a", board), Answer(["unused"]), default)).ShouldBe(["kept"]);
+
+        lookup.NoteCardVisibilityChanged(otherBoard);
+        (await cache.GetAsync(Project, Inputs("a", board), Answer(["unused"]), default)).ShouldBe(["kept"]);
+        (await cache.GetAsync(other, Inputs("b", otherBoard), Answer(["after-visibility"]), default)).ShouldBe(["after-visibility"]);
+
+        // Other inputs (a board added or re-pointed): the answer no longer applies.
+        (await cache.GetAsync(Project, Inputs("a2", board), Answer(["after-board-write"]), default)).ShouldBe(["after-board-write"]);
 
         cache.Dispose();
-        lookup.Invalidate();
+        lookup.NoteCardVisibilityChanged(board);
     }
 
     [Test]
-    public async Task An_incomplete_background_check_keeps_the_known_warnings_and_adds_unavailable()
+    public async Task A_first_check_in_flight_across_a_card_visibility_write_is_not_kept()
     {
-        // Review F3: production returns status_unavailable instead of throwing when Git fails; a known warning must not vanish.
+        var lookup = new CardFileBoardLookup();
+        var time = new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        using var cache = new ProjectCardFileWarningCache(
+            new MutableOptions(new ProjectsSettings()), time, refresh: null, logger: null, boardLookup: lookup);
+        var board = Guid.Parse("9d3a6f12-4c8b-47e0-a5d2-1b7e0c3f9a46");
+        var release = new TaskCompletionSource<string[]>();
+        var started = new TaskCompletionSource();
+        var first = cache.GetAsync(Project, Inputs("a", board), _ => { started.SetResult(); return release.Task; }, default);
+        await started.Task;
+        lookup.NoteCardVisibilityChanged(board);
+        release.SetResult(["before-write"]);
+        (await first).ShouldBe(["before-write"]);
+        (await cache.GetAsync(Project, Inputs("a", board), Answer(["after-write"]), default)).ShouldBe(["after-write"]);
+    }
+
+    [Test]
+    public async Task An_incomplete_check_never_changes_the_complete_answer_or_its_age()
+    {
+        // Review round 2, F3: the known warning stays while Git is unavailable, however old the complete answer gets.
         var (cache, time, _) = Make(refresh: (_, _) => Task.FromResult(new[] { "status_unavailable" }));
         await cache.GetAsync(Project, Answer(["card_file_staged_private_residue"]), default);
         time.Advance(TimeSpan.FromSeconds(31));
@@ -217,22 +249,43 @@ public class ProjectCardFileWarningCacheTests
         var kept = await cache.GetAsync(Project, Answer(["unused"]), default);
         kept.ShouldBe(["card_file_staged_private_residue", "status_unavailable"]);
 
-        // The known warning keeps its own age: past the maximum age the list works the answer out again.
+        // Past the complete answer's maximum age the list waits; the check is incomplete again and the warning stays.
         time.Advance(TimeSpan.FromSeconds(570));
-        (await cache.GetAsync(Project, Answer(["status_unavailable"]), default)).ShouldBe(["status_unavailable"]);
+        (await cache.GetAsync(Project, Answer(["status_unavailable"]), default)).ShouldBe(["card_file_staged_private_residue", "status_unavailable"]);
+
+        // A complete answer replaces both.
+        time.Advance(TimeSpan.FromSeconds(601));
+        (await cache.GetAsync(Project, Answer([]), default)).ShouldBeEmpty();
     }
 
     [Test]
-    public async Task An_incomplete_answer_worked_out_while_waiting_keeps_known_warnings_within_their_age()
+    public async Task A_warning_found_by_an_incomplete_check_stays_until_a_later_complete_answer()
     {
+        // Review round 2, F3c: it is shown beside the complete answer, never stored as complete nor given the older answer's age.
         var (cache, time, _) = Make(refresh: null);
-        await cache.GetAsync(Project, Answer(["card_files_ignore_missing"]), default);
+        await cache.GetAsync(Project, Answer([]), default);
         time.Advance(TimeSpan.FromSeconds(31));
+        (await cache.GetAsync(Project, Answer(["card_files_ignore_missing", "status_unavailable"]), default))
+            .ShouldBe(["card_files_ignore_missing", "status_unavailable"]);
+        time.Advance(TimeSpan.FromSeconds(580));
         (await cache.GetAsync(Project, Answer(["status_unavailable"]), default))
             .ShouldBe(["card_files_ignore_missing", "status_unavailable"]);
-        // A complete answer replaces them.
-        time.Advance(TimeSpan.FromSeconds(600));
-        (await cache.GetAsync(Project, Answer([]), default)).ShouldBeEmpty();
+        time.Advance(TimeSpan.FromSeconds(601));
+        (await cache.GetAsync(Project, Answer(["card_file_cleanup_required"]), default)).ShouldBe(["card_file_cleanup_required"]);
+    }
+
+    [Test]
+    public async Task An_incomplete_check_older_than_the_complete_answer_changes_nothing()
+    {
+        var (cache, time, _) = Make(refresh: null, fresh: 0);
+        var release = new TaskCompletionSource<string[]>();
+        var started = new TaskCompletionSource();
+        var slow = cache.GetAsync(Project, _ => { started.SetResult(); return release.Task; }, default);
+        await started.Task;
+        time.Advance(TimeSpan.FromSeconds(1));
+        (await cache.GetAsync(Project, Answer(["complete"]), default)).ShouldBe(["complete"]);
+        release.SetResult(["found-late", "status_unavailable"]);
+        (await slow).ShouldBe(["complete"]);
     }
 
     [Test]

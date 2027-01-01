@@ -256,6 +256,38 @@ public sealed partial class CardTaskFileService
 
     public void InvalidateBoardLookups() => _boardLookup.Invalidate();
 
+    /// <summary>CARD-2928: after a card's file visibility changed on the board: invalidates the lookup and tells the project
+    /// list's remembered warnings which board it was.</summary>
+    public void InvalidateCardVisibility(Guid boardId)
+    {
+        _boardLookup.Invalidate();
+        _boardLookup.NoteCardVisibilityChanged(boardId);
+    }
+
+    /// <summary>
+    /// CARD-2928: what <see cref="ProjectWarningsAsync"/> depends on besides Git, from the shared ownership snapshot: the
+    /// project's repository and visibility, and every board that is the project's or whose card-file repository is the project's.
+    /// </summary>
+    public async Task<ProjectCardFileInputs> ProjectWarningInputsAsync(Project project, CancellationToken ct)
+    {
+        var root = Normalized(project.LocalRepositoryPath);
+        var boards = (await _boardLookup.GetAsync(_store, _work, ct)).Boards
+            .Where(b => b.ProjectId == project.Id
+                || (root is not null && string.Equals(Normalized(b.CardFilesRepositoryPath ?? b.LocalRepositoryPath), root, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(b => b.Id)
+            .ToList();
+        var key = string.Join("\n", boards.Select(b => b.ToString())
+            .Prepend($"{project.LocalRepositoryPath}|{project.RepositoryVisibility}|{project.ArchivedAt:O}"));
+        return new ProjectCardFileInputs(key, boards.Select(b => b.Id).ToHashSet());
+
+        static string? Normalized(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+            catch (Exception) { return path; }
+        }
+    }
+
     /// <summary>Reinspect opted-out boards in one repository and remove restored card files.</summary>
     public async Task SweepRepositoryAsync(string repositoryPath, CancellationToken ct)
     {

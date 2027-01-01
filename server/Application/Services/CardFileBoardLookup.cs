@@ -22,10 +22,13 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
     public long Reinspection { get { lock (_lock) return _reinspection; } }
 
     /// <summary>
-    /// CARD-2928: raised after every <see cref="Invalidate"/>. The project list's remembered card-file warnings listen here, the
-    /// one place every BoardChanged event and every project, board and card-visibility write passes.
+    /// CARD-2928: raised by <see cref="NoteCardVisibilityChanged"/> after a card's file visibility changed on a board. The project
+    /// list's remembered card-file warnings drop the answers that depend on that board; board and project writes show in the
+    /// ownership snapshot itself, and any other BoardChanged event leaves those answers alone.
     /// </summary>
-    public event Action? Invalidated;
+    public event Action<Guid>? CardVisibilityChanged;
+
+    public void NoteCardVisibilityChanged(Guid boardId) => CardVisibilityChanged?.Invoke(boardId);
 
     public long Invalidate()
     {
@@ -36,7 +39,6 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
             _cleanOptedOut.Clear();
             generation = ++_generation;
         }
-        Invalidated?.Invoke();
         return generation;
     }
 

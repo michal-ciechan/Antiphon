@@ -355,7 +355,14 @@ public sealed partial class CardTaskFileService
         {
             var root = Path.GetFullPath(project.LocalRepositoryPath);
             _repository.ValidatePath(root, root);
-            if (!Directory.Exists(root) || !await _git.IsRepositoryAsync(root, ct)) return ["card_files_ignore_missing"];
+            if (!Directory.Exists(root)) return ["card_files_ignore_missing"];
+            // CARD-2928 review F3a: a probe that timed out or failed is not "no repository"; saying so would replace a known
+            // warning (a staged private file) with card_files_ignore_missing.
+            switch (await _git.InspectRepositoryAsync(root, ct))
+            {
+                case RepositoryInspection.NotWorktree: return ["card_files_ignore_missing"];
+                case RepositoryInspection.Unavailable: return [install ? "card_files_ignore_missing" : "status_unavailable"];
+            }
             var enabledOwners = (await LookupBoardsAsync(ct)).Where(b => b.SyncCardFiles &&
                     !string.IsNullOrWhiteSpace(b.CardFilesRepositoryPath ?? b.Project.LocalRepositoryPath)
                     && string.Equals(Path.GetFullPath(b.CardFilesRepositoryPath ?? b.Project.LocalRepositoryPath!), root, StringComparison.OrdinalIgnoreCase)).ToList();

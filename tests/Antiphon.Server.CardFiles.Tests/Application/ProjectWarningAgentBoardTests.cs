@@ -68,8 +68,9 @@ public class ProjectWarningAgentBoardTests(AntiphonWebAppFactory factory)
         }
 
         var cache = factory.Services.GetRequiredService<ProjectCardFileWarningCache>();
-        (await cache.GetAsync(_projectId, _ => Task.FromResult(new[] { "remembered" }), default)).ShouldBe(["remembered"]);
-        (await cache.GetAsync(_projectId, _ => Task.FromResult(new[] { "not-asked" }), default)).ShouldBe(["remembered"]);
+        var before = await InputsAsync();
+        (await cache.GetAsync(_projectId, before, _ => Task.FromResult(new[] { "remembered" }), default)).ShouldBe(["remembered"]);
+        (await cache.GetAsync(_projectId, await InputsAsync(), _ => Task.FromResult(new[] { "not-asked" }), default)).ShouldBe(["remembered"]);
 
         AgentDetailDto agent;
         using (var scope = factory.Services.CreateScope())
@@ -81,6 +82,17 @@ public class ProjectWarningAgentBoardTests(AntiphonWebAppFactory factory)
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             (await db.Boards.SingleAsync(b => b.Id == agent.BoardId)).ProjectId.ShouldBe(_projectId);
         }
-        (await cache.GetAsync(_projectId, _ => Task.FromResult(new[] { "worked-out-again" }), default)).ShouldBe(["worked-out-again"]);
+        // The list asks with the project's current inputs, which now name the agent's board.
+        var after = await InputsAsync();
+        after.BoardIds.ShouldContain(agent.BoardId!.Value);
+        (await cache.GetAsync(_projectId, after, _ => Task.FromResult(new[] { "worked-out-again" }), default)).ShouldBe(["worked-out-again"]);
+    }
+
+    private async Task<ProjectCardFileInputs> InputsAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == _projectId);
+        return await scope.ServiceProvider.GetRequiredService<CardTaskFileService>().ProjectWarningInputsAsync(project, default);
     }
 }

@@ -81,7 +81,8 @@ public class ProjectService
         var dto = ToDto(project) with { Pipeline = await _runtime.ResolvePipelineAsync(project, ct) };
         try
         {
-            var warnings = await remembered.GetAsync(project.Id, token => cardFiles.ProjectWarningsAsync(project.Id, false, token), ct);
+            var inputs = await cardFiles.ProjectWarningInputsAsync(project, ct);
+            var warnings = await remembered.GetAsync(project.Id, inputs, token => cardFiles.ProjectWarningsAsync(project.Id, false, token), ct);
             return dto with { CardFileWarnings = warnings };
         }
         catch (OperationCanceledException) { throw; }
@@ -151,6 +152,7 @@ public class ProjectService
         await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
+        _cardFileWarnings?.Remove(project.Id);
 
         if (_eventBus is not null) await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = project.Id }, cancellationToken);
 
@@ -223,6 +225,7 @@ public class ProjectService
         await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
+        _cardFileWarnings?.Remove(project.Id);
 
         _logger.LogInformation("Updated project {ProjectName} ({ProjectId})", project.Name, project.Id);
 
@@ -274,6 +277,7 @@ public class ProjectService
         await _runtime.DeleteCascadeAsync(id, _time.GetUtcNow().UtcDateTime, cancellationToken);
         _readinessCache?.Remove(id);
         _cardFiles?.InvalidateBoardLookups();
+        _cardFileWarnings?.Remove(id);
         if (_eventBus is not null) await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = id, deleted = true }, cancellationToken);
 
         _logger.LogInformation(
@@ -303,6 +307,7 @@ public class ProjectService
         await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
+        _cardFileWarnings?.Remove(project.Id);
         if (_eventBus is not null)
             await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = project.Id, archived = true }, cancellationToken);
 
@@ -330,6 +335,7 @@ public class ProjectService
         await _unitOfWork.SaveAsync(cancellationToken);
         _readinessCache?.Remove(project.Id);
         _cardFiles?.InvalidateBoardLookups();
+        _cardFileWarnings?.Remove(project.Id);
         if (_eventBus is not null)
             await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = project.Id, archived = false }, cancellationToken);
 
