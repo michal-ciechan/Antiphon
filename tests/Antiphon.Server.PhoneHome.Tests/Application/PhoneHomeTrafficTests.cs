@@ -5,6 +5,10 @@ using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -13,6 +17,83 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class PhoneHomeTrafficTests
 {
+    [Test]
+    public async Task Connected_runner_logs_negotiation_and_resets_size_counters_each_hour()
+    {
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        var root = Directory.CreateTempSubdirectory("phone-traffic-");
+        try
+        {
+            var settings = new PhoneHomeSettings
+            {
+                Enabled = true, RunnerId = host.AllowedRunnerId, ServerOrigin = host.Http.BaseAddress!.ToString(),
+                SecretPath = Path.Combine(root.FullName, "secret"), StoreIdPath = Path.Combine(root.FullName, "store"),
+                CapacityStatePath = Path.Combine(root.FullName, "capacity"),
+            };
+            await File.WriteAllTextAsync(settings.SecretPath, host.Secret);
+            var logs = new CapturingLoggerProvider();
+            using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
+            var clock = new FakeTimeProvider();
+            var options = new SessionRunnerSettings { SessionLogPath = root.FullName };
+            await using var runtime = new SessionRunnerRuntime(Options.Create(options), NullLogger<SessionRunnerRuntime>.Instance);
+            var id = Guid.NewGuid();
+            var session = new SessionRunnerRuntime.RunnerSession(id, options, runtime.EventHubForTest, NullLogger.Instance);
+            session.ArmPtyReadForTest(clock.GetUtcNow().UtcDateTime, null);
+            runtime.AdoptSessionForTests(session);
+            session.OutputForTest(1, new string('x', 64_000));
+            var adapter = new PhoneHomeRuntimeAdapter(runtime, new("test", null, DateTime.UtcNow, DateTime.UtcNow));
+            using var service = new PhoneHomeConnectionService(Options.Create(settings), new PhoneHomeAdoptionGate(),
+                new PhoneHomeCommandDispatcher(adapter, settings), runtime, new HttpFactory(), clock,
+                factory.CreateLogger<PhoneHomeConnectionService>());
+            using var stop = new CancellationTokenSource(LoadTimeoutBounds.PhoneHomeSignalWait);
+            var connection = service.RunConnectionAsync(stop.Token);
+            try
+            {
+                var live = await host.WaitLiveAsync(adoptedEpoch: () => service.Epoch);
+                await live.RequestAsync(PhoneHomeOperation.Health, null, stop.Token);
+                var connected = logs.Entries.Single(l => l.Message.Contains(" connected"));
+                connected["Protocol"].ShouldBe(PhoneHomeEventPayload.TranscriptProtocol);
+                connected["Deflate"].ShouldBe(true);
+                session.OutputForTest(2, "private-paint");
+                (await live.Events.ReadAsync(stop.Token)).Release();
+                var reply = await live.RequestAsync(PhoneHomeOperation.Snapshot, new { sessionId = id }, stop.Token);
+                reply.Kind.ShouldBe(PhoneHomeFrameKind.Result);
+                var size = JsonSerializer.SerializeToUtf8Bytes(reply, PhoneHomeFraming.Json).Length;
+                size.ShouldBeGreaterThan(64_000);
+                CapturedLog[] Hours() => logs.Entries.Where(l => l["WireBytes"] is not null).ToArray();
+                Hours().ShouldBeEmpty();
+                for (var hour = 1; hour <= 2; hour++)
+                {
+                    clock.Advance(TimeSpan.FromHours(1));
+                    await live.RequestAsync(PhoneHomeOperation.Health, null, stop.Token);
+                    await PhoneHomeHostedRunner.UntilAsync(() => Hours().Length == hour, "hourly totals");
+                }
+                var first = Hours()[0];
+                first["Events"].ShouldBe(1L);
+                first["LargestJsonBytes"].ShouldBe(size);
+                ((long)first["JsonBytes"]!).ShouldBeGreaterThan(size);
+                var wire = (long)first["WireBytes"]!;
+                wire.ShouldBeLessThan(size / 2);
+                ((long)first["LargestFrameBytes"]!).ShouldBeInRange(1, wire - 1);
+                first.Message.ShouldContain("Snapshot");
+                first.Message.ShouldNotContain("private-paint");
+                Hours()[1]["Events"].ShouldBe(0L);
+                Hours()[1].Message.ShouldNotContain("Snapshot");
+            }
+            finally
+            {
+                stop.Cancel();
+                await connection;
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private sealed class HttpFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
     [Test]
     public async Task Moving_screens_and_live_events_fit_the_wire_budget_without_changing_delivery()
     {
