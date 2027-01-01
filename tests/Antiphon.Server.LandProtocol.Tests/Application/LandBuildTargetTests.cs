@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Services;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -6,6 +7,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Unit")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class LandBuildTargetTests
 {
     [Test]
@@ -35,6 +37,72 @@ public sealed class LandBuildTargetTests
             result.Tail.ShouldContain("no solution or project");
         foreach (var path in paths)
             result.Tail.ShouldContain(path);
+    }
+
+    [Test]
+    [Arguments("Database.sqlproj|App/App.csproj", "Database.sqlproj")]
+    [Arguments("build.proj|App.csproj", "build.proj")]
+    [Arguments("App.esproj", "App.esproj")]
+    public async Task Root_folder_matches_dotnet_build(string files, string selected)
+    {
+        var paths = files.Split('|');
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            foreach (var path in paths)
+            {
+                var file = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, "<Project />\n");
+            }
+
+            (await DotNetBuildTargetAsync(root)).ShouldBe(selected);
+        }
+        finally { OwnedTempRoot.Release(root); }
+
+        var (result, builds) = await VerifyAsync(paths);
+        result.Ok.ShouldBeTrue(result.Tail);
+        builds.ShouldHaveSingleItem().ShouldBe(selected);
+    }
+
+    /// <summary>The file <c>dotnet build</c> names when the directory is the only argument.</summary>
+    private static async Task<string> DotNetBuildTargetAsync(string root)
+    {
+        using var process = new Process();
+        process.StartInfo = new ProcessStartInfo("dotnet", "build --nologo -v:q")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        process.Start();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+        }
+
+        var output = await stdout + await stderr;
+        var prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var mark = line.IndexOf(" : ", StringComparison.Ordinal);
+            if (mark < 0 || !line.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            var head = line[..mark];
+            var paren = head.IndexOf('(');
+            if (paren >= 0)
+                head = head[..paren];
+            return Path.GetRelativePath(root, head).Replace('\\', '/');
+        }
+
+        throw new InvalidOperationException("dotnet build named no project:\n" + output);
     }
 
     private static async Task<(LandVerification Result, List<string?> Builds)> VerifyAsync(params string[] paths)
