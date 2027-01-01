@@ -160,6 +160,13 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
             ?? throw new InvalidOperationException("Missing private fixture database");
         var h = new LandingSafetyHarness(root, Guid.Parse(taskId));
         h.AttachWorker(connection);
+        h.Fixture.Git.DelayIdentityFor = cut switch
+        {
+            "C05" => "rebase",
+            "C09" => "--ff-only",
+            "C12" => "push",
+            _ => null,
+        };
         h.Messages = new SessionMessageQueueService(
             h.Services.GetRequiredService<IServiceScopeFactory>(),
             null!, new MockEventBus(), TimeProvider.System,
