@@ -2982,8 +2982,23 @@ objects reach `LooseObjectThreshold` (6700, git's own `gc.auto`) or the last arm
 or completed pass was at least `IntervalDays` (7) ago. The first pass below the
 threshold only records that week. A skip while the lease is held does not start it.
 
-The child is `git gc --prune=2.weeks.ago`. It is not `git gc --auto` and it is not
-`--prune=now`. `BudgetSeconds` (600, at most 10800) kills it. The child drops
+The child runs `git gc --prune=2.weeks.ago` in a full clone. In a repository with
+promisor packs it runs `git gc --prune=never`, even before the first mirror request
+(CARD-2917). On first preparation of each such phone-home repository the runner
+also sets the local `gc.pruneExpire=never` for Git commands launched by delegates.
+Git 2.47.3 can expire a reachable commit in an old ordinary pack when its child
+arrived in a promisor pack. This setting keeps pack consolidation and retains
+unreachable objects too, so disk use can grow until the volume is recycled.
+
+The unpublished-commit and slot preservation walks disable lazy fetch. When local
+Git names a missing commit, the runner logs its full ID. In a promisor clone it
+checks for absence and requests that ID from origin once with `--depth=1` and
+`--filter=tree:0`. A temporary bare repository keeps the shallow boundary and
+refs out of the shared repository. Only a successful repeat of the original walk
+can establish publication. A failed recovery or another missing commit keeps
+the history unverified.
+
+`BudgetSeconds` (600, at most 10800) kills a slow gc. The child drops
 inherited `GIT_CONFIG_*` so a bad count cannot block the owner. The pass skips
 while the slot-pool repository lease is held, a worktree add or a land is in
 flight, or a git call on the dispatcher workspace, the retention workspace, or the park workspace is in flight.
