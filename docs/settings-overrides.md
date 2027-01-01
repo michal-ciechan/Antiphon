@@ -23,7 +23,7 @@ environment variables.
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
 `SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs, eight orchestration sections and
-`People:Avatars`, each checked reader by reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
+`People:Avatars`, `Retention` and `Projects`, each checked reader by reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
 the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
 
 Slice 4 converts a section without touching its readers when they already read `IOptions<T>.Value` per use:

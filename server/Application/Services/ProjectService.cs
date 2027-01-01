@@ -26,6 +26,7 @@ public class ProjectService
     private readonly DelegationSettings _delegation;
     private readonly TimeProvider _time;
     private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
+    private readonly ProjectCardFileWarningCache? _cardFileWarnings;
 
     public ProjectService(
         IProjectStore store,
@@ -39,7 +40,8 @@ public class ProjectService
         CardTaskFileService? cardFiles = null,
         IOptions<DelegationSettings>? delegation = null,
         TimeProvider? time = null,
-        IOptionsMonitor<ResilienceSettings>? resilience = null)
+        IOptionsMonitor<ResilienceSettings>? resilience = null,
+        ProjectCardFileWarningCache? cardFileWarnings = null)
     {
         _store = store;
         _runtime = runtime;
@@ -53,6 +55,7 @@ public class ProjectService
         _delegation = delegation?.Value ?? new DelegationSettings();
         _time = time ?? TimeProvider.System;
         _resilience = resilience;
+        _cardFileWarnings = cardFileWarnings;
     }
 
     public async Task<List<ProjectDto>> GetAllAsync(CancellationToken cancellationToken) =>
@@ -63,8 +66,26 @@ public class ProjectService
         var projects = await _store.ListAsync(includeArchived, cancellationToken);
 
         var results = new List<ProjectDto>();
-        foreach (var project in projects) results.Add(await WithWarningsAsync(project, false, cancellationToken));
+        foreach (var project in projects)
+            results.Add(_cardFileWarnings is null || _cardFiles is null
+                ? await WithWarningsAsync(project, false, cancellationToken)
+                : await WithRememberedWarningsAsync(project, _cardFiles, _cardFileWarnings, cancellationToken));
         return results;
+    }
+
+    // CARD-2928: the list serves each project's remembered card-file warnings (ProjectCardFileWarningCache) instead of running the
+    // Git checks for every project on every call. A single project, a create and an update still work them out at once.
+    private async Task<ProjectDto> WithRememberedWarningsAsync(
+        Project project, CardTaskFileService cardFiles, ProjectCardFileWarningCache remembered, CancellationToken ct)
+    {
+        var dto = ToDto(project) with { Pipeline = await _runtime.ResolvePipelineAsync(project, ct) };
+        try
+        {
+            var warnings = await remembered.GetAsync(project.Id, token => cardFiles.ProjectWarningsAsync(project.Id, false, token), ct);
+            return dto with { CardFileWarnings = warnings };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return dto with { CardFileWarnings = ["status_unavailable"] }; }
     }
 
     public async Task<ProjectDto> GetByIdAsync(Guid id, CancellationToken cancellationToken)

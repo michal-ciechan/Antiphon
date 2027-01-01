@@ -1057,6 +1057,22 @@ internal static class AntiphonComposition
         });
         builder.Services.AddScoped<ICardTaskFileStore, CardTaskFileStore>();
         builder.Services.AddScoped<CardTaskFileService>();
+        // CARD-2928: the project list's remembered card-file warnings; the background check works one project out in its own scope.
+        builder.Services.AddSingleton(sp =>
+        {
+            var scopes = sp.GetRequiredService<IServiceScopeFactory>();
+            return new ProjectCardFileWarningCache(
+                sp.GetRequiredService<IOptions<ProjectsSettings>>(),
+                sp.GetService<TimeProvider>(),
+                async (projectId, ct) =>
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var files = scope.ServiceProvider.GetRequiredService<CardTaskFileService>();
+                    return await files.ProjectWarningsAsync(projectId, false, ct);
+                },
+                sp.GetService<ILogger<ProjectCardFileWarningCache>>());
+        });
+        builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ProjectCardFileWarningCache>());
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
         builder.Services.AddScoped<ICardCommentStore, CardCommentStore>();
         builder.Services.AddScoped<CardCommentService>();

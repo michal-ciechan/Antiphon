@@ -14,13 +14,13 @@ namespace Antiphon.Server.Application.Services;
 public sealed class ProjectReadinessCache : IResettableCache
 {
     private readonly IMemoryCache _cache;
-    private readonly TimeSpan _ttl;
+    private readonly IOptions<ProjectsSettings> _settings;
     private readonly ConcurrentDictionary<Guid, byte> _knownProjectIds = new();
 
     public ProjectReadinessCache(IMemoryCache cache, IOptions<ProjectsSettings> settings)
     {
         _cache = cache;
-        _ttl = TimeSpan.FromSeconds(Math.Max(1, settings.Value.ReadinessCacheSeconds));
+        _settings = settings;
     }
 
     public Task<ProjectReadinessDto> GetOrCreateAsync(
@@ -30,7 +30,8 @@ public sealed class ProjectReadinessCache : IResettableCache
         _knownProjectIds.TryAdd(projectId, 0);
         return _cache.GetOrCreateAsync(Key(projectId), async entry =>
         {
-            entry.AbsoluteExpirationRelativeToNow = _ttl;
+            // CARD-2928: Projects is a live section, so the time to keep is read per entry.
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(Math.Max(1, _settings.Value.ReadinessCacheSeconds));
             return await factory();
         })!;
     }

@@ -56,6 +56,8 @@ public static class SettingKeys
         "People:Avatars",
         // CARD-2896 S2: the retention service is built per sweep scope and reads the task mode again between its mark writes.
         "Retention",
+        // CARD-2928: the readiness cache and the project list's card-file warnings read it per entry and per list.
+        "Projects",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>

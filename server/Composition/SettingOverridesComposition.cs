@@ -50,6 +50,8 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewAuthorSettings>();
         // GitHub #324: the code host and the poller read Review:CodeHostCalls per call and per pass.
         builder.Services.AddLiveOptions<ReviewCodeHostCallSettings>();
+        // CARD-2928: the readiness cache and the project list's card-file warnings read Projects per entry and per list.
+        builder.Services.AddLiveOptions<ProjectsSettings>();
         // CARD-2493: the review background services (executor, polling, Kafka triggers, OTLP trace export) read these every tick; the
         // Kafka consumer reconnects when its connection settings change.
         builder.Services.AddLiveOptions<ReviewExecutorSettings>();

@@ -399,7 +399,7 @@ GET    /api/boards/{id}/card-files/status    read-only policy and cleanup state
 PUT    /api/boards/{id}/card-files/settings  explicit opt-in CAS; requires syncCardFiles + expectedSyncCardFiles
 POST   /api/boards/{id}/card-files/sync      reconcile permitted public fields and revoked exports (?dryRun=; 200 may refuse writes; see card-file-privacy.md)
 
-GET    /api/projects  |  /api/projects/{id}
+GET    /api/projects  |  /api/projects/{id}   the list's cardFileWarnings are remembered per project (card-file-privacy.md)
 POST   /api/projects   PUT /api/projects/{id}   DELETE /api/projects/{id}
 PUT    /api/projects/{id}/pipeline   set or clear the project's default pipeline definition
 POST   /api/projects/{id}/archive | /unarchive  hide/restore a project (reason body; not a delete)

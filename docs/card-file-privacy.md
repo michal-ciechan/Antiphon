@@ -98,6 +98,15 @@ failures return warnings and do not erase a successfully saved project. Status,
 readiness and sync only inspect protection; they do not repair it. The recommended
 `card-files` readiness warning does not change `canDispatch`.
 
+`ProjectDto.cardFileWarnings` on `GET /api/projects` (the list) is remembered per project (CARD-2928). Working it out runs
+the Git checks of every board under the project lease, about six seconds for the desktop's projects. An answer younger than
+`Projects:CardFileWarningFreshSeconds` (30) is served as is. An older one, up to `Projects:CardFileWarningMaxAgeSeconds`
+(600), is served while one background check per project replaces it. Past that, or never worked out, the list works it out
+while it waits. So the list shows warnings at most 10 minutes old, and usually at most 30 seconds plus one check. Every
+project, board and card-visibility write drops the remembered answers at once. A change made outside Antiphon (an edited
+`.gitignore`, a sync's cleanup) shows after the fresh window. `GET /api/projects/{id}`, create and update still work the
+warnings out on each call.
+
 ```gitignore
 # BEGIN ANTIPHON CARD FILES
 /docs/cards/
