@@ -122,7 +122,8 @@ public sealed partial class AttentionService
     /// </summary>
     private const int RecentIncidentVisibleLines = 3;
 
-    private static readonly AgentTaskEventType[] HistoricalLandEventTypes =
+    // The index HotProbeIndexes.HistoricalLandName covers exactly these.
+    internal static readonly AgentTaskEventType[] HistoricalLandEventTypes =
     [
         AgentTaskEventType.LandRefused,
         AgentTaskEventType.Landed,

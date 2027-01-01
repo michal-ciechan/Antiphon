@@ -1987,6 +1987,9 @@ namespace Antiphon.Server.Migrations
                         .HasDatabaseName("IX_AgentTaskEvents_LoadObservation")
                         .HasFilter("\"LoadAttempt\" IS NOT NULL");
 
+                    b.HasIndex(new[] { "AgentTaskId", "At" }, "IX_AgentTaskEvents_HistoricalLand")
+                        .HasFilter("((\"LandRequestId\" IS NULL) AND (\"Type\" = ANY (ARRAY[21, 22, 24, 29, 30])))");
+
                     b.HasIndex(new[] { "At", "Id" }, "IX_AgentTaskEvents_LoadObservationPending")
                         .HasFilter("\"LoadAttempt\" IS NOT NULL AND \"LoadObservationPending\"");
 

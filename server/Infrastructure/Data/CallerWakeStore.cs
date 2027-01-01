@@ -131,11 +131,12 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
     // Server-side only. pg_input_is_valid guards the jsonb cast; CASE does not evaluate
     // the cast when the guard is false, so a null, empty or invalid snapshot cannot abort the wake.
     private static IQueryable<AgentTaskLandNotification> ConfirmedIdenticalSnapshots(AppDbContext db) =>
-        db.AgentTaskLandNotifications.FromSqlRaw(
-            """
+        // Only a Canceled task asks, and parsing the snapshot of every other task took most of the feed's time.
+        db.AgentTaskLandNotifications.FromSql(
+            $"""
             SELECT n.*
             FROM "AgentTaskLandNotifications" AS n
-            INNER JOIN "AgentTasks" AS t ON t."Id" = n."TaskId"
+            INNER JOIN "AgentTasks" AS t ON t."Id" = n."TaskId" AND t."Status" = {(int)AgentTaskStatus.Canceled}
             WHERE CASE
                     WHEN pg_input_is_valid(n."CompletionSnapshotJson", 'jsonb')
                     THEN (n."CompletionSnapshotJson"::jsonb ->> 'rawResult') COLLATE "C"

@@ -2826,6 +2826,8 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.At).IsRequired();
 
             entity.HasIndex(e => new { e.AgentTaskId, e.At }).HasDatabaseName("IX_AgentTaskEvents_AgentTaskId_At");
+            entity.HasIndex(e => new { e.AgentTaskId, e.At }, HotProbeIndexes.HistoricalLandName)
+                .HasFilter(HotProbeIndexes.HistoricalLandFilter);
 
             entity.HasOne(e => e.AgentTask)
                 .WithMany(t => t.Events)
