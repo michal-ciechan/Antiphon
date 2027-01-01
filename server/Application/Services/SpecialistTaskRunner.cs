@@ -284,15 +284,20 @@ public sealed class SpecialistTaskRunner
                 settled.Result, settled.CostUsd, waitMs, settled.Id, reason);
         }
 
-        if (string.IsNullOrWhiteSpace(settled.Result))
+        // CARD-0689: a check with no qualified candidate returns this result. Keep the first
+        // line the routed validator accepts, and drop the narration and markers after it.
+        var presented = AgentTaskRoles.PresentsSingleReading(spec.Role)
+            ? CheckInterpretationValidator.FirstValidReading(settled.Result)
+            : settled.Result;
+        if (string.IsNullOrWhiteSpace(presented))
         {
             await RaiseUnavailableAsync(spec, specialist, "the interpretation was empty", ct);
             return new SpecialistRun(
-                SpecialistRunOutcome.Empty, settled.Result, settled.CostUsd, waitMs, settled.Id);
+                SpecialistRunOutcome.Empty, presented, settled.CostUsd, waitMs, settled.Id);
         }
 
         return new SpecialistRun(
-            SpecialistRunOutcome.Succeeded, settled.Result, settled.CostUsd, waitMs, settled.Id);
+            SpecialistRunOutcome.Succeeded, presented, settled.CostUsd, waitMs, settled.Id);
     }
 
     private SpecialistRun Finish(
