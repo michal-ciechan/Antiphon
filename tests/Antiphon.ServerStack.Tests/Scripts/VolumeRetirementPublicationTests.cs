@@ -752,17 +752,16 @@ public sealed class VolumeRetirementPublicationTests
         await f.Publish(f.U);
         await f.Protect(f.U, "refs/heads/recovery");
         var proof = await f.WriteProof(); proof.Exit.ShouldBe(0, proof.Output);
-        // Age both final observations after reading the URL. A fresh advertisement
-        // cannot rescue an expired replacement binding.
+        // The effect window starts at the question, after the binding refresh.
+        // Age that clock by 12s. A fresh advertisement cannot rescue it.
         var delayedBindings = """
-            eval "$(declare -f c1609_recheck_origin_bindings | sed '1s/c1609_recheck_origin_bindings/c1901_original_origin_binding_check/')"
-            c1609_recheck_origin_bindings() {
-                c1901_original_origin_binding_check "$@" || return 1
-                if [ "${1:-}" = effect ]; then
-                    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-12000))
-                    printf 'C1901_FINAL_BINDING_DELAYED\n'
-                fi
+            eval "$(declare -f c1609_live_control | awk '
+            /printf '\''C1609_CONTROL_REQUEST/ {
+                print "    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-12000))"
+                print "    printf '\''C1901_FINAL_BINDING_DELAYED\\n'\''"
             }
+            { print }
+            ')"
             """;
         var delayedModule = Path.Combine(f.Root, "delayed-binding-module.sh");
         await File.WriteAllTextAsync(delayedModule,

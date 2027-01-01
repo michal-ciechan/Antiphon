@@ -2,9 +2,11 @@
 # A Ready receipt is review material plus the host record apply consumes.
 # proof.md is rendered from the audit rows and is never parsed to authorize a delete.
 
-# Host freshness fence: the final binding observation, control exchange, custody
-# writes and each effect must fit this many monotonic milliseconds. An expired
-# successful observation can be replaced once per gate (CARD-2927). PROVISIONAL
+# Host freshness fence: from the question to origin, the exchange, custody
+# writes and each effect must fit this many monotonic milliseconds. The binding
+# reread and its clock check run before that question and do not consume this
+# window. An expired successful observation can be replaced once per gate
+# (CARD-2927). PROVISIONAL
 # (operator decision 2026-11-16, CARD-1955): the native one-repository control
 # measured 5,070 and 5,050 ms against the former 5,000 ms; twice the worst sample,
 # rounded up, is 11,000 ms. The desktop control/Git budget, the 10-second
@@ -643,6 +645,10 @@ c1609_live_control() {
     c1609_recheck_origin_bindings effect || return 1
     C1609_WINDOW_NONCE="$nonce"; C1609_WINDOW_LAST="$C1609_CONTROL_STARTED"
     c1609_window_step bindings || return 1
+    # The 11s fence starts here. Origin answers after this read, so a slow
+    # binding observation does not age the proof and the answer is not younger
+    # than the question.
+    C1609_CONTROL_STARTED="$(c1609_monotonic_ms)" || return 1
     printf 'C1609_CONTROL_REQUEST %s %s %s %s\n' "$nonce" "$purpose" "$C1609_BOUND_PROOF_DIGEST" "$objects"
     if ! IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra; then
         c1609_window_step exchange
