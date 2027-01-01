@@ -284,19 +284,40 @@ public sealed class WorkspaceReservationJournal(
         if (normalized.SourceFullRef.Length == 0)
             return rows.Where(r => Same(r, normalized)).ToList();
 
-        var ids = rows.Where(r => r.TaskId.HasValue).Select(r => r.TaskId!.Value)
-            .Concat(taskId is Guid id ? new[] { id } : Array.Empty<Guid>()).Distinct().ToArray();
-        var refOwners = (await db.AgentTasks.AsNoTracking()
-            .Where(t => ids.Contains(t.Id) && t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
-            .Select(t => t.Id).ToListAsync(ct)).ToHashSet();
+        // Same is unconditional. Only the remaining rows on this exact repository/ref
+        // can depend on either owner's kind. Keep input order, including repeated owners.
+        var candidates = new List<(WorkspaceUseReservation Row, bool Same)>();
+        var owners = new HashSet<Guid>();
+        foreach (var row in rows)
+        {
+            if (Same(row, normalized))
+            {
+                candidates.Add((row, true));
+                continue;
+            }
+            if (WorkspaceReservationKey.NormalizeRef(row.SourceFullRef) != normalized.SourceFullRef
+                || !WorkspaceReservationKey.PathsEqual(
+                    WorkspaceReservationKey.NormalizeRepository(row.CommonDirectory, row.CanonicalPath), normalized.CommonDirectory))
+                continue;
+
+            candidates.Add((row, false));
+            if (row.TaskId is Guid id) owners.Add(id);
+            // A RefOnly requester also fences a session-only reservation.
+            if (taskId is Guid requester) owners.Add(requester);
+        }
+
+        var refOwners = new HashSet<Guid>();
+        if (owners.Count > 0)
+        {
+            var ids = owners.ToArray();
+            refOwners = await db.AgentTasks.AsNoTracking()
+                .Where(t => ids.Contains(t.Id) && t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+                .Select(t => t.Id).ToHashSetAsync(ct);
+        }
         var requestingRefOwner = taskId is Guid owner && refOwners.Contains(owner);
-        return rows.Where(r => Same(r, normalized)
-            || (requestingRefOwner || r.TaskId is Guid rowOwner && refOwners.Contains(rowOwner))
-                && normalized.SourceFullRef.Length != 0
-                && WorkspaceReservationKey.NormalizeRef(r.SourceFullRef) == normalized.SourceFullRef
-                && WorkspaceReservationKey.PathsEqual(
-                    WorkspaceReservationKey.NormalizeRepository(r.CommonDirectory, r.CanonicalPath), normalized.CommonDirectory))
-            .ToList();
+        return candidates.Where(c => c.Same || requestingRefOwner
+                || c.Row.TaskId is Guid rowOwner && refOwners.Contains(rowOwner))
+            .Select(c => c.Row).ToList();
     }
 
     // Declare the observation outside the owning transaction so disposal measures through
