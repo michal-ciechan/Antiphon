@@ -170,7 +170,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (_sourcePresent && _worktrees.ContainsKey(Source))
         {
             Directory.CreateDirectory(SourceGitDirectory);
-            File.WriteAllText(Path.Combine(SourceGitDirectory, "HEAD"), $"ref: {_sourceBranch}\n");
+            File.WriteAllText(Path.Combine(SourceGitDirectory, "HEAD"), _sourceBranch.Length == 0 ? _sourceHead + "\n" : $"ref: {_sourceBranch}\n");
             File.WriteAllText(Path.Combine(SourceGitDirectory, "gitdir"), Path.Combine(Source, ".git") + "\n");
         }
         foreach (var tree in _landTrees)
@@ -297,6 +297,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (!PathsEqual(coordinates.WorktreePath, Source) || !_sourcePresent)
             return new(null, "registration_mismatch");
         if (_sourceLocked || _sourcePrunable) return new(null, "registration_unavailable");
+        if (_sourceBranch.Length == 0) return new(null, "detached_head");
         if (_sourceBranch != coordinates.SourceFullRef) return new(null, "source_branch_mismatch");
         if (_sequencer.Count > 0) return new(null, "active_sequencer");
         var status = StatusOutput(source: true);
@@ -585,6 +586,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["diff", "--cached"] => true,
             ["commit", "-m", var message] => !string.IsNullOrEmpty(message),
             ["commit", "--allow-empty", "-m", var message] => !string.IsNullOrEmpty(message),
+            ["checkout", "--detach"] => true,
             ["checkout", "-b", var branch] => IsFullRef("refs/heads/" + branch),
             ["add", var path] => path == "." || IsRelativeFile(path),
             ["push", var endpoint, var spec] => endpoint == _endpoint && IsPushSpec(spec),
@@ -823,6 +825,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             SetHead(repository, sha);
             return new(0, "", "");
         }
+        if (args is ["checkout", "--detach"])
+        {
+            if (!IsSource(repository)) { DetachTarget(); return new(0, "", ""); }
+            _sourceBranch = "";
+            _worktrees[Source] = _worktrees[Source] with { Branch = "" };
+            WriteHeadFiles();
+            return new(0, "", "");
+        }
         if (args[0] == "checkout" && args.Contains("-b"))
         {
             var branch = args[^1];
@@ -1010,7 +1020,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (name == "HEAD")
         {
             var branch = IsSource(repository) ? _sourceBranch : _targetBranch;
-            return new(0, branch + "\n", "");
+            if (branch.Length != 0) return new(0, branch + "\n", "");
         }
         return new(1, "", "git_exit_1");
     }
@@ -1125,11 +1135,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                      : [])
         {
             var rel = Path.GetRelativePath(root, path).Replace('\\', '/');
-            if (rel.StartsWith(".antiphon/", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith(".claude/", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith(".git/", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith("bin-", StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (rel.StartsWith(".git/", StringComparison.OrdinalIgnoreCase) || IsIgnored(rel)) continue;
             if (!files.ContainsKey(rel) && !index.ContainsKey(rel) && !untracked.ContainsKey(rel)
                 && Path.GetFileName(rel) is not ("keep.txt" or "fixture-owner.txt" or "feature.txt"))
                 sb.Append("?? ").Append(rel).Append('\0');
@@ -1149,14 +1155,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         foreach (var path in Directory.EnumerateFiles(Source, "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(Source, path).Replace('\\', '/');
-            if (rel.StartsWith(".antiphon/", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith(".claude/", StringComparison.OrdinalIgnoreCase)
-                || rel.Contains("/bin-", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith("bin-", StringComparison.OrdinalIgnoreCase))
-                list.Add(rel);
+            if (IsIgnored(rel)) list.Add(rel);
         }
-        return [.. list];
+        return [.. list.Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>The folders the fixture's .gitignore names, at any depth.</summary>
+    private static bool IsIgnored(string path) => path.Split('/')[..^1].Any(folder =>
+        folder.ToLowerInvariant() is ".antiphon" or ".claude" or "obj" || folder.StartsWith("bin-", StringComparison.OrdinalIgnoreCase));
 
     private bool IsAncestor(string source, string observed)
     {
@@ -1213,7 +1219,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (IsSource(repository))
         {
             _sourceHead = sha;
-            _refs[_sourceBranch] = sha;
+            if (_sourceBranch.Length != 0) _refs[_sourceBranch] = sha;
             _worktrees[Source] = _worktrees[Source] with { Head = sha };
         }
         else
