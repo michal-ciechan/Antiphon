@@ -2833,6 +2833,139 @@
     },
     {
       "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "antiphon-missing-hook-2918, false"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "antiphon-missing-hook-2918, true"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "exit 1, false"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "exit 1, true"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "null, false"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "null, true"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "timeout, false"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "C2918_native_Claude_forced_write_with_and_without_the_launch_lock",
+      "arguments": [
+        "timeout, true"
+      ],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Agents",
+      "class": "SpecialistToolPolicyTests",
+      "method": "Card0415_V05_child_environment_keeps_the_stub_and_drops_the_parent_session",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Api",
       "class": "CallerWakeTests",
       "method": "Adopted_native_recipient_reads_its_report",
