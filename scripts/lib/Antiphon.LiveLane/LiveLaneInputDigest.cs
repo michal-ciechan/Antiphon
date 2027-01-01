@@ -222,8 +222,9 @@ namespace Antiphon.LiveLane
         /// CARD-0769 adds one Windows command-row witness to the Linux exclusions.
         /// CARD-0774 adds the Unix output-pipe witness to the Windows exclusions; reseals this pin.
         /// CARD-1852 renames the three pipe-holder witnesses and adds Linux hook and shared-helper cases.
+        /// CARD-2943 excludes single methods of five slot classes from Windows instead of the whole classes, and four of C2912WorkspaceRefreshTests; reseals this pin.
         /// </summary>
-        public const string Pinned = "2318fd2e68676740dcb5bdfeacb42ef4fdcab7a94fe36230752510eaf846b84e";
+        public const string Pinned = "322d66562b2f7bcbb581f7eabff776800b9f2a92cb7b9459cab349a95d4262b7";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

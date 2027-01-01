@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c384754fe2dac601108038efc0dd9aba06205966cd40d063501d7cc1de93a6aa",
+  "policyHash": "491e2dce7d44c8e1f871971fe08dccce8fae99292f3c953c117ca81e17781413",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1737,45 +1737,128 @@
         {
           "suite": "session-runner",
           "class": "C0824WorkspaceSlotRehomeTests",
+          "methods": [
+            "C0824_ReleaseProvesOwnershipBeforeAnyDestructiveGit",
+            "C2061_HiddenSubmoduleEditHoldsQuarantine",
+            "C2061_HiddenTrackedEditsHoldQuarantine",
+            "C2061_QuarantineRecoveryClosesOneDurableRecord",
+            "C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean",
+            "C2061_UnreadableTaskBranchHoldsQuarantine",
+            "C2126_Quarantine_restart_only_removes_the_original_registration",
+            "C2126_Settled_quarantine_requires_execution_and_preserves_nested_repository",
+            "C2440_ColdResetCleanRefusalQuarantineAutoReleases",
+            "C2440_ColdResetQuarantineHoldsLaterWork",
+            "C2440_SettledReleaseCleanRefusalAutoReleases",
+            "C2505_SettledQuarantineWithBuildGitNamesAutoReleases"
+          ],
           "platform": "windows",
-          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
-          "owner": "CARD-0824",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
           "class": "C0824WorkspaceSlotOverflowTests",
+          "methods": [
+            "C0824_IdleOverflowRetiredGuarded",
+            "C0824_IdleOverflowWithLateWorkQuarantinedNotRemoved",
+            "C0824_LeasedRecentOrQuarantinedNeverRetired",
+            "C0824_SlotNumberNeverReusedWhileDirectoryExists",
+            "C2126_Idle_retirement_keeps_nested_repository_in_warm_output",
+            "C2126_Idle_retirement_preserves_repository_created_after_inventory"
+          ],
           "platform": "windows",
-          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3). The case remains required on Linux.",
-          "owner": "CARD-0824",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
           "class": "C0824WorkspaceSlotResetTests",
+          "methods": [
+            "C0824_WarmResetKeepsNativeOutputByteAndMtime",
+            "C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents",
+            "C2126_Ignored_bare_repository_is_preserved",
+            "C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name",
+            "C2126_Published_checkout_preserves_an_ignored_nested_repository",
+            "C2126_Release_preserves_split_bare_repository",
+            "C2368_NestedGitFilePreservesOnlyCopy",
+            "C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable",
+            "C2370_Release_succeeds_when_head_reflog_is_not_writable",
+            "C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines",
+            "C2370_Unreadable_head_reflog_still_quarantines",
+            "C2403_ProbeCapturesExitAndStderr",
+            "C2403_ProbeTimeoutIsIncomplete",
+            "C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled",
+            "C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes",
+            "C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected",
+            "C2505_LegacyArtifactsAlternateIsDeleted",
+            "C2505_NestedCustodyIgnoresRepositoryFsmonitor",
+            "C2505_NestedCustodyNeverRunsRepositoryFilters",
+            "C2505_NestedRepositoryWithUnpushedCommitQuarantines",
+            "C2505_NestedRepositoryWithoutRemoteQuarantines",
+            "C2505_UnreadableNestedRepositoryQuarantines"
+          ],
           "platform": "windows",
-          "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
-          "owner": "CARD-0824",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
           "class": "C2682WarmRetentionTests",
+          "methods": [
+            "Allowance",
+            "AmbiguousName",
+            "C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine",
+            "C2843_Idle_retirement_keeps_the_mounted_generation",
+            "C2843_Late_mount_on_a_candidate_stops_the_clean_before_the_first_unlink",
+            "C2843_Terminal_recovery_reads_once_after_reservation",
+            "C2843_The_native_table_reports_an_existing_mount_without_touching_it",
+            "C2908_Over_estimate_under_pool_share_trims_only_test_output",
+            "C2908_Quarantine_exempts_only_exact_ignored_output",
+            "C2908_Test_trim_keeps_unpublished_work",
+            "C2908_Test_trim_uses_the_configured_estimate",
+            "CatchUp",
+            "CountOnce",
+            "Custody",
+            "Fence",
+            "HardLinkedColdReset",
+            "InterruptedOutput",
+            "Partial",
+            "Reconnect",
+            "Reservation",
+            "SettledClean"
+          ],
           "platform": "windows",
-          "reason": "Linux-only by construction: phone-home slot trimming uses no-follow statx and native unlink. The class remains required on Linux.",
-          "owner": "CARD-2682",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-03-31"
         },
         {
           "suite": "session-runner",
           "class": "SlotResetHolderScanTests",
+          "methods": [
+            "A_direct_runner_scans_before_every_folder",
+            "A_holder_at_the_first_scan_deletes_nothing",
+            "A_holder_at_the_last_scan_quarantines_the_slot",
+            "A_holder_during_the_reset_never_drops_the_branch_check",
+            "A_lease_during_the_clean_does_not_get_the_slot",
+            "A_release_retries_an_incomplete_scan_twice",
+            "An_incomplete_scan_quarantines_a_cold_reset",
+            "An_older_runners_row_waits_when_its_owner_cannot_be_read",
+            "An_operator_release_of_an_older_runners_row_checks_the_task_branch",
+            "An_unreadable_live_process_keeps_the_slot_leased",
+            "Only_a_proven_other_owner_makes_an_older_runners_row_unsettled",
+            "Scan_count_does_not_depend_on_the_number_of_folders"
+          ],
           "platform": "windows",
-          "reason": "Linux-only by construction: the holder scans around a slot clean exist only in the no-follow Linux clean; Windows runs git clean. The class remains required on Linux.",
-          "owner": "CARD-2744",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-02-03"
         },
@@ -2406,8 +2489,8 @@
             "C2923_Trim_settled_dirty_folder_never_grants_whole_tree_release"
           ],
           "platform": "windows",
-          "reason": "Linux-only by construction: phone-home trim requires no-follow inventory and flock. The cases remain required on Linux.",
-          "owner": "CARD-2923",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
           "runsOn": "test-linux",
           "until": "2027-03-19"
         },
@@ -2872,6 +2955,21 @@
           "owner": "GitHub #103",
           "runsOn": "test-linux",
           "until": "2027-02-14"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2912WorkspaceRefreshTests",
+          "methods": [
+            "C2923_Refs_fetch_timeout_leaves_time_for_one_lookup",
+            "C2923_Refs_incomplete_proof_defers_instead_of_discarding_or_condemning_work",
+            "C2923_Refs_recheck_needs_a_fresh_answer_and_one_complete_walk",
+            "Unrelated_git_survives_helper_cleanup_and_holds_off_lock_recovery"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",
+          "owner": "CARD-2943",
+          "runsOn": "test-linux",
+          "until": "2027-03-31"
         }
       ]
     }

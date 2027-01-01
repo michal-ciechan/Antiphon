@@ -15,7 +15,6 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(60_000)]
-[NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only and the git fault seam runs /bin/sh")]
 public sealed class C0824WorkspaceSlotResetTests
 {
     [Test]
@@ -68,6 +67,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
     {
         using var scratch = Create();
@@ -105,6 +105,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
     {
         using var scratch = Create();
@@ -129,6 +130,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name(CancellationToken ct)
     {
         using var scratch = Create();
@@ -163,6 +165,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2126_Ignored_bare_repository_is_preserved(CancellationToken ct)
     {
         using var scratch = Create();
@@ -304,6 +307,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task C0824_WarmResetKeepsNativeOutputByteAndMtime(CancellationToken ct)
     {
         // V-27. Native output survives a warm reset byte for byte with its mtime; no OutputPath anywhere.
@@ -458,6 +462,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents(CancellationToken ct)
     {
         // W-B1. A warm release deletes an ignored parent whose only survivor was a nested keep-list name,
@@ -527,6 +532,7 @@ public sealed class C0824WorkspaceSlotResetTests
     // bytes or Git resolution, and the exact refusal of the single ignored candidate.
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2368_NestedGitFilePreservesOnlyCopy(CancellationToken ct)
     {
         using var scratch = Create();
@@ -563,6 +569,7 @@ public sealed class C0824WorkspaceSlotResetTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [NativeLinuxOnly("CARD-2943: needs the right to create a symbolic link, which a Windows test user may lack")]
     public async Task C2505_LegacyArtifactsAlternateIsDeleted(bool linkedFanout, CancellationToken ct)
     {
         // CARD-2505 (operator F5): an object store under build output is deleted; a linked fanout loses only its link.
@@ -629,6 +636,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected(CancellationToken ct)
     {
         // CARD-2420. Dependency and SDK reference folders reuse the refs name. A warm clean of those
@@ -824,6 +832,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_NestedRepositoryWithUnpushedCommitQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
@@ -866,6 +875,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_NestedRepositoryWithoutRemoteQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
@@ -916,6 +926,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_UnreadableNestedRepositoryQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
@@ -972,6 +983,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2505_NestedCustodyIgnoresRepositoryFsmonitor(CancellationToken ct)
     {
         using var scratch = Create();
@@ -1001,6 +1013,7 @@ public sealed class C0824WorkspaceSlotResetTests
     [Arguments("gitattributes")]
     [Arguments("info-attributes")]
     [Arguments("submodule")]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2505_NestedCustodyNeverRunsRepositoryFilters(string vector, CancellationToken ct)
     {
         using var scratch = Create();
@@ -1057,6 +1070,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable(CancellationToken ct)
     {
         // V-1. A free slot whose logs/HEAD is readable and not writable is leased again at the same path.
@@ -1084,6 +1098,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2370_Unreadable_head_reflog_still_quarantines(CancellationToken ct)
     {
         // V-2. Mode 0000 is not read, so the marker file stays and the slot is still quarantined.
@@ -1118,6 +1133,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2370_Release_succeeds_when_head_reflog_is_not_writable(CancellationToken ct)
     {
         // V-3. Release detaches a leased branch. A non-writable logs/HEAD must not quarantine that release.
@@ -1141,6 +1157,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines(CancellationToken ct)
     {
         // A symlinked logs directory, and a symlinked logs/HEAD, each point at an outside
@@ -1307,6 +1324,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes(CancellationToken ct)
     {
         using var scratch = Create();
@@ -1337,6 +1355,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled(CancellationToken ct)
     {
         using var scratch = Create();
@@ -1382,6 +1401,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2403_ProbeCapturesExitAndStderr(CancellationToken ct)
     {
         var root = Path.Combine(Path.GetTempPath(), "c2403-probe-" + Guid.NewGuid().ToString("N"));
@@ -1408,6 +1428,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2403_ProbeTimeoutIsIncomplete(CancellationToken ct)
     {
         var root = Path.Combine(Path.GetTempPath(), "c2403-probe-" + Guid.NewGuid().ToString("N"));
