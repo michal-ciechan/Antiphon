@@ -223,10 +223,11 @@ internal sealed class C0824SlotScratch : IDisposable
                     return Process.Start(shell);
                 }
                 shell.ArgumentList.Add("-c");
-                shell.ArgumentList.Add("printf '%s' \"$1\" >&2; exit \"$2\"");
+                shell.ArgumentList.Add("printf '%s' \"$1\" >&2; printf '%s' \"$3\"; exit \"$2\"");
                 shell.ArgumentList.Add("fault");
                 shell.ArgumentList.Add(fault.Stderr);
                 shell.ArgumentList.Add(fault.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                shell.ArgumentList.Add(fault.Stdout);
                 return Process.Start(shell);
             }
 
@@ -347,6 +348,7 @@ internal sealed class GitFault(Func<string, string[], bool> match, string stderr
 {
     public Func<string, string[], bool> Match { get; } = match;
     public string Stderr { get; } = stderr;
+    public string Stdout { get; init; } = "";
     public int ExitCode { get; } = exitCode;
     public int Remaining { get; set; } = remaining;
     public int Hits { get; set; }
