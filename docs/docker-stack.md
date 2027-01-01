@@ -1737,9 +1737,11 @@ Rollback: `TempSweep:Enabled=false` (or `Execute=false` for a dry run).
 
 #### Runner repository gc (CARD-1817)
 
-CARD-1441 stops auto gc on runner git children. The runner itself then runs
-`git gc --prune=2.weeks.ago` on repositories directly under the phone-home
-repository root, weekly or when loose objects reach 6700, and skips that pass
+CARD-1441 stops auto gc on runner git children. The runner runs
+`git gc --prune=2.weeks.ago` on full clones directly under the phone-home
+repository root. Repositories with promisor packs use `--prune=never` to
+preserve reachable commits across pack boundaries (CARD-2917).
+The runner checks weekly or when loose objects reach 6700 and skips that pass
 while a repository lease, worktree add, land, or a git call on the dispatcher, retention, or park workspace is in flight.
 Git an agent runs itself is not counted.
 It does not enter `antiphon_pgdata`. The last result is `GET /repository-maintenance`
