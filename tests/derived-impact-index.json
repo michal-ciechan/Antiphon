@@ -56162,6 +56162,7 @@
       "classes": [
         "AgentTaskConcurrencyLimitTests",
         "DispatchConcurrencyMigrationTests",
+        "Phase9DelegationOpenGateStoreTests",
         "Phase9DispatchAndDecisionStoreTests"
       ]
     },
