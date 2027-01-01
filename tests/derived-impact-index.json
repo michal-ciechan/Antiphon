@@ -29334,9 +29334,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 276,
+      "classes": 277,
       "reason": "cap",
-      "owed": 251,
+      "owed": 252,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -29574,6 +29574,7 @@
         "SessionQueueReceiptPlumbingTests",
         "SessionReconciliationPolicyTests",
         "SessionRuntimeActionTests",
+        "SessionStateCommitTests",
         "SessionStateWarmupTests",
         "SessionTerminationSourcePersistenceTests",
         "SettlementSyncRecoveryTests",
@@ -48916,6 +48917,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/SessionWorkingPublisher.cs",
+      "classes": [
+        "SessionStateCommitTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/SettlementSyncDebtAttention.cs",
       "classes": [
         "C2531HeldSyncDebtTests",
@@ -53873,6 +53880,7 @@
       "path": "server/Domain/Enums/AgentTaskEnums.cs",
       "classes": [
         "AgentTaskRoleBindingTests",
+        "AgentTaskScopedListTests",
         "AgentTaskServiceIntegrationTests",
         "BootStallDocumentationTests",
         "CapacityRecoveryTaskTests",
