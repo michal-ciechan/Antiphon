@@ -135,8 +135,10 @@ it('submits commitOnSettle only when the operator changes the select', async () 
 it.each([
   { stored: 'Off', effective: false, global: true, shown: 'Off', inherit: 'Inherit (on)' },
   { stored: 'On', effective: true, global: false, shown: 'On', inherit: 'Inherit (off)' },
+  { stored: null, effective: false, global: undefined, shown: 'Inherit (off)', inherit: 'Inherit (off)' },
+  { stored: 'On', effective: true, global: undefined, shown: 'On', inherit: 'Inherit' },
 ] as const)(
-  'labels Inherit from the global commit default when the project is $stored',
+  'labels Inherit as $inherit when the project is $stored and the global default is $global',
   async ({ stored, effective, global, shown, inherit }) => {
     server.use(
       http.get('/api/projects', () => HttpResponse.json([{
