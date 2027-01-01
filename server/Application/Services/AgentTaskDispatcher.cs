@@ -5686,33 +5686,35 @@ public sealed partial class AgentTaskDispatcher
         if (pending.Count == 0)
             return 0;
 
+        // One read for all of them: the notes of a caller nobody can reach stay pending for weeks.
+        var tasks = new Dictionary<Guid, Guid>(pending.Count);
+        foreach (var note in pending)
+            if (AgentTaskCheckService.TryParseCheckConversationKey(note.ConversationKey, out var id))
+                tasks[note.Id] = id;
+        if (tasks.Count == 0)
+            return 0;
+        var superseded = (await _store.Checks.ListSettledWithCompletionNoteAsync(tasks.Values.Distinct().ToList(), ct))
+            .ToDictionary(t => t.Id);
+
         var canceled = 0;
 
         foreach (var note in pending)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (note.SourceLandNotificationId is Guid legacyNotification
-                && await _store.IsLegacyCheckNoteAsync(legacyNotification, ct))
+            if (!tasks.TryGetValue(note.Id, out var taskId) || !superseded.TryGetValue(taskId, out var settled))
                 continue;
-            if (!AgentTaskCheckService.TryParseCheckConversationKey(note.ConversationKey, out var taskId))
+            var settledAt = settled.CompletedAt ?? UtcNow();
+            if (settledAt <= note.CreatedAt)
                 continue;
-            var supersession = await AgentTaskCheckService.EvaluateAsync(_store.Checks, taskId, ct);
-            if (supersession is not { Settled: true } settled)
-                continue;
-            if (settled.SettledAt <= note.CreatedAt)
+            if (await _store.ReadQueuedBodyAsync(note.Id, ct) is not { } body)
                 continue;
 
-            var task = await _store.ReadTaskParentRootAsync(taskId, ct);
-            if (task?.ParentSessionId is not Guid parentSession
-                || !await AgentTaskCheckService.HasCompletionNoteAsync(_store.Checks, parentSession, task.RootTaskId, ct))
-                continue;
-
-            var capturedAt = AgentTaskCheckService.TryReadCapturedAt(note.Body, out var parsed)
+            var capturedAt = AgentTaskCheckService.TryReadCapturedAt(body, out var parsed)
                 ? parsed
                 : note.CreatedAt;
             var banner = AgentTaskCheckService.SupersededBanner(
-                settled.Status, settled.SettledAt, capturedAt);
+                settled.Status, settledAt, capturedAt);
             if (await _queue.CancelPendingIfUntypedAsync(note.AgentSessionId, note.Id, ct))
             {
                 _store.Tasks.AddTaskEvent(new AgentTaskEvent
@@ -5720,7 +5722,7 @@ public sealed partial class AgentTaskDispatcher
                     Id = Guid.NewGuid(),
                     AgentTaskId = taskId,
                     Type = AgentTaskEventType.Check,
-                    Detail = $"{banner}\n\n{note.Body}",
+                    Detail = $"{banner}\n\n{body}",
                     At = UtcNow(),
                 });
                 await _store.SaveAsync(ct);

@@ -106,11 +106,7 @@ public sealed record BoundaryTranscriptRow(
 public sealed record FailureReminderNoteRow(Guid SourceTaskId, QueuedMessageStatus Status, int DeliveryAttempts);
 
 /// <summary>A still-untyped pending check note. Untracked.</summary>
-public sealed record PendingCheckNoteRow(
-    Guid Id, Guid AgentSessionId, string? ConversationKey, DateTime CreatedAt, string Body, Guid? SourceLandNotificationId);
-
-/// <summary>Parent session and root of one task. Untracked.</summary>
-public sealed record TaskParentRootRow(Guid? ParentSessionId, Guid RootTaskId);
+public sealed record PendingCheckNoteRow(Guid Id, Guid AgentSessionId, string? ConversationKey, DateTime CreatedAt);
 
 /// <summary>Park publication columns for a released-seat answer. Untracked.</summary>
 public sealed record ParkedReleaseSnapshot(string SourceSha, string FullRef, Guid? SessionId);
@@ -477,11 +473,11 @@ public interface IAgentTaskDispatcherStore
 
     Task<List<Guid>> ListDueDeliveryFailureIdsAsync(DateTime now, CancellationToken ct);
 
+    /// <summary>Check notes nobody typed yet. A note a land notification of the legacy check kind owns is not listed.</summary>
     Task<List<PendingCheckNoteRow>> ListPendingUntypedCheckNotesAsync(CancellationToken ct);
 
-    Task<bool> IsLegacyCheckNoteAsync(Guid notificationId, CancellationToken ct);
-
-    Task<TaskParentRootRow?> ReadTaskParentRootAsync(Guid taskId, CancellationToken ct);
+    /// <summary>The queued message's text, or null when the row is gone.</summary>
+    Task<string?> ReadQueuedBodyAsync(Guid messageId, CancellationToken ct);
 
     Task<List<Guid>> ListReleasedSeatAnswerTaskIdsAsync(CancellationToken ct);
 

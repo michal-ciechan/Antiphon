@@ -129,6 +129,44 @@ public sealed class Phase9AgentTaskCheckStoreTests
     }
 
     [Test]
+    public async Task Settled_tasks_with_a_completion_note_are_the_ones_the_single_question_names()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var cases = SeedCases(db);
+        var asked = cases.Select(c => (c.Name, Task: AddTask(db, c.Parent, c.Root))).ToList();
+        var settled = new[] { AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled };
+        for (var i = 0; i < asked.Count; i++)
+            asked[i].Task.Status = settled[i % settled.Length];
+        var yes = cases.First(c => c.Expected != "miss");
+        var open = Enum.GetValues<AgentTaskStatus>().Except(settled).Select(status =>
+        {
+            var task = AddTask(db, yes.Parent, yes.Root);
+            task.Status = status;
+            return task;
+        }).ToList();
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new AgentTaskCheckStore(db);
+
+        var expected = new List<Guid>();
+        foreach (var (case_, task) in cases.Zip(asked, (c, a) => (c, a.Task)))
+            if (await store.HasCompletionNoteAsync(case_.Parent, case_.Root, default))
+                expected.Add(task.Id);
+        expected.Count.ShouldBeInRange(1, cases.Count - 1);
+
+        var rows = await store.ListSettledWithCompletionNoteAsync(
+            [.. asked.Select(a => a.Task.Id), .. open.Select(t => t.Id), Guid.NewGuid()], default);
+
+        string Names(IEnumerable<Guid> ids) => string.Join(", ", asked.Where(a => ids.Contains(a.Task.Id)).Select(a => a.Name));
+        Names(rows.Select(r => r.Id)).ShouldBe(Names(expected));
+        rows.Count.ShouldBe(expected.Count, "no open task and no unknown id");
+        foreach (var row in rows)
+            (row.Status, row.CompletedAt).ShouldBe(asked.Single(a => a.Task.Id == row.Id) is var a
+                ? (a.Task.Status, a.Task.CompletedAt) : default);
+    }
+
+    [Test]
     public async Task C1987_completion_follows_commits()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
