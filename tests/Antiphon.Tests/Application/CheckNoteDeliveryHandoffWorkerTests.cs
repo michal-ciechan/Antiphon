@@ -94,7 +94,7 @@ public class CheckNoteDeliveryHandoffWorkerTests
         {
             AlwaysOn = false, ConnectionString = schema.ConnectionString,
         });
-        var body = "original legacy check note for the caller";
+        const string body = "On track: the caller's tests passed.";
         var checkedId = Guid.NewGuid();
         var runId = Guid.NewGuid();
         await using (var db = NewDb(schema.ConnectionString))
@@ -119,7 +119,8 @@ public class CheckNoteDeliveryHandoffWorkerTests
                 new AgentTask
                 {
                     Id = runId, RootTaskId = runId, Title = "read", Goal = "interpret", Role = AgentTaskRole.Check,
-                    Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded, Result = body,
+                    Kind = AgentTaskKind.Worker, Status = AgentTaskStatus.Succeeded,
+                    Result = body + "\n[antiphon-report:12345678 done]\nI am closing the session.",
                     AgentId = parent.AgentId, AgentSessionId = parent.SessionId, WorkingDirectory = parent.TempRoot,
                     CreatedAt = now,
                 });
@@ -148,7 +149,7 @@ public class CheckNoteDeliveryHandoffWorkerTests
         await scanner.WaitForReadyAsync();
         var prompts = await WaitForPromptAsync(scanner, schema.ConnectionString, parent.SessionId, body);
 
-        prompts.Count.ShouldBe(1);
+        prompts.ShouldHaveSingleItem().ShouldBe(body);
         await using var verify = NewDb(schema.ConnectionString);
         (await verify.LegacyCheckNotePublications.SingleAsync()).State.ShouldBe(LegacyCheckNoteState.Produced);
         (await verify.AgentTasks.CountAsync(t => t.Role == AgentTaskRole.Check)).ShouldBe(1);
