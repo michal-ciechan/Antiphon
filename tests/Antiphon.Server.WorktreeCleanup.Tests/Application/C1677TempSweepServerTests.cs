@@ -534,25 +534,26 @@ public sealed class C1677TempSweepServerTests
     {
         await using var w = await World.StartAsync();
         w.Settings.TempSweep.Enabled = true;
-        w.Reply = new PhoneHomeTempSweepResponse(TempSweepModes.DryRun,
-            [new TempSweepCandidate("clr-debug-pipe-9-1-in", "dotnet-ipc", TempSweepCodes.WouldRemove)],
-            [],
-            Root: "/tmp",
-            Families:
-            [
-                new TempSweepFamilyTotal("dotnet-ipc", 200, 0),
-                new TempSweepFamilyTotal("session-ansi", 2, 8),
-            ]);
+        w.Reply = JsonSerializer.Deserialize<PhoneHomeTempSweepResponse>("""
+            {"mode":"DryRun","root":"/tmp","complete":false,"truncated":true,
+             "candidates":[{"name":"clr-debug-pipe-9-1-in","family":"dotnet-ipc","verdict":"would_remove"}],
+             "unregistered":[],"families":[
+              {"family":"dotnet-ipc","foundCount":200,"foundBytes":0,"wouldRemoveNowCount":1,"wouldRemoveNowBytes":0},
+              {"family":"session-ansi","foundCount":2,"foundBytes":8,"wouldRemoveNowCount":0,"wouldRemoveNowBytes":0}]}
+            """, PhoneHomeFraming.Json)!;
         await w.TickAsync();
         var rows = await w.TempRowsAsync();
-        // TempRowsAsync orders by path only. The two family totals share /tmp, so compare a stable order.
+        // The summaries and both report markers share /tmp.
         rows.Select(r => (r.Path, r.Outcome, r.ReasonCode, r.Branch))
             .OrderBy(r => r.Path, StringComparer.Ordinal)
             .ThenBy(r => r.Branch, StringComparer.Ordinal)
+            .ThenBy(r => r.ReasonCode, StringComparer.Ordinal)
             .ShouldBe(
             [
-                ("/tmp", "Held", "family_total", "temp:dotnet-ipc;count=200;bytes=0"),
-                ("/tmp", "Held", "family_total", "temp:session-ansi;count=2;bytes=8"),
+                ("/tmp", "Deferred", "temp_report_truncated", null),
+                ("/tmp", "Deferred", "temp_scan_incomplete", null),
+                ("/tmp", "Held", "family_summary", "temp:dotnet-ipc;foundCount=200;foundBytes=0;wouldRemoveNowCount=1;wouldRemoveNowBytes=0"),
+                ("/tmp", "Held", "family_summary", "temp:session-ansi;foundCount=2;foundBytes=8;wouldRemoveNowCount=0;wouldRemoveNowBytes=0"),
                 ("/tmp/clr-debug-pipe-9-1-in", "Preview", TempSweepCodes.WouldRemove, "temp:dotnet-ipc;bytes=0"),
             ]);
     }
