@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Server.Application.Interfaces;
@@ -43,6 +44,17 @@ internal static partial class LandVerificationFailure
         if (string.IsNullOrEmpty(output)) return header;
         var room = limit - header.Length - 1;
         return room <= 0 ? header : header + "\n" + (output.Length <= room ? output : output[^room..]);
+    }
+
+    /// <summary>
+    /// CARD-0844: <c>exit=</c> and <c>rebased=</c> stay at the front, then as much of the end of
+    /// <paramref name="output"/> as fits. Unknown values are <c>none</c>.
+    /// </summary>
+    internal static string SavedFailure(int? exitCode, string? rebasedSha, string? output, int limit)
+    {
+        var header = "exit=" + (exitCode?.ToString(CultureInfo.InvariantCulture) ?? "none")
+            + "\nrebased=" + (string.IsNullOrEmpty(rebasedSha) ? "none" : rebasedSha);
+        return WithHeader(header, output, limit);
     }
 
     /// <summary>The end of the saved output, short enough for an event detail of 4000 characters.</summary>
