@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -163,6 +164,19 @@ public sealed class StandingSpecialistProvisioner
         SeedClaudeTrust(spec);
     }
 
+    // Claude 2.1.354 executes the tool on command-not-found, exit 1 and hook timeout.
+    // Remove every tool at launch, including for forced requests under bypass permissions.
+    internal const string DenyToolsArgument = "--disallowedTools=*";
+
+    internal static AgentLaunchSpec DenyClaudeTools(AgentLaunchSpec launch, string workingDirectory)
+    {
+        var platform = SpecialistSpec.PlatformFor(workingDirectory);
+        if (launch.RequiredPlatform is not null && !RunnerPlatformWire.Matches(launch.RequiredPlatform, platform))
+            throw new ConflictException("The specialist workspace and launch require different platforms.",
+                "specialist_tool_policy_unavailable");
+        return launch with { RequiredPlatform = platform, Args = [.. launch.Args, DenyToolsArgument] };
+    }
+
     /// <summary>
     /// Rearm at the actual Check launch boundary too: a persisted seat can be started by
     /// supervision without passing through EnsureAsync. This is arming, not V-5 certification.
@@ -191,13 +205,14 @@ public sealed class StandingSpecialistProvisioner
 
     private static void WriteToolPolicy(SpecialistSpec spec)
     {
+        var settings = spec.DenyAllToolsSettingsJson;
         Directory.CreateDirectory(spec.WorkingDirectory);
         var hookPath = Path.Combine(spec.WorkingDirectory,
             SpecialistSpec.DenyHookRelativePath.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(hookPath)!);
         var current = File.Exists(hookPath) ? File.ReadAllText(hookPath) : null;
-        if (!string.Equals(current, spec.DenyAllToolsSettingsJson, StringComparison.Ordinal))
-            File.WriteAllText(hookPath, spec.DenyAllToolsSettingsJson);
+        if (!string.Equals(current, settings, StringComparison.Ordinal))
+            File.WriteAllText(hookPath, settings);
     }
 
     private void SeedClaudeTrust(SpecialistSpec spec)
