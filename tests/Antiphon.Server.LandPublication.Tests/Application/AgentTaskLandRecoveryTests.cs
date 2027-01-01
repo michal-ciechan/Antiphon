@@ -170,6 +170,8 @@ public sealed class AgentTaskLandRecoveryTests
                 "C09" => LandPhase.PublicationConfirmed, "C12" => LandPhase.PushStarted,
                 "C14" => LandPhase.PublicationConfirmed, _ => LandPhase.CleanupStarted };
             interrupted.Phase.ShouldBe(expected, "worker-durable-phase");
+            if (cut is "C05" or "C09" or "C12")
+                AssertIdentifiedChild(interrupted);
             if (cut == "C03")
             {
                 interrupted.SourcePinned.ShouldBeFalse("worker dies before the source-pin result is saved");
@@ -436,6 +438,8 @@ public sealed class AgentTaskLandRecoveryTests
             _ => LandPhase.CleanupStarted,
         });
         interrupted.VerifiedSourceSha.ShouldBe(sha);
+        if (boundary is "local-advance" or "push")
+            AssertIdentifiedChild(interrupted);
         if (boundary == "directory-remove")
         {
             // Observe the acknowledgement gap independently: Git completed, but the durable
@@ -719,9 +723,15 @@ public sealed class AgentTaskLandRecoveryTests
         h.Fixture.Git.HooksPathOverride = null;
         h.Fault.AfterSaveAcknowledged = null;
         var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
+        AssertIdentifiedChild(interrupted);
+        return interrupted;
+    }
+
+    private static void AssertIdentifiedChild(AgentTaskLanding interrupted)
+    {
+        interrupted.ChildOperation.ShouldNotBeNull();
         interrupted.ChildProcessId.ShouldNotBeNull();
         interrupted.ChildProcessStartTicks.ShouldNotBeNull();
-        return interrupted;
     }
 
     private sealed class SimulatedServerCrash : Exception;
