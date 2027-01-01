@@ -51,6 +51,40 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
     internal sealed record LinuxLeaf(string ParentIdentity, ulong Mount, string Identity, string WriteStamp,
         int Kind, long Size, DateTime ModifiedUtc);
+
+    internal sealed class LinuxLock(string identity, SafeFileHandle handle) : IDisposable
+    {
+        internal string Identity { get; } = identity;
+        public void Dispose() => handle.Dispose();
+    }
+
+    // A checkpoint uses flock (FileShare.None for a build, FileShare.Read for a test).
+    // Open the existing inode only. A missing leaf needs no lock, any other failure refuses disposal.
+    internal static LinuxLock? HoldLinuxEmptyLock(string path)
+    {
+        const int exclusive = 2, nonBlocking = 4;
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        Metadata listed;
+        try { listed = LinuxMetadata(fd, name); }
+        catch (IOException ex) when (ex.HResult == 2) { return null; } // ENOENT from fstatat
+        if (!listed.Regular || listed.Size != 0 || listed.Links != 1)
+            throw new IOException("Expected an empty regular lock file with one link.");
+        var mount = ParentMount(fd, name, TempSweepNative.MountId);
+        CheckMount(fd, name, listed, LinuxMetadata(fd).Device, mount, TempSweepNative.MountId);
+        var held = OpenLinuxEntry(fd, name);
+        try
+        {
+            var opened = held.DangerousGetHandle().ToInt32();
+            if (LinuxMetadata(opened) != listed || TempSweepNative.MountId(opened, "") != mount
+                || Flock(held, exclusive | nonBlocking) != 0)
+                throw new IOException("Could not exclusively lock the inventoried file.");
+            return new(listed.Identity, held);
+        }
+        catch { held.Dispose(); throw; }
+    }
+
     private sealed class InventoryBudget(bool metadataOnly, Func<string, bool>? ignoredBuildOutput)
     {
         internal int Entries;
@@ -665,6 +699,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         finally { Marshal.FreeHGlobal(buffer); }
     }
     [DllImport("libc", SetLastError = true)] private static extern int openat(int fd, string path, int flags);
+    [DllImport("libc", EntryPoint = "flock")] private static extern int Flock(SafeFileHandle handle, int operation);
     [DllImport("libc", SetLastError = true)] private static extern int unlinkat(int fd, string path, int flags);
     [DllImport("libc", SetLastError = true)] private static extern int fstat(int fd, IntPtr stat);
     [DllImport("libc", SetLastError = true)] private static extern int fstatat(int fd, string path, IntPtr stat, int flags);

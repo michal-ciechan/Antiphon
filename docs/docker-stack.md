@@ -1376,11 +1376,17 @@ require the larger of 20 GiB and 10% free on the worktree volume.
 After rolling out CARD-2923, compare distinct open directories, bytes, age and
 refresh failure causes for 24 hours against the preceding day. Check new settled
 `custody/unpushed` rows for `settledLeaseGeneration`. Older unstamped rows still
-need operator review. Startup and each active 15-minute pass check at most one
-such row among four total. An idle runner waits for activity. A later publication
+need operator review. Startup and each active 15-minute pass check up to three
+such rows among four total. With only 30 eligible history rows, one rotation
+takes ten active passes (2½ hours at 15-minute intervals). An idle runner waits
+for activity. A later publication
 can produce one automatic `Pushed` receipt after the
 [full custody checks](session-runtime-invariants.md#runner-workspace-slots-card-0824-s1).
-Verify retained evidence and the successor lease. The runner never publishes private
+Verify retained evidence and the successor lease. A completed checkpoint's empty
+`antiphon-build-output.lock` can leave with the registration once the runner
+holds it exclusively. A live holder, leftover holder token or an uncertain probe
+still prevents removal. Leave the lock in place for the runner.
+The runner never publishes private
 history. If a removal is unsafe, disable `AutoReleaseVerifiedQuarantines` in the
 runner configuration and recreate the runner through the staged rollout.
 
