@@ -9952,10 +9952,10 @@ public sealed partial class AgentTaskDispatcher
 
         // A remote seat's idle TTL is never stronger authority than the conditional
         // coordinator. Exclude held seats from both retirement and stale-row deletion.
-        if (_terminalSeatRelease is not null)
+        if (_terminalSeatRelease is { AutomaticEnabled: true })
         {
             var poolIds = pool.Select(a => a.Id).ToArray();
-            var remoteTasks = await _store.ListAgentTasksNewestFirstAsync(poolIds, ct);
+            var remoteTasks = await _store.ListWarmPoolRunnerTasksNewestFirstAsync(poolIds, ct);
             foreach (var task in remoteTasks.Where(_terminalSeatRelease.OwnsAutomaticPath)
                 .DistinctBy(t => t.AgentId))
             {
