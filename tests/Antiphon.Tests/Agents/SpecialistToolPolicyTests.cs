@@ -14,7 +14,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,16 +34,15 @@ public class SpecialistToolPolicyTests
     // The stub forces Write even when Claude advertises no tools. Only the controls
     // remove the launch restriction, isolating the CLI's hook exit-code semantics.
     [Test]
-    [NativeLinuxOnly("CARD-2918 exercises the Linux Claude executable and shell in the runner image.")]
     [Timeout(30_000)]
     [Arguments(null, true)]
     [Arguments("antiphon-missing-hook-2918", true)]
     [Arguments("exit 1", true)]
-    [Arguments("sleep 3; exit 2", true)]
+    [Arguments("timeout", true)]
     [Arguments(null, false)]
     [Arguments("antiphon-missing-hook-2918", false)]
     [Arguments("exit 1", false)]
-    [Arguments("sleep 3; exit 2", false)]
+    [Arguments("timeout", false)]
     public async Task C2918_native_Claude_forced_write_with_and_without_the_launch_lock(
         string? fault, bool hookOnly, CancellationToken ct)
     {
@@ -74,7 +72,11 @@ public class SpecialistToolPolicyTests
                 var path = launch.Args[^1];
                 var settings = JsonNode.Parse(File.ReadAllText(path))!;
                 var hook = settings["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!;
-                hook["command"] = fault;
+                hook["command"] = fault == "timeout"
+                    ? OperatingSystem.IsWindows()
+                        ? "powershell -NoProfile -Command \"Start-Sleep -Seconds 3; exit 2\""
+                        : "sleep 3; exit 2"
+                    : fault;
                 hook["timeout"] = 1;
                 File.WriteAllText(path, settings.ToJsonString());
             }
@@ -86,7 +88,9 @@ public class SpecialistToolPolicyTests
             };
             start.Environment.Clear();
             start.Environment["HOME"] = root;
-            start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH");
+            start.Environment["USERPROFILE"] = root;
+            foreach (var name in new[] { "PATH", "SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP" })
+                if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
             foreach (var (name, value) in launch.Env) start.Environment[name] = value;
             foreach (var arg in launch.Args)
                 if (!hookOnly || arg != "--disallowedTools=*") start.ArgumentList.Add(arg);
