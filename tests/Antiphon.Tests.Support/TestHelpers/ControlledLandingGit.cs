@@ -194,7 +194,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     public string SourceHead => _sourceHead;
     public string TargetHead => _targetHead;
-    public string RemoteTarget => _remoteTarget;
+    /// <summary>The published branch as anybody else would fetch it; asking for it after it was deleted fails.</summary>
+    public string RemoteTarget => RemoteTargetMissing
+        ? throw new InvalidOperationException("the target branch no longer exists on the remote") : _remoteTarget;
     public string RemoteSource => _remoteSource;
     public bool RemoteSourceMissing { get; set; }
     public bool RemoteTargetMissing { get; set; }
@@ -213,6 +215,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     public Task AssertRemoteSourceAsync()
     {
+        if (RemoteSourceMissing) throw new InvalidOperationException("the published source branch no longer exists on the remote");
         _remoteSource.ShouldRetain(SeedSha);
         return Task.CompletedTask;
     }
