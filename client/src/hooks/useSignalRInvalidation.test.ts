@@ -226,3 +226,76 @@ it('aborts a stalled attention request after 30 seconds and runs the queued refr
     vi.useRealTimers()
   }
 })
+
+it('CARD-2933 SessionWorkingChanged refreshes mounted agent lists once per burst and only the matching detail', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const responses: Array<(value: number) => void> = []
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useQuery({
+      queryKey: ['agents', 'list'],
+      initialData: 0,
+      staleTime: Infinity,
+      queryFn: () => new Promise<number>(resolve => responses.push(resolve)),
+    })
+  })
+  view.queryClient.setQueryData(['agents', 'detail', 'a1'], { id: 'a1', liveSession: { id: 's1' }, persistentSessionId: 's1' })
+  view.queryClient.setQueryData(['agents', 'detail', 'a2'], { id: 'a2', liveSession: { id: 's2' }, persistentSessionId: 's2' })
+
+  act(() => callbacks.get('SessionWorkingChanged')!({ sessionId: 's1' }))
+  await waitFor(() => expect(responses).toHaveLength(1))
+  expect(view.queryClient.getQueryState(['agents', 'detail', 'a1'])?.isInvalidated).toBe(true)
+  expect(view.queryClient.getQueryState(['agents', 'detail', 'a2'])?.isInvalidated).toBe(false)
+
+  // Three more edges while the read runs share one follow-up.
+  act(() => {
+    for (const sessionId of ['s1', 's2', 'new-session']) callbacks.get('SessionWorkingChanged')!({ sessionId })
+  })
+  expect(responses).toHaveLength(1)
+  await act(async () => responses[0](1))
+  await waitFor(() => expect(responses).toHaveLength(2))
+  await act(async () => responses[1](2))
+  await waitFor(() => expect(view.result.current.data).toBe(2))
+  expect(responses).toHaveLength(2)
+  view.unmount()
+})
+
+it('CARD-2933 a SignalR reconnect refreshes the agent lists once', async () => {
+  const { useConnectionStore } = await import('../stores/connectionStore')
+  const ref = { current: { on: vi.fn(), off: vi.fn() } as unknown as HubConnection }
+  let reads = 0
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useQuery({ queryKey: ['agents', 'list'], staleTime: Infinity, queryFn: async () => ++reads })
+  })
+  try {
+    await waitFor(() => expect(view.result.current.data).toBe(1))
+    act(() => useConnectionStore.getState().setStatus('connected'))
+    act(() => useConnectionStore.getState().setStatus('reconnecting'))
+    expect(reads).toBe(1)
+    act(() => useConnectionStore.getState().setStatus('connected'))
+    await waitFor(() => expect(view.result.current.data).toBe(2))
+  } finally {
+    view.unmount()
+    useConnectionStore.getState().setStatus('disconnected')
+  }
+})
+
+it('CARD-2933 the agent list polls only as a safety net: 60 s connected, 30 s otherwise', async () => {
+  const { useConnectionStore } = await import('../stores/connectionStore')
+  const { useAgentList } = await import('../api/agents')
+  server.use(http.get('/api/agents', () => HttpResponse.json([])))
+  const interval = (view: ReturnType<typeof renderHookWithProviders>) =>
+    (view.queryClient.getQueryCache().findAll({ queryKey: ['agents', 'list'] })[0]?.observers[0]?.options as { refetchInterval?: unknown })?.refetchInterval
+  try {
+    act(() => useConnectionStore.getState().setStatus('disconnected'))
+    const view = renderHookWithProviders(() => useAgentList())
+    expect(interval(view)).toBe(30_000)
+    act(() => useConnectionStore.getState().setStatus('connected'))
+    await waitFor(() => expect(interval(view)).toBe(60_000))
+    view.unmount()
+  } finally {
+    useConnectionStore.getState().setStatus('disconnected')
+  }
+})

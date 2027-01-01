@@ -3,6 +3,7 @@ import type { HubConnection } from '@microsoft/signalr'
 import { useQueryClient } from '@tanstack/react-query'
 import { keepSixKeys } from '../api/keepSix'
 import { reviewRunChangedKeys } from '../api/reviewEngine'
+import { useConnectionStore } from '../stores/connectionStore'
 
 /**
  * SignalR event → TanStack Query invalidation mapping.
@@ -16,6 +17,7 @@ interface EventPayload {
   cardId?: string
   agentId?: string
   taskId?: string
+  sessionId?: string
   [key: string]: unknown
 }
 
@@ -206,7 +208,7 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
     // Let a poll or earlier refresh publish its result. Events during that read share
     // one follow-up per cache entry, so a parked page never holds up the main list.
     const pending = new Set<string>()
-    function refreshAttention(key: readonly unknown[]) {
+    function refreshOnce(key: readonly unknown[]) {
       for (const query of queryClient.getQueryCache().findAll({ queryKey: key })) {
         if (pending.has(query.queryHash)) continue
         const filters = { queryKey: query.queryKey, exact: true }
@@ -227,7 +229,7 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
       const handler = (payload: EventPayload) => {
         const keys = mapping.getKeys(payload)
         for (const key of keys) {
-          if (key[0] === 'attention') refreshAttention(key)
+          if (key[0] === 'attention') refreshOnce(key)
           else queryClient.invalidateQueries({ queryKey: key })
         }
       }
@@ -235,7 +237,29 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
       handlers.push({ event: mapping.event, handler })
     }
 
+    // CARD-2933: a session started or stopped working. The agent lists no longer poll every five seconds; they refresh
+    // here, one follow-up per burst. Every mounted list refreshes (a session a list does not show yet may be a new
+    // agent's), and a cached agent detail refreshes when the session is its own.
+    const working = (payload: EventPayload) => {
+      refreshOnce(['agents', 'list'])
+      const sessionId = payload.sessionId
+      if (!sessionId) return
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: ['agents', 'detail'] })) {
+        const agent = query.state.data as { liveSession?: { id?: string } | null; persistentSessionId?: string | null } | undefined
+        if (agent?.liveSession?.id === sessionId || agent?.persistentSessionId === sessionId)
+          void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
+      }
+    }
+    connection.on('SessionWorkingChanged', working)
+    handlers.push({ event: 'SessionWorkingChanged', handler: working })
+
+    // Hints sent while the connection was down are lost: a reconnect refreshes the lists once.
+    const unsubscribe = useConnectionStore.subscribe((state, previous) => {
+      if (state.status === 'connected' && previous.status === 'reconnecting') refreshOnce(['agents', 'list'])
+    })
+
     return () => {
+      unsubscribe()
       for (const { event, handler } of handlers) {
         connection.off(event, handler)
       }
