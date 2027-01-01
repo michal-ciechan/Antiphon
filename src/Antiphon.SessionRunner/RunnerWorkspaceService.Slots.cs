@@ -37,11 +37,11 @@ public sealed partial class RunnerWorkspaceService
         {
             if (!Directory.Exists(Path.Combine(repository, ".git")))
                 throw Refuse("slot_repository_unavailable");
+            if (named)
+                await VerifyOriginAsync(repository, cloneSource, ct);
         }
         else
-            await EnsureRepositoryAsync(repository, cloneSource, ct);
-        if (named)
-            await VerifyOriginAsync(repository, cloneSource, ct);
+            await EnsureRepositoryAsync(repository, cloneSource, named, ct);
         var lease = await pool.LeaseAsync(
             new WorkspaceSlotLeaseRequest(binding.TaskId, binding.PreparationId, request.Branch!, request.Sha!,
                 request.Cold == true, direct ? binding.Attempt : null,

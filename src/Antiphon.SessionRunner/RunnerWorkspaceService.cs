@@ -162,11 +162,10 @@ public sealed partial class RunnerWorkspaceService
 
         var (repository, cloneSource, named, secondary) = ResolveRepository(request.Repository);
         var path = _worktreeRoot + "/" + request.Name;
-        if (named && (Directory.Exists(Path.Combine(repository, ".git"))
-                      || File.Exists(Path.Combine(repository, ".git"))))
-            await VerifyOriginAsync(repository, cloneSource, ct);
         if (Directory.Exists(path))
         {
+            if (named)
+                await VerifyOriginAsync(repository, cloneSource, ct);
             // Idempotent for a redispatch of the same task: the mirror is only reused when it is
             // already on the exact commit asked for, never adopted at some other tip.
             var existing = await GitAsync(path, ct, "rev-parse", "HEAD");
@@ -181,9 +180,7 @@ public sealed partial class RunnerWorkspaceService
                 409);
         }
 
-        await EnsureRepositoryAsync(repository, cloneSource, ct);
-        if (named)
-            await VerifyOriginAsync(repository, cloneSource, ct);
+        await EnsureRepositoryAsync(repository, cloneSource, named, ct);
         if (secondary && _policy.ProbeSecondaryPushAccess)
             await ProbePushAccessAsync(repository, cloneSource, ct);
 
@@ -320,9 +317,7 @@ public sealed partial class RunnerWorkspaceService
         string repository, string cloneSource, bool named, bool secondary,
         PhoneHomeWorkspaceMirrorRequest request, string path, CancellationToken ct)
     {
-        await EnsureRepositoryAsync(repository, cloneSource, ct);
-        if (named)
-            await VerifyOriginAsync(repository, cloneSource, ct);
+        await EnsureRepositoryAsync(repository, cloneSource, named, ct);
         if (secondary && _policy.ProbeSecondaryPushAccess)
             await ProbePushAccessAsync(repository, cloneSource, ct);
 
@@ -537,7 +532,26 @@ public sealed partial class RunnerWorkspaceService
             $"Runner cannot push to {identity} ({category}): {PushProbeOutcome.Remedy(category)}", 409);
     }
 
-    private async Task EnsureRepositoryAsync(string repository, string cloneSource, CancellationToken ct)
+    // Mirror creation is serialized by the dispatcher. Set the shared config once per
+    // runner-owned clone, including existing volumes. This also covers delegates' own Git.
+    private readonly HashSet<string> _preparedRepositories = new(StringComparer.Ordinal);
+
+    private async Task EnsureRepositoryAsync(string repository, string cloneSource, bool named, CancellationToken ct)
+    {
+        await CloneIfAbsentAsync(repository, cloneSource, ct);
+        if (named)
+            await VerifyOriginAsync(repository, cloneSource, ct);
+        if (_preparedRepositories.Contains(repository)) return;
+        if (Filesystem("inspect runner packs", () => RunnerRepositoryMaintenance.HasPromisorPacks(Path.Combine(repository, ".git"))))
+        {
+            var config = await GitAsync(repository, ct, "config", "--local", "gc.pruneExpire", RunnerRepositoryMaintenance.PromisorPrune);
+            if (config.ExitCode != 0)
+                throw Refuse("Could not protect promisor history from Git object expiry.");
+        }
+        _preparedRepositories.Add(repository);
+    }
+
+    private async Task CloneIfAbsentAsync(string repository, string cloneSource, CancellationToken ct)
     {
         var dotGit = Path.Combine(repository, ".git");
         if (Directory.Exists(dotGit) || File.Exists(dotGit))
@@ -641,7 +655,7 @@ public sealed partial class RunnerWorkspaceService
             || !Directory.Exists(resolved))
             throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
                 "Publish target is not a runner mirror.", 409);
-        await OwningRepositoryAsync(path, ct);
+        var repository = await OwningRepositoryAsync(path, ct);
         var symbolic = await GitAsync(path, ct, "symbolic-ref", "-q", "HEAD");
         var onBranch = symbolic.ExitCode == 0 && symbolic.Stdout.Trim() == "refs/heads/" + request.Branch;
         var gitDir = await GitAsync(path, ct, "rev-parse", "--path-format=absolute", "--git-dir");
@@ -662,7 +676,7 @@ public sealed partial class RunnerWorkspaceService
         var tip = head.Stdout.Trim();
         var dirty = status.Stdout.Length > 0;
         if (sequencer || !onBranch)
-            return await InspectUnpublishedAsync(request, new(tip, "unknown", null, dirty, false,
+            return await InspectUnpublishedAsync(repository, request, new(tip, "unknown", null, dirty, false,
                 sequencer ? "sequencer_active" : "not_on_branch"), onBranch, rebase, ct);
 
         var baseAncestor = await GitAsync(path, ct, "merge-base", "--is-ancestor", request.BaselineSha, tip);
@@ -685,7 +699,7 @@ public sealed partial class RunnerWorkspaceService
         if (relation == "equal")
             return new(tip, relation, descendsFromBaseline, dirty, false, null);
         if (!request.Publish || dirty || relation != "descends")
-            return await InspectUnpublishedAsync(request,
+            return await InspectUnpublishedAsync(repository, request,
                 new(tip, relation, descendsFromBaseline, dirty, false, null), onBranch, rebase, ct);
         using var pushBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         pushBudget.CancelAfter(TimeSpan.FromSeconds(60));
@@ -702,7 +716,7 @@ public sealed partial class RunnerWorkspaceService
         // Git stderr can contain a credential-bearing remote URL; keep only a stable refusal.
         return push.ExitCode == 0
             ? new(tip, relation, descendsFromBaseline, dirty, true, null)
-            : await InspectUnpublishedAsync(request,
+            : await InspectUnpublishedAsync(repository, request,
                 new(tip, relation, descendsFromBaseline, dirty, false, "push_rejected"), onBranch, rebase, ct);
     }
 
@@ -710,7 +724,7 @@ public sealed partial class RunnerWorkspaceService
     // observation. Only an exceptional mirror needs the other origin heads. Publication by
     // patch is reporting evidence only and never authorizes deletion of a slot's history.
     private async Task<PhoneHomeWorkspacePublishResponse> InspectUnpublishedAsync(
-        PhoneHomeWorkspacePublishRequest request, PhoneHomeWorkspacePublishResponse result,
+        string repository, PhoneHomeWorkspacePublishRequest request, PhoneHomeWorkspacePublishResponse result,
         bool onBranch, string? rebase, CancellationToken ct)
     {
         var path = request.Path;
@@ -736,10 +750,10 @@ public sealed partial class RunnerWorkspaceService
         var fetch = await GitAsync(path, ct, "fetch", "--atomic", "--prune", "--no-tags", "--no-write-fetch-head",
             "origin", "+refs/heads/*:refs/remotes/origin/*");
         if (fetch.ExitCode != 0) return unavailable;
-        var local = await GitAsync(path, ct, ["--no-replace-objects", "log", "--format=%H %s",
-            .. tips, "--not", "--remotes=origin", "--"]);
-        if (local.ExitCode != 0) return unavailable;
-        var commits = local.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var local = await AuditHistoryAsync(repository, path, ["--no-replace-objects", "log", "--format=%H %s",
+            .. tips, "--not", "--remotes=origin", "--"], null, ct);
+        if (local.Output is null) return local.Missing is null ? unavailable : result with { Refusal = local.Missing };
+        var commits = local.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var bySha = result with { UnpublishedCommits = commits };
         if (commits.Length == 0) return bySha;
 
@@ -967,20 +981,6 @@ public sealed partial class RunnerWorkspaceService
         Func<ProcessStartInfo, Process?> start = strictPathOutput ? StartPathRead : _startProcess;
         return await RunGitCoreAsync(workingDirectory, start, _timeout, ct, args, inspection: false,
             extraEnvironment: GitEnvironmentForTest);
-    }
-
-    /// <summary>
-    /// CARD-2689 N-4: <see cref="GitAsync(string, CancellationToken, string[])"/> with <paramref name="standardInput"/>
-    /// written to git's standard input, for a revision list that could pass Windows' 32,767-character command line.
-    /// Never answered in process.
-    /// </summary>
-    internal async Task<(int ExitCode, string Stdout, string Stderr)> GitWithInputAsync(
-        string workingDirectory, string standardInput, CancellationToken ct, params string[] args)
-    {
-        using var git = Activity?.EnterGit();
-        GitCallForTest?.Invoke(args);
-        return await RunGitCoreAsync(workingDirectory, _startProcess, _timeout, ct, args, inspection: false,
-            extraEnvironment: GitEnvironmentForTest, standardInput: standardInput);
     }
 
     private Process? StartPathRead(ProcessStartInfo start)

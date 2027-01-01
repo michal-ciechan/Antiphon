@@ -33,7 +33,7 @@ public sealed class RunnerRepositoryMaintenanceOptions
 }
 
 /// <summary>
-/// CARD-1817. One bounded <c>git gc --prune=2.weeks.ago</c> for each repository directly under
+/// CARD-1817. One bounded <c>git gc</c> for each repository directly under
 /// the runner repository root. Skips a repository while the lease is held, a worktree add or land
 /// is in flight, or a git call on the dispatcher, retention, or park workspace is in flight.
 /// Git an agent runs itself inside a worktree is not counted. A git call that starts after that check,
@@ -44,6 +44,15 @@ public sealed class RunnerRepositoryMaintenanceOptions
 public sealed class RunnerRepositoryMaintenance
 {
     public const string Prune = "2.weeks.ago";
+    internal const string PromisorPrune = "never";
+
+    // CARD-2917. Git 2.47 can expire an ordinary pack's commit as cruft when
+    // its child is in a promisor pack. Keep packing, but do not expire objects.
+    internal static bool HasPromisorPacks(string gitDir)
+    {
+        var pack = Path.Combine(gitDir, "objects", "pack");
+        return Directory.Exists(pack) && Directory.EnumerateFiles(pack, "*.promisor").Any();
+    }
 
     private readonly string _root;
     private readonly RunnerRepositoryActivity _activity;
@@ -225,7 +234,8 @@ public sealed class RunnerRepositoryMaintenance
     private async Task<RunnerRepositoryMaintenanceReport> GcAsync(
         string repo, string gitDir, int loose, int packs, CancellationToken ct)
     {
-        var arguments = new[] { "gc", "--prune=" + Prune };
+        // The scheduled pass may precede the first mirror after an upgrade.
+        var arguments = new[] { "gc", "--prune=" + (HasPromisorPacks(gitDir) ? PromisorPrune : Prune) };
         LastArguments = arguments;
         var psi = new ProcessStartInfo
         {
