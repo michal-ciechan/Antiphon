@@ -65092,6 +65092,28 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.QuarantineTrim.cs",
+      "classes": [
+        "C0824WindowsSlotHolderTests",
+        "C0824WorkspaceSlotCustodyTests",
+        "C0824WorkspaceSlotProcessScanTests",
+        "C0824WorkspaceSlotRehomeTests",
+        "C0824WorkspaceSlotResetTests",
+        "C1817RunnerRepositoryMaintenanceTests",
+        "C2541QuarantineAutoReleaseTests",
+        "C2546WorkspaceSlotRecoveryTests",
+        "C2549TerminalLeaseReleaseTests",
+        "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests",
+        "C2682WarmRetentionTests",
+        "C2843WorkspaceSlotMountTests",
+        "C2912WorkspaceRefreshTests",
+        "C395DirectSlotLaunchGateTests",
+        "NamedSlotColdResetTests",
+        "SlotResetHolderScanTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs",
       "classes": [
         "C0824WindowsSlotHolderTests",
