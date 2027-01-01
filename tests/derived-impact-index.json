@@ -2535,9 +2535,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentDtos.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "StandingSessionSelectionTests",
         "StandingSessionSwitchConcurrencyTests",
@@ -2545,8 +2545,8 @@
         "ChannelInboundRecoveryTests",
         "GrokRulesResumeMigrationTests",
         "NamedCodexAgentLaunchTests",
-        "ProviderEndpointSentinelCanaryTests",
-        "SessionHealthTests"
+        "ProjectWarningAgentBoardTests",
+        "ProviderEndpointSentinelCanaryTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
@@ -2563,6 +2563,7 @@
         "HerdrPaneDisposalApplicationTests",
         "InstructionFileStampTests",
         "NamedCodexAgentLaunchTests",
+        "ProjectWarningAgentBoardTests",
         "ProviderEndpointSentinelCanaryTests",
         "ScheduleEndpointsTests",
         "ServerOutageRecoveryUnitTests",
@@ -4909,9 +4910,9 @@
     },
     {
       "path": "server/Application/Services/AgentService.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
         "ProjectReadinessCollationTests",
         "RefusedStopGuidanceTests",
@@ -4934,6 +4935,7 @@
         "OutputDistillationApplyCanaryTests",
         "PolicyRefreshServiceTests",
         "ProjectReadinessCollationTests",
+        "ProjectWarningAgentBoardTests",
         "RefusedStopGuidanceTests",
         "RepositoryAnalyzerTableGuardTests",
         "ScheduleCardActionTests",
@@ -16081,9 +16083,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16824,6 +16826,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -17219,9 +17222,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17960,6 +17963,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -18235,9 +18239,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18976,6 +18980,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -19713,9 +19718,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20455,6 +20460,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -20768,9 +20774,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21510,6 +21516,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -21773,9 +21780,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22514,6 +22521,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -23207,9 +23215,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23948,6 +23956,7 @@
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "ProjectWarningAgentBoardTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
@@ -27842,9 +27851,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 116,
+      "classes": 117,
       "reason": "cap",
-      "owed": 91,
+      "owed": 92,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -27898,6 +27907,7 @@
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshEndpointTests",
         "PostgresStartupSafetyTests",
+        "ProjectWarningAgentBoardTests",
         "ReleaseImpactRuntimeTests",
         "RepositoryLeaseWaitersWiringTests",
         "ResponseCompressionIntegrationTests",
@@ -44673,6 +44683,8 @@
       "classes": [
         "CardFileBoardLookupTests",
         "CardFileSyncAdmissionTests",
+        "ProjectCardFileWarningCacheTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests"
       ]
     },
@@ -47437,7 +47449,8 @@
       "path": "server/Application/Services/ProjectCardFileWarningCache.cs",
       "classes": [
         "ProjectCardFileWarningCacheTests",
-        "ProjectListCardFileWarningTests"
+        "ProjectListCardFileWarningTests",
+        "ProjectWarningAgentBoardTests"
       ]
     },
     {
