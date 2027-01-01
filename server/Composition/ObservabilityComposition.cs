@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -41,6 +42,15 @@ public static class ObservabilityComposition
         var configuration = builder.Configuration;
         var prometheus = IsPrometheusEnabled(configuration);
         var console = IsConsoleExporterEnabled(configuration);
+
+        var costs = configuration.GetValue("Observability:RequestCosts:Enabled", true);
+        if (costs)
+        {
+            builder.Services.TryAddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<OperationCosts>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<OperationCosts>());
+            builder.Services.AddSingleton<IStartupFilter, RequestCostFilter>();
+        }
 
         // The 404 fallback and the BYOA gate read the owned prefixes; /metrics is one only while it is served.
         builder.Services.AddSingleton(new ServerRoutePrefixes(metricsOwned: prometheus));
@@ -79,6 +89,12 @@ public static class ObservabilityComposition
                     .AddMeter(ReviewArtifactPruner.MeterName, GitHubCodeHost.MeterName)
                     .AddMeter(ReviewTraceOtlpExporter.MeterName, Antiphon.Server.Infrastructure.Store.LocalStore.MeterName,
                 ReviewTriggerMetrics.MeterName);
+                if (costs)
+                    metrics.AddMeter(OperationCosts.MeterName, "Microsoft.AspNetCore.Hosting")
+                        .AddView(instrument => instrument.Meter.Name != "Microsoft.AspNetCore.Hosting" ? null
+                            : instrument.Name == "http.server.request.duration"
+                                ? new MetricStreamConfiguration { TagKeys = ["method", "route", "status_class"] }
+                                : MetricStreamConfiguration.Drop);
                 if (prometheus)
                     metrics.AddPrometheusExporter();
             });

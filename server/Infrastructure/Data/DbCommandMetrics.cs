@@ -26,9 +26,11 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
     private long _untagged;
 
     private readonly LiveTiming? _timing;
-    public DbCommandMetrics(LiveTiming? timing = null)
+    private readonly OperationCosts? _costs;
+    public DbCommandMetrics(LiveTiming? timing = null, OperationCosts? costs = null)
     {
         _timing = timing;
+        _costs = costs;
         _commands = _meter.CreateCounter<long>("db.commands");
     }
 
@@ -109,24 +111,30 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
         return ValueTask.FromResult(result);
     }
 
+    private void Completed(CommandEndEventData data, bool success)
+    {
+        _timing?.RecordExternal(ExternalOperation.Database, data.Duration, success);
+        _costs?.Command(data.Duration);
+    }
+
     public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return result; }
+    { Completed(eventData, true); return result; }
     public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return ValueTask.FromResult(result); }
+    { Completed(eventData, true); return ValueTask.FromResult(result); }
     public override object? ScalarExecuted(DbCommand command, CommandExecutedEventData eventData, object? result)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return result; }
+    { Completed(eventData, true); return result; }
     public override ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return ValueTask.FromResult(result); }
+    { Completed(eventData, true); return ValueTask.FromResult(result); }
     public override int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData, int result)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return result; }
+    { Completed(eventData, true); return result; }
     public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
-    { _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, true); return ValueTask.FromResult(result); }
+    { Completed(eventData, true); return ValueTask.FromResult(result); }
     public override void CommandFailed(DbCommand command, CommandErrorEventData eventData) =>
-        _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, false);
+        Completed(eventData, false);
     public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
     { CommandFailed(command, eventData); return Task.CompletedTask; }
     public override void CommandCanceled(DbCommand command, CommandEndEventData eventData) =>
-        _timing?.RecordExternal(ExternalOperation.Database, eventData.Duration, false);
+        Completed(eventData, false);
     public override Task CommandCanceledAsync(DbCommand command, CommandEndEventData eventData, CancellationToken cancellationToken = default)
     { CommandCanceled(command, eventData); return Task.CompletedTask; }
 
