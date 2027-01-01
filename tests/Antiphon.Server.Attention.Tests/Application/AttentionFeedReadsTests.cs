@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -7,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -178,13 +181,142 @@ public sealed class AttentionFeedReadsTests
         JsonSerializer.Serialize(sideBySide).ShouldBe(JsonSerializer.Serialize(inTurn));
     }
 
+    [Test]
+    public async Task The_feed_reads_on_four_contexts_at_once_and_opens_no_more()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var hold = new HeldReads();
+        await using var services = Services(schema.ConnectionString, hold);
+        await using var scope = services.CreateAsyncScope();
+
+        // The first reads go on only when four of them, each on its own context, wait in the database at the same time.
+        var feed = scope.ServiceProvider.GetRequiredService<AttentionService>().GetAsync(default);
+        (await hold.FourAtOnce.Task.WaitAsync(Limit)).Distinct().Count().ShouldBe(4);
+        hold.Release.SetResult();
+        await feed.WaitAsync(Limit);
+
+        hold.Contexts.Count.ShouldBe(4);
+        hold.Contexts.Where(IsDisposed).Count().ShouldBe(3, "all but the request's own, which its scope disposes");
+        IsDisposed(scope.ServiceProvider.GetRequiredService<AppDbContext>()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task A_cancelled_feed_disposes_its_contexts_after_their_reads_have_ended()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var hold = new HeldReads();
+        await using var services = Services(schema.ConnectionString, hold);
+        await using var scope = services.CreateAsyncScope();
+        using var cancel = new CancellationTokenSource();
+
+        var feed = scope.ServiceProvider.GetRequiredService<AttentionService>().GetAsync(cancel.Token);
+        await hold.FourAtOnce.Task.WaitAsync(Limit);
+        await cancel.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => feed.WaitAsync(Limit));
+
+        hold.DisposedWhenReadEnded.Count.ShouldBe(4);
+        hold.DisposedWhenReadEnded.ShouldAllBe(disposed => !disposed);
+        hold.Contexts.Where(IsDisposed).Count().ShouldBe(3, "all but the request's own, which its scope disposes");
+    }
+
+    [Test]
+    [Arguments(false)]
+    // In turn, a runner that is not told to wait is always asked before the open tasks' sessions are read.
+    [Arguments(true)]
+    public async Task A_session_that_ends_after_the_runner_answered_is_not_also_reported_as_dead(bool inTurn)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var (session, task) = (Guid.NewGuid(), Guid.NewGuid());
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = session, Status = SessionStatus.Running, CreatedAt = Now.AddHours(-1), StartedAt = Now.AddHours(-1),
+        });
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = task, RootTaskId = task, Title = "working", Status = AgentTaskStatus.Working, Role = AgentTaskRole.Code,
+            AgentSessionId = session, CreatedAt = Now.AddHours(-1), DispatchedAt = Now.AddHours(-1),
+        });
+        await db.SaveChangesAsync();
+        var asked = 0;
+        var runner = new FakeRunnerClient
+        {
+            Sessions = [new SessionRunnerSessionDto(session, 100, Now.AddHours(-1), "Running", null, default, 0, HostPid: 99)],
+            Listed = async () =>
+            {
+                asked++;
+                await db.AgentSessions.Where(s => s.Id == session).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Status, SessionStatus.Stopped).SetProperty(x => x.EndedAt, Now));
+            },
+        };
+        await using var services = Services(schema.ConnectionString, runner: runner);
+
+        var feed = await Connected(new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)),
+            inTurn ? null : services.GetRequiredService<IServiceScopeFactory>(), runner).GetAsync(default);
+
+        asked.ShouldBe(1);
+        feed.Items.ShouldNotContain(i => i.Kind == AttentionKind.DeadSession);
+        // The session did end between the runner's answer and the next look at the database, and the feed says only that.
+        feed.Items.Single(i => i.Kind == AttentionKind.SessionDisagreement).Evidence!.ShouldNotContain("DeadSession");
+    }
+
+    private static bool IsDisposed(AppDbContext db)
+    {
+        try { _ = db.Model; return false; }
+        catch (ObjectDisposedException) { return true; }
+    }
+
+    /// <summary>Holds every query until the test releases them, and sees the contexts they run on.</summary>
+    private sealed class HeldReads : DbCommandInterceptor
+    {
+        private readonly List<AppDbContext> _waiting = [];
+        internal ConcurrentBag<AppDbContext> Contexts { get; } = [];
+        internal ConcurrentBag<bool> DisposedWhenReadEnded { get; } = [];
+        internal TaskCompletionSource<AppDbContext[]> FourAtOnce { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            if (Release.Task.IsCompleted) return result;
+            var db = (AppDbContext)data.Context!;
+            lock (_waiting)
+            {
+                _waiting.Add(db);
+                if (_waiting.Count == 4) FourAtOnce.TrySetResult([.. _waiting]);
+            }
+            try
+            {
+                await Release.Task.WaitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // A read takes a moment to end, and its context has to live until then.
+                await Task.Delay(30, CancellationToken.None);
+                DisposedWhenReadEnded.Add(IsDisposed(db));
+                throw;
+            }
+            return result;
+        }
+    }
+
     private static AttentionService Unconnected() => Connected("Host=unused", null);
 
     private static AttentionService Connected(string connection, IServiceScopeFactory? scopes) =>
-        BuildService(new FakeRunnerClient(), timeProvider: new FakeTimeProvider(Now), scopes: scopes,
-            db: new AppDbContext(TestDbFixture.CreateDbContextOptions(connection)));
+        Connected(new AppDbContext(TestDbFixture.CreateDbContextOptions(connection)), scopes);
 
-    private static ServiceProvider Services(string connection = "Host=unused") => new ServiceCollection()
-        .AddScoped(services => Connected(connection, services.GetRequiredService<IServiceScopeFactory>()))
+    private static AttentionService Connected(AppDbContext db, IServiceScopeFactory? scopes, FakeRunnerClient? runner = null) =>
+        BuildService(runner ?? new FakeRunnerClient(), timeProvider: new FakeTimeProvider(Now), scopes: scopes, db: db);
+
+    private static ServiceProvider Services(
+        string connection = "Host=unused", HeldReads? hold = null, FakeRunnerClient? runner = null) => new ServiceCollection()
+        .AddScoped(_ =>
+        {
+            var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection, hold is null ? [] : [hold]));
+            hold?.Contexts.Add(db);
+            return db;
+        })
+        .AddScoped(services => Connected(services.GetRequiredService<AppDbContext>(),
+            services.GetRequiredService<IServiceScopeFactory>(), runner))
         .BuildServiceProvider();
 }

@@ -46,15 +46,19 @@ internal static class AttentionServiceFixture
     {
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; init; } = [];
         public Exception? ListError { get; init; }
+        /// <summary>Runs after the runner has made its list and before the caller gets it.</summary>
+        public Func<Task>? Listed { get; init; }
         public int KillCalls { get; private set; }
         public int GenerationStopCalls { get; private set; }
         public int InputCalls { get; private set; }
         public int StartCalls { get; private set; }
 
-        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
-            ListError is not null
-                ? Task.FromException<IReadOnlyList<SessionRunnerSessionDto>>(ListError)
-                : Task.FromResult(Sessions);
+        public async Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
+        {
+            if (ListError is not null) throw ListError;
+            if (Listed is not null) await Listed();
+            return Sessions;
+        }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
         {

@@ -184,7 +184,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             }
             var attention = scope.ServiceProvider.GetRequiredService<AttentionService>();
             var serviceTimer = Stopwatch.StartNew();
-            var feed = await attention.GetAsync(default);
+            var feed = await timing.MeasureAsync(() => attention.GetAsync(default));
             Console.WriteLine($"CARD-2833 service ms={serviceTimer.Elapsed.TotalMilliseconds:F1} items={feed.Items.Count}");
             await timing.SummarizeAsync(taskCount);
         }
@@ -192,9 +192,19 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
 
     private sealed class Timing(AppDbContext measured) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
+        // The feed reads on several contexts at once. Its commands are the ones that run in the flow of the measured call,
+        // whichever context they use; the host's own background work is not in that flow.
+        private readonly AsyncLocal<bool> _measuring = new();
+        private readonly Lock _lock = new();
+        private readonly HashSet<DbContext> _contexts = [];
         private IDisposable? _events;
         private NpgsqlCommand? _unread;
         private readonly List<(double Duration, string Sql)> _rows = [];
+        public async Task<T> MeasureAsync<T>(Func<Task<T>> call)
+        {
+            _measuring.Value = true;
+            return await call();
+        }
         public void OnNext(DiagnosticListener source)
         {
             if (source.Name == "Microsoft.EntityFrameworkCore")
@@ -202,8 +212,10 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         public void OnNext(KeyValuePair<string, object?> entry)
         {
-            if (entry.Value is not CommandExecutedEventData command || command.Context != measured) return;
+            if (!_measuring.Value || entry.Value is not CommandExecutedEventData { Context: { } context } command) return;
             var sql = command.Command.CommandText;
+            using var held = _lock.EnterScope();
+            _contexts.Add(context);
             _rows.Add((command.Duration.TotalMilliseconds, sql));
             if (sql.Contains("ReceivedReportCompletedAt") && sql.Contains("GROUP BY"))
             {
@@ -214,7 +226,8 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         public async Task SummarizeAsync(int taskCount)
         {
-            Console.WriteLine($"CARD-2833 SQL n={_rows.Count} ms={_rows.Sum(r => r.Duration):F1}");
+            _contexts.Count.ShouldBeGreaterThan(1, "the sums cover every reader of the feed");
+            Console.WriteLine($"CARD-2833 SQL n={_rows.Count} contexts={_contexts.Count} ms={_rows.Sum(r => r.Duration):F1}");
             foreach (var (ms, sql) in _rows.OrderByDescending(r => r.Duration).Where((r, i) =>
                 i < 5 || r.Sql.Contains("StageOutcomes")))
                 Console.WriteLine($"CARD-2833 {ms:F1} ms {sql[..Math.Min(140, sql.Length)].ReplaceLineEndings(" ")}");
