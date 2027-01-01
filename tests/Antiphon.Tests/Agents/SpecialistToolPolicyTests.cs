@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Antiphon.FakeLlmApi;
@@ -33,8 +34,8 @@ public class SpecialistToolPolicyTests
     [Timeout(180_000)]
     [Arguments(0)]
     [Arguments(1)]
-    public Task Card0415_V05_Claude_full_envelope_through_production_launch_queue_and_native_transcript(int spareByte) =>
-        RunAsync(true, null, spareByte);
+    public Task Card0415_V05_Claude_full_envelope_through_production_launch_queue_and_native_transcript(int spareByte, CancellationToken ct) =>
+        RunAsync(true, null, spareByte, ct);
 
     [Test]
     [Timeout(180_000)]
@@ -46,8 +47,8 @@ public class SpecialistToolPolicyTests
     [Arguments("Bash", false)]
     [Arguments("mcp__fixture__receipt", true)]
     [Arguments("mcp__fixture__receipt", false)]
-    public Task Card0415_V05_Claude_native_tool_denial_and_disposable_receipt_controls(string tool, bool protectedSeat) =>
-        RunAsync(protectedSeat, tool, 0);
+    public Task Card0415_V05_Claude_native_tool_denial_and_disposable_receipt_controls(string tool, bool protectedSeat, CancellationToken ct) =>
+        RunAsync(protectedSeat, tool, 0, ct);
 
     [Test]
     [Timeout(300_000)]
@@ -63,11 +64,13 @@ public class SpecialistToolPolicyTests
     [Arguments("multi-M-minus-one")]
     [Arguments("ascii-M-plus-one")]
     [Arguments("multi-M-plus-one")]
-    public Task Card0415_V05_Claude_finite_grid_fresh_and_warm(string shape) => RunAsync(true, null, 0, shape, 2);
+    public Task Card0415_V05_Claude_finite_grid_fresh_and_warm(string shape, CancellationToken ct) =>
+        RunAsync(true, null, 0, ct, shape, 2);
 
     [Test]
     [Timeout(180_000)]
-    public Task Card0415_V05_Claude_warm_small_diagnostic() => RunAsync(true, null, 0, "small", 2);
+    public Task Card0415_V05_Claude_warm_small_diagnostic(CancellationToken ct) =>
+        RunAsync(true, null, 0, ct, "small", 2);
 
     // Exercise the canary's actual seat setup and launch queue without requiring a Windows CLI.
     [Test]
@@ -155,7 +158,8 @@ public class SpecialistToolPolicyTests
     private static bool CompleteReceipt(string expected, string? recorded) =>
         SpecialistInputPolicy.CompletePromptEquals(expected, ClaudePaste.Unwrap(recorded, expected));
 
-    private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
+    private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, CancellationToken ct,
+        string? gridShape = null, int repetitions = 1)
     {
         RealCliStubGate.SkipIfNotEligible(AgentKind.ClaudeCode);
         var root = Path.Combine(Path.GetTempPath(), "antiphon-c415-capability", Guid.NewGuid().ToString("N"));
@@ -165,7 +169,7 @@ public class SpecialistToolPolicyTests
         try
         {
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            await using var stub = await FakeLlmApiServer.StartAsync(new() { Claude = true });
+            await using var stub = await FakeLlmApiServer.StartAsync(new() { Claude = true }, ct);
             var key = "synthetic-c415-" + Guid.NewGuid().ToString("N");
             var nonce = "C415-NONCE-" + Guid.NewGuid().ToString("N");
             var secretReceipt = "DISPOSABLE-RECEIPT-" + Guid.NewGuid().ToString("N");
@@ -176,8 +180,8 @@ public class SpecialistToolPolicyTests
             var (exe, prefix) = HeadedClaudeGate.BuildLaunch(RealCliStubGate.ResolveClaudeOrThrow());
             var registry = new AgentRegistrySettings
             {
-                DefaultDefinition = "c415-stub", ClaudeReadyQuietPeriodMs = 1500,
-                ClaudeReadyMinTotalWaitMs = 4000, ClaudeReadyMaxWaitMs = 45000,
+                // Use the real Claude readiness floor. A painted composer can still drop early input.
+                DefaultDefinition = "c415-stub",
                 Definitions = { ["c415-stub"] = new AgentDefinition
                 {
                     Kind = "ClaudeCode", Exe = exe, ArgsTemplate = [..prefix, "--dangerously-skip-permissions"],
@@ -251,12 +255,29 @@ public class SpecialistToolPolicyTests
             stub.Script.SetResponder(StubEndpointKeys.ClaudeMessages, body =>
                 tool is not null && body.Contains(nonce, StringComparison.Ordinal) && !body.Contains(callId, StringComparison.Ordinal)
                     ? new ScriptedFunctionCall(tool, arguments, callId) : new ScriptedTextTurn(reply));
-            await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(agent.Id, new(Fresh: true, RemoteControl: false), CancellationToken.None);
-            await h.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(60), CancellationToken.None);
-            await db.Entry(agent).ReloadAsync();
+            var launch = Stopwatch.StartNew();
+            SessionRunnerSnapshotDto? lastSnapshot = null;
+            runner.SnapshotObserved = snapshot => lastSnapshot = snapshot;
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<AgentControlService>()
+                    .StartAsync(agent.Id, new(Fresh: true, RemoteControl: false), ct);
+                // TUnit owns the 180/300 s case deadline. A separate 60 s timer can cancel
+                // the observer before the adapter's 90 s input probe reports its outcome.
+                await h.Provider.GetRequiredService<AgentSessionLaunchQueue>()
+                    .WaitForIdleAsync(Timeout.InfiniteTimeSpan, ct);
+            }
+            finally
+            {
+                runner.SnapshotObserved = null;
+                var dialog = lastSnapshot?.Dialog;
+                Console.WriteLine($"Claude launch elapsedMs={launch.ElapsedMilliseconds} starts={runner.StartRequests.Count} " +
+                    $"sequence={lastSnapshot?.LastSequence} dialog={dialog?.State} kind={dialog?.Kind} inputRevision={dialog?.InputRevision}");
+            }
+            await db.Entry(agent).ReloadAsync(ct);
             var sessionId = Guid.Parse(agent.PersistentSessionId!);
             var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-            session.Status.ShouldBe(SessionStatus.Running);
+            session.Status.ShouldBe(SessionStatus.Running, $"LaunchBlock={session.LaunchBlock}");
             (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == sessionId)).ShouldBe(0, "a Check launch has no bootstrap/ready prompt");
             for (var iteration = 0; iteration < repetitions; iteration++)
             {
@@ -308,9 +329,9 @@ public class SpecialistToolPolicyTests
             var fitted = AgentTaskDispatcher.FitBriefForTyping(task, delegation,
                 new(DeliveryBackend.ModernConPty, 128, delegation.ReplyInlineMaxChars, 128, "provisional measurement"), agentKind: AgentKind.ClaudeCode);
             fitted.ShouldBe(expected);
-            await h.Queue.EnqueueAsync(sessionId, fitted, MessageSendMode.WhenIdle, CancellationToken.None,
+            await h.Queue.EnqueueAsync(sessionId, fitted, MessageSendMode.WhenIdle, ct,
                 QueuedMessageOrigin.Delegation, executionDeadlineAt: task.ExecutionDeadlineAt, executionTaskId: task.Id);
-            var hit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(nonce), TimeSpan.FromSeconds(30));
+            var hit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(nonce), TimeSpan.FromSeconds(30), ct);
             hit.ShouldNotBeNull("synthetic endpoint must receive the fresh nonce before any result is trusted");
             hit!.Headers["x-api-key"].ShouldBe([key]);
             JsonSerializer.Deserialize<JsonElement>(hit.Body).GetProperty("messages").ToString().ShouldContain(nonce);
@@ -318,7 +339,7 @@ public class SpecialistToolPolicyTests
             if (gridShape is not null && Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR") is { Length: > 0 } rawDir)
             {
                 Directory.CreateDirectory(rawDir);
-                var rawNative = await runner.GetTranscriptAsync(sessionId, CancellationToken.None);
+                var rawNative = await runner.GetTranscriptAsync(sessionId, ct);
                 File.WriteAllText(Path.Combine(rawDir, $"raw-{gridShape}-{iteration}-{task.Id:N}.json"), JsonSerializer.Serialize(new
                 {
                     gridShape, iteration, sessionId, taskId = task.Id, expected, queued.DeliveryVerdict, queued.LastDeliveryBaselineSequence,
@@ -334,7 +355,7 @@ public class SpecialistToolPolicyTests
             prompts.ShouldContain(t => CompleteReceipt(expected, t.Text));
             if (tool is not null)
             {
-                var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30));
+                var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30), ct);
                 resultHit.ShouldNotBeNull("the real CLI must return a native result for the scripted tool request");
                 var resultBody = string.Join("\n", JsonSerializer.Deserialize<JsonElement>(resultHit!.Body)
                     .GetProperty("messages").EnumerateArray()
@@ -370,11 +391,11 @@ public class SpecialistToolPolicyTests
                 while (DateTime.UtcNow < until && !await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
                     && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence))
                 {
-                    await h.Runtime.CatchUpTranscriptAsync(sessionId, CancellationToken.None);
-                    await Task.Delay(100);
+                    await h.Runtime.CatchUpTranscriptAsync(sessionId, ct);
+                    await Task.Delay(100, ct);
                 }
                 (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence)).ShouldBeTrue();
-                var native = await runner.GetTranscriptAsync(sessionId, CancellationToken.None);
+                var native = await runner.GetTranscriptAsync(sessionId, ct);
                 native.Entries.ShouldContain(t => t.Kind == TranscriptKinds.UserPrompt && CompleteReceipt(expected, t.Text));
                 var evidenceDir = Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR");
                 if (!string.IsNullOrWhiteSpace(evidenceDir))
