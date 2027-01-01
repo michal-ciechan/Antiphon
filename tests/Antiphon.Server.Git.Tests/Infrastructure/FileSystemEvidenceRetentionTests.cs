@@ -99,8 +99,94 @@ public sealed class FileSystemEvidenceRetentionTests
             Directory.Exists(destinationRoot).ShouldBeFalse("a budget refusal copies nothing");
     }
 
-    private static FileSystemEvidenceRetention Build(WorktreeCleanupSettings settings) =>
-        new(Options.Create(settings), Options.Create(new GitSettings()), NullLogger<FileSystemEvidenceRetention>.Instance);
+    [Test]
+    public async Task C1468_verify_failed_removes_the_half_copy_and_a_later_retain_succeeds()
+    {
+        using var temp = new TempTree();
+        var tree = temp.Dir("tree");
+        var bytes = RandomBytes(128);
+        Write(tree, ".antiphon/a/one.jsonl", bytes);
+        var root = Path.Combine(temp.Path, "retained");
+        var task = Task();
+        var attempt = Guid.NewGuid();
+        var destination = Path.Combine(root, task.Id.ToString("N"), attempt.ToString("N"), ".antiphon", "a", "one.jsonl");
+        var broken = Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root },
+            destinationDigest: (_, _) => System.Threading.Tasks.Task.FromResult("00"));
+
+        var failed = await broken.RetainAsync(task, tree, [".antiphon/a/one.jsonl"], attempt, CancellationToken.None);
+
+        failed.Reason.ShouldBe("evidence_retention_verify_failed");
+        failed.Root.ShouldBeNull();
+        failed.Files.ShouldBeEmpty();
+        File.Exists(destination).ShouldBeFalse("the half copy is removed so the next retain is not a conflict");
+        (await File.ReadAllBytesAsync(Path.Combine(tree, ".antiphon", "a", "one.jsonl"))).ShouldBe(bytes);
+
+        var recovered = await Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root })
+            .RetainAsync(task, tree, [".antiphon/a/one.jsonl"], attempt, CancellationToken.None);
+        recovered.Reason.ShouldBeNull();
+        (await File.ReadAllBytesAsync(destination)).ShouldBe(bytes);
+    }
+
+    [Test]
+    [Arguments("empty")]
+    [Arguments("relative")]
+    [Arguments("inside")]
+    public async Task C1468_retained_root_is_refused_before_any_copy(string kind)
+    {
+        using var temp = new TempTree();
+        var tree = temp.Dir("tree");
+        var bytes = RandomBytes(32);
+        Write(tree, ".antiphon/a/one.jsonl", bytes);
+        WorktreeCleanupSettings settings;
+        GitSettings git = new();
+        string? stray = null;
+        switch (kind)
+        {
+            case "empty":
+                settings = new WorktreeCleanupSettings { RetainedEvidenceRoot = "  " };
+                git = new GitSettings { WorktreeBasePath = "" };
+                break;
+            case "relative":
+                stray = "c1468-rel-" + Guid.NewGuid().ToString("N");
+                settings = new WorktreeCleanupSettings { RetainedEvidenceRoot = stray };
+                break;
+            default:
+                settings = new WorktreeCleanupSettings { RetainedEvidenceRoot = Path.Combine(tree, "kept") };
+                break;
+        }
+
+        try
+        {
+            var result = await Build(settings, git)
+                .RetainAsync(Task(), tree, [".antiphon/a/one.jsonl"], Guid.NewGuid(), CancellationToken.None);
+            result.Reason.ShouldBe(kind switch
+            {
+                "empty" => "evidence_retention_root_empty",
+                "relative" => "evidence_retention_root_relative",
+                _ => "evidence_retention_root_inside_worktree",
+            });
+            result.Files.ShouldBeEmpty();
+            (await File.ReadAllBytesAsync(Path.Combine(tree, ".antiphon", "a", "one.jsonl"))).ShouldBe(bytes);
+            if (kind == "inside")
+                Directory.Exists(Path.Combine(tree, "kept")).ShouldBeFalse();
+            if (stray is not null)
+                Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), stray)).ShouldBeFalse();
+        }
+        finally
+        {
+            if (stray is not null)
+            {
+                var created = Path.Combine(Directory.GetCurrentDirectory(), stray);
+                if (Directory.Exists(created))
+                    Directory.Delete(created, recursive: true);
+            }
+        }
+    }
+
+    private static FileSystemEvidenceRetention Build(WorktreeCleanupSettings settings, GitSettings? git = null,
+        Func<string, CancellationToken, System.Threading.Tasks.Task<string>>? destinationDigest = null) =>
+        new(Options.Create(settings), Options.Create(git ?? new GitSettings()), NullLogger<FileSystemEvidenceRetention>.Instance,
+            destinationDigest);
 
     private static AgentTask Task() => new()
     {

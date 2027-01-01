@@ -17,20 +17,30 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// <see cref="WorktreeEvidenceRetentionResult.Reason"/>) keep the tree: <c>evidence_retention_budget_files</c>
 /// and <c>evidence_retention_budget_bytes</c> before any copy, <c>evidence_retention_conflict</c> for an existing
 /// destination with different bytes, <c>evidence_retention_verify_failed</c> for a copy whose bytes differ,
-/// <c>evidence_retention_source_missing</c> for a listed path that is gone. Retained copies are never deleted by code.
+/// <c>evidence_retention_source_missing</c> for a listed path that is gone. Before any of that,
+/// <c>evidence_retention_root_empty</c>, <c>evidence_retention_root_relative</c> and
+/// <c>evidence_retention_root_inside_worktree</c> refuse a root that is unusable or inside the tree
+/// being cleaned (CARD-1468). Retained copies are never deleted by code.
 /// </summary>
 public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
 {
     private readonly WorktreeCleanupSettings _cleanup;
     private readonly GitSettings _git;
     private readonly ILogger<FileSystemEvidenceRetention> _logger;
+    private readonly Func<string, CancellationToken, Task<string>>? _destinationDigest;
 
+    /// <param name="destinationDigest">
+    /// Replaces only the post-copy destination hash. Production leaves this null. A mismatch still
+    /// deletes that destination and returns <c>evidence_retention_verify_failed</c>.
+    /// </param>
     public FileSystemEvidenceRetention(IOptions<WorktreeCleanupSettings> cleanup, IOptions<GitSettings> git,
-        ILogger<FileSystemEvidenceRetention> logger)
+        ILogger<FileSystemEvidenceRetention> logger,
+        Func<string, CancellationToken, Task<string>>? destinationDigest = null)
     {
         _cleanup = cleanup.Value;
         _git = git.Value;
         _logger = logger;
+        _destinationDigest = destinationDigest;
     }
 
     public string Root => string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)
@@ -40,6 +50,8 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
         ImmutableArray<string> relativePaths, Guid? attemptId, CancellationToken ct)
     {
         if (relativePaths.IsDefaultOrEmpty) return WorktreeEvidenceRetentionResult.Nothing;
+        var rootProblem = RetainedRootProblem(worktreePath);
+        if (rootProblem is not null) return Refuse(rootProblem);
         if (relativePaths.Length > _cleanup.MaxRetainedEvidenceFiles) return Refuse("evidence_retention_budget_files");
 
         // Budget first, so a refusal copies nothing; the classifier already rejected rooted or escaping paths.
@@ -74,7 +86,10 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
             else
             {
                 sourceHash = await CopyHashingAsync(info.FullName, destination, ct);
-                if (!string.Equals(await HashAsync(destination, ct), sourceHash, StringComparison.Ordinal))
+                var destinationHash = _destinationDigest is null
+                    ? await HashAsync(destination, ct)
+                    : await _destinationDigest(destination, ct);
+                if (!string.Equals(destinationHash, sourceHash, StringComparison.Ordinal))
                 {
                     TryDelete(destination);
                     return Refuse("evidence_retention_verify_failed");
@@ -86,6 +101,31 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
         _logger.LogInformation("Worktree evidence retained task={TaskId} attempt={AttemptId} files={Files} bytes={Bytes} root={Root}",
             task.Id, attemptId, files.Count, total, destinationRoot);
         return new WorktreeEvidenceRetentionResult(destinationRoot, files.ToImmutable(), null);
+    }
+
+    private string? RetainedRootProblem(string worktreePath)
+    {
+        // Resolve throws when the base is blank. Refuse that pair before any copy.
+        if (string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)
+            && string.IsNullOrWhiteSpace(_git.WorktreeBasePath))
+            return "evidence_retention_root_empty";
+
+        var root = Root;
+        if (!Path.IsPathRooted(root))
+            return "evidence_retention_root_relative";
+        if (IsSameOrInside(root, worktreePath))
+            return "evidence_retention_root_inside_worktree";
+        return null;
+    }
+
+    private static bool IsSameOrInside(string root, string worktreePath)
+    {
+        var fullRoot = Path.GetFullPath(root)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullTree = Path.GetFullPath(worktreePath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(fullRoot, fullTree, StringComparison.Ordinal)
+            || fullRoot.StartsWith(fullTree + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     private static WorktreeEvidenceRetentionResult Refuse(string reason) => new(null, [], reason);
