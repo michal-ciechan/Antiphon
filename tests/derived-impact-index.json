@@ -47359,7 +47359,8 @@
     {
       "path": "server/Application/Services/ProjectCascade.cs",
       "classes": [
-        "ProjectCascadeUnitTests"
+        "ProjectCascadeUnitTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -48763,6 +48764,12 @@
         "AgentSessionRuntimeTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/SessionStateDeletion.cs",
+      "classes": [
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -56686,7 +56693,8 @@
     {
       "path": "server/Infrastructure/Data/ProjectCascadeStore.cs",
       "classes": [
-        "Phase9ProjectCascadeStoreTests"
+        "Phase9ProjectCascadeStoreTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
@@ -57731,7 +57739,8 @@
     {
       "path": "server/Infrastructure/Data/SessionStateDeletionStore.cs",
       "classes": [
-        "Phase9SessionStateDeletionStoreTests"
+        "Phase9SessionStateDeletionStoreTests",
+        "SessionStateWarmupTests"
       ]
     },
     {
