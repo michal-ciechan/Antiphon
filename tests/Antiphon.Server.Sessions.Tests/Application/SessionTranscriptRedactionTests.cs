@@ -13,6 +13,18 @@ public sealed class SessionTranscriptRedactionTests
     private static readonly string Pat = "ghp_" + new string('a', 36);
 
     [Test]
+    [Arguments("export ANTIPHON_TASK_TOKEN=example; echo ok", "export ANTIPHON_TASK_TOKEN=***; echo ok")]
+    [Arguments("ANTIPHON_TASK_TOKEN    example\r\nHOME    here", "ANTIPHON_TASK_TOKEN    ***\r\nHOME    here")]
+    [Arguments("api_token: 'some words'", "api_token: '***'")]
+    [Arguments("ANTIPHON_OPERATOR_TOKEN=partial…[truncated]", "ANTIPHON_OPERATOR_TOKEN=***…[truncated]")]
+    [Arguments("""{"env":{"SERVICE_API_KEY":"a\"b","PORT":"123"}}""", """{"env":{"SERVICE_API_KEY":"***","PORT":"123"}}""")]
+    [Arguments("""{"command":"ANTIPHON_TASK_TOKEN=example\nls"}""", """{"command":"ANTIPHON_TASK_TOKEN=***\nls"}""")]
+    [Arguments("Use ANTIPHON_TASK_TOKEN in the environment", "Use ANTIPHON_TASK_TOKEN in the environment")]
+    [Arguments("ANTIPHON_TASK_TOKEN=$ANTIPHON_TASK_TOKEN", "ANTIPHON_TASK_TOKEN=$ANTIPHON_TASK_TOKEN")]
+    public void Existing_transcript_text_hides_environment_values_and_keeps_references(string text, string expected) =>
+        SessionTranscriptRedaction.Mask(text).ShouldBe(expected);
+
+    [Test]
     public void A_key_is_hidden_in_the_text_and_the_tool_input_and_the_rest_of_the_entry_is_kept()
     {
         var entry = new TranscriptEntryDto(7, "ToolUse", "u", null, null, "assistant", $"using {Pat} now", "Bash",
