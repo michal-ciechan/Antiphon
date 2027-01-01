@@ -52,6 +52,12 @@ public interface IAgentTaskCheckStore
     /// </summary>
     Task<bool> HasCompletionNoteAsync(Guid parentSessionId, Guid rootTaskId, CancellationToken ct);
 
+    /// <summary>
+    /// The settled ones of these tasks whose own caller session already has their root's completion note, by the rule
+    /// of <see cref="HasCompletionNoteAsync"/>. One read for all of them.
+    /// </summary>
+    Task<List<SettledCheckTaskRow>> ListSettledWithCompletionNoteAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct);
+
     /// <summary>The standing Check specialist's owner agent, or null.</summary>
     Task<Guid?> FindCheckOwnerAsync(CancellationToken ct);
 
@@ -64,3 +70,6 @@ public interface IAgentTaskCheckStore
 }
 
 public sealed record AgentTaskCheckSettlementRow(AgentTaskStatus Status, DateTime? CompletedAt);
+
+/// <summary>A settled task whose caller has the completion note. Untracked.</summary>
+public sealed record SettledCheckTaskRow(Guid Id, AgentTaskStatus Status, DateTime? CompletedAt);

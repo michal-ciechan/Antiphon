@@ -88,6 +88,28 @@ public sealed class AgentTaskCheckStore(AppDbContext db) : IAgentTaskCheckStore
             .AnyAsync(ct);
     }
 
+    // The same three sources as above, asked per task row. Keep the two in step: the Phase 9 store tests compare them.
+    public Task<List<SettledCheckTaskRow>> ListSettledWithCompletionNoteAsync(
+        IReadOnlyCollection<Guid> taskIds, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id) && t.ParentSessionId != null
+                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed
+                    || t.Status == AgentTaskStatus.Canceled)
+                && (db.AgentTasks.Any(s => s.RootTaskId == t.RootTaskId && s.ParentSessionId == t.ParentSessionId
+                        && s.CompletionNoteQueuedAt != null)
+                    || db.SessionQueuedMessages.Any(m => m.AgentSessionId == t.ParentSessionId
+                        && m.Origin == QueuedMessageOrigin.Delegation
+                        && m.ConversationKey == "task:" + t.RootTaskId.ToString().Replace("-", "")
+                        && m.Status != QueuedMessageStatus.Canceled
+                        && (m.SourceLandNotificationId == null || db.AgentTaskLandNotifications.Any(n =>
+                            n.Id == m.SourceLandNotificationId && n.Kind == LandNotificationKind.TaskCompletion)))
+                    || db.AgentTaskLandNotifications.Any(n => n.Kind == LandNotificationKind.TaskCompletion
+                        && n.ParentSessionId == t.ParentSessionId
+                        && db.AgentTasks.Any(s => s.Id == n.TaskId && s.RootTaskId == t.RootTaskId))))
+            .TagWith("rt.check.superseded")
+            .Select(t => new SettledCheckTaskRow(t.Id, t.Status, t.CompletedAt))
+            .ToListAsync(ct);
+
     public Task<Guid?> FindCheckOwnerAsync(CancellationToken ct) =>
         db.Agents.AsNoTracking()
             .Where(StandingSpecialistSeats.Owner)

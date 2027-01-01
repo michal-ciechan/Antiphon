@@ -759,28 +759,19 @@ public sealed partial class AgentTaskDispatcherStore
             .OrderBy(n => n.NextAttemptAt).ThenBy(n => n.Id)
             .Select(n => n.Id).Take(128).ToListAsync(ct);
 
-    public async Task<List<PendingCheckNoteRow>> ListPendingUntypedCheckNotesAsync(CancellationToken ct)
-    {
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
+    public Task<List<PendingCheckNoteRow>> ListPendingUntypedCheckNotesAsync(CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.Status == QueuedMessageStatus.Pending
                 && m.Origin == QueuedMessageOrigin.Check
-                && m.DeliveryAttempts == 0)
-            .Select(m => new { m.Id, m.AgentSessionId, m.ConversationKey, m.CreatedAt, m.Body, m.SourceLandNotificationId })
+                && m.DeliveryAttempts == 0
+                && !db.AgentTaskLandNotifications.Any(n =>
+                    n.Id == m.SourceLandNotificationId && n.Kind == LandNotificationKind.LegacyCheckNote))
+            .Select(m => new PendingCheckNoteRow(m.Id, m.AgentSessionId, m.ConversationKey, m.CreatedAt))
             .ToListAsync(ct);
-        return rows.Select(m => new PendingCheckNoteRow(
-            m.Id, m.AgentSessionId, m.ConversationKey, m.CreatedAt, m.Body, m.SourceLandNotificationId)).ToList();
-    }
 
-    public Task<bool> IsLegacyCheckNoteAsync(Guid notificationId, CancellationToken ct) =>
-        db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(
-            n => n.Id == notificationId && n.Kind == LandNotificationKind.LegacyCheckNote, ct);
-
-    public async Task<TaskParentRootRow?> ReadTaskParentRootAsync(Guid taskId, CancellationToken ct)
-    {
-        var row = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
-            .Select(t => new { t.ParentSessionId, t.RootTaskId }).FirstOrDefaultAsync(ct);
-        return row is null ? null : new TaskParentRootRow(row.ParentSessionId, row.RootTaskId);
-    }
+    public Task<string?> ReadQueuedBodyAsync(Guid messageId, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().Where(m => m.Id == messageId)
+            .Select(m => (string?)m.Body).FirstOrDefaultAsync(ct);
 
     public Task<List<Guid>> ListReleasedSeatAnswerTaskIdsAsync(CancellationToken ct) =>
         ReleasedSeatAnswers.Ids(db.AgentTasks.AsNoTracking()).ToListAsync(ct);

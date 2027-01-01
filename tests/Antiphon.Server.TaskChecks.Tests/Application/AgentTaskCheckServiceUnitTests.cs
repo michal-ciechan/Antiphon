@@ -101,6 +101,7 @@ public sealed class AgentTaskCheckServiceUnitTests
         public Task<int> TryWriteFactsSnapshotAsync(AgentTask task, string? previous, string snapshot, CancellationToken ct) => throw Unexpected();
         public Task<string?> ReadFactsSnapshotAsync(AgentTask task, CancellationToken ct) => throw Unexpected();
         public Task<bool> HasCompletionNoteAsync(Guid parentSessionId, Guid rootTaskId, CancellationToken ct) => throw Unexpected();
+        public Task<List<SettledCheckTaskRow>> ListSettledWithCompletionNoteAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct) => throw Unexpected();
         public Task<Guid?> FindCheckOwnerAsync(CancellationToken ct) => throw Unexpected();
         public Task<bool> HasEnabledRoutingAsync(Guid ownerId, CancellationToken ct) => throw Unexpected();
         public Task<bool> HasQualifiedCandidateAsync(Guid ownerId, CancellationToken ct) => throw Unexpected();
