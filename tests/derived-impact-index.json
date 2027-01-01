@@ -13533,9 +13533,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 619,
+      "classes": 620,
       "reason": "cap",
-      "owed": 594,
+      "owed": 595,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13860,6 +13860,7 @@
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandMergeWriterTests",
+        "LandNoteOpenStateTests",
         "LandRefRetentionTests",
         "LandRestartReplayTests",
         "LandingRemovalPolicyControlTests",
@@ -14145,9 +14146,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
         "C2531HeldSyncDebtTests",
         "Card2913ReadTests",
@@ -14156,7 +14157,7 @@
         "CheckNoteDeliveryHandoffTests",
         "CheckNoteDeliveryHandoffWorkerTests",
         "GrokSignInRuntimeTests",
-        "Phase9MergeHelperOutcomeStoreTests"
+        "LandNoteOpenStateTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -14182,6 +14183,7 @@
         "EntityScalarSnapshotTests",
         "GrokSignInRuntimeTests",
         "LandEvidenceWarningDeliveryTests",
+        "LandNoteOpenStateTests",
         "LegacyCheckNotePublicationUnitTests",
         "MergeHelperOutcomeUnitTests",
         "PendingSettlementDeliveryTests",
@@ -16123,9 +16125,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16554,6 +16556,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -17261,9 +17264,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17690,6 +17693,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -18277,9 +18281,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18706,6 +18710,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -19754,9 +19759,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20184,6 +20189,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -20809,9 +20815,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21239,6 +21245,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -21814,9 +21821,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22243,6 +22250,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -23248,9 +23256,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23677,6 +23685,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
@@ -30889,9 +30898,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -31246,6 +31255,7 @@
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
+        "LandNoteOpenStateTests",
         "LandNotificationRescanStampTests",
         "LandRefRetentionTests",
         "LandingOperationReaderTests",
@@ -54855,6 +54865,8 @@
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.Queries.cs",
       "classes": [
         "DispatchFailureTextTests",
+        "LandNoteOpenStateTests",
+        "RequestedModelAliasAgentIndexTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
@@ -54865,6 +54877,8 @@
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.cs",
       "classes": [
         "DispatchFailureTextTests",
+        "LandNoteOpenStateTests",
+        "RequestedModelAliasAgentIndexTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
@@ -56499,6 +56513,7 @@
       "classes": [
         "Card2906HotProbeTests",
         "CompletionHoldIndexTests",
+        "RequestedModelAliasAgentIndexTests",
         "WorkspaceSlotReleaseQueryTests"
       ]
     },
@@ -56578,7 +56593,8 @@
       "path": "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
       "classes": [
         "AgentTaskLandNotificationReconcileLoadTests",
-        "ImpactedClassesSelectorTests"
+        "ImpactedClassesSelectorTests",
+        "LandNoteOpenStateTests"
       ]
     },
     {
@@ -56719,7 +56735,8 @@
       "path": "server/Infrastructure/Data/OrchestratorInvestigationSweepStore.cs",
       "classes": [
         "OrchestratorInvestigationSweepTests",
-        "Phase9OrchestratorInvestigationSweepStoreTests"
+        "Phase9OrchestratorInvestigationSweepStoreTests",
+        "RequestedModelAliasAgentIndexTests"
       ]
     },
     {
@@ -69116,6 +69133,7 @@
       "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/Card2913ReadTests.cs",
       "classes": [
         "PhoneHomeReconciliationTests",
+        "RequestedModelAliasAgentIndexTests",
         "ReviewLayerReMergeTests"
       ]
     },
