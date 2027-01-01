@@ -1,3 +1,4 @@
+using Antiphon.Checkpoints;
 using Antiphon.SessionRunner.Contracts;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
@@ -123,7 +124,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    public async Task C2923_History_rotates_one_of_four_checks_per_active_interval(CancellationToken ct)
+    public async Task C2923_History_rotates_three_of_four_checks_per_active_interval(CancellationToken ct)
     {
         using var scratch = Create();
         var service = scratch.Service();
@@ -131,13 +132,13 @@ public sealed class C2541QuarantineAutoReleaseTests
         var executor = new RunnerWorkspaceSlotExecutor(() => service, "runner-a", null, scratch.Clock);
         using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
         var state = ledger.Read();
-        // Both history rows are older than all four lingering rows. A skipped row must cost no slot.
-        foreach (var id in new[] { "one", "two", "a", "b", "c", "d" })
+        // Four history rows are older than all four lingering rows. A skipped row must cost no slot.
+        foreach (var id in new[] { "one", "two", "three", "four", "a", "b", "c", "d" })
             state.QuarantinedDirectories.Add(new()
             {
                 DirId = id, Path = scratch.Slot(id), TaskId = TaskA, Branch = BranchA, Head = scratch.ShaA,
-                Class = "custody", Reason = id is "one" or "two" ? "unpushed" : "lingering", Locked = true,
-                SettledLeaseGeneration = 1, At = T0.AddMinutes(state.QuarantinedDirectories.Count - 6),
+                Class = "custody", Reason = id.Length > 1 ? "unpushed" : "lingering", Locked = true,
+                SettledLeaseGeneration = 1, At = T0.AddMinutes(state.QuarantinedDirectories.Count - 8),
             });
         ledger.Write(state);
 
@@ -149,13 +150,13 @@ public sealed class C2541QuarantineAutoReleaseTests
             CheckedNow().ShouldBe(new[] { "a", "b", "c", "d" });
             return;
         }
-        CheckedNow().ShouldBe(new[] { "one", "a", "b", "c" });
+        CheckedNow().ShouldBe(new[] { "one", "two", "three", "a" });
         scratch.Clock.Advance(TimeSpan.FromMinutes(14));
         await executor.MaintainAsync(ct);
         CheckedNow().ShouldBeEmpty();
         scratch.Clock.Advance(TimeSpan.FromMinutes(1));
         await executor.MaintainAsync(ct);
-        CheckedNow().ShouldBe(new[] { "two", "a", "b", "d" });
+        CheckedNow().ShouldBe(new[] { "four", "b", "c", "d" });
     }
 
     [Test]
@@ -178,10 +179,183 @@ public sealed class C2541QuarantineAutoReleaseTests
         RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
     }
 
+    [Test]
+    [Arguments(0, 1)]
+    [Arguments(29, 10)]
+    public async Task C2923_Lock_published_build_leaves_on_its_turn(int older, int passes, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        using var pool = scratch.Pool(service: service);
+        var executor = new RunnerWorkspaceSlotExecutor(() => service, "runner-a", null, scratch.Clock);
+        await executor.MaintainAsync(ct);
+        var (lease, commit) = await QuarantineHistoryAsync(scratch, pool, true, ct, build: true);
+        var registration = GitDir(lease.Path);
+        new FileInfo(Path.Combine(registration, WorktreeOutputLock.FileName)).Length.ShouldBe(0);
+        var successor = await pool.LeaseAsync(scratch.RequestB(), ct);
+        var before = Tree(successor.Path);
+        PublishHistory(scratch, commit);
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        var id = state.QuarantinedDirectories.Single().DirId;
+        // Older rows fail ownership cheaply. Only the last row needs real Git and a build tree.
+        for (var i = 0; i < older; i++)
+            state.QuarantinedDirectories.Add(new()
+            {
+                DirId = $"older-{i}", Path = scratch.Slot($"missing-{i}"), TaskId = TaskA, Branch = BranchA,
+                Head = scratch.ShaA, Class = "custody", Reason = "unpushed", Locked = true,
+                SettledLeaseGeneration = 1, At = T0.AddMinutes(i - older),
+            });
+        ledger.Write(state);
+        for (var pass = 1; pass <= passes; pass++)
+        {
+            File.Exists(Path.Combine(lease.Path, "bin", "output.dll")).ShouldBeTrue();
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await executor.MaintainAsync(ct);
+        }
+        var row = pool.Ledger().QuarantinedDirectories.Single(item => item.DirId == id);
+        if (!OperatingSystem.IsLinux())
+        {
+            row.LastAutoCheckAt.ShouldBeNull();
+            row.IsOpen.ShouldBeTrue();
+            return;
+        }
+        row.ClosedAt.ShouldBe(scratch.Clock.GetUtcNow(), row.Outcome);
+        row.Disposition.ShouldBe("Pushed");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        Directory.Exists(registration).ShouldBeFalse();
+        AssertLeased(pool, successor);
+        Tree(successor.Path).ShouldBe(before);
+        pool.Ledger().Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
+            .ShouldHaveSingleItem().Detail.ShouldBe(id);
+    }
+
+    [Test]
+    [Arguments("shared")]
+    [Arguments("exclusive")]
+    [Arguments("symlink")]
+    [Arguments("hardlink")]
+    [Arguments("bytes")]
+    [Arguments("directory")]
+    [Arguments("nested")]
+    [Arguments("holder")]
+    [Arguments("other")]
+    [Arguments("modules")]
+    public async Task C2923_Lock_protected_registration_stays_intact(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+        var registration = GitDir(lease.Path);
+        var file = Path.Combine(registration, WorktreeOutputLock.FileName);
+        var outside = Path.Combine(scratch.Root, "outside");
+        File.WriteAllText(outside, "");
+        if (shape == "symlink") File.CreateSymbolicLink(file, outside);
+        else if (shape == "hardlink") Antiphon.Tests.TestHelpers.NativeHardLink.Create(file, outside);
+        else if (shape == "directory") Directory.CreateDirectory(file);
+        else File.WriteAllText(file, shape == "bytes" ? "keep" : "");
+        if (shape == "nested") Plant(registration, "sub/" + WorktreeOutputLock.FileName, "");
+        if (shape == "holder") Plant(registration, $"antiphon-build-output.{Guid.NewGuid():N}.holder", "");
+        if (shape == "other") Plant(registration, "other.lock", "");
+        if (shape == "modules") Directory.CreateDirectory(Path.Combine(registration, "modules"));
+
+        // No token alongside these two locks. The descriptor alone must suffice.
+        using var held = shape switch
+        {
+            "shared" => File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read),
+            "exclusive" => File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None),
+            _ => null,
+        };
+        await pool.MaintainAsync(ct);
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.IsOpen.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        if (shape != "symlink")
+            row.Outcome.ShouldBe("automatic: registration_busy_or_protected");
+        Path.Exists(file).ShouldBeTrue();
+        File.Exists(Path.Combine(lease.Path, "a.txt")).ShouldBeTrue();
+        if (shape == "bytes") File.ReadAllText(file).ShouldBe("keep");
+        if (shape == "symlink") new FileInfo(file).LinkTarget.ShouldBe(outside);
+    }
+
+    [Test]
+    [Arguments("after-quarantine-intent")]
+    [Arguments("after-quarantine-worktree-unlink")]
+    [Arguments("during-quarantine-registration-removal")]
+    public async Task C2923_Lock_removal_holds_exclusively_and_reacquires_on_restart(string cut, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(lease, pool, scans, ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            await pool.MaintainAsync(ct);
+            AssertUnsupported(pool.Ledger().QuarantinedDirectories.Single());
+            return;
+        }
+        var registration = GitDir(lease.Path);
+        var file = Path.Combine(registration, WorktreeOutputLock.FileName);
+        File.WriteAllText(file, "");
+        void AssertExclusive()
+        {
+            File.Exists(file).ShouldBeTrue();
+            Should.Throw<IOException>(() => File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read).Dispose());
+        }
+        pool.PhaseCut = phase =>
+        {
+            if (phase != cut) return;
+            AssertExclusive();
+            throw new InvalidOperationException(phase);
+        };
+        (await Should.ThrowAsync<InvalidOperationException>(() => pool.MaintainAsync(ct))).Message.ShouldBe(cut);
+        var intent = pool.Ledger().QuarantinedDirectories.Single();
+        intent.AutoRemovalRegistration.ShouldNotBeNull().Entries.ShouldContain(e => e.Path == WorktreeOutputLock.FileName);
+        using var restarted = scratch.Pool();
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await restarted.StartAsync(ct);
+            var held = restarted.Ledger().QuarantinedDirectories.Single();
+            held.IsOpen.ShouldBeTrue();
+            held.Outcome.ShouldBe("automatic: registration_busy_or_protected");
+            File.Exists(file).ShouldBeTrue();
+            Directory.Exists(lease.Path).ShouldBe(cut == "after-quarantine-intent");
+        }
+        var checkedRemoval = false;
+        restarted.PhaseCut = phase =>
+        {
+            if (phase != "during-quarantine-registration-removal") return;
+            AssertExclusive();
+            checkedRemoval = true;
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await restarted.MaintainAsync(ct);
+        checkedRemoval.ShouldBeTrue();
+        Directory.Exists(registration).ShouldBeFalse();
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        await restarted.MaintainAsync(ct);
+        AssertClosedOnce(restarted, intent.DirId);
+    }
+
     private static async Task<(WorkspaceSlotLease Lease, string Commit)> QuarantineHistoryAsync(
-        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, bool settled, CancellationToken ct)
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, bool settled, CancellationToken ct, bool build = false)
     {
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        if (build)
+        {
+            using var output = await WorktreeOutputLock.AcquireAsync(lease.Path, true, TimeSpan.Zero, _ => null, _ => { }, ct);
+            output.ShouldNotBeNull().FilePath.ShouldBe(Path.Combine(GitDir(lease.Path), WorktreeOutputLock.FileName));
+            Plant(lease.Path, "bin/output.dll", "build");
+        }
         var commit = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "reflog only", "c2923");
         File.AppendAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD"),
             commit + " " + scratch.ShaA + " c2923 <c2923@localhost> 1700000000 +0000\treset\n");
