@@ -28,6 +28,36 @@ namespace Antiphon.Tests.Application;
 public partial class AgentSessionRuntimeTests
 {
     [Test]
+    public async Task Admission_skips_empty_api_lookups_but_checks_durable_turns_across_writers_and_restart()
+    {
+        var capture = new TranscriptCommandCapture();
+        await using var f = await PersistFixture.CreateAsync(capture);
+        var id = f.SessionId;
+        var text = TranscriptEvent(id, 1, TranscriptKinds.AssistantText, "text", "reply") with { ApiCallId = "shared" };
+        var end = TurnEndEvent(TranscriptKinds.StopReasons.EndTurn, id, "end") with { Sequence = 2 };
+        await f.Runtime.PersistTranscriptAsync(id, [text, end]);
+        await f.Runtime.PersistTranscriptAsync(id, [text, end]);
+        var emptyLookups = capture.Reads.Count(c => c.Sql.Contains("SELECT t.\"ApiCallId\""));
+
+        var turn = end with { Uuid = "first", Sequence = 3, ApiCallId = "shared" };
+        await using (var other = f.NewServer())
+            await other.GetRequiredService<AgentSessionRuntime>().PersistTranscriptAsync(id, [turn]);
+        await f.Runtime.PersistTranscriptAsync(id, [turn, turn with { Uuid = "second", Sequence = 4 }]);
+        await f.RestartAsync();
+        await f.Runtime.PersistTranscriptAsync(id, [
+            turn with { Uuid = "continued", Sequence = 1 },
+            turn with { Uuid = "next", Sequence = 2, ApiCallId = "new" },
+            turn with { Uuid = "duplicate", Sequence = 3, ApiCallId = "new" },
+        ]);
+
+        await using var db = f.Db();
+        var boundaries = await db.SessionRuntimeActions.Where(a => a.AgentSessionId == id)
+            .OrderBy(a => a.Sequence).Select(a => a.TurnBoundary).ToListAsync();
+        boundaries.ShouldBe([false, true, true, false, false, true, false]);
+        emptyLookups.ShouldBe(0);
+    }
+
+    [Test]
     public async Task C698_same_uuid_different_kinds_survive_replay_across_sessions_and_generations()
     {
         await using var first = await PersistFixture.CreateAsync();
