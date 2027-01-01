@@ -777,10 +777,6 @@ public sealed partial class AgentTaskDispatcherStore
             .Select(m => new PendingCheckNoteRow(m.Id, m.AgentSessionId, m.ConversationKey, m.CreatedAt))
             .ToListAsync(ct);
 
-    public Task<string?> ReadQueuedBodyAsync(Guid messageId, CancellationToken ct) =>
-        db.SessionQueuedMessages.AsNoTracking().Where(m => m.Id == messageId)
-            .Select(m => (string?)m.Body).FirstOrDefaultAsync(ct);
-
     public Task<List<Guid>> ListReleasedSeatAnswerTaskIdsAsync(CancellationToken ct) =>
         ReleasedSeatAnswers.Ids(db.AgentTasks.AsNoTracking()).ToListAsync(ct);
 

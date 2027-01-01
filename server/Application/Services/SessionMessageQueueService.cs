@@ -1641,6 +1641,29 @@ public sealed partial class SessionMessageQueueService
             sessionId, messageId,
             m => m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0, ct, lockWait) == true;
 
+    /// <summary>
+    /// Cancels a never-typed check note whose task is settled and whose caller has the completion note. The sweep's list
+    /// only finds candidates: by the time the lock is free, the completion note may be withdrawn or the task retried, and
+    /// then the check is the caller's only hint. So the question is asked again for this one task under the lock.
+    /// Returns what was canceled and on which facts, or null when the note stays.
+    /// </summary>
+    internal async Task<(SettledCheckTaskRow Settled, string Body)?> CancelSupersededCheckAsync(
+        Guid sessionId, Guid messageId, Guid taskId, CancellationToken ct)
+    {
+        SettledCheckTaskRow? settled = null;
+        var body = "";
+        var canceled = await CancelUnderLockAsync(
+            sessionId, messageId,
+            m => m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0, ct,
+            stillWanted: async (store, message) =>
+            {
+                body = message.Body;
+                settled = (await store.Checks.ListSettledWithCompletionNoteAsync([taskId], ct)).SingleOrDefault();
+                return settled is not null && (settled.CompletedAt ?? UtcNow()) > message.CreatedAt;
+            });
+        return canceled == true ? (settled!, body) : null;
+    }
+
     // A late insert missed the standing switch. Use the same ordered queue gates
     // as AgentControlService and move only the still-unattempted, keyed row.
     internal async Task<bool> CarryPendingCompletionAsync(SessionQueuedMessage row, Guid successor, CancellationToken ct)
@@ -1920,7 +1943,8 @@ public sealed partial class SessionMessageQueueService
         Guid messageId,
         Func<SessionQueuedMessage, bool> when,
         CancellationToken ct,
-        TimeSpan? lockWait = null)
+        TimeSpan? lockWait = null,
+        Func<ISessionMessageQueueStore, SessionQueuedMessage, Task<bool>>? stillWanted = null)
     {
         var canceled = false;
         var sem = GetLock(sessionId);
@@ -1939,6 +1963,8 @@ public sealed partial class SessionMessageQueueService
                 return null;
 
             if (!when(message))
+                return false;
+            if (stillWanted is not null && !await stillWanted(store, message))
                 return false;
 
             message.Status = QueuedMessageStatus.Canceled;

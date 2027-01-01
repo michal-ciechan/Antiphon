@@ -5704,19 +5704,15 @@ public sealed partial class AgentTaskDispatcher
 
             if (!tasks.TryGetValue(note.Id, out var taskId) || !superseded.TryGetValue(taskId, out var settled))
                 continue;
-            var settledAt = settled.CompletedAt ?? UtcNow();
-            if (settledAt <= note.CreatedAt)
+            if ((settled.CompletedAt ?? UtcNow()) <= note.CreatedAt)
                 continue;
-            if (await _store.ReadQueuedBodyAsync(note.Id, ct) is not { } body)
-                continue;
-
-            var capturedAt = AgentTaskCheckService.TryReadCapturedAt(body, out var parsed)
-                ? parsed
-                : note.CreatedAt;
-            var banner = AgentTaskCheckService.SupersededBanner(
-                settled.Status, settledAt, capturedAt);
-            if (await _queue.CancelPendingIfUntypedAsync(note.AgentSessionId, note.Id, ct))
+            // The list is as old as this pass. The cancel asks again under the session's lock and tells what it canceled.
+            if (await _queue.CancelSupersededCheckAsync(note.AgentSessionId, note.Id, taskId, ct) is (var now, var body))
             {
+                var capturedAt = AgentTaskCheckService.TryReadCapturedAt(body, out var parsed)
+                    ? parsed
+                    : note.CreatedAt;
+                var banner = AgentTaskCheckService.SupersededBanner(now.Status, now.CompletedAt ?? UtcNow(), capturedAt);
                 _store.Tasks.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),

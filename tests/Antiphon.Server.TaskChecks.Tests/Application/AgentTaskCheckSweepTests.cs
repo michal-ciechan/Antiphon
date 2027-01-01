@@ -726,6 +726,52 @@ public class AgentTaskCheckSweepTests
     }
 
     [Test]
+    public async Task a_check_whose_completion_is_withdrawn_or_task_retried_while_the_sweep_waits_survives()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var seeds = new List<(Seeded Seed, Guid CheckId, Guid CompletionId)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var seed = await harness.SeedDelegateAsync(nextCheckInMinutes: 30);
+            var checkId = await harness.SeedCheckNoteAsync(seed.CallerSessionId, seed.Task.Id, $"[check {i}] still going");
+            await harness.SettleAsync(seed.Task.Id);
+            seeds.Add((seed, checkId, await harness.SeedCompletionNoteAsync(seed.CallerSessionId, seed.Task.RootTaskId)));
+        }
+        var (done, withdrawn, retried) = (seeds[0], seeds[1], seeds[2]);
+
+        // All three are in the sweep's list. It waits at whichever session comes first, with that list in hand.
+        var locks = seeds.Select(s => harness.Messages.GetLock(s.Seed.CallerSessionId)).ToList();
+        foreach (var sem in locks)
+            await sem.WaitAsync();
+        Task<int> sweep;
+        try
+        {
+            sweep = Task.Run(() => harness.Dispatcher.ReconcileSupersededChecksAsync(CancellationToken.None));
+            (await Task.WhenAny(sweep, Task.Delay(1000))).ShouldNotBe(sweep, "the sweep waits for a session's lock");
+            await using var db = harness.CreateContext();
+            await db.SessionQueuedMessages.Where(m => m.Id == withdrawn.CompletionId)
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.Status, QueuedMessageStatus.Canceled));
+            await db.AgentTasks.Where(t => t.Id == retried.Seed.Task.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(t => t.Status, AgentTaskStatus.Queued).SetProperty(t => t.CompletedAt, (DateTime?)null));
+        }
+        finally
+        {
+            foreach (var sem in locks)
+                sem.Release();
+        }
+
+        (await sweep).ShouldBe(1);
+        await using var verify = harness.CreateContext();
+        async Task<QueuedMessageStatus> StatusAsync(Guid id) =>
+            (await verify.SessionQueuedMessages.SingleAsync(m => m.Id == id)).Status;
+        (await StatusAsync(done.CheckId)).ShouldBe(QueuedMessageStatus.Canceled);
+        (await StatusAsync(withdrawn.CheckId)).ShouldBe(QueuedMessageStatus.Pending, "its completion note is gone");
+        (await StatusAsync(retried.CheckId)).ShouldBe(QueuedMessageStatus.Pending, "its task runs again");
+        (await verify.AgentTaskEvents.Where(e => e.Type == AgentTaskEventType.Check).Select(e => e.AgentTaskId).ToListAsync())
+            .ShouldBe([done.Seed.Task.Id]);
+    }
+
+    [Test]
     public async Task a_check_note_already_typed_once_is_not_canceled_by_the_sweep()
     {
         await using var harness = await Harness.CreateAsync();
