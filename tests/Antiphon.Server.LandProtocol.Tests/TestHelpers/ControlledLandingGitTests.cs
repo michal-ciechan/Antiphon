@@ -49,6 +49,7 @@ public sealed class ControlledLandingGitTests
     [Arguments("-c merge.autoStash=false merge --ff-only OID extra")]
     [Arguments("nonsense merge --ff-only OID")]
     [Arguments("diff --cached --unexpected")]
+    [Arguments("diff-tree --no-commit-id --raw -r -z --no-abbrev --no-ext-diff --no-textconv --find-renames OID OID -- extra")]
     [Arguments("commit --amend -m changed")]
     [Arguments("commit --allow-empty -m changed extra")]
     [Arguments("checkout --force -b changed")]
@@ -200,6 +201,29 @@ public sealed class ControlledLandingGitTests
         git.TargetHead.ShouldBe(beforeTarget);
         git.RemoteTarget.ShouldBe(beforeRemote);
         git.RemoteSource.ShouldBe(git.SeedSha);
+    }
+
+    [Test]
+    public async Task VerificationDiffReadsOnlyThePinnedTrees()
+    {
+        using var git = new ControlledLandingGit();
+        string[] Diff(string from, string to) =>
+            ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff",
+                "--no-textconv", "--find-renames", from, to, "--"];
+        const string path = "client/app.ts";
+        Directory.CreateDirectory(Path.Combine(git.Source, "client"));
+        await File.WriteAllTextAsync(Path.Combine(git.Source, path), "export {}");
+        await git.RequiredAsync(git.Source, "add", path);
+        await git.RequiredAsync(git.Source, "commit", "-m", "client");
+        var blob = (await git.RequiredAsync(git.Source, "-c", "core.safecrlf=false", "hash-object", "--", path)).Trim();
+        var zero = new string('0', 40);
+
+        (await git.RequiredAsync(git.Repository, Diff(git.SeedSha, git.SourceHead)))
+            .ShouldBe($":000000 100644 {zero} {blob} A\0{path}\0");
+        (await git.RequiredAsync(git.Repository, Diff(git.SourceHead, git.SeedSha)))
+            .ShouldBe($":100644 000000 {blob} {zero} D\0{path}\0");
+        (await git.RequiredAsync(git.Repository, Diff(git.SourceHead, git.SourceHead))).ShouldBeEmpty();
+        (await git.RunAsync(git.Repository, Diff(git.SeedSha, new string('f', 40)), default)).ExitCode.ShouldBe(128);
     }
 
     [Test]
