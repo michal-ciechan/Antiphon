@@ -495,18 +495,18 @@
     },
     {
       "path": ".gitignore",
-      "classes": 199,
+      "classes": 200,
       "reason": "cap",
-      "owed": 174,
+      "owed": 175,
       "first": [
+        "CheckpointCleanSourceTests",
         "CheckpointSourceStateTests",
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
-        "C0824DesktopLegacyReleasePolicyTests",
-        "CardFilePrivacyOwnershipTests"
+        "C0824DesktopLegacyReleasePolicyTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -578,6 +578,7 @@
         "CardThreadCorrelationUnitTests",
         "CardThreadServiceTests",
         "CheckpointCleanSourceBuildContractTests",
+        "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointCrossShaParityTests",
         "CheckpointRepeatBuildIsolationTests",
@@ -8561,18 +8562,18 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.Discovery.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "SourceBundleManifestTests",
-        "TaskProgressGitTests",
-        "WorktreeBaseSelectionTests"
+        "TaskProgressGitTests"
       ],
       "owedClasses": [
         "AgentTaskInputSpillTests",
@@ -8581,6 +8582,7 @@
         "GitIgnorePreviewTests",
         "GitProbeBoundaryAnalyzerTests",
         "GrokDelegateEndToEndTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
@@ -8597,18 +8599,18 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "SourceBundleManifestTests",
-        "TaskProgressGitTests",
-        "WorktreeBaseSelectionTests"
+        "TaskProgressGitTests"
       ],
       "owedClasses": [
         "AgentTaskInputSpillTests",
@@ -8619,6 +8621,7 @@
         "GitProbeBoundaryAnalyzerTests",
         "GrokDelegateEndToEndTests",
         "ImpactedClassesSelectorTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
@@ -12172,9 +12175,9 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -12269,6 +12272,7 @@
         "PinnedProfileLaunchSpecTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RemoteWorkspacePreparerTests",
@@ -16077,9 +16081,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16815,6 +16819,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -17214,9 +17219,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17950,6 +17955,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -18229,9 +18235,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18965,6 +18971,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -19232,9 +19239,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 460,
+      "classes": 461,
       "reason": "cap",
-      "owed": 435,
+      "owed": 436,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -19591,6 +19598,7 @@
         "PostLandMutationWorktreeTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -19705,9 +19713,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20442,6 +20450,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -20759,9 +20768,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21496,6 +21505,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -21763,9 +21773,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22499,6 +22509,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -23196,9 +23207,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23932,6 +23943,7 @@
         "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -28369,9 +28381,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 887,
+      "classes": 888,
       "reason": "cap",
-      "owed": 862,
+      "owed": 863,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -28907,6 +28919,7 @@
         "PostLandMutationWorktreeTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "ProjectServiceTests",
@@ -30490,9 +30503,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 214,
+      "classes": 215,
       "reason": "cap",
-      "owed": 189,
+      "owed": 190,
       "first": [
         "AgentTaskLandPreparationIdentityTests",
         "AgentTaskLandPublicationTests",
@@ -30625,6 +30638,7 @@
         "PipelineSpeedIntegrationTests",
         "PostLandMutationDeliveryTests",
         "ProcessSpawnLimitTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectSetupServiceTests",
         "ProjectSetupValidationTests",
@@ -32117,7 +32131,6 @@
         "CardFilePrivacySyncAcceptanceTests",
         "CardFilePrivacySyncTests",
         "CardTaskFileServiceTests",
-        "CheckpointCleanSourceTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
@@ -32125,6 +32138,7 @@
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "ReleaseImpactEvaluationTests",
         "VolumeRetirementContentTests",
@@ -34983,6 +34997,7 @@
         "GitWorkspaceServiceIndexLockTests",
         "GitWorkspaceServiceTimeoutTests",
         "LinuxOwnedGitProcessTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests",
         "WorkspaceInfoGitIntegrationTests",
         "WorktreeDefaultCallerTests"
@@ -44757,6 +44772,7 @@
         "CardFileBoardLookupTests",
         "CardFileSyncAdmissionTests",
         "CardTaskFileServiceTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -44767,6 +44783,7 @@
         "CardFileBoardLookupTests",
         "CardFileSyncAdmissionTests",
         "CardTaskFileServiceTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -47417,6 +47434,13 @@
       ]
     },
     {
+      "path": "server/Application/Services/ProjectCardFileWarningCache.cs",
+      "classes": [
+        "ProjectCardFileWarningCacheTests",
+        "ProjectListCardFileWarningTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/ProjectCascade.cs",
       "classes": [
         "ProjectCascadeUnitTests",
@@ -47446,6 +47470,7 @@
         "LaunchEnvLayersIntegrationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
         "ProjectWorkerWorkspaceDefaultTests",
@@ -50045,7 +50070,8 @@
         "CardFileSyncAdmissionTests",
         "CardTaskFilePostgresTests",
         "CardTaskFileRendererTests",
-        "CardTaskFileServiceTests"
+        "CardTaskFileServiceTests",
+        "ProjectListCardFileWarningTests"
       ]
     },
     {
@@ -50370,6 +50396,7 @@
         "LaunchEnvLayersIntegrationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
         "ProjectWorkerWorkspaceDefaultTests",
@@ -50547,6 +50574,8 @@
     {
       "path": "server/Application/Settings/ProjectsSettings.cs",
       "classes": [
+        "ProjectCardFileWarningCacheTests",
+        "ProjectListCardFileWarningTests",
         "ProjectReadinessBatchTests"
       ]
     },
@@ -51602,6 +51631,7 @@
         "LaunchEnvLayersIntegrationTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "SessionStateWarmupTests"
@@ -55461,6 +55491,7 @@
         "CardTaskFilePostgresTests",
         "CardTaskFileServiceTests",
         "Phase9ResponseAndCardFileStoreTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -56786,6 +56817,7 @@
         "Phase9ProjectStoreTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests",
         "ProjectWorkerWorkspaceDefaultTests",
         "SessionStateWarmupTests"
@@ -58530,6 +58562,7 @@
         "GitWorkspaceRepositoryProbeTests",
         "ImpactedClassesSelectorTests",
         "LinuxOwnedGitProcessTests",
+        "ProjectListCardFileWarningTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "WorktreeDefaultCallerTests"
@@ -73049,6 +73082,7 @@
         "CardFilePrivacySyncAcceptanceTests",
         "CardFilePrivacySyncTests",
         "CardPrivateNotesBoundaryTests",
+        "ProjectListCardFileWarningTests",
         "ProjectSetupServiceTests"
       ]
     },
