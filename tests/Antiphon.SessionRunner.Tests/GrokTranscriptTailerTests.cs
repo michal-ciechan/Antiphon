@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -887,6 +888,166 @@ public class GrokTranscriptTailerTests
         var lastBoundary = parts.FindLastIndex(p => p.Kind == TranscriptKinds.CompactBoundary);
         parts.Take(lastBoundary + 1).ShouldNotContain(p => p.Kind == TranscriptKinds.TurnEnd);
         parts.Skip(lastBoundary + 1).ShouldContain(p => p.Kind == TranscriptKinds.TurnEnd);
+    }
+
+    // CARD-0376: a capacity retry with no attempt. The text, URL and provider ids must stay out of the log.
+    private const string C0376CapacityPrompt =
+        """{"timestamp":1757000200,"method":"_x.ai/session/update","params":{"sessionId":"grok-session-should-stay-out","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"https://example.invalid/secret-conversation-token ping the private thread"},"_meta":{"eventId":"evt-prompt-should-stay-out","agentTimestampMs":1757000200000}}}""";
+
+    private const string C0376CapacityRetry =
+        """{"timestamp":1757000201,"method":"_x.ai/session/update","params":{"sessionId":"grok-session-should-stay-out","update":{"sessionUpdate":"retry_state","type":"retrying","max_retries":15,"reason":"API error (status 500 Internal Server Error): The model is currently at capacity https://example.invalid/secret-conversation-token"},"_meta":{"eventId":"evt-should-stay-out","agentTimestampMs":1757000201000}}}""";
+
+    [Test]
+    public async Task C0376_First_live_retry_logs_one_safe_connection_event_and_keeps_the_turn()
+    {
+        var lines = ReadFixtureLines("grok-transport-error.jsonl");
+        var firstRetry = Array.FindIndex(lines, line => line.Contains("\"type\":\"retrying\"", StringComparison.Ordinal));
+        firstRetry.ShouldBeGreaterThan(0);
+        var (dir, path) = TempUpdatesPath();
+        var log = new CaptureLogger();
+        var sessionId = Guid.NewGuid();
+        var tailer = new GrokTranscriptTailer(
+            sessionId, path, new SessionRunnerEventHub(), log, pollInterval: TimeSpan.FromMilliseconds(50));
+        tailer.Start();
+        try
+        {
+            // The prompt has to be ingested before the retry is appended. Bytes already in the
+            // file at the first poll are silent history, so the onset would be missed.
+            await AppendRowsAsync(path, lines[..firstRetry]);
+            var prompted = await PollForEntriesAsync(tailer, want: 1, TimeSpan.FromSeconds(5));
+            prompted.Count.ShouldBe(1);
+            prompted[0].Kind.ShouldBe(TranscriptKinds.UserPrompt);
+
+            await AppendRowsAsync(path, lines[firstRetry]);
+            var onset = await PollRetryLinesAsync(log, want: 1, TimeSpan.FromSeconds(5));
+            onset.Count.ShouldBe(1, "CARD-0376 observation is missing");
+            onset[0].ShouldBe(ExpectedRetryLine(sessionId, attempt: 1, kind: "connection"));
+
+            await AppendRowsAsync(path, lines[(firstRetry + 1)..]);
+            var entries = await PollForEntriesAsync(tailer, want: 2, TimeSpan.FromSeconds(5));
+            RetryLines(log).ShouldBe([ExpectedRetryLine(sessionId, attempt: 1, kind: "connection")]);
+            entries.Count.ShouldBe(2, "retry rows still emit no transcript part");
+            entries[0].Kind.ShouldBe(TranscriptKinds.UserPrompt);
+            entries[0].Uuid.ShouldBe("card-0360-transport-0");
+            entries[0].Sequence.ShouldBe(1);
+            entries[1].Kind.ShouldBe(TranscriptKinds.TurnEnd);
+            entries[1].Uuid.ShouldBe("card-0360-transport-end");
+            entries[1].Sequence.ShouldBe(2);
+            entries[1].Text.ShouldEndWith("[after 15 retries]");
+        }
+        finally
+        {
+            await tailer.DisposeAsync();
+            BestEffortDelete(dir);
+        }
+    }
+
+    [Test]
+    public async Task C0376_Replayed_history_is_silent_and_a_capacity_retry_without_attempt_logs_one_safe_event()
+    {
+        var (dir, path) = TempUpdatesPath();
+        Directory.CreateDirectory(dir);
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "grok-transport-error.jsonl");
+        File.Exists(fixture).ShouldBeTrue(fixture);
+        await File.WriteAllBytesAsync(path, await File.ReadAllBytesAsync(fixture));
+
+        var log = new CaptureLogger();
+        var sessionId = Guid.NewGuid();
+        var tailer = new GrokTranscriptTailer(
+            sessionId, path, new SessionRunnerEventHub(), log, pollInterval: TimeSpan.FromMilliseconds(50));
+        tailer.Start();
+        try
+        {
+            var replayed = await PollForEntriesAsync(tailer, want: 2, TimeSpan.FromSeconds(5));
+            replayed.Count.ShouldBe(2);
+            RetryLines(log).ShouldBeEmpty("a retry already in the file at the first poll stays silent");
+
+            await AppendRowsAsync(path, C0376CapacityPrompt);
+            var prompted = await PollForEntriesAsync(tailer, want: 3, TimeSpan.FromSeconds(5));
+            prompted.Count.ShouldBe(3);
+
+            await AppendRowsAsync(path, C0376CapacityRetry);
+            var fresh = await PollRetryLinesAsync(log, want: 1, TimeSpan.FromSeconds(5));
+            fresh.Count.ShouldBe(1, "CARD-0376 observation is missing");
+            fresh[0].ShouldBe(ExpectedRetryLine(sessionId, attempt: null, kind: "provider"));
+            fresh[0].ShouldNotContain("http");
+            fresh[0].ShouldNotContain("capacity");
+            fresh[0].ShouldNotContain("grok-session");
+            fresh[0].ShouldNotContain("evt-");
+            fresh[0].ShouldNotContain("attempt");
+
+            var entries = tailer.Snapshot().Entries;
+            entries.Count.ShouldBe(3, "the capacity retry emits no transcript part");
+            entries[0].Uuid.ShouldBe("card-0360-transport-0");
+            entries[0].Sequence.ShouldBe(1);
+            entries[1].Uuid.ShouldBe("card-0360-transport-end");
+            entries[1].Sequence.ShouldBe(2);
+            entries[1].Text.ShouldEndWith("[after 15 retries]");
+            entries[2].Kind.ShouldBe(TranscriptKinds.UserPrompt);
+            entries[2].Sequence.ShouldBe(3);
+            entries[2].Text.ShouldContain("https://example.invalid/secret-conversation-token");
+        }
+        finally
+        {
+            await tailer.DisposeAsync();
+            BestEffortDelete(dir);
+        }
+    }
+
+    private static string ExpectedRetryLine(Guid sessionId, int? attempt, string kind) =>
+        attempt is int n
+            ? $"GrokRetryObserved session {sessionId:D} attempt {n} kind {kind}"
+            : $"GrokRetryObserved session {sessionId:D} kind {kind}";
+
+    private static string[] ReadFixtureLines(string fileName)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", fileName);
+        File.Exists(path).ShouldBeTrue(path);
+        return File.ReadAllLines(path).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+    }
+
+    private static List<string> RetryLines(CaptureLogger log) =>
+        log.Lines.Where(line => line.Contains("GrokRetryObserved", StringComparison.Ordinal)).ToList();
+
+    private static async Task<List<string>> PollRetryLinesAsync(CaptureLogger log, int want, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        var seen = RetryLines(log);
+        while (seen.Count < want && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+            seen = RetryLines(log);
+        }
+
+        return seen;
+    }
+
+    private sealed class CaptureLogger : ILogger
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _lines = new();
+
+        public IReadOnlyList<string> Lines
+        {
+            get
+            {
+                lock (_gate)
+                    return _lines.ToArray();
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var rendered = formatter(state, exception);
+            lock (_gate)
+                _lines.Add(rendered);
+        }
     }
 
     private static List<TranscriptPart> NormalizeFixture(string fileName)
