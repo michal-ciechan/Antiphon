@@ -50,6 +50,9 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
     private long _seq;
     private DateTime? _childExitedAtUtc;
     private readonly TerminalTranscriptCompletion _completion = new();
+    // File length at the first poll that sees updates.jsonl. A line whose newline is at or
+    // before that offset was already on disk, so a re-tail does not log its retries.
+    private long _replayThrough = -1;
 
     public GrokTranscriptTailer(
         Guid sessionId,
@@ -158,6 +161,8 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
 
     public Task<TerminalTranscriptObservation> ObserveTerminalSeatAsync(CancellationToken ct)
     {
+        // Terminal scans call Normalize, which drops the retry observation. Only the live tail
+        // logs GrokRetryObserved, and only for a line that arrived after the first poll.
         var normalizer = new GrokTranscriptNormalizer();
         return TerminalObservation.ObserveAsync(
             () => BoundTranscriptPath is { } path
@@ -196,6 +201,8 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
                                 BoundTranscriptPath = _updatesPath;
                                 BindHow = TranscriptBindMethods.Deterministic;
                             }
+                            if (_replayThrough < 0)
+                                _replayThrough = info.Length;
                             if (info.Length > offset)
                             {
                                 byte[] buffer;
@@ -216,7 +223,7 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
                                     offset += read;
                                     TerminalObservation.RecordConsumed(offset);
                                     pending.AddRange(read == buffer.Length ? buffer : buffer[..read]);
-                                    ProcessPending(pending);
+                                    ProcessPending(pending, offset);
                                 }
                             }
                         }
@@ -259,7 +266,7 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
     // Split the accumulated bytes on '\n' (never part of a UTF-8 multi-byte sequence), normalize
     // each complete line, and keep the trailing partial line for the next read — a half-written
     // row while grok appends is normal, not an error.
-    private void ProcessPending(List<byte> pending)
+    private void ProcessPending(List<byte> pending, long fileOffset)
     {
         var start = 0;
         for (var i = 0; i < pending.Count; i++)
@@ -270,8 +277,9 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
             var count = i - start;
             if (count > 0)
             {
+                var lineEnd = fileOffset - pending.Count + (i + 1);
                 var line = Encoding.UTF8.GetString(pending.GetRange(start, count).ToArray()).TrimEnd('\r');
-                EmitLine(line);
+                EmitLine(line, lineEnd);
             }
             start = i + 1;
         }
@@ -280,11 +288,11 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
             pending.RemoveRange(0, start);
     }
 
-    private void EmitLine(string line)
+    private void EmitLine(string line, long lineEnd)
     {
         _completion.ObserveLine(line);
-        IReadOnlyList<TranscriptPart> parts;
-        try { parts = _normalizer.Normalize(line); }
+        GrokParseResult parsed;
+        try { parsed = _normalizer.Parse(line); }
         catch (Exception ex)
         {
             _completion.ParseFailed();
@@ -292,7 +300,25 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
             return;
         }
 
-        Publish(parts);
+        if (parsed.Retry is { } retry && lineEnd > _replayThrough)
+            LogRetry(retry);
+        Publish(parsed.Parts);
+    }
+
+    private void LogRetry(GrokRetryObservation retry)
+    {
+        if (retry.Attempt is int attempt)
+        {
+            _logger.LogInformation(
+                "GrokRetryObserved session {SessionId} attempt {Attempt} kind {Kind}",
+                _sessionId, attempt, retry.Kind);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "GrokRetryObserved session {SessionId} kind {Kind}",
+                _sessionId, retry.Kind);
+        }
     }
 
     private void Publish(IReadOnlyList<TranscriptPart> parts)
