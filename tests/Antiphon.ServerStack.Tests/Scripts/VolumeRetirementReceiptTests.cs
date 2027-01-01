@@ -7,15 +7,26 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
 
+// Each case owns its paths, locks, child environment and file-backed Docker
+// state. No ports, live containers, PTYs or checkout writes. Keep a separate
+// TUnit limiter for this class, within the Linux build slot's CPU allowance.
+public sealed class VolumeRetirementReceiptLimit : TUnit.Core.Interfaces.IParallelLimit
+{
+    public int Limit { get; } = OperatingSystem.IsLinux()
+        ? Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"), out var cpus)
+            ? cpus : Environment.ProcessorCount / 4, 1, 6)
+        : 1;
+}
+
 [NativeLinuxOnly(NativeLinuxReason)]
 [Timeout(600_000)]
 [Category("Unit")]
+[ParallelLimiter<VolumeRetirementReceiptLimit>]
 public sealed class VolumeRetirementReceiptTests
 {
     internal const string NativeLinuxReason = "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly.";
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Preview_receipt_is_required_and_consumed()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -30,7 +41,6 @@ public sealed class VolumeRetirementReceiptTests
             VolumeRetirementFixture.Truncate(run.Output));
     }
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Receipt_shape_custody_and_digest_are_strict()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -70,7 +80,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Proof_directory_custody_matches_the_applying_account()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -169,7 +178,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Volume_incarnation_and_operation_are_bound()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -213,7 +221,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Freshness_and_policy_version_are_rechecked()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -312,7 +319,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Legacy_receipts_are_history_only()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -335,7 +341,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Manual_attestation_is_exact_and_cannot_waive_findings()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -498,7 +503,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Manual_attestation_public_entry_preserves_all_guards()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -526,7 +530,6 @@ public sealed class VolumeRetirementReceiptTests
         Path.Combine(fixture.Root, "server", "retirement", VolumeRetirementFixture.Operation, "receipt.json");
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Changed_content_and_remote_proof_refuse()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -557,7 +560,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Every_delete_rechecks_full_live_guards()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -619,7 +621,6 @@ public sealed class VolumeRetirementReceiptTests
     // Provisional: n=4.
     [Test]
     [Timeout(1_120_000)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Journal_intents_and_partial_resume_are_exact()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -650,7 +651,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Journal_intents_and_partial_resume_are_exact_replacement()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -658,7 +658,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Journal_intents_and_partial_resume_are_exact_close()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -767,7 +766,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Lock_order_excludes_supported_writers()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -885,7 +883,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Ready_publication_requires_file_and_directory_durability()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -961,7 +958,6 @@ public sealed class VolumeRetirementReceiptTests
 
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional n=2: body 41-43s, about 2x rounded up.
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Large_ready_rendering_precedes_the_unchanged_final_fence()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -978,6 +974,13 @@ public sealed class VolumeRetirementReceiptTests
         new FileInfo(padding).Length.ShouldBeGreaterThan(1_131_573);
         var trace = Path.Combine(f.Root, "render.trace");
         var hooks = $$"""
+            eval "$(declare -f c1609_monotonic_ms | sed '1s/c1609_monotonic_ms/c1955_real_monotonic_ms/')"
+            C1955_MONO_OFFSET=0
+            c1609_monotonic_ms() {
+                local value
+                value="$(c1955_real_monotonic_ms)" || return 1
+                printf '%s\n' "$((value + C1955_MONO_OFFSET))"
+            }
             eval "$(declare -f c1609_publication_gate | sed '1s/c1609_publication_gate/c1955_original_gate/')"
             c1609_publication_gate() {
                 cat -- {{VolumeRetirementFixture.Quote(padding)}} >> "$CASE_DIR/preview-audit.out" || return 1
@@ -986,7 +989,9 @@ public sealed class VolumeRetirementReceiptTests
             eval "$(declare -f c1609_copy_preview_rows | sed '1s/c1609_copy_preview_rows/c1955_original_render/')"
             c1609_copy_preview_rows() {
                 printf 'start %s\n' "$(c1609_monotonic_ms)" >> {{VolumeRetirementFixture.Quote(trace)}}
-                sleep 12
+                # The final binding clock is read after this render. Charge the
+                # loaded 12s here, on the clock the fence already calls.
+                C1955_MONO_OFFSET=$((C1955_MONO_OFFSET + 12000))
                 c1955_original_render "$@" || return 1
                 printf 'done %s\n' "$(c1609_monotonic_ms)" >> {{VolumeRetirementFixture.Quote(trace)}}
             }
@@ -1029,7 +1034,6 @@ public sealed class VolumeRetirementReceiptTests
 
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional n=2: body 41-43s, about 2x rounded up.
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Late_ready_fence_refusal_invalidates_apply_admission()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1071,7 +1075,6 @@ public sealed class VolumeRetirementReceiptTests
 
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional: same fence body as the successful revocation witness.
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Failed_refused_persist_refuses_active_lifecycle_apply()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1129,7 +1132,7 @@ public sealed class VolumeRetirementReceiptTests
         (await File.ReadAllBytesAsync(lifecyclePath)).ShouldBe(lifecycleBytes);
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task C2927_Slow_host_renews_only_live_observations_before_removal(bool withdraw, CancellationToken cancellationToken)
@@ -1199,7 +1202,6 @@ public sealed class VolumeRetirementReceiptTests
     [Arguments("unchanged")]
     [Arguments("deleted")]
     [Arguments("force-pushed")]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2927_Every_slow_observation_continues_until_origin_moves(string change)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1263,7 +1265,6 @@ public sealed class VolumeRetirementReceiptTests
 
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional: one preview with a 5.2 s control, same body shape as the fence witnesses above.
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task One_repository_measured_control_fits_the_host_fence()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1286,7 +1287,6 @@ public sealed class VolumeRetirementReceiptTests
 
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional: the admitted witness body plus about 11 s of aging.
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Control_observation_older_than_the_host_fence_refuses()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1310,22 +1310,34 @@ public sealed class VolumeRetirementReceiptTests
         f.Host!.Removed.ShouldBeEmpty();
     }
 
-    // The coordinator spends 1.5 s on its one origin query; the host then holds its first
-    // control guard until the binding observation is ageMs old. Production code is unchanged.
+    // The 5,170 ms sample already includes one 1.5 s origin query. Advance the monotonic
+    // clock the fence reads so the first control observation is ageMs old, without sleeping.
+    // A later control step backdates the binding clock by the same age so the renewal matches.
     private static async Task<((int Exit, string Output) Run, long Observed)> PreviewAgedControl(
         VolumeRetirementPublicationFixture f, VolumeRetirementPublicationFixture.Proof proof, int ageMs)
     {
         var trace = Path.Combine(f.Root, "control-age.trace");
         var hooks = $$"""
+            eval "$(declare -f c1609_monotonic_ms | sed '1s/c1609_monotonic_ms/c1955_real_monotonic_ms/')"
+            C1955_MONO_OFFSET=0
+            c1609_monotonic_ms() {
+                local value
+                value="$(c1955_real_monotonic_ms)" || return 1
+                printf '%s\n' "$((value + C1955_MONO_OFFSET))"
+            }
             eval "$(declare -f c1609_window_step | sed '1s/c1609_window_step/c1955_original_step/')"
             C1955_CONTROL_AGED=0
             c1609_window_step() {
-                local now target
+                local now started have
                 if [ "$1" = control ] && [ "$C1955_CONTROL_AGED" = 0 ]; then
                     C1955_CONTROL_AGED=1
-                    target=$((C1609_CONTROL_STARTED + {{ageMs}}))
+                    now="$(c1955_real_monotonic_ms)" || return 1
+                    started=$((C1609_CONTROL_STARTED - C1955_MONO_OFFSET))
+                    have=$((now - started))
+                    if [ "$have" -lt {{ageMs}} ]; then
+                        C1955_MONO_OFFSET=$((C1955_MONO_OFFSET + {{ageMs}} - have))
+                    fi
                     now="$(c1609_monotonic_ms)" || return 1
-                    while [ "$now" -lt "$target" ]; do sleep 0.02; now="$(c1609_monotonic_ms)" || return 1; done
                     printf '%s\n' "$((now - C1609_CONTROL_STARTED))" > {{VolumeRetirementFixture.Quote(trace)}}
                 elif [ "$1" = control ]; then
                     C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-{{ageMs}}))
@@ -1334,13 +1346,12 @@ public sealed class VolumeRetirementReceiptTests
             }
             """;
         var module = await WriteFenceModule(f, hooks);
-        var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module),
-            beforeControl: () => Task.Delay(1_500));
+        var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module));
         File.Exists(trace).ShouldBeTrue("the control guard was reached; " + VolumeRetirementFixture.Truncate(run.Output));
         return (run, long.Parse((await File.ReadAllTextAsync(trace)).Trim()));
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Sigkill_apply_resumes_through_public_entry()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1369,7 +1380,7 @@ public sealed class VolumeRetirementReceiptTests
             JsonNode.DeepEquals(fixture.Docker["volumes"]![name], before).ShouldBeTrue("preserved volume " + name);
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Sigkill_legacy_apply_resumes_from_its_bound_admission()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1382,7 +1393,7 @@ public sealed class VolumeRetirementReceiptTests
         JsonNode.Parse(await File.ReadAllTextAsync(ReceiptPath(fixture)))!["state"]!.GetValue<string>().ShouldBe("Completed");
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Resume_refuses_an_unconsumed_ready_receipt()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1392,7 +1403,7 @@ public sealed class VolumeRetirementReceiptTests
         await AssertResumeRefused(fixture);
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Resume_refuses_a_preview_lifecycle_even_with_a_consumed_receipt()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1409,7 +1420,7 @@ public sealed class VolumeRetirementReceiptTests
         await AssertResumeRefused(fixture);
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Resume_refuses_a_live_apply_owner()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1422,7 +1433,7 @@ public sealed class VolumeRetirementReceiptTests
         await AssertResumeRefused(fixture);
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Resume_refuses_a_different_operation_lifecycle()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1432,7 +1443,7 @@ public sealed class VolumeRetirementReceiptTests
         await AssertResumeRefused(fixture);
     }
 
-    [Test, Timeout(120_000), ParallelLimiter<ProcessSpawnLimit>]
+    [Test, Timeout(120_000)]
     public async Task Missing_lifecycle_has_a_distinct_refusal()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1510,7 +1521,6 @@ public sealed class VolumeRetirementReceiptTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2614_Refused_gate_preserves_intents()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -1751,7 +1761,7 @@ public sealed class VolumeRetirementReceiptTests
             """);
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     [Arguments(0)]
     [Arguments(11500)]
     public async Task C2783_Ready_reports_binding_exchange_and_publication_time(int extraHeads)
