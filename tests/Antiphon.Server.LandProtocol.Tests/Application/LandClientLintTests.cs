@@ -86,6 +86,9 @@ public sealed class LandClientLintTests
         {
             op.LastReason.ShouldBe("client_lint_infrastructure");
             verify.Outcome.ShouldBe(StageOutcomeKind.Failed);
+            var failure = op.VerificationFailureOutput.ShouldNotBeNull();
+            failure.ShouldStartWith("exit=1\n");
+            failure.ShouldNotContain("ENETUNREACH");
         }
         else
         {

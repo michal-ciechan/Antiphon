@@ -212,7 +212,8 @@ public sealed class LandWarmArtifactsTests
     public async Task C1380_FailedBuildRefusesPublicationAndReleasesExecutionLock()
     {
         await using var h = new LandingSafetyHarness();
-        var compiler = new Compiler { BuildOk = false };
+        const string error = "error CS0103: missing [tests/Failing/Failing.csproj]";
+        var compiler = new Compiler { BuildOk = false, BuildStdErr = "Password=fixture-value\n" + error };
         h.ConfigureServices = services => services.AddSingleton<ILandingVerifier>(Verifier(compiler));
         await h.InitializeAsync();
         await h.AddSourceAsync();
@@ -223,6 +224,27 @@ public sealed class LandWarmArtifactsTests
         operation.VerificationPassed.ShouldBeFalse();
         operation.Publication.ShouldBe(LandPublicationOutcome.Refused);
         operation.LastReason.ShouldBe("verification_failed");
+        // CARD-0844: compare with the commit pinned by the real rebase, independently of the status text.
+        var prepared = (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse",
+            operation.RecoveryRefPrefix + "/prepared")).Trim();
+        operation.RebasedSourceSha.ShouldBe(prepared);
+        prepared.ShouldNotBe(operation.OriginalSourceSha);
+        operation.VerifiedSourceSha.ShouldBeNull();
+        await using var db = h.CreateContext();
+        var request = await db.AgentTaskLandRequests.SingleAsync(r => r.TaskId == h.Fixture.TaskId);
+        var status = LandRequestStatusDto.From(request, DateTime.UtcNow, [], landing: operation);
+        var refusal = await db.AgentTaskEvents.SingleAsync(e => e.Id == request.TerminalEventId);
+        refusal.Type.ShouldBe(AgentTaskEventType.LandRefused);
+        foreach (var output in new[] { operation.VerificationFailureOutput, status.VerificationFailureOutput, refusal.Detail })
+        {
+            var text = output.ShouldNotBeNull();
+            text.ShouldContain("exit=1");
+            text.ShouldContain("rebased=" + prepared);
+            text.ShouldContain(compiler.BuildPaths.Single());
+            text.ShouldContain(error);
+            text.ShouldContain("Password=***");
+            text.ShouldNotContain("fixture-value");
+        }
         (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(target);
         File.ReadAllText(Path.Combine(compiler.BuildPaths.Single(), "state")).ShouldBe("ready",
             "a build that exits normally with a compile error leaves its outputs reusable (CARD-1994)");
@@ -260,6 +282,14 @@ public sealed class LandWarmArtifactsTests
         await h.RequestAsync();
         (await h.RunQueuedAsync()).ShouldBe(LandRunResult.Complete);
 
+        // Simulate an older server's stored output, before diagnostic redaction.
+        await using (var legacy = h.CreateContext())
+        {
+            var original = await legacy.AgentTaskLandings.SingleAsync(o => o.TaskId == h.Fixture.TaskId);
+            original.VerificationFailureOutput += "\nPassword=legacy-value";
+            await legacy.SaveChangesAsync();
+        }
+
         await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "feature.txt"), "unrelated edit\n");
         await h.Fixture.RequiredAsync(h.Fixture.Source, "add", ".");
         await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "-m", "unrelated");
@@ -279,6 +309,14 @@ public sealed class LandWarmArtifactsTests
             .OrderBy(e => e.At).ToListAsync();
         refused.Last().Detail.ShouldContain(marker);
         refused.Last().Detail.ShouldNotContain(early);
+        var originalRequest = await db.AgentTaskLandRequests.SingleAsync(r => r.LandingOperationId == operations[0].Id);
+        var status = LandRequestStatusDto.From(originalRequest, DateTime.UtcNow, [], landing: operations[0]);
+        foreach (var output in new[] { refused.Last().Detail, operations[1].VerificationFailureOutput,
+            status.VerificationFailureOutput, LandingEvidenceDto.From(operations[0]).VerificationFailureOutput })
+        {
+            output.ShouldNotBeNull().ShouldContain("Password=***");
+            output.ShouldNotContain("legacy-value");
+        }
         refused.Last().Detail.ShouldContain("--ignore-known-broken-target", Case.Sensitive, "the refusal names the request override");
         refused.Last().Detail.ShouldContain("Landing:RefuseKnownBrokenTarget", Case.Sensitive, "the refusal names the setting");
     }
