@@ -1554,6 +1554,8 @@ export interface ReviewViewerIdentitiesDto {
 export interface ReviewViewerIdentityUpdate {
   host?: string | null
   login?: string | null
+  /** CARD-2933 review: the identity the editor showed; the server refuses (409 identity_changed) when another person is signed in. */
+  identity?: string | null
 }
 
 export interface ModelUsageDto {
