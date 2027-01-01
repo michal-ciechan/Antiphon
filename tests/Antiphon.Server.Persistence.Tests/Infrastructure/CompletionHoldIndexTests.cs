@@ -29,6 +29,8 @@ public sealed class CompletionHoldIndexTests
                 HoldUntil = i <= 2000 ? now.AddSeconds(-i) : null,
             });
         await db.SaveChangesAsync();
+        // An index already built by the operator must pass the same identity check on upgrade.
+        await db.Database.ExecuteSqlRawAsync(HotProbeIndexes.EnsureCompletionHoldSql);
         await db.Database.OpenConnectionAsync();
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         async Task<string> ExplainAsync(string sql)

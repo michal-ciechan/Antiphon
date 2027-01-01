@@ -329,7 +329,9 @@ mismatched or non-live relation for investigation.
 
 ## CARD-2906 queue probe indexes
 
-Migration `AddHotProbeIndexes` adds four partial indexes. Startup skips an
+Migration `AddHotProbeIndexes` adds four partial indexes. A separate migration,
+`AddCompletionHoldIndex` (CARD-2919), adds the deadline index for pending
+completion notes using the same procedure. Startup skips an
 index that already matches and is valid. It raises when a matching index is
 invalid, or when a relation with the expected name does not match this
 identity. `Down` does not drop the indexes. A previous server keeps working
@@ -349,6 +351,9 @@ IX_SessionQueuedMessages_DeliveredSpillReceipt
 
 IX_SessionQueuedMessages_InterruptedSent
 (("Status" = 1) AND ("DeliveryVerdict" IS NULL) AND ("LastDeliveryStartedAt" IS NOT NULL))
+
+IX_SessionQueuedMessages_CompletionHold
+(("Status" = 0) AND ("DeliveryAttempts" = 0) AND ("SourceTaskId" IS NOT NULL) AND ("ContentDigest" IS NOT NULL) AND ("HoldUntil" IS NOT NULL))
 ```
 
 For each missing index, startup reads `pg_relation_size` (the heap only, not
@@ -356,7 +361,7 @@ TOAST or other indexes). When that heap is below 1 GB (1,073,741,824 bytes),
 startup runs plain `CREATE INDEX`. The migration sets `lock_timeout` to 5
 seconds and `statement_timeout` to 60 seconds, then restores both. Plain
 `CREATE INDEX` takes `SHARE`, which blocks writes for the build and does not
-block `SELECT`. The migration checks `AgentTasks` first. A refusal rolls the
+block `SELECT`. Only `AddHotProbeIndexes` checks `AgentTasks` first. A refusal rolls the
 migration transaction back, so an earlier create does not remain.
 
 A heap that is not below 1 GB raises before `CREATE INDEX`. Build that index
@@ -390,6 +395,10 @@ WHERE (("Status" = 1) AND ("DeliveryVerdict" = 0) AND ("RemoteSpillBody" IS NOT 
 CREATE INDEX CONCURRENTLY "IX_SessionQueuedMessages_InterruptedSent"
 ON :"app_schema"."SessionQueuedMessages" ("AgentSessionId", "LastDeliveryStartedAt", "Sequence")
 WHERE (("Status" = 1) AND ("DeliveryVerdict" IS NULL) AND ("LastDeliveryStartedAt" IS NOT NULL));
+
+CREATE INDEX CONCURRENTLY "IX_SessionQueuedMessages_CompletionHold"
+ON :"app_schema"."SessionQueuedMessages" ("AgentSessionId", "HoldUntil")
+WHERE (("Status" = 0) AND ("DeliveryAttempts" = 0) AND ("SourceTaskId" IS NOT NULL) AND ("ContentDigest" IS NOT NULL) AND ("HoldUntil" IS NOT NULL));
 ```
 
 Restart the server after the indexes are valid. Startup skips them and

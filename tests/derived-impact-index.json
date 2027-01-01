@@ -15165,9 +15165,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 248,
+      "classes": 249,
       "reason": "cap",
-      "owed": 223,
+      "owed": 224,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -15264,6 +15264,7 @@
         "CodexCliObservationGapTests",
         "CodexStartupDeliveryTests",
         "CommandScheduleTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteRetentionTests",
         "ContextCompactionServiceUnitTests",
         "ContextCompactionSweepTests",
@@ -15461,14 +15462,14 @@
       "reason": "cap",
       "owed": 162,
       "first": [
+        "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "StaleWorkingTranscriptWatchdogTests",
-        "StandingSessionQueueSwitchTests",
-        "TaskSupervisionVisibilityTests"
+        "StandingSessionQueueSwitchTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -15515,6 +15516,7 @@
         "CheckCompactionFactLoadTests",
         "ClaudeRealCliStubProxyCanaryTests",
         "CodexCliObservationGapTests",
+        "ContextCompactionSweepTests",
         "ContractSnapshotTests",
         "DataRetentionPolicyTests",
         "DelegateCheckProbeTests",
@@ -15556,7 +15558,6 @@
         "Phase9DiagnosticsBundleStoreTests",
         "Phase9HerdrStatusCorroborationStoreTests",
         "Phase9LateFailedReportStoreTests",
-        "Phase9OrchestratorInstructionsStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "Phase9QueuedInputWatchdogStoreTests",
@@ -16069,9 +16070,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16385,6 +16386,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -17204,9 +17206,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17519,6 +17521,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -18217,9 +18220,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18532,6 +18535,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -19691,9 +19695,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20007,6 +20011,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -20743,9 +20748,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1009,
+      "classes": 1010,
       "reason": "cap",
-      "owed": 984,
+      "owed": 985,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21058,6 +21063,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -21745,9 +21751,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22060,6 +22066,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -23172,9 +23179,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23487,6 +23494,7 @@
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -26999,18 +27007,18 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 168,
+      "classes": 169,
       "reason": "cap",
-      "owed": 143,
+      "owed": 144,
       "first": [
+        "Phase9CardSiblingInventoryStoreTests",
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9LateFailedReportStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9StandingBootAttentionStoreTests",
         "RefProtectionReaderTests",
-        "DelegationCostBackfillStoreTests",
-        "LandingOperationReaderTests"
+        "DelegationCostBackfillStoreTests"
       ],
       "owedClasses": [
         "AgentTaskSnapshotReaderTests",
@@ -27018,6 +27026,7 @@
         "ApiKeyEnvironmentReaderTests",
         "BoardWorkflowStoreTests",
         "CardIdentifierReaderTests",
+        "CompletionHoldIndexTests",
         "DelegationCostBackfillStoreTests",
         "LandingOperationReaderTests",
         "Phase9AgedQueueRowExpiryStoreTests",
@@ -27044,6 +27053,7 @@
         "Phase9CardReviewStoreTests",
         "Phase9CardSiblingInspectionQueueStoreTests",
         "Phase9CardSiblingInspectionStoreTests",
+        "Phase9CardSiblingInventoryStoreTests",
         "Phase9CeilingHoldFactsStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
         "Phase9ChannelBridgeStoreTests",
@@ -27082,7 +27092,6 @@
         "Phase9LateFailedReportStoreTests",
         "Phase9MergeHelperOutcomeStoreTests",
         "Phase9OrchestratorInstructionsSnapshotStoreTests",
-        "Phase9OrchestratorInstructionsStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9OrchestratorWorkspaceWarningStoreTests",
@@ -30714,9 +30723,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -30965,6 +30974,7 @@
         "CommitOnSettleModelTests",
         "CommitOnSettlePolicyTests",
         "CommitRecoveryObligationsLoaderTests",
+        "CompletionHoldIndexTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
@@ -53567,11 +53577,11 @@
         "CheckCompactionAutomaticRestartTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
-        "ContextCompactionSweepTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "GhostSeatReleaseTests",
         "Phase9ExpectationSnapshotStoreTests",
+        "Phase9OrchestratorInstructionsStoreTests",
         "PostLandMutationDeliveryTests",
         "ReviewEvidenceDeliveryTests",
         "SessionQueueReceiptPlumbingTests",
@@ -56287,7 +56297,8 @@
     {
       "path": "server/Infrastructure/Data/HotProbeIndexes.cs",
       "classes": [
-        "Card2906HotProbeTests"
+        "Card2906HotProbeTests",
+        "CompletionHoldIndexTests"
       ]
     },
     {
@@ -68103,7 +68114,6 @@
         "Phase9BootReplyWatchdogStoreTests",
         "Phase9CapacityRecoveryStoreTests",
         "Phase9CardDiagnosisSweepStoreTests",
-        "Phase9CardSiblingInventoryStoreTests",
         "Phase9CardTaskSettlementStoreTests",
         "Phase9CardWorkTransitionStoreTests",
         "Phase9EntityArchiveStoreTests",
@@ -68111,6 +68121,7 @@
         "Phase9HomeTaskStoreTests",
         "Phase9HostStatsCountersStoreTests",
         "Phase9OperatorShutdownStoreTests",
+        "Phase9OrchestratorInstructionsStoreTests",
         "Phase9ParkedMessageSweepStoreTests",
         "Phase9PublishedBranchDeletionStoreTests",
         "Phase9PublishedCardCompletionStoreTests",
