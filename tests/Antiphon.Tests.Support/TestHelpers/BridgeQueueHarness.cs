@@ -35,7 +35,13 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal sealed class BridgeQueueHarness : IAsyncDisposable
 {
-    private static readonly SemaphoreSlim SeedAgentGate = new(1, 1);
+    // Agent, project and board names are unique inside one database. Harnesses on the same connection
+    // take one gate so those checks do not race. A distinct database has its own names and its own gate,
+    // so isolated schemas seed side by side.
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> SeedAgentGates = new(StringComparer.Ordinal);
+
+    private static SemaphoreSlim SeedGateFor(string connectionString) =>
+        SeedAgentGates.GetOrAdd(connectionString, static _ => new SemaphoreSlim(1, 1));
 
     public bool PreserveDatabaseOnDispose { get; init; }
     private SessionRuntimeActionHostedService? ActionWorker { get; init; }
@@ -437,16 +443,16 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         var workspace = Path.Combine(tempRoot, "workspace");
         Directory.CreateDirectory(workspace);
 
-        // Every harness asks for the same names, and most share one database. The server tries a
-        // generated name five times; more harnesses than that at once lose with a conflict.
         AgentDetailDto agentDto;
-        await SeedAgentGate.WaitAsync();
+        var seedDatabase = options.ConnectionString ?? TestDbFixture.ConnectionString;
+        var seedGate = SeedGateFor(seedDatabase);
+        await seedGate.WaitAsync();
         try
         {
             agentDto = await scope.ServiceProvider.GetRequiredService<AgentService>()
                 .CreateAsync(new CreateAgentRequest("BridgeQueue", workspace), CancellationToken.None);
         }
-        finally { SeedAgentGate.Release(); }
+        finally { seedGate.Release(); }
 
         {
             // The retained scope owns this context; CardService uses it after seeding.
