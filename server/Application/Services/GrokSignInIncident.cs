@@ -54,6 +54,7 @@ internal static class GrokSignInIncident
         AgentLaunchBlockKind.ProviderSignInRequired => SessionLaunchBlock.ProviderSignInRequired,
         AgentLaunchBlockKind.TrustDialogNotCleared => SessionLaunchBlock.TrustDialogNotCleared,
         AgentLaunchBlockKind.EffortDialogNotCleared => SessionLaunchBlock.EffortDialogNotCleared,
+        AgentLaunchBlockKind.GrokStartingSessionDeadline => SessionLaunchBlock.GrokStartingSessionDeadline,
         _ => SessionLaunchBlock.None,
     };
 }

@@ -51,11 +51,14 @@ public sealed partial class AgentTaskDispatcher
     private async Task<IReadOnlyList<SessionRunnerSessionDto>?> AskOwnerAsync(string runnerId, CancellationToken ct) =>
         (await AskOwnersAsync([runnerId], ct))[runnerId];
 
+    private static bool RunnerConfirmedEnd(DeadSessionSnapshotRow row) =>
+        row.ExitCode is not null || row.ExitSignal is not null
+        || row.FailureReason?.EndsWith(SessionEndProof.Runner, StringComparison.Ordinal) == true;
+
     /// <summary>The row records an end that the runner or an operator established, so nobody is asked.</summary>
     private bool EndIsProven(DeadSessionSnapshotRow? row) =>
         row is not null
-        && (row.ExitCode is not null || row.ExitSignal is not null
-            || row.FailureReason?.EndsWith(SessionEndProof.Runner, StringComparison.Ordinal) == true
+        && (RunnerConfirmedEnd(row)
             || row.RunnerId is not null
                 && row.FailureReason?.StartsWith(RunnerRetireService.RetiredByOperator(row.RunnerId), StringComparison.Ordinal) == true
             // A disconnected runner is retired on silence alone, which says nothing about its processes.

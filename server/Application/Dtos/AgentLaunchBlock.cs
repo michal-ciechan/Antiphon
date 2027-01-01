@@ -17,4 +17,5 @@ public enum AgentLaunchBlockKind
 
     /// <summary>CARD-2402: a bypass launch's "Bypass Permissions mode" warning was not accepted.</summary>
     BypassDialogNotCleared = 4,
+    GrokStartingSessionDeadline = 5,
 }

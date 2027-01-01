@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
@@ -7,6 +8,36 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AgentTaskDispatcher
 {
+    // CARD-2925. The sweep has the runner's final records and proof of exit. Claim this
+    // dispatch under the same lock as settlement so a cancel or another sweep wins once.
+    private async Task<bool> CanReplaceGrokStartAsync(
+        AgentTask task, Guid agentId, DeadSessionSnapshotRow start, CancellationToken ct)
+    {
+        if (!await _store.Replies.TryLockSettlementAsync(task, ct)) return false;
+        var session = await _store.LockSessionForUpdateUntrackedAsync(start.Id, ct);
+        if (session is not { Status: SessionStatus.Failed, AgentKind: AgentKind.Grok, StandingAgentId: null,
+                SessionBackend: SessionBackend.PtyHost, InteractiveLaunchCompletedAt: null, LaunchResumedAt: null }
+            || session.StartedAt != start.StartedAt || session.TerminationSource != start.TerminationSource
+            || session.LaunchBlock != start.LaunchBlock || session.RunnerId != RunnerRequestIntent.CanonicalRunnerId(task.RunnerId)
+            || session.RunnerId is not null && (session.RunnerStoreId is null
+                || _runners?.GetLiveStoreId(session.RunnerId) != session.RunnerStoreId)
+            || await _store.LockAgentForUpdateAsync(agentId, ct) is not
+                { IsPoolDelegate: true, AlwaysOn: false, Kind: AgentKind.Grok, Status: AgentStatus.Failed } agent
+            || agent.PersistentSessionId != start.Id.ToString("D")
+            || _runtime is null || _runtime.HasPendingTerminalInput(start.Id)
+            || await _store.Tasks.SessionHasOtherOpenTaskAsync(start.Id, task.Id, ct))
+            return false;
+
+        // Receipt capture queues the rules read BEFORE readiness. Its presence is normal,
+        // but even a single attempted write (including an uncertain one) forbids a retry.
+        var rows = await _store.Tasks.DispatchMessagesAsync(start.Id, null, ct);
+        return rows.Count == 0 || rows is [var row] && DispatchBriefEvidence.Pristine(row)
+            && row.RulesCoveredByMessageId is null
+            && (row.Origin == QueuedMessageOrigin.System && session.GrokRulesGeneration is Guid rules
+                && row.RulesRefreshKey == $"launch:{rules:N}"
+                || row.Origin == QueuedMessageOrigin.Delegation && row.ExecutionTaskId == task.Id);
+    }
+
     private enum MissingBriefResult { Declined, InFlight, Unclear, Relaunched, Failed, Released }
 
     // A fresh dispatch writes the same instant to DispatchedAt and StartedAt. Reuse and
