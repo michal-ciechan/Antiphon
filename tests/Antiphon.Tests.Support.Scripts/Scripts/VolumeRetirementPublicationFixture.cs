@@ -260,8 +260,8 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         "\nexport C1008_OPERATION_STARTED=1700000000\nexport C1609_PROOF_NONCE=" + Nonce +
         "\nexport C1609_PROOF_INVENTORY=" + Inventory + "\n";
 
-    internal Task<(int Exit, string Output)> Apply(Proof proof, string extra) =>
-        RunCoordinated(proof, extra, dryRun: false);
+    internal Task<(int Exit, string Output)> Apply(Proof proof, string extra, Func<Task>? beforeControl = null) =>
+        RunCoordinated(proof, extra, dryRun: false, beforeControl);
 
     private async Task<(int Exit, string Output)> RunCoordinated(Proof proof, string extra, bool dryRun,
         Func<Task>? beforeControl = null, Func<string, string>? transform = null)
