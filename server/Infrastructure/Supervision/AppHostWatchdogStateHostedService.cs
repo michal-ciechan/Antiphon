@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -52,6 +53,7 @@ public sealed class AppHostWatchdogStateHostedService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AppHostWatchdogStateHostedService));
             var reader = scope.ServiceProvider.GetRequiredService<AppHostWatchdogStateAttentionService>();
             var raised = await reader.TickAsync(ct);
             if (raised > 0)

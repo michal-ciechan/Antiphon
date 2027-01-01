@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Hosting;
@@ -8,7 +9,7 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>Runs physical expiry for the configured artifact store.</summary>
 internal sealed class ReviewArtifactSweeper(IReviewArtifactStore store, IOptions<ReviewArtifactSettings> settings,
-    TimeProvider time, ILogger<ReviewArtifactSweeper> logger) : BackgroundService
+    TimeProvider time, ILogger<ReviewArtifactSweeper> logger, BackgroundCosts? costs = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -19,6 +20,7 @@ internal sealed class ReviewArtifactSweeper(IReviewArtifactStore store, IOptions
         {
             try
             {
+                using var passCost = costs?.Start(nameof(ReviewArtifactSweeper));
                 await store.DeleteOlderThanAsync(time.GetUtcNow().AddDays(-settings.Value.EffectiveRetentionDays), stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)

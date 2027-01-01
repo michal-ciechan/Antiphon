@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Screens;
 using Antiphon.Server.Application.Settings;
@@ -37,6 +38,7 @@ public sealed class ScreensHostedService(
                     {
                         await using (var scope = ReviewSystemViewer.CreateScope(scopes, Actor))
                         {
+                            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ScreensHostedService));
                             var queued = await scope.ServiceProvider.GetRequiredService<ScreensService>().SweepAsync(stoppingToken);
                             if (queued > 0)
                                 logger.LogInformation("The screens sweep queued {Count} run(s)", queued);

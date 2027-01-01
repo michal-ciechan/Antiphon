@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Diagnostics.Metrics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -87,7 +88,7 @@ public sealed class ReviewArtifactPruner(
     IOptions<ReviewArtifactSettings> settings,
     IOptions<ReviewSettings> reviewSettings,
     TimeProvider time,
-    ILogger<ReviewArtifactPruner> logger) : BackgroundService
+    ILogger<ReviewArtifactPruner> logger, BackgroundCosts? costs = null) : BackgroundService
 {
     public const string MeterName = "Antiphon.Review.Artifacts";
     public const string Retention = "retention";
@@ -149,6 +150,7 @@ public sealed class ReviewArtifactPruner(
         {
             try
             {
+                using var passCost = costs?.Start(nameof(ReviewArtifactPruner));
                 await PruneAsync(dryRun: false, stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)

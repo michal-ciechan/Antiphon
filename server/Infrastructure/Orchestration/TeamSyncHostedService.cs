@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
@@ -107,6 +108,7 @@ public sealed class TeamSyncHostedService(
         {
             var sync = settings.CurrentValue.TeamSync;
             await using var scope = scopes.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(TeamSyncHostedService));
             var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
             var repo = string.IsNullOrWhiteSpace(sync.Repository) ? $"{org}/.github" : sync.Repository.Trim();
             var binding = router.Resolve(ReviewHost.GitHub, repo, null, null, null);

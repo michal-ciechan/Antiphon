@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ internal sealed class ReviewCodeHostWriteReconciler(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(ReviewCodeHostWriteReconciler));
                 var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
                 var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
                 var pending = await outbox.ListPendingHostWritesAsync(time.GetUtcNow().UtcDateTime.AddMinutes(-5), stoppingToken);

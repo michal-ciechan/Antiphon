@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,7 +11,7 @@ namespace Antiphon.Server.Infrastructure.Store;
 /// every <c>Store:SweepInterval</c>, unless <c>Store:SweepEnabled</c> is false. Both are read on each pass.
 /// </summary>
 public sealed class LocalStoreSweeper(LocalStore store, IOptionsMonitor<StoreSettings> settings, TimeProvider time,
-    ILogger<LocalStoreSweeper> logger) : BackgroundService
+    ILogger<LocalStoreSweeper> logger, BackgroundCosts? costs = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -21,6 +22,7 @@ public sealed class LocalStoreSweeper(LocalStore store, IOptionsMonitor<StoreSet
             {
                 try
                 {
+                    using var passCost = costs?.Start(nameof(LocalStoreSweeper));
                     var sweep = store.Sweep();
                     if (sweep.Archived + sweep.UnreadDeleted + sweep.Evicted + sweep.ArchiveDaysPruned > 0)
                         logger.LogInformation(

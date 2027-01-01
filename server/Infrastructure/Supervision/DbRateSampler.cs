@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using System.Text;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
@@ -69,6 +70,7 @@ public sealed class DbRateSampler : BackgroundService
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(DbRateSampler));
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.Database.SetCommandTimeout(5);
             if (tick == DbRateTick.Probe)

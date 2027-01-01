@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,6 +56,7 @@ public sealed class AgentTaskLandSweepHostedService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AgentTaskLandSweepHostedService));
             var lands = scope.ServiceProvider.GetRequiredService<AgentTaskLandService>();
             await lands.SweepAsync(stoppingToken);
             if (_queue.PendingCount > 0)

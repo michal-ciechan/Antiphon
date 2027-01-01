@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -61,6 +62,7 @@ public sealed class DataRetentionHostedService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
+            using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(DataRetentionHostedService));
             var retention = scope.ServiceProvider.GetRequiredService<DataRetentionService>();
             var result = await retention.RunOnceAsync(stoppingToken);
             _logger.LogInformation(

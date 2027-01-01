@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.AfterMerge;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -36,6 +37,7 @@ public sealed class AfterMergeHostedService(
                     try
                     {
                         await using var scope = ReviewSystemViewer.CreateScope(scopes, Actor);
+                        using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(AfterMergeHostedService));
                         var result = await scope.ServiceProvider.GetRequiredService<AfterMergeService>().SweepAsync(false, stoppingToken);
                         if (result.Shipped + result.Reached + result.Promotions + result.Deploys > 0)
                             logger.LogInformation("After merge: {Shipped} shipped, {Reached} reached, {Promotions} promotion(s), {Deploys} deploy(s)",

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -19,6 +20,7 @@ public sealed class SpecialistRequestHostedService(IServiceScopeFactory scopes, 
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
+                    using var passCost = BackgroundCosts.Start(scope.ServiceProvider, nameof(SpecialistRequestHostedService));
                     await scope.ServiceProvider.GetRequiredService<SpecialistRequestService>().ReconcileAsync(stoppingToken);
                     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                     var unpublished = await db.SpecialistRequests.AsNoTracking().Where(r => r.Purpose == SpecialistRequestPurpose.Check
