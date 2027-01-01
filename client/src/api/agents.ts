@@ -578,19 +578,41 @@ export function useInstructionBundles(enabled = true) {
  * The agent list. CARD-2932: stopped task workers (the per-task "task-…" pool delegates, thousands of them) stay behind a
  * click: by default the list leaves them out, and `includeStoppedWorkers` loads every agent.
  */
-/** CARD-2933: the agent list's safety-net poll, by SignalR state. */
-export const AGENT_LIST_POLL_MS = { connected: 60_000, disconnected: 30_000 } as const
+/**
+ * CARD-2933: the agent lists' polls. The light list (no stopped workers) polls every 10 s whatever the connection: some
+ * paths that change an agent send no event. The full list, opened on request, keeps the slower safety net by SignalR state.
+ */
+export const AGENT_LIST_POLL_MS = { light: 10_000, connected: 60_000, disconnected: 30_000 } as const
+
+/** CARD-2933 review: a list read still running after this is aborted, so a hung request never holds the queued refresh. */
+export const AGENT_LIST_TIMEOUT_MS = 20_000
 
 export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) {
   const includeStoppedWorkers = options.includeStoppedWorkers ?? false
   const connected = useConnectionStore((s) => s.status === 'connected')
   return useQuery({
     queryKey: includeStoppedWorkers ? agentKeys.allWithStoppedWorkers : agentKeys.all,
-    queryFn: () => apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents' : '/agents?hideStoppedWorkers=true'),
-    // CARD-2933: SessionWorkingChanged (turn start and end), SessionFinished and AgentChanged refresh this list
-    // (useSignalRInvalidation), so the poll is only a safety net for a lost hint: every 60 s while SignalR is connected,
-    // every 30 s while it is not (CARD-0701).
-    refetchInterval: connected ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected,
+    queryFn: async ({ signal }) => {
+      const controller = new AbortController()
+      const abort = () => controller.abort(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      const timeout = setTimeout(() => {
+        controller.abort(new DOMException('Agent list request timed out', 'TimeoutError'))
+      }, AGENT_LIST_TIMEOUT_MS)
+      try {
+        return await apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents' : '/agents?hideStoppedWorkers=true', controller.signal)
+      } finally {
+        clearTimeout(timeout)
+        signal.removeEventListener('abort', abort)
+      }
+    },
+    // CARD-2933: SessionWorkingChanged (turn start and end), SessionFinished, AgentChanged and a return to connected
+    // refresh these lists (useSignalRInvalidation, one running read plus one follow-up); the polls cover the rest.
+    refetchInterval: !includeStoppedWorkers
+      ? AGENT_LIST_POLL_MS.light
+      : connected ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected,
+    // A timed-out read is not retried: the queued refresh or the next poll reads again.
+    retry: false,
     // A second observer mounting (Home mounts the cockpit once the list is in) reuses the answer instead of fetching again
     // at once; a little under the poll so the poll itself still fetches.
     staleTime: 4_000,
