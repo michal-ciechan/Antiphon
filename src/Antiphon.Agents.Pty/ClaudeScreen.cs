@@ -113,6 +113,8 @@ public static partial class ClaudeScreen
         bottom = LastRuleRow(rows, rows.Length - 1);
         if (bottom < 0)
             return false;
+        if (bottom + 1 < rows.Length && rows[bottom + 1].TrimStart().StartsWith("⚠ ~/.claude/", StringComparison.Ordinal))
+            return IsConfigDirectoryFooter(rows, bottom + 1);
         var below = 0;
         var inSuggestion = false;
         var descriptionColumn = -1;
@@ -160,6 +162,25 @@ public static partial class ClaudeScreen
             return false;
         return true;
     }
+
+    // Claude 2.1.358 wraps this notice above the permission hint. Match the entire
+    // footer as a unit: neither an isolated path nor a partial warning is a hint.
+    private static bool IsConfigDirectoryFooter(string[] rows, int first)
+    {
+        const string notice = "⚠ ~/.claude/CLAUDE.md and ~/.claude/rules no longer load here because "
+            + "CLAUDE_CONFIG_DIR is set · to keep using CLAUDE.md, add @~/.claude/CLAUDE.md to ";
+        var last = Array.FindLastIndex(rows, row => !string.IsNullOrWhiteSpace(row));
+        if (last <= first || last - first >= MaxHintRowsBelowComposer
+            || !rows[last].TrimStart().StartsWith("⏵⏵ bypass permissions on (shift+tab to cycle)", StringComparison.Ordinal))
+            return false;
+
+        var text = string.Join(" ", rows[first..last].Select(row => row.Trim()));
+        return text.StartsWith(notice, StringComparison.Ordinal)
+            && ConfigInstructionsPath().IsMatch(text[notice.Length..]);
+    }
+
+    [GeneratedRegex(@"^(?:~[\\/]|[A-Za-z]:\\|/)(?:[^\\/\s]+[\\/])*CLAUDE\.md$")]
+    private static partial Regex ConfigInstructionsPath();
 
     /// <summary>
     /// CARD-2742 S1. A draft taller than the screen: Claude's top rule and prompt row have scrolled
