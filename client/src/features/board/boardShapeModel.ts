@@ -69,6 +69,11 @@ export interface StateShape {
    * loaded cards only; unfiltered, `filteredCount` includes these so every count on screen is the real one.
    */
   unloadedCount: number
+  /**
+   * CARD-2931 review round 2: the server says older cards are left (the column's `olderBefore`: the summary's cursor, or
+   * the `next` of the last page "Show older" loaded). "Show older" shows on this alone, never on a count.
+   */
+  hasOlder: boolean
   /** Count per importance over the FILTERED cards, Critical-first. */
   importanceMix: number[]
   criticalCount: number
@@ -179,7 +184,8 @@ export function buildBoardShape(
     .sort((a, b) => a.columnOrder - b.columnOrder)
     .map<StateShape>((column) => {
       const cards = orderCards(column.cards.filter((card) => cardMatchesFilter(card, filter)))
-      const unloadedCount = Math.max(0, (column.cardCount ?? column.cards.length) - column.cards.length)
+      const hasOlder = !!column.olderBefore
+      const unloadedCount = hasOlder ? Math.max(0, (column.cardCount ?? column.cards.length) - column.cards.length) : 0
       const importanceMix = IMPORTANCES.map((importance) =>
         cards.filter((card) => card.importance === importance).length)
       const criticalCount = importanceMix[0] ?? 0
@@ -200,6 +206,7 @@ export function buildBoardShape(
         filteredCount: cards.length + (isFilterActive(filter) ? 0 : unloadedCount),
         totalCount: column.cards.length + unloadedCount,
         unloadedCount,
+        hasOlder,
         importanceMix,
         criticalCount,
         oldest,

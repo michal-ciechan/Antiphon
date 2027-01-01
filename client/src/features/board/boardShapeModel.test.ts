@@ -299,13 +299,16 @@ describe('buildBoardShape - a terminal column the summary capped', () => {
   // The Done column arrives with its 13 newest cards and says it holds 2,582.
   const capped: BoardDetailDto = {
     ...board,
-    columns: board.columns.map((column) => (column.stateKey === 'done' ? { ...column, cardCount: 2582 } : column)),
+    columns: board.columns.map((column) => (column.stateKey === 'done'
+      ? { ...column, cardCount: 2582, olderBefore: 'cursor', olderVersion: 'v1' }
+      : column)),
   }
 
   it('counts the cards it did not send, unfiltered', () => {
     const done = state(buildBoardShape(capped, EMPTY_FILTER, NOW), 'done')
     expect(done.cards).toHaveLength(13)
     expect(done.unloadedCount).toBe(2569)
+    expect(done.hasOlder).toBe(true)
     expect(done.filteredCount).toBe(2582)
     expect(done.totalCount).toBe(2582)
     expect(buildBoardShape(capped, EMPTY_FILTER, NOW).totalCount).toBe(31 + 1 + 0 + 2582)
@@ -319,5 +322,15 @@ describe('buildBoardShape - a terminal column the summary capped', () => {
 
   it('has nothing unloaded on the full view, which sends no count', () => {
     expect(state(buildBoardShape(board, EMPTY_FILTER, NOW), 'done').unloadedCount).toBe(0)
+  })
+
+  it('has nothing older when the server sends no cursor, whatever the count says (CARD-2931 review round 2)', () => {
+    const complete: BoardDetailDto = {
+      ...capped,
+      columns: capped.columns.map((column) => (column.stateKey === 'done' ? { ...column, olderBefore: undefined } : column)),
+    }
+    const done = state(buildBoardShape(complete, EMPTY_FILTER, NOW), 'done')
+    expect(done.hasOlder).toBe(false)
+    expect(done.unloadedCount).toBe(0)
   })
 })

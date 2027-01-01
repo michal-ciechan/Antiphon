@@ -107,7 +107,7 @@ export function StatePager({
       <Text size="xs" c="dimmed" px="xs" pb="xs">{describeSignal(current.signal)}</Text>
 
       {/* With cards still unloaded, an empty filter result is "none among the loaded", not "none": keep Show older. */}
-      {current.filteredCount === 0 && current.unloadedCount === 0
+      {current.filteredCount === 0 && !current.hasOlder
         ? (
           <Text
             size="sm"

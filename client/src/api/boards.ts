@@ -56,17 +56,24 @@ export interface BoardColumnDto {
   cardCount?: number
   /** CARD-2931: summary view, a terminal column with cards left out: the cursor after its last sent card. */
   olderBefore?: string
+  /**
+   * CARD-2931 review round 2: with `olderBefore`, the column's membership version in the summary's snapshot. A "Show older"
+   * page read under another version belongs to another column than the one shown: it is not merged.
+   */
+  olderVersion?: string
 }
 
 /**
- * A page of one column's cards, newest first, in the summary projection. `next` is the cursor after its last card (null on
- * the last page); `pageSize` is the size the server used.
+ * A page of one column's cards, newest first, in the summary projection. `next` is the cursor after its last card, null
+ * exactly when no older card is left; `pageSize` is the size the server used; `total` and `version` are the column's count
+ * and membership version, read in the same snapshot as the cards.
  */
 export interface BoardColumnCardsDto {
   cards: CardDto[]
   total: number
   next: string | null
   pageSize: number
+  version: string
 }
 
 /**
@@ -592,9 +599,12 @@ export const boardKeys = {
   all: ['boards'] as const,
   detail: (id: string) => ['boards', id] as const,
   detailSummary: (id: string) => ['boards', id, 'summary'] as const,
-  /** Under `detail(id)`, so every board invalidation refetches the older pages a "Show older" loaded too. */
-  columnCards: (id: string, columnId: string, includeArchived: boolean, before: string) =>
-    ['boards', id, 'column-cards', columnId, includeArchived, before] as const,
+  /**
+   * Under `detail(id)`, so every board invalidation refetches the older pages a "Show older" loaded too. Keyed by the
+   * summary's column version: a page asked for before the column changed never lands in the chain the new summary builds.
+   */
+  columnCards: (id: string, columnId: string, includeArchived: boolean, version: string, before: string) =>
+    ['boards', id, 'column-cards', columnId, includeArchived, version, before] as const,
   /**
    * The archived-inclusive board is a SIBLING of `detail`, not a variant of it: the two payloads
    * differ and must not share a cache entry. Nesting it under `['boards', id]` is what keeps every

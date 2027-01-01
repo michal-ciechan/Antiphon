@@ -19,7 +19,7 @@ interface CardListSectionProps {
   expandedBands: ReadonlySet<string>
   onToggleBand: (bandKey: string) => void
   layout?: 'row' | 'stacked'
-  /** Loads the next page of the cards this state has not loaded (`state.unloadedCount`), newest first. */
+  /** Loads the next page of the cards this state has not loaded (`state.hasOlder`), newest first. */
   onShowOlder?: (columnId: string) => void
   olderLoading?: boolean
   /** The last "Show older" page failed: the button asks for the same page again. */
@@ -61,7 +61,7 @@ export function CardListSection({
 
   // With older cards not loaded, "no match" covers only the loaded ones: the scope line under the list says that instead.
   const body = state.cards.length === 0
-    ? (filtered && state.unloadedCount > 0 ? null : (
+    ? (filtered && state.hasOlder ? null : (
       <Text size="sm" c="dimmed" px="xs" py="sm" data-testid={`state-empty-${state.stateKey}`}>
         {emptyStateMessage(state, filtered)}
       </Text>
@@ -99,9 +99,9 @@ export function CardListSection({
       : list(state.cards)
 
   // CARD-2931 review F4: a filter sees only the loaded cards, so say how many it looked at, and keep "Show older" while
-  // cards are left, even when none of the loaded ones match.
+  // cards are left, even when none of the loaded ones match. Review round 2: "left" is what the server says, not a count.
   const loadedCount = state.totalCount - state.unloadedCount
-  const showOlder = state.unloadedCount > 0 && (
+  const showOlder = state.hasOlder && (
     <Stack gap={2} align="center" py={6}>
       {filtered && (
         <Text size="xs" c="dimmed" data-testid={`filter-scope-${state.stateKey}`}>
@@ -118,7 +118,8 @@ export function CardListSection({
           onClick={() => onShowOlder(state.columnId)}
           data-testid={`show-older-${state.stateKey}`}
         >
-          {olderFailed ? 'Could not load, try again' : 'Show older'} · {state.unloadedCount.toLocaleString()} more
+          {olderFailed ? 'Could not load, try again' : 'Show older'}
+          {state.unloadedCount > 0 && ` · ${state.unloadedCount.toLocaleString()} more`}
         </Button>
       )}
     </Stack>

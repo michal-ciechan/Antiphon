@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -65,6 +66,8 @@ public sealed class BoardStore(AppDbContext db) : IBoardStore
 
     public async Task<BoardSummaryGraph?> LoadSummaryGraphAsync(Guid id, bool includeArchived, int terminalCards, CancellationToken ct)
     {
+        // CARD-2931 review round 2: one snapshot, so a card finishing between the reads is neither counted twice nor missed.
+        await using var snapshot = await new EfUnitOfWork(db).BeginAsync(ct, IsolationLevel.RepeatableRead);
         var board = await db.Boards
             .AsNoTracking()
             .Include(b => b.Project)
@@ -74,35 +77,55 @@ public sealed class BoardStore(AppDbContext db) : IBoardStore
         if (board is null) return null;
 
         var cards = BoardCards(id, includeArchived);
-        var counts = await cards
+        var columnFacts = await cards
             .GroupBy(c => c.BoardColumnId)
-            .Select(g => new { ColumnId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.ColumnId, x => x.Count, ct);
+            .Select(g => new { ColumnId = g.Key, Count = g.Count(), LatestUpdate = g.Max(c => c.UpdatedAt) })
+            .ToListAsync(ct);
+        var counts = columnFacts.ToDictionary(x => x.ColumnId, x => x.Count);
         var terminal = board.Columns.Where(c => c.IsTerminal).Select(c => c.Id).ToList();
         var loaded = await WithCardGraph(cards.Where(c => !terminal.Contains(c.BoardColumnId))).ToListAsync(ct);
         var olderBefore = new Dictionary<Guid, ColumnCursor>();
+        var olderVersion = new Dictionary<Guid, string>();
         foreach (var columnId in terminal)
         {
-            var newest = await WithCardGraph(IBoardStore.NewestFirst(cards.Where(c => c.BoardColumnId == columnId)).Take(terminalCards))
+            // One card past the cap says whether older cards are left, from the cards themselves rather than the count.
+            var column = cards.Where(c => c.BoardColumnId == columnId);
+            var newest = await WithCardGraph(IBoardStore.NewestFirst(column).Take(terminalCards == int.MaxValue ? terminalCards : terminalCards + 1))
                 .ToListAsync(ct);
+            var more = newest.Count > terminalCards;
+            if (more)
+                newest.RemoveAt(newest.Count - 1);
             loaded.AddRange(newest);
-            // The query's order is the cursor's order, so the last card read is where the older cards start.
-            if (newest.Count > 0 && counts.GetValueOrDefault(columnId) > newest.Count)
-                olderBefore[columnId] = ColumnCursor.Of(newest[^1]);
+            if (!more || newest.Count == 0)
+                continue;
+            // The query's order is the cursor's order, so the last card sent is where the older cards start.
+            olderBefore[columnId] = ColumnCursor.Of(newest[^1]);
+            var facts = columnFacts.Single(x => x.ColumnId == columnId);
+            olderVersion[columnId] = IBoardStore.ColumnVersion(facts.Count, facts.LatestUpdate);
         }
         board.Cards = loaded;
-        return new BoardSummaryGraph(board, counts, olderBefore);
+        await snapshot.CommitAsync(ct);
+        return new BoardSummaryGraph(board, counts, olderBefore, olderVersion);
     }
 
-    public async Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
+    public async Task<ColumnCardsPage> ListColumnCardsAsync(
         Guid boardId, Guid columnId, bool includeArchived, ColumnCursor? before, int take, CancellationToken ct)
     {
+        await using var snapshot = await new EfUnitOfWork(db).BeginAsync(ct, IsolationLevel.RepeatableRead);
         var cards = BoardCards(boardId, includeArchived).Where(c => c.BoardColumnId == columnId);
         var total = await cards.CountAsync(ct);
+        var version = IBoardStore.ColumnVersion(total, await LatestUpdateAsync(cards, ct));
         var older = before is null ? cards : IBoardStore.OlderThan(cards, before);
-        var page = await WithCardGraph(IBoardStore.NewestFirst(older).Take(take)).ToListAsync(ct);
-        return (page, total);
+        var page = await WithCardGraph(IBoardStore.NewestFirst(older).Take(take + 1)).ToListAsync(ct);
+        var more = page.Count > take;
+        if (more)
+            page.RemoveAt(page.Count - 1);
+        await snapshot.CommitAsync(ct);
+        return new ColumnCardsPage(page, total, version, more && page.Count > 0 ? ColumnCursor.Of(page[^1]) : null);
     }
+
+    private static Task<DateTime?> LatestUpdateAsync(IQueryable<Card> cards, CancellationToken ct) =>
+        cards.MaxAsync(c => (DateTime?)c.UpdatedAt, ct);
 
     private IQueryable<Card> BoardCards(Guid boardId, bool includeArchived) =>
         db.Cards.AsNoTracking().Where(c => c.BoardId == boardId && (includeArchived || c.ArchivedAt == null));

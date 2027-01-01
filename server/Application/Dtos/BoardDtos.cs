@@ -65,13 +65,22 @@ public sealed record BoardColumnDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OlderBefore { get; init; }
+
+    /// <summary>
+    /// CARD-2931 review round 2: with <see cref="OlderBefore"/>, the column's membership version in the summary's snapshot.
+    /// A "Show older" page answers with its own <see cref="BoardColumnCardsDto.Version"/>; a page under another version was
+    /// read against a different column than the one shown and is not merged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OlderVersion { get; init; }
 }
 
 /// <summary>
 /// A page of one column's cards, newest first, in the summary projection. <c>Next</c> is the cursor after its last card, the
-/// next page's <c>before</c>, null on the last page; <c>PageSize</c> is the size the server used.
+/// next page's <c>before</c>, null exactly when no older card is left; <c>PageSize</c> is the size the server used;
+/// <c>Total</c> and <c>Version</c> are the column's count and membership version, read in the same snapshot as the cards.
 /// </summary>
-public sealed record BoardColumnCardsDto(IReadOnlyList<CardDto> Cards, int Total, string? Next, int PageSize);
+public sealed record BoardColumnCardsDto(IReadOnlyList<CardDto> Cards, int Total, string? Next, int PageSize, string Version);
 
 public sealed record CardDto(
     Guid Id,

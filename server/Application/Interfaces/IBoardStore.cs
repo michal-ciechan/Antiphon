@@ -16,14 +16,16 @@ public interface IBoardStore
     /// <summary>
     /// The board for the summary view, read without tracking: every card of a non-terminal column, the newest
     /// <paramref name="terminalCards"/> of each terminal column (<see cref="NewestFirst"/>), and every column's card count.
+    /// CARD-2931 review round 2: one snapshot (repeatable read), so the counts, the cards and whether more are left agree.
     /// </summary>
     Task<BoardSummaryGraph?> LoadSummaryGraphAsync(Guid id, bool includeArchived, int terminalCards, CancellationToken ct);
 
     /// <summary>
     /// One column's cards newest first (<see cref="NewestFirst"/>), a page at a time: the cards strictly older than
-    /// <paramref name="before"/> (from the start when null), and the column's card count.
+    /// <paramref name="before"/> (from the start when null), the column's card count and version, and the next page's cursor
+    /// when cards are left, all from one snapshot.
     /// </summary>
-    Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
+    Task<ColumnCardsPage> ListColumnCardsAsync(
         Guid boardId, Guid columnId, bool includeArchived, ColumnCursor? before, int take, CancellationToken ct);
 
     Task<bool> ExistsAsync(Guid id, CancellationToken ct);
@@ -44,16 +46,28 @@ public interface IBoardStore
 
     void Add(Board board);
 
-    /// <summary>Newest first: the latest completed (else updated) card first; the id settles ties. The order is exactly
-    /// <see cref="ColumnCursor"/>'s, so "older than a cursor" never skips nor repeats a card.</summary>
+    /// <summary>Newest first: the latest completed (else created) card first; the id settles ties. The order is exactly
+    /// <see cref="ColumnCursor"/>'s, so "older than a cursor" never skips nor repeats a card. CARD-2931 review round 2: the
+    /// creation time, not the update time, for a card without a completion time, so editing a card never moves it.</summary>
     public static IQueryable<Card> NewestFirst(IQueryable<Card> cards) =>
-        cards.OrderByDescending(c => c.CompletedAt ?? c.UpdatedAt).ThenByDescending(c => c.Id);
+        cards.OrderByDescending(c => c.CompletedAt ?? c.CreatedAt).ThenByDescending(c => c.Id);
 
     /// <summary>The cards after <paramref name="before"/> in <see cref="NewestFirst"/> order.</summary>
     public static IQueryable<Card> OlderThan(IQueryable<Card> cards, ColumnCursor before) =>
-        cards.Where(c => (c.CompletedAt ?? c.UpdatedAt) < before.At
-            || ((c.CompletedAt ?? c.UpdatedAt) == before.At && c.Id.CompareTo(before.Id) < 0));
+        cards.Where(c => (c.CompletedAt ?? c.CreatedAt) < before.At
+            || ((c.CompletedAt ?? c.CreatedAt) == before.At && c.Id.CompareTo(before.Id) < 0));
+
+    /// <summary>
+    /// CARD-2931 review round 2: a column's membership version, its card count and latest card update. Any card joining,
+    /// leaving (moved, archived, restored) or changing in the column changes it, so a "Show older" page read under another
+    /// version than the summary's belongs to a different column than the one shown.
+    /// </summary>
+    public static string ColumnVersion(int count, DateTime? latestUpdate) =>
+        $"{count}_{(latestUpdate is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc).Ticks : 0)}";
 }
+
+/// <summary>One "Show older" page: its cards, the column's count and version, and the next page's cursor (null when none is left).</summary>
+public sealed record ColumnCardsPage(IReadOnlyList<Card> Cards, int Total, string Version, ColumnCursor? Next);
 
 /// <summary>
 /// CARD-2931: a place in a column's <see cref="IBoardStore.NewestFirst"/> order, a card's finish (else update) time and id.
@@ -62,7 +76,7 @@ public interface IBoardStore
 /// </summary>
 public sealed record ColumnCursor(DateTime At, Guid Id)
 {
-    public static ColumnCursor Of(Card card) => new(card.CompletedAt ?? card.UpdatedAt, card.Id);
+    public static ColumnCursor Of(Card card) => new(card.CompletedAt ?? card.CreatedAt, card.Id);
 
     public string Token => $"{DateTime.SpecifyKind(At, DateTimeKind.Utc).Ticks}_{Id:N}";
 
@@ -80,7 +94,8 @@ public sealed record ColumnCursor(DateTime At, Guid Id)
 
 /// <summary>
 /// The summary view's board (its <see cref="Board.Cards"/> hold only the loaded cards), every column's card count, and for
-/// each terminal column with cards left out, the cursor of its last sent card, where "Show older" goes on.
+/// each terminal column with cards left out, the cursor of its last sent card, where "Show older" goes on, and the column's
+/// version (<see cref="IBoardStore.ColumnVersion"/>) that "Show older" pages must match.
 /// </summary>
 public sealed record BoardSummaryGraph(Board Board, IReadOnlyDictionary<Guid, int> ColumnCardCounts,
-    IReadOnlyDictionary<Guid, ColumnCursor> OlderBefore);
+    IReadOnlyDictionary<Guid, ColumnCursor> OlderBefore, IReadOnlyDictionary<Guid, string> OlderVersion);

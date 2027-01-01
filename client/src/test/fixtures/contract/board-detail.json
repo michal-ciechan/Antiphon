@@ -209,7 +209,8 @@
           "reviewVerificationPolicy": "FullOnly",
           "requiredPlatform": "Any"
         }
-      ]
+      ],
+      "cardCount": 4
     },
     {
       "id": "00000000-0000-0000-0240-000000000018",
@@ -220,7 +221,8 @@
       "isActive": true,
       "isTerminal": false,
       "maxConcurrentSessions": null,
-      "cards": []
+      "cards": [],
+      "cardCount": 0
     },
     {
       "id": "00000000-0000-0000-0240-000000000019",
@@ -231,7 +233,8 @@
       "isActive": false,
       "isTerminal": false,
       "maxConcurrentSessions": null,
-      "cards": []
+      "cards": [],
+      "cardCount": 0
     },
     {
       "id": "00000000-0000-0000-0240-000000000020",
@@ -242,7 +245,8 @@
       "isActive": false,
       "isTerminal": true,
       "maxConcurrentSessions": null,
-      "cards": []
+      "cards": [],
+      "cardCount": 0
     },
     {
       "id": "00000000-0000-0000-0240-000000000021",
@@ -253,7 +257,8 @@
       "isActive": false,
       "isTerminal": false,
       "maxConcurrentSessions": null,
-      "cards": []
+      "cards": [],
+      "cardCount": 0
     }
   ],
   "createdAt": "2026-02-03T09:00:00Z",
