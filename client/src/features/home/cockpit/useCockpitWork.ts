@@ -17,6 +17,8 @@ export interface CockpitWork {
   agents: Record<AgentPlace, AgentSummaryDto[]>
   every: Job[]
   allAgents: AgentSummaryDto[]
+  /** The list of agents was answered, if only with an error, so an agent it lacks is not still on its way. */
+  agentsKnown: boolean
   now: number
 }
 
@@ -48,9 +50,9 @@ export function useCockpitWork(dirKeys: string[] | null, projectAgents: AgentSum
     for (const agent of dirKeys ? projectAgents : allAgents) if (!taken.has(agent.id)) free[placeOf(agent)].push(agent)
     return {
       state: homeTasks.error && !homeTasks.data ? 'failed' : homeTasks.data ? 'ready' : 'loading',
-      jobs, hidden: grouped.hidden, agents: free, every: job(items), allAgents, now,
+      jobs, hidden: grouped.hidden, agents: free, every: job(items), allAgents, agentsKnown: agents.isFetched, now,
     }
-  }, [homeTasks.data, homeTasks.error, tasks.data, agents.data, attention.data, pipeline.data, now, dirKeys, projectAgents])
+  }, [homeTasks.data, homeTasks.error, tasks.data, agents.data, agents.isFetched, attention.data, pipeline.data, now, dirKeys, projectAgents])
 }
 
 /** The full record of a few tasks, shared with the task drawer's cache. */

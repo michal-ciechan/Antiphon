@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentSummaryDto } from '../../../api/agents'
 import { stubApi } from '../../../stories/support/stubApi'
 import { CHROME_ROUTES } from '../../../shared/chromeSeed'
 import { MOUNT, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
@@ -52,5 +53,17 @@ describe('the cockpit', () => {
     expect(pane.getByTestId('chat-panel')).toBeInTheDocument()
     await userEvent.click(pane.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(screen.getByTestId('cockpit-overview')).toBeInTheDocument())
+  })
+
+  it.each([['it', false], ['every agent', true]])("loads a job's agent on its own when the list leaves %s out", async (_, all) => {
+    restore()
+    const list = COCKPIT_ROUTES['GET /api/agents'] as AgentSummaryDto[]
+    const worker = list.find((agent) => agent.name === 'task-7a5c2000')!
+    restore = stubApi({ ...CHROME_ROUTES, ...COCKPIT_ROUTES, 'GET /api/agents': all ? [] : list.filter((agent) => agent !== worker),
+      [`GET /api/agents/${worker.id}`]: worker })
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: LOCK }, MOUNT))
+    expect(await screen.findByTestId('files-panel')).toHaveTextContent(worker.id)
+    expect(screen.getByTestId('chat-panel')).toHaveTextContent(worker.persistentSessionId!)
   })
 })

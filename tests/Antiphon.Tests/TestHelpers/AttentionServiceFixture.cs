@@ -30,14 +30,16 @@ internal static class AttentionServiceFixture
         TimeProvider? timeProvider = null,
         AppDbContext? db = null,
         ILogger<AttentionService>? logger = null,
-        DelegationSettings? delegation = null)
+        DelegationSettings? delegation = null,
+        IServiceScopeFactory? scopes = null)
     {
         var context = db ?? new AppDbContext(TestDbFixture.CreateDbContextOptions());
         return new(new AttentionStore(context), runner, Options.Create(new SupervisionSettings()),
                 Options.Create(delegation ?? new DelegationSettings()), timeProvider ?? TimeProvider.System,
                 logger ?? NullLogger<AttentionService>.Instance,
                 workspaceProgress: workspaceProgress,
-                cardTransitions: Options.Create(new CardWorkTransitionSettings { StaleAfterDays = staleAfterDays }));
+                cardTransitions: Options.Create(new CardWorkTransitionSettings { StaleAfterDays = staleAfterDays }),
+                scopes: scopes);
     }
 
     internal sealed class FakeRunnerClient : ISessionRunnerClient
