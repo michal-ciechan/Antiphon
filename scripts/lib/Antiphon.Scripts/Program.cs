@@ -221,6 +221,7 @@ namespace Antiphon.Scripts
             [AgentHelperCommands.WatchMaster] = AgentHelperCommands.RunWatchMaster,
             [AgentHelperCommands.WatchTasks] = AgentHelperCommands.RunWatchTasks,
             [AgentHelperCommands.StageValueReport] = AgentHelperCommands.RunStageValueReport,
+            ["request-costs"] = AgentHelperCommands.RunRequestCosts,
             [AgentHelperCommands.Logs] = AgentHelperCommands.RunLogs,
             [AgentHelperCommands.HangfireDashboard] = AgentHelperCommands.RunHangfireDashboard,
             [AgentHelperCommands.GithubSync] = AgentHelperCommands.RunGithubSync,

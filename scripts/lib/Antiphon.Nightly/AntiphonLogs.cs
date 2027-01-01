@@ -166,6 +166,46 @@ namespace Antiphon.Nightly
             }
         }
 
+        public const string CostsUsage = "request-costs [--last hour|day] [--until UTC] [--logs file|directory|-]";
+
+        public static int RequestCosts(string[] args, string checkout, NightlyHost host, IFileSystem files, TextReader input)
+        {
+            var flags = NightlyArgs.Parse(args, new[] { "--last", "--until", "--logs" }, Array.Empty<string>());
+            var end = flags.Value("--until");
+            var until = DateTimeOffset.UtcNow;
+            if (end != null && !DateTimeOffset.TryParse(end, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out until))
+                throw new NightlyUsageException("--until requires a UTC timestamp");
+            try
+            {
+                var source = flags.Value("--logs") ?? files.Path.Combine(
+                    MainCheckout(new AntiphonLogsOptions { Checkout = checkout }, host, files), "server", "logs");
+                IEnumerable<string> Read()
+                {
+                    if (source == "-")
+                    {
+                        while (input.ReadLine() is { } line) yield return line;
+                        yield break;
+                    }
+                    var paths = files.Directory.Exists(source)
+                        ? Matching(files, source, "antiphon-*.log").Select(f => f.FullName)
+                        : new[] { source };
+                    foreach (var path in paths)
+                    {
+                        using var stream = files.FileStream.New(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        using var reader = new StreamReader(stream);
+                        while (reader.ReadLine() is { } line) yield return line;
+                    }
+                }
+                return RequestCostReport.Print(Read(), flags.Value("--last", "hour"), until, host.Out);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LogsRefusal or System.Text.Json.JsonException)
+            {
+                host.Error.WriteLine("Could not read a complete request cost report. Check --logs and the v1 data lines.");
+                return 1;
+            }
+        }
+
         // The primary worktree of the checkout's repository: the first record git lists.
         private static string MainCheckout(AntiphonLogsOptions options, NightlyHost host, IFileSystem files)
         {

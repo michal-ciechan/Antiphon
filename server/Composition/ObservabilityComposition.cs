@@ -8,6 +8,8 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Infrastructure.Review;
+using Antiphon.Server.Infrastructure.Realtime;
+using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -52,6 +54,10 @@ public static class ObservabilityComposition
             builder.Services.AddSingleton<BackgroundCosts>();
             builder.Services.AddHostedService(sp => sp.GetRequiredService<OperationCosts>());
             builder.Services.AddSingleton<IStartupFilter, RequestCostFilter>();
+            var json = builder.Services.FirstOrDefault(d => d.ServiceType == typeof(IHubProtocol)
+                && d.ImplementationType == typeof(JsonHubProtocol));
+            if (json is not null)
+                builder.Services[builder.Services.IndexOf(json)] = ServiceDescriptor.Singleton<IHubProtocol, MeasuredJsonHubProtocol>();
             builder.Services.ConfigureOpenTelemetryMeterProvider((services, metrics) =>
             {
                 var scope = services.GetRequiredService<IMeterFactory>();
