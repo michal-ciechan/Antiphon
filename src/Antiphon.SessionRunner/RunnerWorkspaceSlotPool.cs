@@ -1797,12 +1797,12 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
                 return new("terminal commit history is unreadable");
 
             // N-4: on stdin, so a long history cannot pass the Windows command-line limit. --stdin precedes --not.
-            var missing = await SlotGitWithInputAsync(owned.Path,
-                string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n")), ct,
-                "--no-replace-objects", "rev-list", "--max-count=1", "--stdin", "--not", "--remotes=origin");
-            if (missing.ExitCode != 0)
-                return new("unpushed check failed: rev-list");
-            var commit = missing.Stdout.Trim();
+            var missing = await _service.AuditHistoryAsync(_service.PrimaryRepository, owned.Path,
+                ["-c", "core.longpaths=true", "--no-replace-objects", "rev-list", "--max-count=1", "--stdin", "--not", "--remotes=origin"],
+                string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n")), ct);
+            if (missing.Output is null)
+                return new(missing.Missing ?? "unpushed check failed: rev-list");
+            var commit = missing.Output.Trim();
             return commit.Length == 0 ? null
                 : new("commit " + commit + " is not on origin" + (autostash is null ? "" : "; " + autostash),
                     Unreadable: false);
@@ -3405,10 +3405,6 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             return (1, "", "Git returned a path which is not valid UTF-8");
         }
     }
-
-    private Task<(int ExitCode, string Stdout, string Stderr)> SlotGitWithInputAsync(
-        string workingDirectory, string standardInput, CancellationToken ct, params string[] args) =>
-        _service.GitWithInputAsync(workingDirectory, standardInput, ct, ["-c", "core.longpaths=true", .. args]);
 
     private async Task<(int ExitCode, string Stdout, string Stderr)> RepositoryGitAsync(CancellationToken ct, params string[] args)
     {
