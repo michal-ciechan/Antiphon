@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -157,10 +158,7 @@ public sealed class CapacityRecoveryStore(AppDbContext db) : ICapacityRecoverySt
             // A revoked handoff rejoins at its re-arm due time. Pure BlockedAt
             // FIFO lets two dead consumers alternate expiries forever, including
             // receipt-backed waits whose ActionOrdinal must not change.
-            // Keep this key aligned with CapacityRecoveryPolicy.CompareGrantOrder.
-            .OrderBy(w => w.OutcomeReason == "grant-expired" || w.OutcomeReason == "new-wall-wave"
-                ? w.DueAt ?? w.BlockedAt
-                : w.BlockedAt)
+            .OrderBy(CapacityRecoveryGrantOrder.GrantOrderAt)
             .ThenBy(w => w.BlockedAt)
             .ThenBy(w => w.Id)
             .Take(batch)

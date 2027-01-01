@@ -39,6 +39,60 @@ public class CapacityRecoveryPolicyTests
     }
 
     [Test]
+    public void Card0447_grant_order_key_and_rearm_reasons_are_shared()
+    {
+        var store = Repo("server/Infrastructure/Data/CapacityRecoveryStore.cs");
+        var service = Repo("server/Application/Services/CapacityRecoveryService.cs");
+        var policy = Repo("server/Application/Services/CapacityRecoveryPolicy.cs");
+        var order = Repo("server/Application/Core/CapacityRecoveryGrantOrder.cs");
+        // The store compiles in Persistence, which sees Core and not the Application policy.
+        store.ShouldContain(".OrderBy(CapacityRecoveryGrantOrder.GrantOrderAt)");
+        store.ShouldNotContain("\"grant-expired\"");
+        store.ShouldNotContain("\"new-wall-wave\"");
+        service.ShouldNotContain("\"grant-expired\"");
+        service.ShouldNotContain("\"new-wall-wave\"");
+        service.ShouldContain("CapacityRecoveryGrantOrder.GrantExpiredReason");
+        service.ShouldContain("CapacityRecoveryGrantOrder.NewWallWaveReason");
+        policy.ShouldNotContain("\"grant-expired\"");
+        policy.ShouldNotContain("\"new-wall-wave\"");
+        order.ShouldContain("public const string GrantExpiredReason = \"grant-expired\";");
+        order.ShouldContain("public const string NewWallWaveReason = \"new-wall-wave\";");
+        Count(order, "\"grant-expired\"").ShouldBe(1);
+        Count(order, "\"new-wall-wave\"").ShouldBe(1);
+
+        var blocked = new DateTime(2026, 9, 6, 8, 0, 0, DateTimeKind.Utc);
+        var due = blocked.AddHours(2);
+        var plain = new CapacityRecoveryWait { Id = WaitA, BlockedAt = blocked, DueAt = due };
+        var expired = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "grant-expired" };
+        var wave = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "new-wall-wave" };
+        var other = new CapacityRecoveryWait { Id = WaitB, BlockedAt = blocked, DueAt = due, OutcomeReason = "grant-revoked" };
+        CapacityRecoveryPolicy.CompareGrantOrder(plain, expired).ShouldBeLessThan(0);
+        CapacityRecoveryPolicy.CompareGrantOrder(plain, wave).ShouldBeLessThan(0);
+        CapacityRecoveryPolicy.CompareGrantOrder(plain, other).ShouldBeLessThan(0);
+    }
+
+    private static string Repo(string relative)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
+            dir = dir.Parent;
+        dir.ShouldNotBeNull();
+        return File.ReadAllText(Path.Combine(dir!.FullName, relative));
+    }
+
+    private static int Count(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+        return count;
+    }
+
+    [Test]
     public void Card0412_V08_oldest_blocked_then_id()
     {
         var older = new CapacityRecoveryWait

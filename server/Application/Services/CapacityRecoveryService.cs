@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -194,15 +195,14 @@ public sealed partial class CapacityRecoveryService
             if (!skipGrant && !(state.NextAdmissionAt is { } due && due > now))
             {
                 var batch = Math.Clamp(Settings.ReconciliationBatchSize, 1, 1000);
-                // A revoked handoff rejoins at its re-arm due time (the store's order is kept
-                // aligned with CapacityRecoveryPolicy.CompareGrantOrder).
                 var candidates = await store.ListGrantCandidatesAsync(kind, now, DeliveryAttemptCap, batch, ct);
 
                 CapacityRecoveryWait? winner = null;
                 foreach (var wait in candidates)
                 {
-                    // The query can return the tracked wait just revoked above. Check its
-                    // current state and future due time before considering it again.
+                    // The query can return the tracked wait just revoked above. Save runs
+                    // after this query, so a batch of one can spend the tick on that row's
+                    // pre-rearm order; the due-time check drops it until the next tick.
                     if (!CapacityRecoveryPolicy.IsGrantCandidate(wait))
                         continue;
                     if (wait.DueAt is { } waitDue && waitDue > now)
@@ -881,7 +881,7 @@ public sealed partial class CapacityRecoveryService
             var wait = await store.FindWaitAsync(grantedId, ct);
             if (wait is not null && CapacityRecoveryPolicy.IsGrantCandidate(wait))
             {
-                await RearmRevokedGrantOnAsync(store, wait, "new-wall-wave", now, ct);
+                await RearmRevokedGrantOnAsync(store, wait, CapacityRecoveryGrantOrder.NewWallWaveReason, now, ct);
             }
 
             ClearGrant(state, now);
@@ -1179,7 +1179,7 @@ public sealed partial class CapacityRecoveryService
             return;
         if (GrantExpired(state, now) && CapacityRecoveryPolicy.IsGrantCandidate(wait))
         {
-            await RearmRevokedGrantOnAsync(store, wait, "grant-expired", now, ct);
+            await RearmRevokedGrantOnAsync(store, wait, CapacityRecoveryGrantOrder.GrantExpiredReason, now, ct);
         }
         else if (wait.State is CapacityRecoveryWaitState.ActionPending or CapacityRecoveryWaitState.Ready
             or CapacityRecoveryWaitState.Admitted)
