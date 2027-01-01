@@ -24,11 +24,11 @@ public static class OutputDistillation
     /// <summary>
     /// Bumped whenever the contract changes meaningfully. It rides IN the contract text so an
     /// operator reading the agent row can see which version that agent is running without diffing
-    /// prose. Held together with the literal <c>contract v5</c> in
+    /// prose. Held together with the literal <c>contract v6</c> in
     /// <c>server/Bundles/output-distiller.md</c> by <c>OutputDistillerProvisionerTests</c>
     /// and <c>InstructionBundleTests</c>.
     /// </summary>
-    public const string ContractVersion = "5";
+    public const string ContractVersion = "6";
 
     /// <summary>
     /// The standing contract. A FORWARD to bundle <c>output-distiller</c>: the text lives in
@@ -41,7 +41,7 @@ public static class OutputDistillation
 
     /// <summary>The one-line format reminder that rides every brief, so the shape survives compaction.</summary>
     public const string OutputFormatReminder =
-        "Keep the signal in at most 12 bullets, one fact each. Copy every identifier. "
+        "Keep the signal in at most 6 bullets, one fact each. Copy every identifier. "
         + "If the report has a `--- next stage ---` block, copy `next:` and `handoff:` verbatim. "
         + "Close with the Distill task's `done` token after the last bullet; `failed` if nothing "
         + "usable; never `blocked`.";
