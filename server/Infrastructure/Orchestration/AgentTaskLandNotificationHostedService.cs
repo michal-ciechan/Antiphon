@@ -18,6 +18,9 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
     /// </summary>
     private readonly RescanPark _rescanPark = new();
 
+    /// <summary>The pause between two passes. Tests that wait for a delivery shorten it; the server never does.</summary>
+    internal TimeSpan PassInterval { get; init; } = TimeSpan.FromSeconds(5);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -109,7 +112,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             { logger.LogWarning(ex, "Land notification scan failed"); }
-            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+            await Task.Delay(PassInterval, stoppingToken);
         }
     }
 
