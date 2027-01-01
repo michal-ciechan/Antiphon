@@ -66,41 +66,54 @@ internal static class LandNoteReceipt
     // first page so we stop matching immediately. The limit also bounds Npgsql's drain.
     private const int PageSize = 1536;
 
+    private sealed record PromptRow(long Sequence, string Text);
+
+    private static IQueryable<PromptRow> Ordered(IQueryable<TranscriptEntry> prompts) =>
+        prompts.OrderBy(p => p.Sequence).Select(p => new PromptRow(p.Sequence, p.Text!));
+
     internal static async Task<ReceiptPrompt?> FirstMatchingAsync(
         AppDbContext db, IQueryable<TranscriptEntry> prompts, Func<string, bool> matches, CancellationToken ct)
     {
-        // Preserve the original SELECT's snapshot across page boundaries, including late
-        // inserts into gaps. A caller-owned transaction (e.g. provider wait) may already
-        // be READ COMMITTED. Keep one statement there instead of changing its isolation.
-        if (db.Database.CurrentTransaction is not null)
-            return await ScanAsync(prompts, matches, page: false, ct);
+        if (db.Database.CurrentTransaction is null)
+        {
+            // Preserve the original SELECT's snapshot, including across backfills into gaps.
+            await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            // The input is one session, unique on (AgentSessionId, Sequence). A strict
+            // lower bound removes exactly the prefix already tested, even with sparse keys.
+            var receipt = await ScanAsync(cursor => Ordered(cursor is long after
+                ? prompts.Where(p => p.Sequence > after) : prompts).Take(PageSize), matches, ct);
+            await snapshot.CommitAsync(ct);
+            return receipt;
+        }
 
-        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var receipt = await ScanAsync(prompts, matches, page: true, ct);
-        await snapshot.CommitAsync(ct);
-        return receipt;
+        // Provider warnings already own a READ COMMITTED transaction. A PostgreSQL cursor
+        // keeps one snapshot without changing the writer's isolation. Use EF's parameterized
+        // SELECT unchanged, including the delivery floor and the accepted prompt kinds.
+        await using var declare = Ordered(prompts).CreateDbCommand();
+        declare.CommandText = "DECLARE antiphon_receipt NO SCROLL CURSOR FOR " + declare.CommandText;
+        await declare.ExecuteNonQueryAsync(ct);
+        var fetch = FormattableString.Invariant($"FETCH FORWARD {PageSize} FROM antiphon_receipt");
+        var page = db.Database.SqlQueryRaw<PromptRow>(fetch);
+        var found = await ScanAsync(_ => page, matches, ct);
+        // On a failed scan, rollback of the enclosing transaction closes its cursor.
+        await db.Database.ExecuteSqlRawAsync("CLOSE antiphon_receipt", ct);
+        return found;
     }
 
     private static async Task<ReceiptPrompt?> ScanAsync(
-        IQueryable<TranscriptEntry> prompts, Func<string, bool> matches, bool page, CancellationToken ct)
+        Func<long?, IQueryable<PromptRow>> next, Func<string, bool> matches, CancellationToken ct)
     {
         long? cursor = null;
         while (true)
         {
-            // The input is one session, unique on (AgentSessionId, Sequence). Each
-            // full page removes exactly the prefix just tested, even with sparse keys.
-            var remaining = cursor is long after ? prompts.Where(p => p.Sequence > after) : prompts;
-            var query = remaining.OrderBy(p => p.Sequence).Select(p => new ReceiptPrompt(p.Sequence, p.Text!));
-            if (page) query = query.Take(PageSize);
-
             var count = 0;
-            await foreach (var row in query.AsAsyncEnumerable().WithCancellation(ct))
+            await foreach (var row in next(cursor).AsAsyncEnumerable().WithCancellation(ct))
             {
-                if (matches(row.Text)) return row;
+                if (matches(row.Text)) return new ReceiptPrompt(row.Sequence, row.Text);
                 cursor = row.Sequence;
                 count++;
             }
-            if (!page || count < PageSize) return null;
+            if (count < PageSize) return null;
         }
     }
 
