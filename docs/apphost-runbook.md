@@ -155,15 +155,23 @@ launcher's PID. The supervisor restores a missing record on relaunch and checks
 every 30 seconds while the service runs.
 
 The refresh sets the desired state to `stopped` and stops only the verified
-runner. Its wrapper and supervisor exit normally. After the **Antiphon Session
-Runner** task returns to Ready, the command restores `running` and starts the
-task. A successful hard restart reports the new supervising `dotnet` process
+runner. Its wrapper and supervisor exit normally. The command waits for both
+the **Antiphon Session Runner** task to be Ready and any verified AppHost
+launcher to exit before restoring `running` and starting the task. Dashboard
+Restart can leave an AppHost launcher even when the task owns the listener.
+A successful hard restart reports the new supervising `dotnet` process
 in `supervisor.pid`, `supervisor.startTimeUtc` and `supervisor.priority` in the
 result JSON. Check for `Normal` when activating CARD-2895.
 
 If ownership cannot be established, the command refuses before changing state.
 If the task stays Running or a healthy listener lacks a verified replacement
-supervisor, the command exits 1. Inspect the task action and checkout first.
+supervisor, the command exits 1. Inspect the task action, checkout and PID
+ownership first. If the runner was stopped and the launchers have exited,
+retry `--hard` once the task is Ready. If supervision remains, in an approved
+maintenance window run `Set-Content -Encoding Ascii logs\session-runner.state stopped`
+from the canonical checkout. Stop only the verified runner process, never
+its tree. Wait for all runner launchers to exit, remove only confirmed
+stale PID files and retry `--hard` once the task is Ready.
 For a confirmed stale registration, use the runner-only registration procedure
 in an approved maintenance window from the canonical checkout. Registration
 ends the old task and checks development Compose. A Ready task can leave a
