@@ -1015,6 +1015,18 @@ public sealed class VolumeRetirementReceiptTests
         run.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
     }
 
+    // Expire both observations after the real Ready rename and directory flush.
+    private const string ExpirePublishedReady = """
+            eval "$(declare -f c1609_window_step | sed '1s/c1609_window_step/c2927_step/')"
+            c1609_window_step() {
+                if [ "$1" = ready-published ]; then
+                    printf 'C1955_READY_INSTALLED\n'
+                    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-12000))
+                fi
+                c2927_step "$@"
+            }
+            """;
+
     [Test]
     [Timeout(100_000)] // CARD-1955 provisional n=2: body 41-43s, about 2x rounded up.
     [ParallelLimiter<ProcessSpawnLimit>]
@@ -1023,21 +1035,13 @@ public sealed class VolumeRetirementReceiptTests
         NativeLinuxGate.Require(NativeLinuxReason);
         using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
         var proof = await f.WriteProof(); proof.Exit.ShouldBe(0, proof.Output);
-        var hooks = """
-            eval "$(declare -f c1609_write_ready_receipt | sed '1s/c1609_write_ready_receipt/c1955_original_writer/')"
-            c1609_write_ready_receipt() {
-                c1955_original_writer "$@" || return 1
-                printf 'C1955_READY_INSTALLED\n'
-                sleep 12
-            }
-            """;
-        var module = await WriteFenceModule(f, hooks);
+        var module = await WriteFenceModule(f, ExpirePublishedReady);
         var run = await f.Preview(proof, extra: "export C1609_RETIREMENT_FILE=" + VolumeRetirementFixture.Quote(module));
         run.Exit.ShouldBe(2, run.Output);
         run.Output.ShouldContain("C1955_READY_INSTALLED");
         run.Output.ShouldContain("reason=proof-stale");
         run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-        f.ControlRequests.ShouldBe(1);
+        f.ControlRequests.ShouldBe(2, "the replacement also expired");
         var root = Path.Combine(f.Root, "server/retirement", VolumeRetirementFixture.Operation);
         var receipt = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "receipt.json")))!;
         receipt["state"]!.GetValue<string>().ShouldBe("Refused", "a refused enclosing preview cannot leave Apply authority");
@@ -1073,13 +1077,7 @@ public sealed class VolumeRetirementReceiptTests
         NativeLinuxGate.Require(NativeLinuxReason);
         using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
         var proof = await f.WriteProof(); proof.Exit.ShouldBe(0, proof.Output);
-        var hooks = """
-            eval "$(declare -f c1609_write_ready_receipt | sed '1s/c1609_write_ready_receipt/c1955_original_writer/')"
-            c1609_write_ready_receipt() {
-                c1955_original_writer "$@" || return 1
-                printf 'C1955_READY_INSTALLED\n'
-                sleep 12
-            }
+        var hooks = ExpirePublishedReady + "\n" + """
             eval "$(declare -f c1609_persist | sed '1s/c1609_persist/c1955_original_persist/')"
             c1609_persist() {
                 local payload
@@ -1097,7 +1095,7 @@ public sealed class VolumeRetirementReceiptTests
         run.Output.ShouldContain("C1955_READY_INSTALLED");
         run.Output.ShouldContain("C1955_REFUSED_PERSIST_FAILED");
         run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-        f.ControlRequests.ShouldBe(1);
+        f.ControlRequests.ShouldBe(2, "the replacement also expired");
         var root = Path.Combine(f.Root, "server/retirement", VolumeRetirementFixture.Operation);
         var receiptPath = Path.Combine(root, "receipt.json");
         var lifecyclePath = Path.Combine(root, "lifecycle.json");
@@ -1233,7 +1231,7 @@ public sealed class VolumeRetirementReceiptTests
         run.Exit.ShouldBe(2, run.Output);
         run.Output.ShouldContain("reason=proof-stale");
         run.Output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
-        f.ControlRequests.ShouldBe(1, "the live check succeeded; only the fence refuses the aged observation");
+        f.ControlRequests.ShouldBe(2, "both live checks succeeded but both observations expired");
         var root = Path.Combine(f.Root, "server/retirement", VolumeRetirementFixture.Operation);
         File.Exists(Path.Combine(root, "receipt.json")).ShouldBeFalse("a refused control never installs Ready");
         var diagnostic = File.ReadAllLines(Path.Combine(root, "publication-diagnostics.jsonl"))
@@ -1252,18 +1250,20 @@ public sealed class VolumeRetirementReceiptTests
     {
         var trace = Path.Combine(f.Root, "control-age.trace");
         var hooks = $$"""
-            eval "$(declare -f c1609_effect_publication_fresh | sed '1s/c1609_effect_publication_fresh/c1955_original_fresh/')"
+            eval "$(declare -f c1609_window_step | sed '1s/c1609_window_step/c1955_original_step/')"
             C1955_CONTROL_AGED=0
-            c1609_effect_publication_fresh() {
+            c1609_window_step() {
                 local now target
-                if [ "${1:-effect}" = control ] && [ "$C1955_CONTROL_AGED" = 0 ]; then
+                if [ "$1" = control ] && [ "$C1955_CONTROL_AGED" = 0 ]; then
                     C1955_CONTROL_AGED=1
                     target=$((C1609_CONTROL_STARTED + {{ageMs}}))
                     now="$(c1609_monotonic_ms)" || return 1
                     while [ "$now" -lt "$target" ]; do sleep 0.02; now="$(c1609_monotonic_ms)" || return 1; done
                     printf '%s\n' "$((now - C1609_CONTROL_STARTED))" > {{VolumeRetirementFixture.Quote(trace)}}
+                elif [ "$1" = control ]; then
+                    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-{{ageMs}}))
                 fi
-                c1955_original_fresh "$@"
+                c1955_original_step "$@"
             }
             """;
         var module = await WriteFenceModule(f, hooks);

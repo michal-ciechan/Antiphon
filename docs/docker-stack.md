@@ -643,9 +643,21 @@ helper observation phase, control request, custody writes and effect have an
 11-second monotonic bound on the host (`C1609_EFFECT_WINDOW_MS` in
 `scripts/c1008-retirement.sh`). The inventory start record must match the host's
 kernel boot and time namespace and this invocation's start/end bracket. Setup
-before any repository observation is excluded; a slow observation phase refuses.
+before any repository observation is excluded.
 When both time-namespace interfaces are absent, the explicit global clock domain
 is used; present but unreadable interfaces still refuse.
+
+If a successful observation ages past 11 seconds at control, Ready publication
+or removal, the host replaces it once per gate (CARD-2927). It rereads the
+repository bindings and approved origins and requests a fresh live advertisement
+under a new nonce for the same purpose, proof and audited objects. The rollout
+lock excludes supported content writers throughout. Outside writes to those
+volumes are unsupported and can cause data loss. The host keeps the staged graph,
+receipt and any pending delete intent. After a refresh at removal it also checks
+the target incarnation again. A changed binding, withdrawn ref, missing or invalid
+reply, invalid clock, expired graph or second overrun stops the operation.
+The replacement must itself fit the same 11 seconds.
+
 The 11-second host fence is provisional (operator decision 2026-11-16, CARD-1955).
 It was 5 seconds until the native one-repository control measured 5,070 and 5,050 ms;
 twice the worst sample, rounded up, is 11 seconds. The host waits 10 seconds
