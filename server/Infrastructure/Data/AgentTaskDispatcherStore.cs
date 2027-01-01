@@ -380,7 +380,7 @@ public sealed partial class AgentTaskDispatcherStore(
 
         return IsAdmissionStorageFailure(ex)
             ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})"
-            : ex.Message;
+            : DispatchFailureText.Detail(ex);
     }
 
     public string CapacityFailureLabel(Exception ex)
@@ -391,7 +391,7 @@ public sealed partial class AgentTaskDispatcherStore(
                 return pg.SqlState;
         }
 
-        return ex.Message;
+        return DispatchFailureText.Detail(ex);
     }
 
     private static PostgresException? PostgresFailure(Exception ex)
