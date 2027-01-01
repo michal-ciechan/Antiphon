@@ -203,11 +203,7 @@ public sealed class CompletionNoteWorkHostedService(
                 // retain the next one even if the caller has not started another turn.
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var now = clock.GetUtcNow().UtcDateTime;
-                var nextHold = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.AgentSessionId == session && m.Status == QueuedMessageStatus.Pending
-                        && m.DeliveryAttempts == 0 && m.SourceTaskId != null && m.ContentDigest != null
-                        && m.HoldUntil > now)
-                    .MinAsync(m => m.HoldUntil, ct);
+                var nextHold = await SessionMessageQueueStore.NextCompletionHoldAsync(db, session, now, ct);
                 if (nextHold is DateTime due) flushes.Recovery.ScheduleFlush(session, due);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
