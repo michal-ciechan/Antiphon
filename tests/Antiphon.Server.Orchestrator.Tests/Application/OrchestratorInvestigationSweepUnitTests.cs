@@ -110,6 +110,31 @@ public sealed class OrchestratorInvestigationSweepUnitTests
         world.Store.EntryReads.Select(r => r.SessionId).ShouldBe([cold, other]);
     }
 
+    [Test]
+    public async Task The_dispatch_and_report_history_is_read_only_for_a_new_source_read()
+    {
+        var world = new World();
+        var session = Guid.NewGuid();
+        world.Store.SeedColdRun(session);
+        (await world.SweepSessionAsync(session)).ShouldBe(1);
+        (world.Store.DispatchReads, world.Store.ReportReads).ShouldBe((1, 1));
+
+        (await world.SweepSessionAsync(session)).ShouldBe(0);
+        (world.Store.DispatchReads, world.Store.ReportReads).ShouldBe((1, 1), "no new entry");
+
+        var quiet = Guid.NewGuid();
+        world.Store.Append(quiet, TranscriptKinds.UserPrompt, null, null, "Please look into why launches fail");
+        world.Store.Append(quiet, TranscriptKinds.ToolCall, "Bash", """{"command":"git status --short"}""", null);
+        (await world.SweepSessionAsync(quiet)).ShouldBe(0);
+        (world.Store.DispatchReads, world.Store.ReportReads).ShouldBe((1, 1), "no source read");
+
+        world.Store.Append(quiet, TranscriptKinds.ToolCall, "Read",
+            """{"file_path":"C:\\src\\Antiphon\\server\\Application\\Services\\Foo.cs"}""", null);
+        (await world.SweepSessionAsync(quiet)).ShouldBe(0);
+        (world.Store.DispatchReads, world.Store.ReportReads).ShouldBe((2, 2));
+        world.Store.EntryReads[^1].Watermark.ShouldBe(2, "the quiet pass moved the watermark");
+    }
+
     private sealed class World
     {
         public FakeStore Store { get; }
@@ -148,6 +173,7 @@ public sealed class OrchestratorInvestigationSweepUnitTests
         public List<DateTime> Cutoffs { get; } = [];
         public int LookbackReads { get; private set; }
         public int DispatchReads { get; private set; }
+        public int ReportReads { get; private set; }
         public int CandidateReads { get; private set; }
         public long LastSequence { get; private set; }
 
@@ -204,8 +230,18 @@ public sealed class OrchestratorInvestigationSweepUnitTests
             return Task.FromResult(new List<DateTime>());
         }
 
-        public Task<List<(string Body, DateTime SentAt)>> ListSentReportsAsync(Guid sessionId, CancellationToken ct) =>
-            Task.FromResult(new List<(string Body, DateTime SentAt)>());
+        public Task<List<(string Body, DateTime SentAt)>> ListSentReportsAsync(Guid sessionId, CancellationToken ct)
+        {
+            ReportReads++;
+            return Task.FromResult(new List<(string Body, DateTime SentAt)>());
+        }
+
+        public void Append(Guid sessionId, string kind, string? tool, string? input, string? text)
+        {
+            if (!_entries.TryGetValue(sessionId, out var rows))
+                _entries[sessionId] = rows = [];
+            rows.Add(new(rows.Count + 1, kind, Now.UtcDateTime, tool, input, null, text));
+        }
 
         public Task<List<string?>> ListInvestigationReasonsAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult(Incidents.Where(i => i.SessionId == sessionId).Select(i => i.FailureReason).ToList());

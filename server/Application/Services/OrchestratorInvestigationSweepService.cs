@@ -90,14 +90,20 @@ public sealed class OrchestratorInvestigationSweepService
         var watermark = _watermarks.GetOrAdd(sessionId, 0);
         var entries = await store.ListEntriesAfterAsync(sessionId, watermark, ct);
 
+        if (entries.Count == 0)
+            return 0;
+
         // A run that started just below the watermark still needs the preceding source reads.
-        if (watermark > 0 && entries.Count > 0)
+        if (watermark > 0)
         {
             var lookback = await store.ListLookbackEntriesAsync(sessionId, watermark, ct);
             entries = lookback.Concat(entries).ToList();
         }
-        else if (watermark == 0 && entries.Count == 0)
+
+        // Every run has a source read. Without one, the caller's whole dispatch and report history decides nothing.
+        if (!entries.Any(IsSourceRead))
         {
+            _watermarks[sessionId] = entries[^1].Sequence;
             return 0;
         }
 
@@ -108,8 +114,7 @@ public sealed class OrchestratorInvestigationSweepService
         var runs = OrchestratorInvestigationDetector.FindRuns(events);
         if (runs.Count == 0)
         {
-            if (entries.Count > 0)
-                _watermarks[sessionId] = entries[^1].Sequence;
+            _watermarks[sessionId] = entries[^1].Sequence;
             return 0;
         }
 
@@ -151,10 +156,14 @@ public sealed class OrchestratorInvestigationSweepService
                 sessionId, message, run.StartSequence);
         }
 
-        if (entries.Count > 0)
-            _watermarks[sessionId] = entries[^1].Sequence;
+        _watermarks[sessionId] = entries[^1].Sequence;
         return raised;
     }
+
+    private static bool IsSourceRead(OrchestratorInvestigationEntry entry) =>
+        entry.Kind == TranscriptKinds.ToolCall
+        && OrchestratorInvestigationDetector.ClassifyCall(entry.ToolName, entry.ToolInput).Kind
+            == OrchestratorInvestigationDetector.EventKind.SourceRead;
 
     internal static List<OrchestratorInvestigationDetector.ClassifiedEvent> ClassifyEntries(
         IReadOnlyList<OrchestratorInvestigationEntry> entries,
