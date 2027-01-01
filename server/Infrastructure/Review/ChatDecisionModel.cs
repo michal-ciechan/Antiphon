@@ -50,7 +50,22 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
             };
         }
 
-        var answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);
+        // ParseAnswers runs after the transport catch, so a billed body that is not a decision
+        // still has to keep the cost that response already recorded.
+        IReadOnlyDictionary<string, DecisionAnswer> answers;
+        try
+        {
+            answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);
+        }
+        catch (DecisionProviderException ex)
+        {
+            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode)
+            {
+                CostUsd = Math.Max(ex.CostUsd, result.CostUsd),
+                PublicDiagnostic = ex.PublicDiagnostic,
+                ErrorReason = ex.ErrorReason,
+            };
+        }
         // GitHub #388 follow-up: each answer is capped by the probability of its own value tokens, not by one figure for the whole response.
         if (result.TokenLogprobs is { } tokens && DecisionTokenConfidence.PerAnswer(result.Text, tokens) is { Count: > 0 } caps)
             answers = answers.ToDictionary(pair => pair.Key, pair => pair.Value.Confidence is { } confidence && caps.TryGetValue(pair.Key, out var cap)

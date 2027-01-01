@@ -217,28 +217,33 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         using (response)
         {
             CompletionHttp.ReadResponseId(root);
+            // GitHub #171: the input is all of it (uncached, cache writes and cache reads), with the cached shares kept apart.
+            // GitHub #173: with the thinking share of the output, and the proxy's cost header ahead of the (split) price table.
+            // A refusal, a max_tokens cut, or empty text is still a paid response.
+            var usage = CompletionHttp.AnthropicUsage(root["usage"]);
+            var cost = CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider);
+            CompletionProviderException InvalidAnswer(string why) =>
+                new(DecisionFailureKind.SchemaFailure, why) { CostUsd = Math.Max(0m, cost) };
+
             var stop = root["stop_reason"] is JsonValue s && s.TryGetValue<string>(out var reason) ? reason : null;
             if (stop == "refusal")
             {
                 var category = root["stop_details"]?["category"] is JsonValue c && c.TryGetValue<string>(out var cat) ? cat : "unspecified";
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, $"The model declined the request ({category}).");
+                throw InvalidAnswer($"The model declined the request ({category}).");
             }
 
             if (stop == "max_tokens")
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer was cut off at max_tokens.");
+                throw InvalidAnswer("The answer was cut off at max_tokens.");
             var text = root["content"] is JsonArray blocks
                 ? string.Concat(blocks.OfType<JsonObject>()
                     .Where(b => b["type"]?.GetValue<string>() == "text")
                     .Select(b => b["text"] is JsonValue t && t.TryGetValue<string>(out var part) ? part : ""))
                 : null;
             if (string.IsNullOrWhiteSpace(text))
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer has no text.");
+                throw InvalidAnswer("The answer has no text.");
 
-            // GitHub #171: the input is all of it (uncached, cache writes and cache reads), with the cached shares kept apart.
-            // GitHub #173: with the thinking share of the output, and the proxy's cost header ahead of the (split) price table.
-            var usage = CompletionHttp.AnthropicUsage(root["usage"]);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider), "actual",
+            return new CompletionResult(text, usage, cost, "actual",
                 new DecisionServedBy(options.ProviderId, "Http", resolved));
         }
     }
