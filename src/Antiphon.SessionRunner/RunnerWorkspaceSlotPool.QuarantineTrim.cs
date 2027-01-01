@@ -22,21 +22,27 @@ public sealed partial class RunnerWorkspaceSlotPool
         || name.Equals("TestResults", StringComparison.OrdinalIgnoreCase)
         || name.Equals("logs", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".trx", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".binlog", StringComparison.OrdinalIgnoreCase)
+        || name.Contains(".log.", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
 
     // Intersect the released-slot disk probe (exact roots, no dependencies or hard links)
     // with whole ignored directories and tracked project siblings. Never clean other status
     // records here. A dirty index, unrelated private files and local history belong to the owner.
     private async Task<HashSet<string>> IgnoredProjectOutputAsync(string path, IReadOnlySet<string> candidates,
-        CancellationToken ct)
+        IReadOnlySet<string>? knownIgnored, CancellationToken ct)
     {
-        var status = await SlotGitAsync(path, ct, "--no-optional-locks", "-c", "core.fsmonitor=false",
-            "status", "--no-renames", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
-        if (status.ExitCode != 0 || status.Stdout.Length > 0 && !status.Stdout.EndsWith('\0'))
-            throw new Refusal("dirty_or_status_unknown", path);
-
-        var ignored = StatusEntries(status.Stdout).Where(item => item.Code == "!!" && candidates.Contains(item.Path))
-            .Select(item => item.Path.TrimEnd('/')).ToHashSet(StringComparer.Ordinal);
+        if (knownIgnored is null)
+        {
+            var status = await SlotGitAsync(path, ct, "--no-optional-locks", "-c", "core.fsmonitor=false",
+                "status", "--no-renames", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
+            if (status.ExitCode != 0 || status.Stdout.Length > 0 && !status.Stdout.EndsWith('\0'))
+                throw new Refusal("dirty_or_status_unknown", path);
+            knownIgnored = StatusEntries(status.Stdout).Where(item => item.Code == "!!" && item.Path.EndsWith('/'))
+                .Select(item => item.Path[..^1]).ToHashSet(StringComparer.Ordinal);
+        }
+        var ignored = candidates.Select(candidate => candidate.TrimEnd('/')).Where(knownIgnored.Contains)
+            .ToHashSet(StringComparer.Ordinal);
         if (ignored.Count == 0) return ignored;
 
         var index = await SlotGitAsync(path, ct, "ls-files", "--stage", "-z");
@@ -61,7 +67,7 @@ public sealed partial class RunnerWorkspaceSlotPool
     }
 
     private async Task TrimQuarantineAsync(QuarantinedDirectoryRecord entry, Owned owned, LinuxLock? checkpoint,
-        QuarantineTrimPass pass, CancellationToken ct)
+        QuarantineTrimPass pass, CancellationToken ct, IReadOnlySet<string>? knownIgnored = null)
     {
         if (pass.Walk.Expired) return;
         var admin = await InventoryAsync(owned.AdminDir, null, ct, metadataOnly: true,
@@ -73,7 +79,7 @@ public sealed partial class RunnerWorkspaceSlotPool
         if (size.Bytes is not long total || size.Output is null) return;
         var pending = entry.OutputTrim;
         if (size.Output.Count == 0 && pending is null) return;
-        var roots = await IgnoredProjectOutputAsync(owned.Path, size.Output, ct);
+        var roots = await IgnoredProjectOutputAsync(owned.Path, size.Output, knownIgnored, ct);
         var plan = new List<(string Root, LinuxLeaf Leaf, Entry[] Entries)>();
         long bytes = 0;
         foreach (var root in roots)
