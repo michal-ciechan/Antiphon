@@ -157,9 +157,10 @@ export function useReviewWorkflowPolicy(runId: string, revisionId: string | null
  * or `Review:DefaultViewerLogin` until identity lands); in fake mode it is the banner's "Viewing
  * as" person. Gate permissions come from each gate's `viewerCanDecide`, not from this.
  */
-export function useReviewMe(options: { enabled?: boolean } = {}) {
+export function useReviewMe(options: { enabled?: boolean; viewer?: string } = {}) {
   return useQuery({
-    queryKey: reviewEngineKeys.me,
+    // CARD-2933 review: a caller that knows the signed-in viewer keeps one answer per viewer (the prefix still invalidates all).
+    queryKey: options.viewer === undefined ? reviewEngineKeys.me : [...reviewEngineKeys.me, options.viewer],
     queryFn: () => reviewApi().getMe(),
     staleTime: isHttp() ? 5 * 60_000 : 0,
     enabled: options.enabled ?? true,

@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { TbBrandGithub, TbKey, TbLogout, TbUser, TbUsers } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { reviewEngineKeys, type ReviewViewerDto } from '../api/reviewEngine'
-import { signOut, useReviewAuthStatus } from '../api/reviewAuth'
+import { ApiError } from '../api/client'
+import { signOut, useReviewAuthStatus, viewerKeyOf } from '../api/reviewAuth'
 import { teamHomeKeys } from '../api/teamHome'
 import { ByoaIcon } from '../features/byoa/ByoaIcon'
 import { reviewApi } from '../features/review/reviewApi'
@@ -84,22 +85,40 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
   // viewer and identity reads wait for the menu's first open; the avatar's people/avatars reads run only for a
   // signed-in person (SignedInAvatar).
   const status = useReviewAuthStatus()
+  // CARD-2933 review: the viewer and identity answers are kept per signed-in viewer, read again on every open and on focus,
+  // and the editor is rebuilt for each identity, so a person changed in another tab never finds the previous one's editor.
+  const viewerKey = viewerKeyOf(status)
   const [opened, setOpened] = useState(false)
-  const onOpen = () => {
-    setOpened(true)
-    void status.refetch()
-  }
-  const viewer = useReviewMe({ enabled: opened })
+  const [changed, setChanged] = useState(false)
+  const viewer = useReviewMe({ enabled: opened && viewerKey !== undefined, viewer: viewerKey })
   const identities = useQuery({
-    queryKey: reviewEngineKeys.identities,
+    queryKey: [...reviewEngineKeys.identities, viewerKey ?? null],
     queryFn: () => reviewApi().getIdentities(),
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     retry: false,
-    enabled: opened,
+    enabled: opened && viewerKey !== undefined,
   })
+  const onOpen = () => {
+    setChanged(false)
+    void status.refetch()
+    if (opened) {
+      void identities.refetch()
+      void viewer.refetch()
+    }
+    setOpened(true)
+  }
   const queryClient = useQueryClient()
   const save = useMutation({
-    mutationFn: (login: string | null) => reviewApi().putIdentity({ login }),
+    // The identity the editor showed goes with the login: the server refuses it when another person is signed in now.
+    mutationFn: ({ login, identity }: { login: string | null; identity: string }) => reviewApi().putIdentity({ login, identity }),
+    onError: (error) => {
+      if (!(error instanceof ApiError && error.status === 409)) return
+      setChanged(true)
+      void status.refetch()
+      void queryClient.invalidateQueries({ queryKey: reviewEngineKeys.me })
+      void queryClient.invalidateQueries({ queryKey: reviewEngineKeys.identities })
+    },
     onSuccess: async () => {
       // CARD-2933: a saved login is another viewer: drop the count read for the previous one (the header's notice then
       // starts from the next count, and a late answer for the old viewer has nowhere to land).
@@ -122,8 +141,14 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         <Menu.Dropdown>
           <IdentityFacts viewer={viewer.data} />
           {/* A refreshing or failed identity read hides the editor rather than offering the previous viewer's login. */}
-          {identities.data?.canEdit && identities.isSuccess && !identities.isFetching ? (
-            <IdentityLoginEditor initial={savedLogin} onSave={(login) => save.mutate(login)} />
+          {identities.data?.canEdit && identities.isSuccess && !identities.isFetching && !status.isFetching ? (
+            <IdentityLoginEditor key={`${viewerKey}|${identities.data.identity}`} initial={savedLogin}
+              onSave={(login) => save.mutate({ login, identity: identities.data.identity })} />
+          ) : null}
+          {changed ? (
+            <Text size="xs" c="orange" data-testid="user-menu-identity-changed">
+              The signed-in person changed, so nothing was saved. The menu shows who is signed in now.
+            </Text>
           ) : null}
           <ByoaKeysItem />
           <CredentialsItem />
