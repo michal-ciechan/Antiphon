@@ -13059,9 +13059,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 388,
+      "classes": 389,
       "reason": "cap",
-      "owed": 363,
+      "owed": 364,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -15144,9 +15144,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 247,
+      "classes": 248,
       "reason": "cap",
-      "owed": 222,
+      "owed": 223,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -16048,9 +16048,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17182,9 +17182,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1006,
+      "classes": 1007,
       "reason": "cap",
-      "owed": 981,
+      "owed": 982,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18194,9 +18194,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1006,
+      "classes": 1007,
       "reason": "cap",
-      "owed": 981,
+      "owed": 982,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19667,9 +19667,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1008,
+      "classes": 1009,
       "reason": "cap",
-      "owed": 983,
+      "owed": 984,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20718,9 +20718,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1007,
+      "classes": 1008,
       "reason": "cap",
-      "owed": 982,
+      "owed": 983,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21719,9 +21719,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1006,
+      "classes": 1007,
       "reason": "cap",
-      "owed": 981,
+      "owed": 982,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23145,9 +23145,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1006,
+      "classes": 1007,
       "reason": "cap",
-      "owed": 981,
+      "owed": 982,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -25393,9 +25393,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 606,
+      "classes": 607,
       "reason": "cap",
-      "owed": 581,
+      "owed": 582,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
