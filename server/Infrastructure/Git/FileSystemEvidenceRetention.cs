@@ -16,11 +16,11 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// never a move: the gate's second reading requires the evidence set unchanged. Refusals (a non-null
 /// <see cref="WorktreeEvidenceRetentionResult.Reason"/>) keep the tree: <c>evidence_retention_budget_files</c>
 /// and <c>evidence_retention_budget_bytes</c> before any copy, <c>evidence_retention_conflict</c> for an existing
-/// destination with different bytes, <c>evidence_retention_verify_failed</c> for a copy whose bytes differ,
+/// destination with unrelated bytes, <c>evidence_retention_verify_failed</c> for a copy whose bytes differ,
 /// <c>evidence_retention_source_missing</c> for a listed path that is gone. Before any of that,
 /// <c>evidence_retention_root_empty</c>, <c>evidence_retention_root_relative</c> and
-/// <c>evidence_retention_root_inside_worktree</c> refuse a root that is unusable or inside the tree
-/// being cleaned (CARD-1468). Retained copies are never deleted by code.
+/// <c>evidence_retention_root_inside_worktree</c> refuse a root that is unusable or inside a managed
+/// worktree (CARD-1468). The task owns its attempt directory. Outside writes are unsupported.
 /// </summary>
 public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
 {
@@ -30,8 +30,7 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
     private readonly Func<string, CancellationToken, Task<string>>? _destinationDigest;
 
     /// <param name="destinationDigest">
-    /// Replaces only the post-copy destination hash. Production leaves this null. A mismatch still
-    /// deletes that destination and returns <c>evidence_retention_verify_failed</c>.
+    /// Replaces only the staged file hash. A mismatch discards the staged file before publication.
     /// </param>
     public FileSystemEvidenceRetention(IOptions<WorktreeCleanupSettings> cleanup, IOptions<GitSettings> git,
         ILogger<FileSystemEvidenceRetention> logger,
@@ -43,14 +42,19 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
         _destinationDigest = destinationDigest;
     }
 
-    public string Root => string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)
-        ? Path.Combine(WorktreeRoots.Resolve(_git), ".retained") : _cleanup.RetainedEvidenceRoot;
+    public string Root => ResolveRoot(WorktreeRoots.ResolveOrEmpty(_git));
+
+    private string ResolveRoot(string managed)
+    {
+        if (!string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)) return _cleanup.RetainedEvidenceRoot;
+        return managed.Length == 0 ? "" : Path.Combine(managed, ".retained");
+    }
 
     public async Task<WorktreeEvidenceRetentionResult> RetainAsync(AgentTask task, string worktreePath,
         ImmutableArray<string> relativePaths, Guid? attemptId, CancellationToken ct)
     {
         if (relativePaths.IsDefaultOrEmpty) return WorktreeEvidenceRetentionResult.Nothing;
-        var rootProblem = RetainedRootProblem(worktreePath);
+        var rootProblem = RetainedRootProblem(worktreePath, out var root);
         if (rootProblem is not null) return Refuse(rootProblem);
         if (relativePaths.Length > _cleanup.MaxRetainedEvidenceFiles) return Refuse("evidence_retention_budget_files");
 
@@ -68,32 +72,42 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
             sources.Add((normalized, info));
         }
 
-        var destinationRoot = Path.Combine(Root, task.Id.ToString("N"), (attemptId ?? Guid.Empty).ToString("N"));
+        var destinationRoot = Path.Combine(root, task.Id.ToString("N"), (attemptId ?? Guid.Empty).ToString("N"));
         var files = ImmutableArray.CreateBuilder<RetainedWorktreeFile>(sources.Count);
         foreach (var (relative, info) in sources)
         {
             ct.ThrowIfCancellationRequested();
             var destination = Path.Combine(destinationRoot, relative.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var directory = Path.GetDirectoryName(destination)!;
+            Directory.CreateDirectory(directory);
+            var existing = new FileInfo(destination);
             string sourceHash;
-            if (File.Exists(destination))
+            if (existing.Exists && existing.Length == info.Length)
             {
-                // An earlier pass copied this path: identical bytes are accepted, anything else is a conflict.
                 sourceHash = await HashAsync(info.FullName, ct);
                 if (!string.Equals(await HashAsync(destination, ct), sourceHash, StringComparison.Ordinal))
                     return Refuse("evidence_retention_conflict");
             }
             else
             {
-                sourceHash = await CopyHashingAsync(info.FullName, destination, ct);
-                var destinationHash = _destinationDigest is null
-                    ? await HashAsync(destination, ct)
-                    : await _destinationDigest(destination, ct);
-                if (!string.Equals(destinationHash, sourceHash, StringComparison.Ordinal))
+                // Legacy copies wrote directly to this task/attempt/path. Only a nonempty,
+                // byte-for-byte prefix can be attributed to an interrupted copy.
+                if (existing.Exists && (existing.Length == 0 || existing.Length > info.Length
+                    || !await MatchesPrefixAsync(info.FullName, destination, ct)))
+                    return Refuse("evidence_retention_conflict");
+
+                var staged = Path.Combine(directory, $".retain-{Guid.NewGuid():N}.tmp");
+                var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
+                try
                 {
-                    TryDelete(destination);
-                    return Refuse("evidence_retention_verify_failed");
+                    await using (output)
+                        sourceHash = await CopyHashingAsync(info.FullName, output, ct);
+                    var stagedHash = await (_destinationDigest ?? HashAsync)(staged, ct);
+                    if (stagedHash != sourceHash)
+                        return Refuse("evidence_retention_verify_failed");
+                    File.Move(staged, destination, overwrite: existing.Exists);
                 }
+                finally { TryDelete(staged); }
             }
             files.Add(new RetainedWorktreeFile(relative, destination, info.Length, sourceHash));
         }
@@ -103,38 +117,55 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
         return new WorktreeEvidenceRetentionResult(destinationRoot, files.ToImmutable(), null);
     }
 
-    private string? RetainedRootProblem(string worktreePath)
+    private string? RetainedRootProblem(string worktreePath, out string root)
     {
-        // Resolve throws when the base is blank. Refuse that pair before any copy.
-        if (string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)
-            && string.IsNullOrWhiteSpace(_git.WorktreeBasePath))
-            return "evidence_retention_root_empty";
-
-        var root = Root;
-        if (!Path.IsPathRooted(root))
+        var managed = WorktreeRoots.ResolveOrEmpty(_git);
+        root = ResolveRoot(managed);
+        if (root.Length == 0) return "evidence_retention_root_empty";
+        if (!Path.IsPathFullyQualified(root))
             return "evidence_retention_root_relative";
-        if (IsSameOrInside(root, worktreePath))
+
+        root = Path.GetFullPath(root);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (IsContained(Path.GetRelativePath(worktreePath, root)))
             return "evidence_retention_root_inside_worktree";
+        if (managed.Length == 0) return null;
+        var relative = Path.GetRelativePath(managed, root);
+        if (IsContained(relative) && relative != ".")
+        {
+            var leaf = relative.Split(Path.DirectorySeparatorChar, 2)[0];
+            if (leaf.StartsWith(WorktreeManager.DirectoryPrefix, comparison) || leaf.StartsWith("ws-", comparison)
+                || Path.Exists(Path.Combine(managed, leaf, ".git")))
+                return "evidence_retention_root_inside_worktree";
+        }
         return null;
+
+        // GetRelativePath uses the host's case rules and returns an absolute path across drives.
+        static bool IsContained(string relative) => !Path.IsPathRooted(relative)
+            && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    private static bool IsSameOrInside(string root, string worktreePath)
+    private static async Task<bool> MatchesPrefixAsync(string source, string destination, CancellationToken ct)
     {
-        var fullRoot = Path.GetFullPath(root)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var fullTree = Path.GetFullPath(worktreePath)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return string.Equals(fullRoot, fullTree, StringComparison.Ordinal)
-            || fullRoot.StartsWith(fullTree + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        await using var input = File.OpenRead(source);
+        await using var prior = File.OpenRead(destination);
+        var expected = new byte[81920];
+        var actual = new byte[81920];
+        int read;
+        while ((read = await prior.ReadAsync(actual, ct)) > 0)
+        {
+            await input.ReadExactlyAsync(expected.AsMemory(0, read), ct);
+            if (!actual.AsSpan(0, read).SequenceEqual(expected.AsSpan(0, read))) return false;
+        }
+        return true;
     }
 
     private static WorktreeEvidenceRetentionResult Refuse(string reason) => new(null, [], reason);
 
-    private static async Task<string> CopyHashingAsync(string source, string destination, CancellationToken ct)
+    private static async Task<string> CopyHashingAsync(string source, Stream output, CancellationToken ct)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
         var buffer = new byte[81920];
         int read;
         while ((read = await input.ReadAsync(buffer, ct)) > 0)

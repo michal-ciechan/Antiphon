@@ -138,6 +138,7 @@ public sealed class FileSystemEvidenceRetentionTests
     [Arguments("prefix")]
     [Arguments("different")]
     [Arguments("empty")]
+    [Arguments("longer")]
     public async Task C1468_retry_recognises_only_a_nonempty_exact_prefix(string previous)
     {
         using var temp = new TempTree();
@@ -150,6 +151,7 @@ public sealed class FileSystemEvidenceRetentionTests
         var source = Write(tree, relative, bytes);
         var partial = previous == "empty" ? Array.Empty<byte>() : bytes[..64];
         if (previous == "different") partial[^1] ^= 1;
+        if (previous == "longer") partial = [.. bytes, 1];
         var destination = Write(Path.Combine(root, task.Id.ToString("N"), attempt.ToString("N")), relative, partial);
         var retention = Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root });
         var result = await retention.RetainAsync(task, tree, [relative], attempt, CancellationToken.None);
@@ -171,18 +173,24 @@ public sealed class FileSystemEvidenceRetentionTests
 
     [Test]
     [Arguments("other")]
+    [Arguments("slot")]
+    [Arguments("linked")]
     [Arguments("case")]
     [Arguments("default")]
     [Arguments("blank")]
     public async Task C1468_root_respects_managed_worktrees_and_platform_case(string kind)
     {
         using var temp = new TempTree();
-        var tree = temp.Dir("card-task-ab123456");
+        var tree = temp.Dir("tree");
         var other = temp.Dir("card-task-cd123456");
+        var linked = temp.Dir("linked");
+        Write(linked, ".git", "gitdir: elsewhere"u8.ToArray());
         var git = new GitSettings { WorktreeBasePath = temp.Path };
         var root = kind switch
         {
             "other" => Path.Combine(tree, "..", Path.GetFileName(other), "kept"),
+            "slot" => Path.Combine(temp.Dir("ws-12-d3"), "kept"),
+            "linked" => Path.Combine(linked, "kept"),
             "case" => Path.Combine(temp.Path, Path.GetFileName(tree).ToUpperInvariant(), "kept"),
             "blank" => " ",
             _ => null,
@@ -192,7 +200,7 @@ public sealed class FileSystemEvidenceRetentionTests
         var result = await Build(new WorktreeCleanupSettings { RetainedEvidenceRoot = root }, git)
             .RetainAsync(Task(), tree, [relative], Guid.NewGuid(), CancellationToken.None);
 
-        if (kind == "other" || (kind == "case" && OperatingSystem.IsWindows()))
+        if (kind is "other" or "slot" or "linked" || (kind == "case" && OperatingSystem.IsWindows()))
         {
             result.Reason.ShouldBe("evidence_retention_root_inside_worktree");
             Directory.Exists(root).ShouldBeFalse();
