@@ -523,7 +523,9 @@ namespace Antiphon.Nightly
         /// <summary>The command an expired wait names to keep observing without another restart.</summary>
         public const string ContinueCommand = "scripts/antiphon restart-session-runner --wait-only --timeout-sec 180";
 
-        private const string Recovery = @" Inspect task ownership first. In an approved maintenance window run scripts\antiphon.cmd install-autostart --no-apphost then scripts\antiphon.cmd restart-session-runner --hard.";
+        private const string Recovery = @" Verify checkout, task and PID ownership first. In an approved maintenance window, if still supervised, run Set-Content -Encoding Ascii logs\session-runner.state stopped"
+            + " and stop only the verified runner process, never its tree. Wait for all runner launchers to exit and remove only confirmed stale PID files."
+            + @" Only for a stale registration run scripts\antiphon.cmd install-autostart --no-apphost. Once the task is Ready, retry scripts\antiphon.cmd restart-session-runner --hard.";
 
         private const double PollMs = 2000;
         private const double ProbeCapMs = 5000;

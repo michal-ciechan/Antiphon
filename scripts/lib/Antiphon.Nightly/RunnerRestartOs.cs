@@ -94,7 +94,9 @@ namespace Antiphon.Nightly
         private readonly Stopwatch _clock;
         private readonly string _logDir;
         private readonly string _expectedExe;
-        private readonly Regex _autostart;
+        private readonly Regex _supervisorCommand;
+        private readonly Regex _appHostCommand;
+        private int _independentLauncherPid;
         private readonly int _port;
         private readonly RunnerProcessSeams _processes;
         private readonly RunnerKillSessionsGate _killGate;
@@ -116,12 +118,25 @@ namespace Antiphon.Nightly
             _processes = processes ?? new RunnerProcessSeams();
             _logDir = Files.Path.Combine(root, "logs");
             var cache = Files.Path.GetFullPath(Files.Path.Combine(root, "bin-launcher", "antiphon-scripts"));
-            // dotnet exec <this checkout's published CLI> autostart-session-runner --supervisor-pid <PowerShell PID>
-            _autostart = new Regex(@"\A(?:""[^""]+""|\S+)\s+exec\s+""?" + Regex.Escape(cache)
-                + @"[\\/][0-9a-f]{24}[\\/]Antiphon\.Scripts\.dll""?\s+autostart-session-runner\s+--supervisor-pid\s+([0-9]+)\s*\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             _expectedExe = Files.Path.GetFullPath(Files.Path.Combine(root, "src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.exe"));
             LogPath = Files.Path.Combine(_logDir, "session-runner.log");
+
+            // run-daemon.ps1 forwards AppHost's arguments to the cached CLI. Both must use our state file
+            // for the cooperative stop. Only the task's autostart command can prove a replacement.
+            const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            const string arg = @"(?:""[^""]*""|[^\s""]+)";
+            string PathArg(string path) => @"""?" + Regex.Escape(Files.Path.GetFullPath(path)) + @"""?";
+            var state = PathArg(Files.Path.Combine(_logDir, "session-runner.state"));
+            var exe = PathArg(_expectedExe);
+            var daemon = @"run-daemon --name session-runner --work-dir " + arg + " --exe " + exe
+                + " --exe-args " + arg + " --log-file " + arg + " --service-pid-file " + arg + " --state-file " + state
+                + " --build-project-dir " + arg + @" --log-max-mb \d+ --log-retain-days \d+ --log-retain-count \d+";
+            _supervisorCommand = new Regex(@"\A" + arg + @"\s+exec\s+""?" + Regex.Escape(cache)
+                + @"[\\/][0-9a-f]{24}[\\/]Antiphon\.Scripts\.dll""?\s+(?:autostart-session-runner|(?<daemon>" + daemon
+                + @"))\s+--supervisor-pid\s+(?<pid>[0-9]+)\s*\z", options);
+            _appHostCommand = new Regex(@"\A" + arg + " -NonInteractive -NoProfile -File " + PathArg(Files.Path.Combine(root, "scripts", "run-daemon.ps1"))
+                + @" -Name ""?session-runner""? -WorkDir " + arg + " -Exe " + exe + " -ExeArgs " + arg + " -LogFile " + arg
+                + " -ServicePidFile " + arg + " -StateFile " + state + " -BuildProjectDir " + arg + @"\s*\z", options);
         }
 
         /// <inheritdoc />
@@ -200,47 +215,63 @@ namespace Antiphon.Nightly
         public RunnerCensus Supervision(RunnerProcessIdentity runner)
         {
             var recorded = Census();
-            if (runner == null)
+            var admission = runner == null;
+            var ready = false;
+            if (admission)
             {
+                _independentLauncherPid = 0;
                 var state = _processes.TaskState();
+                ready = state == "State=Ready";
                 var owner = _processes.ListeningOwner(_port);
                 runner = owner > 0 ? _processes.Identity(owner) : null;
                 if (owner > 0 && !Verify(runner)) throw new InvalidOperationException("Runner listener ownership is unconfirmed.");
-                // Registration replacement can leave a runner but no supervising task. Only the checkout's
-                // verified listener may be stopped in that case. A missing PID alone never means Ready.
-                if (state == "State=Ready" && recorded.Supervisor == null) return new RunnerCensus(null, null, runner);
-                if (state != "State=Running" || runner == null) throw new InvalidOperationException("Cannot establish running task and runner ownership.");
+                if (ready && runner == null && recorded.Supervisor == null) return new RunnerCensus(null, null);
+                if ((!ready && state != "State=Running") || runner == null) throw new InvalidOperationException("Cannot establish task and runner ownership.");
             }
+
+            // Ready describes only the logon task. A listener left by registration may have lost
+            // its parent, but a live cmd -> dotnet chain still needs the full supervisor proof.
+            var mayBeOrphan = ready && recorded.Supervisor == null;
+            var wrapper = Parent(runner, mayBeOrphan);
+            var supervisor = Image(wrapper, "cmd.exe") ? Parent(wrapper, mayBeOrphan) : null;
+            if (mayBeOrphan && !Image(supervisor, "dotnet.exe")) return new RunnerCensus(null, null, runner);
 
             // The service cmd.exe is a direct child of the supervising CLI. The PID file names the
             // PowerShell launcher, not that CLI. Never search by substring or use a PID file as a kill target.
-            var wrapper = Parent(runner);
-            var supervisor = Parent(wrapper);
-            if (!Image(wrapper, "cmd.exe") || !Image(supervisor, "dotnet.exe")
-                || (recorded.Wrapper != null && recorded.Wrapper.Pid != wrapper.Pid))
+            if (!Image(supervisor, "dotnet.exe") || (recorded.Wrapper != null && recorded.Wrapper.Pid != wrapper.Pid))
                 throw new InvalidOperationException("The listener has no matching runner wrapper and supervisor.");
-            var command = _autostart.Match(_host.Qualification.CommandLine(supervisor.Pid) ?? "");
-            if (!command.Success || !int.TryParse(command.Groups[1].Value, out var launcherPid))
+            var command = _supervisorCommand.Match(_host.Qualification.CommandLine(supervisor.Pid) ?? "");
+            var daemon = command.Groups["daemon"].Success;
+            if (!command.Success || (!admission && daemon) || !int.TryParse(command.Groups["pid"].Value, out var launcherPid))
                 throw new InvalidOperationException("Cannot prove the supervisor command for this checkout.");
             // The cached CLI can forward once to a fresh build. Unit 61's .cmd adds one cmd.exe
             // between the CLI and PowerShell. The older .ps1 launcher starts dotnet directly.
             var launcher = Parent(supervisor);
             if (Image(launcher, "dotnet.exe")) launcher = Parent(launcher);
             if (Image(launcher, "cmd.exe")) launcher = Parent(launcher);
-            if ((!Image(launcher, "pwsh.exe") && !Image(launcher, "powershell.exe")) || launcher.Pid != launcherPid
-                || (recorded.Supervisor != null && recorded.Supervisor.Pid != launcherPid))
+            if ((!Image(launcher, "pwsh.exe") && !Image(launcher, "powershell.exe")) || launcher.Pid != launcherPid)
                 throw new InvalidOperationException("Cannot prove the supervisor's launcher.");
+            if (recorded.Supervisor != null && recorded.Supervisor.Pid != launcherPid)
+            {
+                // Dashboard Restart can record a second launcher while the task still owns the listener.
+                if (!admission || daemon || ready || !Image(recorded.Supervisor, "pwsh.exe")
+                    || !_appHostCommand.IsMatch(_host.Qualification.CommandLine(recorded.Supervisor.Pid) ?? ""))
+                    throw new InvalidOperationException("Cannot prove the recorded AppHost launcher.");
+                _independentLauncherPid = recorded.Supervisor.Pid;
+            }
+            else if (daemon || ready) _independentLauncherPid = launcherPid;
             return new RunnerCensus(supervisor with { Priority = _processes.Priority(supervisor.Pid) }, wrapper, runner);
         }
 
         private static bool Image(RunnerProcessIdentity process, string name) =>
-            string.Equals(Path.GetFileName(process.Path), name, StringComparison.OrdinalIgnoreCase);
+            string.Equals(Path.GetFileName(process?.Path), name, StringComparison.OrdinalIgnoreCase);
 
-        private RunnerProcessIdentity Parent(RunnerProcessIdentity child)
+        private RunnerProcessIdentity Parent(RunnerProcessIdentity child, bool allowExited = false)
         {
             var link = _host.Processes.Parent(child.Pid);
             var parent = link.Id > 0 ? _processes.Identity(link.Id) : null;
-            if (parent == null || !RunnerRestart.TryUtc(parent.StartTimeUtc, out var start) || start != link.StartTimeUtc
+            if (allowExited && link.Id > 0 && parent == null && !_host.Processes.IsAlive(link.Id)) return null;
+            if (string.IsNullOrEmpty(parent?.Path) || !RunnerRestart.TryUtc(parent.StartTimeUtc, out var start) || start != link.StartTimeUtc
                 || !RunnerRestart.TryUtc(child.StartTimeUtc, out var childStart) || start > childStart)
                 throw new InvalidOperationException("Supervisor ancestry is unavailable or a parent PID was reused.");
             return parent;
@@ -324,10 +355,10 @@ namespace Antiphon.Nightly
                 _processes.StopRunner(runner);
                 for (var attempt = 0; attempt < 100; attempt++)
                 {
-                    if (_processes.TaskState() == "State=Ready") return;
+                    if (!_host.Processes.IsAlive(_independentLauncherPid) && _processes.TaskState() == "State=Ready") return;
                     Sleep(100);
                 }
-                throw new InvalidOperationException("The runner task did not return to Ready. No second start was requested.");
+                throw new InvalidOperationException("The runner was stopped but the launcher has not exited or the task is not Ready. No second start was requested.");
             }
             finally { WriteState("running"); }
         }
