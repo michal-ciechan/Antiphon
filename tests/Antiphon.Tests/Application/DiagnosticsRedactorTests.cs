@@ -28,6 +28,17 @@ public class DiagnosticsRedactorTests
     }
 
     [Test]
+    public void Task_branch_names_are_not_secret_keys()
+    {
+        const string branch = "feat/card-task-deadbeef";
+        const string secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
+        var redacted = new DiagnosticsRedactor(includePaths: true).Redact($"{branch} {secret}");
+        redacted.ShouldContain(branch);
+        redacted.ShouldNotContain(secret);
+        redacted.ShouldContain("sk-***");
+    }
+
+    [Test]
     public void Slack_bot_and_user_tokens_are_redacted()
     {
         const string bot = "xoxb-test-fixture-token";
