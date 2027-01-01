@@ -19,6 +19,191 @@ public sealed class C2541QuarantineAutoReleaseTests
     private const string Limit = "PhoneHome:WorkspaceSlots:MaxQuarantinedDirectories";
 
     [Test]
+    public async Task C2923_History_published_after_restart_releases_only_the_old_directory(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/git-events";
+        var originalRefs = ScratchGit.RefListing(scratch.Origin);
+        WorkspaceSlotLease lease, successor;
+        string commit;
+        using (var pool = scratch.Pool())
+        {
+            (lease, commit) = await QuarantineHistoryAsync(scratch, pool, true, ct);
+            successor = await pool.LeaseAsync(scratch.RequestB(), ct);
+            successor.SlotId.ShouldBe(lease.SlotId);
+            successor.Path.ShouldNotBe(lease.Path);
+        }
+        var registration = GitDir(lease.Path);
+        var before = Tree(successor.Path);
+        using var restarted = scratch.Pool();
+        await restarted.StartAsync(ct);
+        var held = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.IsOpen.ShouldBeTrue();
+        held.AutoRemovalStarted.ShouldBeFalse();
+        File.ReadAllText(Path.Combine(registration, "logs", "HEAD")).ShouldContain(commit);
+        ScratchGit.RefListing(scratch.Origin).ShouldBe(originalRefs);
+        if (!OperatingSystem.IsLinux())
+        {
+            held.SettledLeaseGeneration.ShouldBeNull();
+            held.LastAutoCheckAt.ShouldBeNull();
+            return;
+        }
+
+        // Only the fixture publishes, on another branch and without updating the runner's tracking refs.
+        PublishHistory(scratch, commit);
+        Plant(lease.Path, Report, "after restart");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await restarted.MaintainAsync(ct);
+        AssertClosedOnce(restarted, held.DirId);
+        held.SettledLeaseGeneration.ShouldBe(lease.Generation);
+        held.Outcome.ShouldBe("automatic: unpushed_or_history_unknown");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        Directory.Exists(registration).ShouldBeFalse();
+        var retained = Path.Combine(restarted.RetainedRoot, TaskA.ToString("N"), lease.Generation.ToString(), Report);
+        File.ReadAllText(retained).ShouldBe("after restart");
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await restarted.MaintainAsync(ct);
+        AssertClosedOnce(restarted, held.DirId);
+        AssertLeased(restarted, successor);
+        restarted.Ledger().Slot(successor.SlotId)!.LeaseGeneration.ShouldBe(successor.Generation);
+        Tree(successor.Path).ShouldBe(before);
+        LogGitStarts(scratch);
+    }
+
+    [Test]
+    [Arguments("unsettled", null)]
+    [Arguments("legacy", null)]
+    [Arguments("stale", "automatic: identity")]
+    [Arguments("dirty", "automatic: dirty_or_status_unknown")]
+    [Arguments("occupied", "automatic: workspace_in_use_or_unknown")]
+    [Arguments("holder", "automatic: holders")]
+    public async Task C2923_History_publication_alone_cannot_release(string reason, string? outcome, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        using var pool = scratch.Pool(service: service);
+        var (lease, commit) = await QuarantineHistoryAsync(scratch, pool, reason != "unsettled", ct);
+        PublishHistory(scratch, commit);
+        if (reason is "legacy" or "stale")
+        {
+            using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+            var state = ledger.Read();
+            state.QuarantinedDirectories.Single().SettledLeaseGeneration = reason == "legacy" ? null : lease.Generation + 1;
+            ledger.Write(state);
+        }
+        if (reason == "dirty")
+            Plant(lease.Path, "private.txt", "only copy");
+        if (reason == "occupied")
+        {
+            var gate = new RunnerWorkspaceUseGate(new(scratch.Root + "/journal", Guid.NewGuid().ToString()));
+            service.WorkspaceUseGate = gate;
+            gate.CompleteCensus();
+            gate.RecordOwner(lease.Path, Guid.NewGuid(), () => true);
+        }
+        if (reason == "holder")
+            scratch.Processes.Holders = _ => [new WorkspaceSlotHolder(7, "fixture", "cwd")];
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        var stateAfter = pool.Ledger();
+        var row = stateAfter.QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        row.Outcome.ShouldBe(OperatingSystem.IsLinux() ? outcome : null);
+        if (outcome is null)
+        {
+            row.SettledLeaseGeneration.ShouldBeNull();
+            row.LastAutoCheckAt.ShouldBeNull();
+        }
+        stateAfter.Attention.ShouldNotContain(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased);
+        File.Exists(Path.Combine(GitDir(lease.Path), "locked")).ShouldBeTrue();
+        if (reason == "dirty")
+            File.ReadAllText(Path.Combine(lease.Path, "private.txt")).ShouldBe("only copy");
+    }
+
+    [Test]
+    public async Task C2923_History_rotates_one_of_four_checks_per_active_interval(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        using var pool = scratch.Pool(Settings(s => s.AutoReleaseVerifiedQuarantines = false), service: service);
+        var executor = new RunnerWorkspaceSlotExecutor(() => service, "runner-a", null, scratch.Clock);
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        // Both history rows are older than all four lingering rows. A skipped row must cost no slot.
+        foreach (var id in new[] { "one", "two", "a", "b", "c", "d" })
+            state.QuarantinedDirectories.Add(new()
+            {
+                DirId = id, Path = scratch.Slot(id), TaskId = TaskA, Branch = BranchA, Head = scratch.ShaA,
+                Class = "custody", Reason = id is "one" or "two" ? "unpushed" : "lingering", Locked = true,
+                SettledLeaseGeneration = 1, At = T0.AddMinutes(state.QuarantinedDirectories.Count - 6),
+            });
+        ledger.Write(state);
+
+        string[] CheckedNow() => pool.Ledger().QuarantinedDirectories
+            .Where(row => row.LastAutoCheckAt == scratch.Clock.GetUtcNow()).Select(row => row.DirId).ToArray();
+        await executor.MaintainAsync(ct);
+        if (!OperatingSystem.IsLinux())
+        {
+            CheckedNow().ShouldBe(new[] { "a", "b", "c", "d" });
+            return;
+        }
+        CheckedNow().ShouldBe(new[] { "one", "a", "b", "c" });
+        scratch.Clock.Advance(TimeSpan.FromMinutes(14));
+        await executor.MaintainAsync(ct);
+        CheckedNow().ShouldBeEmpty();
+        scratch.Clock.Advance(TimeSpan.FromMinutes(1));
+        await executor.MaintainAsync(ct);
+        CheckedNow().ShouldBe(new[] { "two", "a", "b", "d" });
+    }
+
+    [Test]
+    public void C2923_History_incomplete_records_are_never_candidates()
+    {
+        var row = new QuarantinedDirectoryRecord { Class = "custody", Reason = "unpushed", Locked = true,
+            TaskId = TaskA, Branch = BranchA, Head = new string('a', 40), SettledLeaseGeneration = 0 };
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+        row.SettledLeaseGeneration = 1;
+        row.Locked = false;
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+        row.Locked = true;
+        row.TaskId = null;
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+        row.TaskId = TaskA;
+        row.Branch = "";
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+        row.Branch = BranchA;
+        row.Head = null;
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeFalse();
+    }
+
+    private static async Task<(WorkspaceSlotLease Lease, string Commit)> QuarantineHistoryAsync(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, bool settled, CancellationToken ct)
+    {
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var commit = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "reflog only", "c2923");
+        File.AppendAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD"),
+            commit + " " + scratch.ShaA + " c2923 <c2923@localhost> 1700000000 +0000\treset\n");
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA, TaskSettled: settled), ct))
+            .Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        (entry.Class, entry.Reason).ShouldBe(("custody", "unpushed"));
+        entry.Error.ShouldContain(commit);
+        entry.Head.ShouldBe(scratch.ShaA);
+        entry.Branch.ShouldBe(BranchA);
+        entry.Locked.ShouldBeTrue();
+        return (lease, commit);
+    }
+
+    private static void PublishHistory(C0824SlotScratch scratch, string commit)
+    {
+        const string published = "refs/heads/published-side";
+        Git(scratch.Origin, "fetch", scratch.Clone, commit + ":" + published);
+        ScratchGit.RefSha(scratch.Origin, published).ShouldBe(commit);
+    }
+
+    [Test]
     public async Task Default_limit_admits_a_fifth_open_quarantine(CancellationToken ct)
     {
         using var scratch = Create();
