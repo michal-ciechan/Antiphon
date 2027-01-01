@@ -33,6 +33,8 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("resumed-PushStarted")]
     [Arguments("resumed-PublicationConfirmed")]
     [Arguments("resumed-CleanupStarted")]
+    [Arguments("late-target-reset")]
+    [Arguments("late-target-advance")]
     [Arguments("late-staged")]
     [Arguments("late-unstaged")]
     [Arguments("late-untracked")]
@@ -62,7 +64,7 @@ public sealed partial class ControlledLandingGitContractTests
         h.GitOverride = LandingGitRecorder.Wrap<ILandingGit>(h.Fixture.Git, h.Fixture.Root, calls);
         await h.InitializeAsync();
         await h.AddSourceAsync();
-        if (shape == "target-moved") await h.Fixture.PushIndependentAsync("stranger");
+        if (shape is "target-moved" or "late-target-reset") await h.Fixture.PushIndependentAsync("stranger");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "loose.txt"), "loose\n");
         if (shape == "locked") await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "lock", h.Fixture.Source);
         if (shape == "already-present") await h.Fixture.RequiredAsync(h.Fixture.Source, "push", h.Fixture.Remote, "HEAD:" + h.Fixture.TargetRef);
@@ -77,7 +79,7 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
-            await LateChangeAsync(shape, h.Fixture.Source, h.Fixture.RequiredAsync);
+            await LateChangeAsync(shape, h.Fixture.Source, h.Fixture.Repository, h.Fixture.SeedSha, h.Fixture.RequiredAsync);
             await h.RestartServicesAsync();
         }
         return await LinesAsync(h.RunAsync(), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
@@ -92,7 +94,7 @@ public sealed partial class ControlledLandingGitContractTests
         await h.InitializeAsync();
         RecordRemoval();
         await h.AddSourceAsync();
-        if (shape == "target-moved") h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n");
+        if (shape is "target-moved" or "late-target-reset") h.Git.AdvanceRemoteTarget("stranger.txt", "stranger\n");
         if (shape == "dirty") await File.WriteAllTextAsync(Path.Combine(h.Git.Source, "loose.txt"), "loose\n");
         if (shape == "locked") h.Git.LockSource();
         if (shape == "already-present") h.Git.SetRemoteContainsSource();
@@ -109,7 +111,7 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
-            await LateChangeAsync(shape, h.Git.Source, h.Git.RequiredAsync);
+            await LateChangeAsync(shape, h.Git.Source, h.Git.Repository, h.Git.SeedSha, h.Git.RequiredAsync);
             await h.RestartServicesAsync();
             RecordRemoval();
         }
@@ -123,16 +125,18 @@ public sealed partial class ControlledLandingGitContractTests
 
     private static LandPhase? InterruptedAt(string shape) =>
         shape.StartsWith("resumed-", StringComparison.Ordinal) ? Enum.Parse<LandPhase>(shape["resumed-".Length..])
-        : shape.StartsWith("late-", StringComparison.Ordinal) ? LandPhase.CleanupStarted : null;
+        : shape.StartsWith("late-", StringComparison.Ordinal) ? shape.StartsWith("late-target", StringComparison.Ordinal) ? LandPhase.PushStarted : LandPhase.CleanupStarted : null;
 
     private delegate Task<string> RunGit(string directory, params string[] arguments);
 
     /// <summary>Somebody uses the worktree again after the land was published and before it is removed.</summary>
-    private static async Task LateChangeAsync(string shape, string source, RunGit git)
+    private static async Task LateChangeAsync(string shape, string source, string repository, string seed, RunGit git)
     {
         if (!shape.StartsWith("late-", StringComparison.Ordinal)) return;
         var change = shape["late-".Length..];
-        if (change == "detach") await git(source, "checkout", "--detach");
+        if (change == "target-reset") await git(repository, "reset", "--hard", seed);
+        else if (change == "target-advance") await git(repository, "commit", "--allow-empty", "-m", "local only");
+        else if (change == "detach") await git(source, "checkout", "--detach");
         else if (change == "switch") await git(source, "checkout", "-b", "new-owner");
         else if (change == "advance") await git(source, "commit", "--allow-empty", "-m", "new owner");
         else

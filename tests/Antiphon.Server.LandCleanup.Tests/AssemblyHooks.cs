@@ -17,14 +17,14 @@ internal static partial class AssemblyHooks
         // Check each limiter in the assembly that owns it.
         RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandHalfResetWindowsTests), typeof(AgentTaskLandRegistrationSafetyWindowsTests),
             typeof(AgentTaskLandRemoteSourceRetentionDTests), typeof(AgentTaskWorktreeLockOutcomeTests));
-        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionConcurrencyTests), typeof(AgentTaskLandCheckpointMatrixTests),
+        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionConcurrencyTests),
             typeof(AgentTaskLandCleanupSafetyTests), typeof(AgentTaskLandHalfResetTests),
             typeof(AgentTaskLandRegistrationSafetyTests), typeof(AgentTaskLandRemovalMatrixTests), typeof(AgentTaskLandRemoteSourceRetentionATests),
             typeof(AgentTaskLandRemoteSourceRetentionBTests), typeof(AgentTaskLandRemoteSourceRetentionCTests),
             typeof(AgentTaskLandBareRepositoryCleanupTests), typeof(AgentTaskLandNestedRepositoryCleanupTests), typeof(AgentTaskLandRefusedRetryTests),
             typeof(LandRefRetentionTests));
         // CARD-1514: the worker-death cases start a copy of their own test assembly, so they stay in the strict
-        // AgentTaskLandCheckpointWorkerTests of Antiphon.Tests and not in this git-only matrix.
+        // AgentTaskLandCheckpointWorkerTests of Antiphon.Tests and not in this matrix, which starts no process.
         if (typeof(AgentTaskLandCheckpointMatrixTests).GetMethod("C665_WorkerDeathKeepsRecordedTreeAcrossActualRegistrationDrop") is not null)
             throw new InvalidOperationException("The worker-death cases belong to AgentTaskLandCheckpointWorkerTests.");
         return WebTestAssemblyBootstrap.InitializeAsync(context, warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel);
