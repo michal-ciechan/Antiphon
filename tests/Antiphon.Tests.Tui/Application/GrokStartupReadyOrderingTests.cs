@@ -129,6 +129,7 @@ public sealed class GrokStartupReadyOrderingTests
         var runner = new ScriptedRunner { RefuseKill = outcome == "unconfirmed", UnknownScreen = outcome == "other-screen" };
         var factory = new Factory(runner) { MaxWaitMs = 180 };
         await using var h = await CreateHarness(schema.ConnectionString, runner, factory, dispatch: true);
+        runner.Spills = h.Provider.GetRequiredService<RemoteSpillCourier>();
         factory.CaptureDirectory = h.TempRoot;
         await Prepare(h);
         var id = Guid.NewGuid();
@@ -217,10 +218,13 @@ public sealed class GrokStartupReadyOrderingTests
         replacement.GrokRulesState.ShouldBe(GrokRulesState.Ready, replacement.FailureReason);
         runner.SubmittedBodies.Count.ShouldBe(2);
         runner.SubmittedBodies[0].ShouldStartWith("[antiphon-grok-rules:");
-        runner.SubmittedBodies[1].ShouldContain(Nonce);
+        // Grok always gets a pointer. Check both its full payload at write time and its exact transcript receipt.
+        var pointer = runner.SubmittedBodies[1];
+        pointer.ShouldContain(DelegationReportFormatter.TaskMarker(id));
+        runner.Brief.ShouldNotBeNull().ShouldContain(Nonce);
         await h.Runtime.SyncTranscriptAsync(replacement.Id, ct);
         (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == replacement.Id
-            && t.Kind == TranscriptKinds.UserPrompt && t.Text != null && t.Text.Contains(Nonce), ct)).ShouldBe(1);
+            && t.Kind == TranscriptKinds.UserPrompt && t.Text == pointer, ct)).ShouldBe(1);
     }
 
     private static async Task<BridgeQueueHarness> CreateHarness(string connection,
@@ -236,6 +240,7 @@ public sealed class GrokStartupReadyOrderingTests
                 services.AddSingleton<GrokRulesRefreshService>();
                 if (!dispatch) return;
                 services.AddSingleton<ISessionRunnerDirectory>(runner);
+                services.AddSingleton<RemoteSpillCourier>();
                 services.AddSingleton<DeadSessionFirstSeenState>();
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
@@ -286,6 +291,8 @@ public sealed class GrokStartupReadyOrderingTests
     private sealed class ScriptedRunner : ISessionRunnerClient, ISessionRunnerDirectory
     {
         public Guid StoreId { get; } = Guid.NewGuid();
+        public RemoteSpillCourier? Spills { get; set; }
+        public string? Brief { get; private set; }
         public bool RefuseKill { get; init; }
         public bool UnknownScreen { get; init; }
         public List<Guid> Starts { get; } = [];
@@ -359,12 +366,18 @@ public sealed class GrokStartupReadyOrderingTests
         }
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(new SessionRunnerTranscriptDto(id, _entries.ToArray(), _entries.LastOrDefault()?.Sequence ?? 0));
-        public Task SendInputAsync(Guid id, string input, CancellationToken ct)
+        public async Task SendInputAsync(Guid id, string input, CancellationToken ct)
         {
             Writes.Add(input);
             _sequence++;
-            if (input != "\r") { _body = input.Replace("\x1b[200~", "").Replace("\x1b[201~", ""); return Task.CompletedTask; }
-            if (_body is null) return Task.CompletedTask;
+            if (input != "\r")
+            {
+                _body = input.Replace("\x1b[200~", "").Replace("\x1b[201~", "");
+                if (Spills is not null && await Spills.FindDurableAsync(id, input, ct) is { } staged)
+                    Brief = staged.Spill.Body;
+                return;
+            }
+            if (_body is null) return;
             var text = _body.Replace("\n", "");
             _body = null;
             SubmittedBodies.Add(text);
@@ -377,7 +390,6 @@ public sealed class GrokStartupReadyOrderingTests
                     $"ANTIPHON_RULES_ACK id={promptId} generation={_receipt.Generation:N} sha256={_receipt.Sha256}");
             }
             Append(TranscriptKinds.TurnEnd, null, "end_turn");
-            return Task.CompletedTask;
         }
         private void Append(string kind, string? text, string? stop = null) => _entries.Add(
             new SessionRunnerTranscriptEvent(_id, _entries.Count + 1, kind, Guid.NewGuid().ToString("N"),
