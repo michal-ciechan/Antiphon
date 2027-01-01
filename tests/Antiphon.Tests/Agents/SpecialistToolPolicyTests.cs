@@ -153,7 +153,7 @@ public class SpecialistToolPolicyTests
     }
 
     private static bool CompleteReceipt(string expected, string? recorded) =>
-        SpecialistInputPolicy.CompletePromptEquals(expected, recorded);
+        SpecialistInputPolicy.CompletePromptEquals(expected, ClaudePaste.Unwrap(recorded, expected));
 
     private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
     {
