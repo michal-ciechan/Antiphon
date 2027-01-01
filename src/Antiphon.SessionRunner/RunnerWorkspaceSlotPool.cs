@@ -1887,26 +1887,33 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         if (verifyTrackedIndex)
             statusArgs = ["-c", "core.fsmonitor=false", .. statusArgs, "--ignore-submodules=none"];
         if (ignoredBuildOutput is not null)
-            statusArgs = [.. statusArgs, "--ignored=matching"];
+            statusArgs = ["--no-optional-locks", .. statusArgs, "--no-renames", "--ignored=matching"];
         var status = await SlotGitAsync(path, ct, statusArgs);
         if (status.ExitCode != 0)
             return "status failed: " + Bound(status.Stderr);
         if (ignoredBuildOutput is not null && status.Stdout.EndsWith('\0'))
         {
-            foreach (var record in status.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!record.StartsWith("!! ", StringComparison.Ordinal))
-                    return Bound(record);
-                // Only a whole directory reported by Git counts. An ignored ancestor proves no child root.
-                if (record.Length > 4 && record.EndsWith('/') && Path.GetFileName(record[3..^1]) is "bin" or "obj")
-                    ignoredBuildOutput.Add(record[3..^1]);
-            }
+            if (CollectIgnoredOutput(status.Stdout, ignoredBuildOutput) is { } dirt) return dirt;
         }
         else if (status.Stdout.Length != 0)
             return Bound(status.Stdout.Replace('\0', ' ').Trim());
         return verifyTrackedIndex
             ? await WorkspaceSlotNestedRepositories.TrackedIndexFailureAsync(SlotGitAsync, path, [], ct)
             : null;
+    }
+
+    private static string? CollectIgnoredOutput(string porcelain, HashSet<string> ignored)
+    {
+        string? dirt = null;
+        foreach (var record in porcelain.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!record.StartsWith("!! ", StringComparison.Ordinal))
+                dirt ??= Bound(record);
+            // Only a whole directory reported by Git counts. An ignored ancestor proves no child root.
+            else if (record.Length > 4 && record.EndsWith('/') && Path.GetFileName(record[3..^1]) is "bin" or "obj")
+                ignored.Add(record[3..^1]);
+        }
+        return dirt;
     }
 
     private bool BranchCheckedOut(string branch, string? except)
@@ -2546,7 +2553,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             var output = new HashSet<string>(StringComparer.Ordinal);
             if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct, ignoredBuildOutput: output) is { } refusal)
             {
-                if (trim is not null) await TrimQuarantineAsync(entry, owned, checkpoint, trim, ct);
+                // A history hold precedes status. For a dirty tree, reuse that same status
+                // and never retry a failed or incomplete read as authority to trim.
+                if (trim is not null) await TrimQuarantineAsync(entry, owned, checkpoint, trim, ct,
+                    refusal == "dirty_or_status_unknown" ? output : null);
                 return refusal;
             }
 

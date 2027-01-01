@@ -1390,6 +1390,14 @@ The runner never publishes private
 history. If a removal is unsafe, disable `AutoReleaseVerifiedQuarantines` in the
 runner configuration and recreate the runner through the staged rollout.
 
+The same switch controls trimming verified project output from open, settled
+Linux quarantines older than one hour. Check `quarantinedDirectories` in the
+ledger for `trimmedOutputBytes` and the remaining `bytes`. Sum the recorded
+logical lengths once per `dirId`. Actual volume savings depend on allocation.
+An `outputTrim` intent awaits recovery on a later active pass. Keep the folder,
+registration and lock intact. Its history, owner and release decision are
+unchanged. Unstamped private histories still require an operator.
+
 The Linux runner image puts the proc read capabilities on the root-owned
 `antiphon-workspace-holder-probe` executable. Its input is a candidate path and its response
 contains only holder PIDs and kinds. It performs no filesystem writes or process control. The
