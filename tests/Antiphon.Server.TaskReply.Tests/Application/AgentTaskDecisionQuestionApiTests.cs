@@ -153,12 +153,19 @@ public sealed class AgentTaskDecisionQuestionApiTests
         using var workspace = new DecisionTempWorkspace();
         var (taskId, token) = await SeedAsync(workspace.Path);
         var request = Sample();
-        foreach (var status in new[] { AgentTaskStatus.Queued, AgentTaskStatus.Blocked,
-                     AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled })
+        foreach (var status in new[] { AgentTaskStatus.Queued, AgentTaskStatus.Blocked })
         {
             await SetStateAsync(taskId, status);
             (await PostAsync(taskId, token, request with { RequestId = Guid.NewGuid() })).StatusCode
                 .ShouldBe(HttpStatusCode.Conflict);
+        }
+        // CARD-2867 rejects a settled caller before the endpoint checks the question.
+        foreach (var status in new[] { AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled })
+        {
+            await SetStateAsync(taskId, status);
+            using var response = await PostAsync(taskId, token, request with { RequestId = Guid.NewGuid() });
+            response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("task_ended");
         }
         await SetStateAsync(taskId, AgentTaskStatus.Dispatched);
         (await PostAsync(taskId, token, request with { RequestId = Guid.NewGuid() })).StatusCode.ShouldBe(HttpStatusCode.OK);
