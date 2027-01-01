@@ -12,10 +12,30 @@ public sealed class RepositoryChildLock : IDisposable
 {
     private readonly IDisposable _owner;
     private readonly string _path;
+    private int _disposed;
 
     private RepositoryChildLock(string path, IDisposable owner) => (_path, _owner) = (path, owner);
 
-    public void Dispose() => _owner.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (_owner is not SafeFileHandle handle)
+        {
+            _owner.Dispose();
+            return;
+        }
+
+        // A concurrent fork shares our open file description until exec. Revoke
+        // the gate's /proc fd before unlocking that description, so a delayed
+        // gate can never prove overlap after recovery has observed Free. The
+        // nominated child holds a separate description. If dup fails, close
+        // alone leaves any fork copies fencing until exec.
+        const int duplicateCloseOnExec = 1030; // F_DUPFD_CLOEXEC
+        using var copy = new SafeFileHandle(Fcntl(handle, duplicateCloseOnExec, 0), ownsHandle: true);
+        handle.Dispose();
+        if (!copy.IsInvalid) Flock(copy, Unlock);
+    }
+
     public SafeFileHandle WindowsHandle => ((FileStream)_owner).SafeFileHandle;
 
     // An old Linux reader probes with LOCK_SH. It must see Missing (fail closed),
@@ -117,7 +137,11 @@ public sealed class RepositoryChildLock : IDisposable
             }
             using var handle = new SafeFileHandle(Open(path, CloseOnExec, 0), ownsHandle: true);
             if (handle.IsInvalid) return ChildLockState.Unknown;
-            if (Flock(handle, LockExclusive | NonBlocking) == 0) return ChildLockState.Free;
+            if (Flock(handle, LockExclusive | NonBlocking) == 0)
+            {
+                Flock(handle, Unlock); // A concurrent fork must not retain the probe either.
+                return ChildLockState.Free;
+            }
             return IsHeldCode(Marshal.GetLastPInvokeError()) ? ChildLockState.Held : ChildLockState.Unknown;
         }
         catch (FileNotFoundException) { return ChildLockState.Missing; }
@@ -143,7 +167,10 @@ public sealed class RepositoryChildLock : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private const int CloseOnExec = 0x80000, LockShared = 1, LockExclusive = 2, NonBlocking = 4;
+    private const int CloseOnExec = 0x80000, LockShared = 1, LockExclusive = 2, NonBlocking = 4, Unlock = 8;
+
+    [DllImport("libc", EntryPoint = "fcntl")]
+    private static extern int Fcntl(SafeFileHandle handle, int command, int value);
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int Open(string path, int flags, int mode);
