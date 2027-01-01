@@ -50,18 +50,12 @@ internal static partial class LandVerificationFailure
     /// CARD-0844: <c>exit=</c> and <c>rebased=</c> stay at the front, then as much of the end of
     /// <paramref name="output"/> as fits. Unknown values are <c>none</c>.
     /// </summary>
-    internal static string SavedFailure(int? exitCode, string? rebasedSha, string? output, int limit)
+    internal static string SavedFailure(int? exitCode, string? rebasedSha, string? output, int limit, string? artifactsPath = null)
     {
         var header = "exit=" + (exitCode?.ToString(CultureInfo.InvariantCulture) ?? "none")
             + "\nrebased=" + (string.IsNullOrEmpty(rebasedSha) ? "none" : rebasedSha);
+        if (!string.IsNullOrEmpty(artifactsPath)) header += "\nartifacts=" + artifactsPath;
         return WithHeader(header, output, limit);
-    }
-
-    /// <summary>The end of the saved output, short enough for an event detail of 4000 characters.</summary>
-    internal static string? EventDetail(string? output)
-    {
-        if (string.IsNullOrEmpty(output)) return null;
-        return output.Length <= EventDetailChars ? output : output[^EventDetailChars..];
     }
 
     /// <summary>Distinct repo-relative csproj paths named by build errors, or null when none can be kept.</summary>

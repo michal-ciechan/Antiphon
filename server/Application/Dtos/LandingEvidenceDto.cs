@@ -34,5 +34,5 @@ public sealed record LandingEvidenceDto(Guid OperationId, LandPhase Phase, LandO
         RecoveryUncontainedPatches: op.RecoveryUncontainedPatches,
         VerificationBuildSlot: Services.LandingBuildSlotNote.Read(op.VerificationCommand),
         VerificationFailureStep: op.VerificationFailureStep,
-        VerificationFailureOutput: op.VerificationFailureOutput);
+        VerificationFailureOutput: Services.DiagnosticsRedactor.RedactWithPaths(op.VerificationFailureOutput));
 }

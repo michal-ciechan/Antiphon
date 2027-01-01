@@ -59,7 +59,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
     private static LandingVerification Reported(LandVerification result) =>
         new(result.Ok, result.Ok ? result.Description : result.Step + " failed", result.MemoryWait,
             result.Ok ? null : result.Step, result.Ok ? null : result.KeptOutput)
-        { ExitCode = result.Ok ? null : result.ExitCode };
+        { ExitCode = result.ExitCode, ArtifactsPath = result.ArtifactsPath };
 
     // Regeneration holds the repository lease throughout. Windows joins a fresh job
     // per command. Linux keeps one journal across commands for the private temp owner.
