@@ -85,55 +85,63 @@ public sealed class HostLoadCaptureService : BackgroundService, IHostLoadHistory
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!_settings.Enabled || !_settings.HistoryEnabled) return;
-        // Hosted startup must yield before any filesystem access.
-        await Task.Yield();
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            var stage = "resolve";
-            try
+            // Hosted startup must yield before any filesystem access.
+            await Task.Yield();
+            while (!stoppingToken.IsCancellationRequested)
             {
-                var spool = _spool;
-                if (spool is null)
-                {
-                    // DoNotVerify preserves the absolute profile location even before it exists.
-                    var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-                        Environment.SpecialFolderOption.DoNotVerify);
-                    var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile,
-                        Environment.SpecialFolderOption.DoNotVerify);
-                    _pathClass = _settings.HistoryPath is not null
-                        ? Path.IsPathFullyQualified(_settings.HistoryPath) ? "configured-absolute" : "configured-relative"
-                        : Path.IsPathFullyQualified(local) ? "local-data" : "user-data";
-                    var path = HostLoadStoragePath.Resolve(_settings.HistoryPath, local, profile);
-                    stage = "open";
-                    spool = _open?.Invoke() ?? new HostLoadSpool(path, _settings, _time, _boot);
-                    Volatile.Write(ref _spool, spool);
-                }
-                stage = "loss-ledger";
-                while (_lost.TryDequeue(out var lost)) spool.RecordLoss(new(_settings.RunnerId, spool.RunnerStoreId, _boot, lost));
-                var item = await _pending.Reader.ReadAsync(stoppingToken);
+                var stage = "resolve";
                 try
                 {
-                    var source = new HostLoadIdentity(_settings.RunnerId, spool.RunnerStoreId, _boot).At(item.Sequence);
-                    stage = "authority";
-                    var authority = await _authority.ReadAsync(stoppingToken);
-                    if (authority.State != "known") { lock (_diagnosticGate) _authorityUnknown++; }
-                    stage = "append";
-                    spool.Append(HostLoadProjection.Create(item.Sample, source, _settings, authority));
-                    lock (_diagnosticGate) { _appended++; _lastAppendedAt = item.Sample.At; }
+                    var spool = _spool;
+                    if (spool is null)
+                    {
+                        // DoNotVerify preserves the absolute profile location even before it exists.
+                        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                            Environment.SpecialFolderOption.DoNotVerify);
+                        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile,
+                            Environment.SpecialFolderOption.DoNotVerify);
+                        _pathClass = _settings.HistoryPath is not null
+                            ? Path.IsPathFullyQualified(_settings.HistoryPath) ? "configured-absolute" : "configured-relative"
+                            : Path.IsPathFullyQualified(local) ? "local-data" : "user-data";
+                        var path = HostLoadStoragePath.Resolve(_settings.HistoryPath, local, profile);
+                        stage = "open";
+                        spool = _open?.Invoke() ?? new HostLoadSpool(path, _settings, _time, _boot);
+                        Volatile.Write(ref _spool, spool);
+                    }
+                    stage = "loss-ledger";
+                    while (_lost.TryDequeue(out var lost)) spool.RecordLoss(new(_settings.RunnerId, spool.RunnerStoreId, _boot, lost));
+                    var item = await _pending.Reader.ReadAsync(stoppingToken);
+                    try
+                    {
+                        var source = new HostLoadIdentity(_settings.RunnerId, spool.RunnerStoreId, _boot).At(item.Sequence);
+                        stage = "authority";
+                        var authority = await _authority.ReadAsync(stoppingToken);
+                        if (authority.State != "known") { lock (_diagnosticGate) _authorityUnknown++; }
+                        stage = "append";
+                        spool.Append(HostLoadProjection.Create(item.Sample, source, _settings, authority));
+                        lock (_diagnosticGate) { _appended++; _lastAppendedAt = item.Sample.At; }
+                    }
+                    catch (Exception ex) when (Expected(ex))
+                    { NoteLoss(item.Sequence, stage == "authority" ? "authority-error" : "append-" + ErrorClass(ex, stage)); throw; }
+                    stage = "storage-stats";
+                    Interlocked.Exchange(ref _spoolBytes, spool.Bytes);
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
                 catch (Exception ex) when (Expected(ex))
-                { NoteLoss(item.Sequence, stage == "authority" ? "authority-error" : "append-" + ErrorClass(ex, stage)); throw; }
-                stage = "storage-stats";
-                Interlocked.Exchange(ref _spoolBytes, spool.Bytes);
+                {
+                    // Register before publishing the failure; clock-driven observers can advance safely.
+                    var retry = Task.Delay(TimeSpan.FromSeconds(5), _time, stoppingToken);
+                    ReportFailure(stage, ex);
+                    await retry;
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-            catch (Exception ex) when (Expected(ex))
-            {
-                // Register before publishing the failure; clock-driven observers can advance safely.
-                var retry = Task.Delay(TimeSpan.FromSeconds(5), _time, stoppingToken);
-                ReportFailure(stage, ex);
-                await retry;
-            }
+        }
+        finally
+        {
+            try { Volatile.Read(ref _spool)?.Flush(); }
+            catch (Exception ex) when (Expected(ex)) { ReportFailure("flush", ex); }
         }
     }
 

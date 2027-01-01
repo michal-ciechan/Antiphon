@@ -27,6 +27,7 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
     private readonly TimeProvider _time;
     private readonly List<(string Path, List<Entry> Entries)> _chunks = [];
     private Ledger _ledger;
+    private long _durableNext;
     private long _sequence;
     private long _cursorAdvances;
     public long CursorAdvances => Interlocked.Read(ref _cursorAdvances);
@@ -59,6 +60,8 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
         foreach (var file in Directory.GetFiles(_root, "chunk-*.jsonl").Order(StringComparer.Ordinal))
             Recover(file);
         _ledger = _ledger with { Next = Math.Max(_ledger.Next, _chunks.SelectMany(c => c.Entries).Select(e => e.Ordinal).DefaultIfEmpty().Max()) };
+        // Recovered lines are already on disk. Publish that high water before any later cursor write.
+        _durableNext = _ledger.Next;
         Persist();
         EnforceCaps();
     }
@@ -83,9 +86,11 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
             var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, PhoneHomeFraming.Json);
             if (bytes.Length > 960 * 1024) throw new ArgumentException("host_load_record_too_large");
             var last = _chunks.LastOrDefault();
+            var chunkLimit = Math.Min(1024 * 1024, _settings.SpoolMaxBytes / 4);
             if (last.Entries is null || last.Entries.Count >= 120
-                || new FileInfo(last.Path).Length + bytes.Length + 1 > Math.Min(1024 * 1024, _settings.SpoolMaxBytes / 4))
+                || new FileInfo(last.Path).Length + bytes.Length + 1 > chunkLimit)
             {
+                if (last.Entries is { Count: > 0 }) FlushDurable();
                 last = (Path.Combine(_root, "chunk-" + entry.Ordinal.ToString("D20") + ".jsonl"), []);
                 _chunks.Add(last);
             }
@@ -94,12 +99,13 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
                 stream.Write(bytes);
                 stream.WriteByte((byte)'\n');
                 _appendObservation?.Invoke("before-flush", sample.Source);
-                stream.Flush(flushToDisk: true);
+                stream.Flush(flushToDisk: false);
                 _appendObservation?.Invoke("after-flush", sample.Source);
             }
-            last.Entries.Add(entry); // Never advertise a record before its durable append boundary.
+            last.Entries.Add(entry); // Kernel-visible before it is advertised. A stop or a full chunk fsyncs.
             _ledger = _ledger with { Next = entry.Ordinal };
-            Persist();
+            if (last.Entries.Count >= 120 || new FileInfo(last.Path).Length >= chunkLimit)
+                FlushDurable();
             EnforceCaps();
         }
     }
@@ -124,6 +130,7 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
                     throw new ArgumentException("invalid_host_load_cursor");
                 if (cursor.Through > _ledger.Acknowledged)
                 {
+                    if (cursor.Through > _durableNext) FlushDurable();
                     // Ledger replacement must finish before any acknowledged chunk is removed.
                     var previous = _ledger;
                     _ledger = _ledger with { Acknowledged = cursor.Through };
@@ -249,11 +256,40 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
         _ledger = _ledger with { Incomplete = true };
     }
 
+    /// <summary>
+    /// Fsync the open chunks and publish the cursor. Ordinary appends only reach the kernel.
+    /// A full chunk and a capture stop are the durable boundaries. A torn last line stays a gap.
+    /// </summary>
+    internal void Flush()
+    {
+        lock (_gate) FlushDurable();
+    }
+
+    private void FlushDurable()
+    {
+        foreach (var chunk in _chunks) Fsync(chunk.Path);
+        _durableNext = Math.Max(_durableNext, _ledger.Next);
+        Persist();
+    }
+
+    private static void Fsync(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            stream.Flush(true);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+    }
+
     private void Persist()
     {
+        // The cursor must not claim a sample whose bytes are not yet durable. Acknowledged
+        // ordinals are either durable samples or explicit gaps.
+        var published = _ledger with { Next = Math.Max(_durableNext, _ledger.Acknowledged) };
         var temporary = Path.Combine(_root, "cursor.tmp");
         using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        { stream.Write(JsonSerializer.SerializeToUtf8Bytes(_ledger, PhoneHomeFraming.Json)); stream.Flush(true); }
+        { stream.Write(JsonSerializer.SerializeToUtf8Bytes(published, PhoneHomeFraming.Json)); stream.Flush(true); }
         File.Move(temporary, Path.Combine(_root, "cursor.json"), overwrite: true);
     }
 
