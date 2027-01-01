@@ -51,12 +51,17 @@ public sealed class CheckpointHeadSourceInProcessTests
         }, Dirty: 0),
         new("autocrlf-settled-clean", r => r.AutoCrlf(edit: false), Dirty: 0),
         new("autocrlf-settled-edit", r => r.AutoCrlf(edit: true), Dirty: 1),
-        // A racy entry holding CR: git's clean conversion may change its bytes, so the content check declines.
-        new("autocrlf-racy", r =>
-        {
-            r.Git("config", "core.autocrlf", "true");
-            r.CommitRacy(("crlf.txt", "one\r\ntwo\r\n"));
-        }, Decline: "racy crlf.txt", Dirty: 0),
+        // A racy entry holding CRLF is checked through the conversion: as every file a Windows checkout has just written.
+        new("autocrlf-racy", r => r.RacyCrlf(), Dirty: 0),
+        new("text-auto-racy", r => r.CommitRacy((".gitattributes", "* text=auto eol=crlf\n"), ("crlf.txt", "one\r\ntwo\r\n")), Dirty: 0),
+        // The same bytes where nothing converts them any more: git lists the file.
+        new("autocrlf-racy-switched-off", r => { r.RacyCrlf(); r.Git("config", "core.autocrlf", "false"); },
+            Decline: "racy crlf.txt", Dirty: 1),
+        new("autocrlf-racy-edit", r => r.RacyCrlf(edit: "one\r\nTWO\r\n"),
+            Decline: OperatingSystem.IsWindows() ? "racy crlf.txt" : null, Dirty: 1),
+        // Bytes no checkout writes: git's to compare.
+        new("autocrlf-racy-mixed", r => r.RacyCrlf("one\r\ntwo\n"), Decline: "racy crlf.txt", Dirty: 0),
+        new("committed-crlf-racy", r => r.CommitRacy(("crlf.txt", "one\r\ntwo\r\n")), Decline: "racy crlf.txt", Dirty: 0),
         // git's accepted racy divergence (LibGit2VsGitWorkingTreeVerdictTests): a same-size edit whose mtime is put
         // back inside the index's own second, earlier by nanoseconds. On Windows libgit2 trusts the stat and git
         // re-reads it (dirty), so the content check declines; on Linux libgit2 already sees the edit (ctime), as
@@ -449,6 +454,16 @@ public sealed class CheckpointHeadSourceInProcessTests
             if (!edit) return;
             Write("s.txt", "AAAAA\n");
             File.SetLastWriteTimeUtc(Full("s.txt"), second.AddMilliseconds(100));
+        }
+
+        /// <summary>crlf.txt committed racy under core.autocrlf=true; optionally a same-size edit with the mtime put back.</summary>
+        public void RacyCrlf(string text = "one\r\ntwo\r\n", string? edit = null)
+        {
+            Git("config", "core.autocrlf", "true");
+            var second = CommitRacy(("crlf.txt", text));
+            if (edit is null) return;
+            Write("crlf.txt", edit);
+            File.SetLastWriteTimeUtc(Full("crlf.txt"), second.AddMilliseconds(100));
         }
 
         /// <summary>id.txt under the ident attribute, committed holding <c>$Id$</c>.</summary>
