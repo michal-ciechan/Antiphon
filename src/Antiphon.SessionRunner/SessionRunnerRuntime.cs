@@ -513,28 +513,37 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// CARD-0683: called once, before the first step that can create a process or a custody record.
     /// A start that throws without calling it left nothing behind and may be repeated.
     /// </param>
+    internal Task<RunnerSessionDto> StartAsync(
+        RunnerLaunchRequest request, Action? processMayExist, CancellationToken ct) =>
+        StartAsync(request, processMayExist, step: null, ct);
+
     internal async Task<RunnerSessionDto> StartAsync(
-        RunnerLaunchRequest request, Action? processMayExist, CancellationToken ct)
+        RunnerLaunchRequest request, Action? processMayExist, Action<string>? step, CancellationToken ct)
     {
         // Before the launch lock's session work, and before custody: a mismatched OS must not
         // create a session, mutate custody, materialize Grok files or start a child.
+        step?.Invoke("program");
         RunnerPlatformLaunchGuard.RefuseBeforeLaunch(request.RequiredPlatform);
         RequireSupportedCodexModel(request);
         if (!OperatingSystem.IsWindows()
             && (request.Backend is null
                 || string.Equals(request.Backend, SessionBackends.PtyHost, StringComparison.OrdinalIgnoreCase)))
             UnixPtyArgvGuard.VerifyOrThrow(request.Exe, request.Args);
+        step?.Invoke("workspaceUse");
         await using var workspace = WorkspaceUseGate is null ? null :
             await WorkspaceUseGate.AcquireUseAsync(request.Cwd, ct);
+        step?.Invoke("sessionGate");
         var gate = _launchLocks.GetOrAdd(request.SessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
+            step?.Invoke("identity");
             RequireOpenIdentityUnderGate(request.SessionId);
+            step?.Invoke("custody");
             if (request.VerificationBinding is null)
             {
                 if (HasCustodyLedger) _custody.Value.RequireUntrackedSession(request.SessionId);
-                var result = await StartCoreAsync(request, processMayExist, ct);
+                var result = await StartCoreAsync(request, processMayExist, step, ct);
                 RetainWorkspaceOwner(request.Cwd, request.SessionId);
                 return result;
             }
@@ -548,7 +557,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     return existing.ToDto();
                 throw new VerificationCustodyException("verification_custody_attempt_already_recorded");
             }
-            var started = await StartCoreAsync(request, processMayExist: null, ct);
+            var started = await StartCoreAsync(request, processMayExist: null, step, ct);
             RetainWorkspaceOwner(request.Cwd, request.SessionId);
             return started;
         }
@@ -718,8 +727,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     internal RunnerSession SessionForTests(Guid sessionId) => _sessions[sessionId];
 
     private async Task<RunnerSessionDto> StartCoreAsync(
-        RunnerLaunchRequest request, Action? processMayExist, CancellationToken ct)
+        RunnerLaunchRequest request, Action? processMayExist, Action<string>? step, CancellationToken ct)
     {
+        step?.Invoke("validate");
         if (request.SessionId == Guid.Empty)
             throw new ArgumentException("SessionId must not be empty.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.Exe))
@@ -769,6 +779,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
         if (request.GrokRulesPayload is { } rules)
         {
+            step?.Invoke("rules");
             _settings.GrokRules.Validate();
             GrokRulesTransport.Encode(rules,
                 string.Equals(request.TranscriptFormat, TranscriptFormats.Grok, StringComparison.OrdinalIgnoreCase),
@@ -803,9 +814,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
         // CARD-0497: rewrite a recognized npm Codex shim to node.exe + codex.js and apply the
         // launcher-aware budget before a session is registered, a host starts, or Herdr is contacted.
+        step?.Invoke("launcherPolicy");
         request = ICodexRunnerBackend.ApplyWindowsLaunchPolicy(request, useHerdr);
+        step?.Invoke("creationRecord");
         RecordCreationAttemptUnderGate(request.SessionId, request.AcceptedStartedAt);
 
+        step?.Invoke("register");
         var session = new RunnerSession(request.SessionId, _settings, _events, _logger, _transcriptClaims, _processLiveness)
             { StopIntents = StopIntents, Reconnect = ReconnectPolicy(request.SessionId) };
         session.BindAcceptedGeneration(request.AcceptedStartedAt);
@@ -848,6 +862,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         try
         {
             // CARD-1778 D-2: seed trust in the runner's Claude config before either lane spawns.
+            step?.Invoke("trust");
             ClaudeLaunchTrustSeed.Apply(
                 request,
                 ClaudeLaunchTrustSeed.ReadProcessEnvironment(),
@@ -864,6 +879,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 // CARD-1653 S2: the pipe name is chosen once. An owned directory that is not safe, or a
                 // setting that names no directory, fails the launch here, before any host is spawned;
                 // there is no /tmp fallback.
+                step?.Invoke("prepareHost");
                 string pipeName;
                 try
                 {
@@ -885,16 +901,19 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                         AcceptedStartedAt = request.AcceptedStartedAt,
                     }.SaveAtomic(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, request.SessionId));
                 await CreationEffectAsync(request.SessionId, "start");
+                step?.Invoke("pwshCache");
                 request = session.WithPwshCache(request);
                 ct.ThrowIfCancellationRequested();
                 processMayExist?.Invoke();
-                await session.StartAsync(request, _launcher, BackendDecision.Requested, pipeName, ct);
+                await session.StartAsync(request, _launcher, BackendDecision.Requested, pipeName, step, ct);
             }
 
+            step?.Invoke("publish");
             return session.ToDto();
         }
         catch (Exception ex)
         {
+            step?.Invoke("cleanup");
             _sessions.TryRemove(request.SessionId, out _);
             if (request.VerificationBinding is { } failedBinding
                 && ex is VerificationCustodyException { Code: "verification_custody_unsupported_backend" })
