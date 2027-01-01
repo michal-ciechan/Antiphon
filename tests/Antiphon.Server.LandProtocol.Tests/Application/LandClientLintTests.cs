@@ -125,7 +125,7 @@ public sealed class LandClientLintSelectionTests
         string oldPath, string newPath, string target, string? filter, bool force)
     {
         var raw = Row("app.cs") + Row(oldPath + "\0" + newPath, "R100");
-        (await DecideAsync(raw, target, filter, force)).LintClient.ShouldBeTrue();
+        (await DecideAsync(raw, target, filter, force)).LintClient.ShouldBe(true);
     }
 
     [Test]
