@@ -1386,9 +1386,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 413,
+      "classes": 414,
       "reason": "cap",
-      "owed": 388,
+      "owed": 389,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1683,6 +1683,7 @@
         "ProviderSignInRequiredCreateTests",
         "PtyDeliveryCeilingsTests",
         "PtyInlineCeilingTests",
+        "QueryTelemetryTests",
         "QueuedInputWatchdogTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "ReceiptFailureDeliveryTests",
@@ -7082,9 +7083,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
@@ -7115,6 +7116,7 @@
         "DispatchHeldAttentionTests",
         "LandIndexCustodyTests",
         "LandRestartReplayTests",
+        "QueryTelemetryTests",
         "RepositoryLeaseWaitersWiringTests",
         "RepositoryMutationLeaseTests",
         "RunnerTaskSettlementTests",
@@ -11787,9 +11789,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 413,
+      "classes": 414,
       "reason": "cap",
-      "owed": 388,
+      "owed": 389,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -12088,6 +12090,7 @@
         "ProjectWorkerWorkspaceDefaultTests",
         "ProviderSignInRequiredCreateTests",
         "PtyInlineCeilingTests",
+        "QueryTelemetryTests",
         "QueuedInputWatchdogTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "ReceiptFailureDeliveryTests",
@@ -28416,9 +28419,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 888,
+      "classes": 889,
       "reason": "cap",
-      "owed": 863,
+      "owed": 864,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -28971,6 +28974,7 @@
         "PublishedCardCompletionTests",
         "PublishedCardCompletionUnitTests",
         "PushCredentialPolicyFileTests",
+        "QueryTelemetryTests",
         "QueuedInputWatchdogTests",
         "QueuedInputWatchdogUnitTests",
         "RcQualificationStatusTests",
@@ -34754,6 +34758,12 @@
       "path": "server/Application/Core/AskQuietHours.cs",
       "classes": [
         "AskActionsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/BackgroundCosts.cs",
+      "classes": [
+        "RequestCostReportTests"
       ]
     },
     {
@@ -43609,6 +43619,7 @@
         "DelegationCapabilityServiceUnitTests",
         "DelegationWorktreeTests",
         "LinuxCgroupCustodyTests",
+        "QueryTelemetryTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewVerifyUnitsTests",
@@ -55994,7 +56005,10 @@
         "DbRateSamplerWiringTests",
         "ExternalBoundaryTests",
         "Phase9AgentTaskCheckStoreTests",
-        "PromptSpanOutcomeTests"
+        "PromptSpanOutcomeTests",
+        "QueryTelemetryTests",
+        "RequestCostReportTests",
+        "RequestTelemetryTests"
       ]
     },
     {
@@ -59259,6 +59273,7 @@
     {
       "path": "server/Infrastructure/Orchestration/AgentTaskLandSweepHostedService.cs",
       "classes": [
+        "QueryTelemetryTests",
         "ReviewEvidenceRecoveryEndpointTests"
       ]
     },
@@ -59707,9 +59722,6 @@
     {
       "path": "server/Infrastructure/Supervision/AgentSupervisorHostedService.cs",
       "classes": [
-        "HostedPumpCancellationAnalyzerTests",
-        "HostedPumpCancellationGuardTests",
-        "RepositoryAnalyzerTableGuardTests",
         "SettingOverridesApiTests"
       ]
     },
@@ -59776,9 +59788,6 @@
       "path": "server/Infrastructure/Supervision/SessionHealthHostedService.cs",
       "classes": [
         "AgentTaskAssignmentEndpointTests",
-        "HostedPumpCancellationAnalyzerTests",
-        "HostedPumpCancellationGuardTests",
-        "RepositoryAnalyzerTableGuardTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests"
       ]
@@ -62141,6 +62150,12 @@
       "path": "src/Antiphon.Observability/LiveTimingHttpHandler.cs",
       "classes": [
         "StartupEndpointTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Observability/OperationCosts.cs",
+      "classes": [
+        "RequestCostReportTests"
       ]
     },
     {
@@ -68045,6 +68060,12 @@
       "classes": [
         "ReleaseImpactRuntimeTests",
         "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Hosting.Tests/Api/RequestTelemetryTests.cs",
+      "classes": [
+        "QueryTelemetryTests"
       ]
     },
     {
@@ -75068,6 +75089,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Api/RequestCostReportTests.cs",
+      "classes": [
+        "ByoaGatewayCredentialServiceTests",
+        "C2800LaunchNoteTests",
+        "CardGrillApiTests",
+        "CardPrivateNotesBoundaryTests",
+        "CodexAccountBootstrapFailureTests",
+        "DataRetentionServiceTests",
+        "HostStatsPollServiceTests",
+        "MasterCiRunReaderTests",
+        "PostgresSnapshotJobTests",
+        "RemoteSpillCourierUnitTests",
+        "RequestTelemetryTests",
+        "RunnerAlarmCoordinatorUnitTests",
+        "RunnerCodexAdapterReadyTests",
+        "RunnerGrokAdapterReadyTests",
+        "SessionRuntimeActionRecoveryTests",
+        "TrackerBidirectionalSyncTests",
+        "WorktreeResidueCandidateRowTests",
+        "WorktreeResidueSweepTests",
+        "ZombieCensusServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
@@ -75995,34 +76040,6 @@
         "HttpTaskOwnerReaderTests",
         "RowVerbTests",
         "TaskOwnerGuardTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Checkpoints/TaskOwnerGuardTests.cs",
-      "classes": [
-        "BuildSlotScriptTests",
-        "C1817RunnerRepositoryMaintenanceTests",
-        "C1818GcOwnerRobustnessTests",
-        "C1893CollectorDiagnosticsTests",
-        "ChannelInputWithheldIncidentTests",
-        "CheckpointExecutorLogTests",
-        "CodeHostCallSpendingTests",
-        "DaemonSupervisorTests",
-        "DelegationDispatchRecoveryBoundaryTests",
-        "LandClientLintTests",
-        "LandGeneratedArtifactTests",
-        "LandVerificationBuildSlotTests",
-        "RepositoryMaintenanceTests",
-        "ReviewCredentialHotReloadTests",
-        "ReviewIdentityMapperTests",
-        "ReviewOnlyModeTests",
-        "ReviewViewerIdentityCatalogTests",
-        "RowVerbTests",
-        "SessionGenerationExitTests",
-        "SessionRunnerEventPumpTests",
-        "SessionRunnerHeldEventDeliveryTests",
-        "SessionRunnerHeldEventExitMatrixTests",
-        "TaskRetentionMarkPassTests"
       ]
     },
     {
