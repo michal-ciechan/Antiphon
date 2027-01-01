@@ -260,8 +260,16 @@ public class PhoneHomeCommandDispatcherTests
         var first = dispatcher.DispatchAsync(Launch(Request("codex", "/work/worktrees/one")), default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var waiting = dispatcher.DispatchAsync(Launch(Request("grok", "/work/worktrees/two")), default);
-        finish.SetResult();
-        await Task.WhenAll(first, waiting).WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await Task.WhenAny(waiting, Task.Delay(500));
+            runtime.StartCalls.ShouldBe(1, "the starting launch holds the only seat");
+        }
+        finally
+        {
+            finish.SetResult();
+            await Task.WhenAll(first, waiting).WaitAsync(TimeSpan.FromSeconds(5));
+        }
         (await first).Kind.ShouldBe(PhoneHomeFrameKind.Error);
         (await waiting).Kind.ShouldBe(PhoneHomeFrameKind.Result);
         runtime.Owned.ShouldBe(1);
