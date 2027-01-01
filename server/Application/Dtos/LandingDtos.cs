@@ -89,6 +89,7 @@ public sealed record LandingVerification(bool Passed, string Description,
 {
     /// <summary>CARD-0844: the verifier child's exit status. Absent when the failure was not a process.</summary>
     public int? ExitCode { get; init; }
+    public string? ArtifactsPath { get; init; }
 }
 
 /// <summary>CARD-0642 D-5. Only guarded cleanup reads <see cref="LandSourceSnapshot.IgnoredPaths"/>;

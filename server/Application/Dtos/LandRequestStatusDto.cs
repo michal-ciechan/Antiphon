@@ -66,7 +66,7 @@ public sealed record LandRequestStatusDto(
             r.RecoverySourceTaskId, r.RecoverySourceFullRef, r.RecoveryOwnerRemoteBeforeSha,
             r.RecoveryOwnerRemoteAfterSha, r.RecoveryRelationship,
             r.RecoveryPatchesContained, r.RecoveryUncontainedPatches, r.SupersedesRequestId, verificationWait,
-            phase, started, landing?.VerificationFailureStep, landing?.VerificationFailureOutput);
+            phase, started, landing?.VerificationFailureStep, Services.DiagnosticsRedactor.RedactWithPaths(landing?.VerificationFailureOutput));
     }
 
     /// <summary>CARD-1995: the coarse phase a status line names. Derived; not a stored land phase.</summary>

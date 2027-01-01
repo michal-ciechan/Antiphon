@@ -2294,7 +2294,7 @@ public sealed class AgentTaskLandService
             // The awaited build child has returned. A lock, a link, or a delete error leaves the folder.
             if (result.Ok && disposable)
                 ReleaseDisposableVerifyFolder(output);
-            return result;
+            return result.Ok ? result : result with { ArtifactsPath = DiagnosticsRedactor.RedactWithPaths(output) };
         }
         string[] buildArgs = slot is { MaxCpuCount: > 0 }
             ? ["build", .. target, "--artifacts-path", output, "--configuration", "Debug", "-maxcpucount:" + slot.MaxCpuCount]
@@ -2393,14 +2393,14 @@ public sealed class AgentTaskLandService
                 Log($"elapsed_ms={clock.GetElapsedTime(start).TotalMilliseconds:F0} exit={result?.ExitCode?.ToString() ?? "interrupted"}");
             }
         }
-        LandVerification Infrastructure(string reason) =>
-            LandVerification.Failure("client-lint-infrastructure", $"client lint {phase}: {reason}");
+        LandVerification Infrastructure(string reason, int? exitCode = null) =>
+            LandVerification.Failure("client-lint-infrastructure", $"client lint {phase}: {reason}", exitCode);
         try
         {
             var verb = File.Exists(Path.Combine(client, "package-lock.json")) ? "ci" : "install";
             var install = await NpmAsync([verb, "--no-save", "--prefer-offline", "--no-audit", "--no-fund"]);
             // npm diagnostics can include registry details. Never forward install output into a landing.
-            if (!install.Ok) return Infrastructure($"npm {verb} exited {install.ExitCode}");
+            if (!install.Ok) return Infrastructure($"npm {verb} exited {install.ExitCode}", install.ExitCode);
             phase = "eslint";
             string[] workers = OperatingSystem.IsWindows() ? ["--concurrency", "4"] : [];
             var lint = await NpmAsync(["run", "lint", "--", "--cache", "--cache-strategy", "content",
@@ -2590,11 +2590,12 @@ internal sealed record LandVerification(bool Ok, string Step, string Tail, strin
 
     /// <summary>CARD-0844: the child exit status, when this failure came from a process.</summary>
     public int? ExitCode { get; init; }
+    public string? ArtifactsPath { get; init; }
 
     public static LandVerification Success(string description) => new(true, string.Empty, string.Empty, description);
     public static LandVerification Failure(string step, string full, int? exitCode = null)
     {
-        var text = new DiagnosticsRedactor(includePaths: true).Redact(full ?? "");
+        var text = DiagnosticsRedactor.RedactWithPaths(full) ?? "";
         var tail = text.Length <= 1800 ? text : text[^1800..];
         return new(false, step, tail, string.Empty)
         {

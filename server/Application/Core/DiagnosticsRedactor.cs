@@ -30,6 +30,10 @@ public sealed partial class DiagnosticsRedactor
             .ToList();
     }
 
+    /// <summary>Keep diagnostic file paths and preserve the absence of a stored diagnostic.</summary>
+    public static string? RedactWithPaths(string? text) =>
+        text is null ? null : new DiagnosticsRedactor(includePaths: true).Redact(text);
+
     public string Redact(string? text)
     {
         if (string.IsNullOrEmpty(text))

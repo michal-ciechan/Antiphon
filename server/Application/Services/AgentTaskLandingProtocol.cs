@@ -1545,7 +1545,8 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 _ => "verification_failed",
             },
             verification?.Passed == true ? null : LandVerificationFailure.SavedFailure(
-                verification?.ExitCode, rebasedSha, verification?.FailureOutput, LandVerificationFailure.EventDetailChars));
+                verification?.ExitCode, rebasedSha, verification?.FailureOutput, LandVerificationFailure.EventDetailChars,
+                verification?.ArtifactsPath));
 
     private async Task RememberFailureAsync(AgentTaskLanding op, LandingVerification? verification, CancellationToken ct)
     {
@@ -1553,10 +1554,10 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         op.VerificationFailureStep = string.IsNullOrEmpty(verification.FailureStep) ? null
             : verification.FailureStep.Length <= 40 ? verification.FailureStep : verification.FailureStep[..40];
         var output = verification.FailureOutput;
-        op.VerificationFailureOutput = string.IsNullOrEmpty(output) && verification.ExitCode is null
+        op.VerificationFailureOutput = string.IsNullOrEmpty(output) && verification.ExitCode is null && verification.ArtifactsPath is null
             ? null
             : LandVerificationFailure.SavedFailure(verification.ExitCode, op.RebasedSourceSha, output,
-                LandVerificationFailure.StoredChars);
+                LandVerificationFailure.StoredChars, verification.ArtifactsPath);
         op.VerificationFailingProjects = verification.FailureStep == "build"
             ? await TargetBreakAsync(op, LandVerificationFailure.ProjectList(output, op.LandWorktreePath), ct)
             : null;
@@ -1625,13 +1626,15 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
             "--ignore-known-broken-target (request body ignoreKnownBrokenTarget: true), or set Landing:RefuseKnownBrokenTarget=false. " +
             "The saved build output follows.";
         op.VerificationFailureStep = "target_build_broken";
-        op.VerificationFailureOutput = LandVerificationFailure.WithHeader(header, latest.VerificationFailureOutput,
+        // Older records predate redaction. Sanitize before either tail is clipped.
+        var output = DiagnosticsRedactor.RedactWithPaths(latest.VerificationFailureOutput);
+        op.VerificationFailureOutput = LandVerificationFailure.WithHeader(header, output,
             LandVerificationFailure.StoredChars);
         op.VerificationFailingProjects = null;
         op.VerificationCommand = "skipped; target_build_broken";
         op.VerificationPassed = false;
         throw new LandingRefusal("target_build_broken", LandVerificationFailure.WithHeader(header,
-            latest.VerificationFailureOutput, LandVerificationFailure.EventDetailChars));
+            output, LandVerificationFailure.EventDetailChars));
     }
     private static string FullRef(string branch) => branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;
     private static bool SamePath(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
