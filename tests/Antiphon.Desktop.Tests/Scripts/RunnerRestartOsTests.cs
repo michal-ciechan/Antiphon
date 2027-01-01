@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -15,13 +16,14 @@ namespace Antiphon.Tests.Scripts;
 /// <summary>
 /// CARD-0420: the production platform of the desktop runner restart (Antiphon.Nightly.RunnerRestartOs, the C# of
 /// New-RunnerRestartPlatform in the deleted scripts/session-runner-restart-health.ps1; unit 30 of the 2026-11-22 plan) on a
-/// temporary checkout root: the PID census and its refusals, the controls (the tree stop is QualificationTestHost's, the
-/// logon task's start a RecordingLauncher's, so nothing is stopped or started), the probes against loopback stubs, and this
-/// process's identity. The rows of the deleted RunnerRestartScriptCompatibilityTests that drove the real platform from a
+/// temporary checkout root: the PID census and its refusals, control fakes, probes against loopback stubs, and this
+/// process's identity. The single-process stop uses a test-owned child waiting on stdin.
+/// The rows of the deleted RunnerRestartScriptCompatibilityTests that drove the real platform from a
 /// PowerShell entry keep their names where their subject stayed (the call-operator scope case is now the identity guard).
 /// The runner port 17204 is never contacted.
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class RunnerRestartOsTests
 {
     /// <summary>A production platform with members replaced, as the PowerShell cases replaced the platform's closures.</summary>
@@ -161,7 +163,7 @@ public sealed class RunnerRestartOsTests
         };
         var result = RunnerRestart.Restart(RunnerRestartOptions.Parse(["--timeout-sec", "1"], fixture.Root), platform, TextWriter.Null);
         result.Outcome.ShouldBe("healthy", result.ToJsonText());
-        controls.ShouldBe(["write-state", "stop-service", "delete-pids", "start-task"]);
+        controls.ShouldBe(["write-state", "stop-service", "start-task"]);
         Directory.Exists(logs).ShouldBeFalse();
     }
 
@@ -225,7 +227,7 @@ public sealed class RunnerRestartOsTests
         if (state is "missing" or "live")
         {
             result.Outcome.ShouldBe("healthy", result.ToJsonText());
-            controls.ShouldBe(state == "missing" ? ["write-state", "stop-service", "delete-pids", "start-task"] : ["write-state", "stop-service"]);
+            controls.ShouldBe(state == "missing" ? ["write-state", "stop-service", "start-task"] : ["write-state", "stop-service"]);
             pidExists.ShouldBe(state == "live");
         }
         else
@@ -750,6 +752,33 @@ public sealed class RunnerRestartOsTests
         var port = ((IPEndPoint)closed.LocalEndpoint).Port;
         closed.Stop();
         Platform(fixture, Host(fixture), port).Probe(1000).ShouldBe(new RunnerProbeResult(0, "transport-error-or-timeout"));
+    }
+
+    [Test]
+    public void Single_process_stop_requires_the_original_start_time()
+    {
+        var windows = OperatingSystem.IsWindows();
+        using var child = Process.Start(new ProcessStartInfo
+        {
+            FileName = windows ? "cmd.exe" : "/bin/cat",
+            Arguments = windows ? "/d /q" : "",
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+        }).ShouldNotBeNull();
+        try
+        {
+            var identity = RunnerProcesses.Identity(child.Id).ShouldNotBeNull();
+            RunnerProcesses.Priority(child.Id).ShouldBe(child.PriorityClass.ToString());
+            Should.Throw<InvalidOperationException>(() => RunnerProcesses.StopRunner(identity with { StartTimeUtc = "2000-01-01T00:00:00.0000000Z" }));
+            child.HasExited.ShouldBeFalse();
+            RunnerProcesses.StopRunner(identity);
+            child.HasExited.ShouldBeTrue();
+        }
+        finally
+        {
+            child.StandardInput.Close();
+            if (!child.WaitForExit(2000)) child.Kill();
+            child.WaitForExit();
+        }
     }
 
     [Test]

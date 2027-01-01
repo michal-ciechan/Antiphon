@@ -362,8 +362,8 @@ public sealed class RunnerRestartHealthTests
 
         using var missing = new RunnerRestartWorld { NoSupervisor = true };
         var r = missing.Run("--kill-sessions");
-        r.Mutations.ShouldBe(["write-state", "kill-sessions", "stop-service", "delete-pids", "start-task"]);
+        r.Mutations.ShouldBe(["write-state", "kill-sessions", "stop-service", "start-task"]);
         r.Json.GetProperty("relaunchRequestedAtUtc").GetString().ShouldNotBeNull();
-        File.ReadAllText(missing.PidPath).ShouldBe("");
+        File.ReadAllText(missing.PidPath).ShouldBe("pid-sentinel", "a failed identity lookup cannot justify deleting a live launcher's PID");
     }
 }
