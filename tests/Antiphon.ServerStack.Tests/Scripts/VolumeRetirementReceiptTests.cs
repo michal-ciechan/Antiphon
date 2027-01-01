@@ -1132,7 +1132,7 @@ public sealed class VolumeRetirementReceiptTests
     [Test, ParallelLimiter<ProcessSpawnLimit>]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task C2927_Slow_host_renews_only_live_observations_before_removal(bool withdraw)
+    public async Task C2927_Slow_host_renews_only_live_observations_before_removal(bool withdraw, CancellationToken cancellationToken)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
         using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
@@ -1163,7 +1163,7 @@ public sealed class VolumeRetirementReceiptTests
         preview.Output.ShouldContain(VolumeRetirementFixture.ReadyMarker);
         f.RenewalRequests.ShouldBe(1, "keep the graph and audited object list");
         f.ControlRequests.ShouldBe(2);
-        var controls = File.ReadAllLines(Path.Combine(f.Root, "coordinator.log"))
+        var controls = (await File.ReadAllLinesAsync(Path.Combine(f.Root, "coordinator.log"), cancellationToken))
             .Where(line => line.StartsWith("C1609_CONTROL_REQUEST ", StringComparison.Ordinal))
             .Select(line => line.Split(' ')).ToArray();
         controls.Length.ShouldBe(2);
@@ -1174,17 +1174,23 @@ public sealed class VolumeRetirementReceiptTests
         applyProof.Exit.ShouldBe(0, applyProof.Output);
         var apply = await f.Apply(applyProof, extra + "age_at=effect");
         apply.Output.ShouldContain("C2927_AGED effect", customMessage: VolumeRetirementFixture.Truncate(apply.Output));
+        var receipt = JsonNode.Parse(await File.ReadAllTextAsync(ReceiptPath(f.Host!), cancellationToken))!;
         if (withdraw)
         {
             apply.Exit.ShouldBe(2, apply.Output);
             apply.Output.ShouldContain("RecycleGitAuditUnknown");
             f.Host!.Removed.ShouldBeEmpty();
+            receipt["state"]!.GetValue<string>().ShouldBe("PartialRefused");
+            receipt["intents"]!.AsArray().Single()!["result"]!.GetValue<string>().ShouldBe("pending");
+            (receipt["effects"]?.AsArray().Count ?? 0).ShouldBe(0);
             File.ReadAllLines(Path.Combine(f.Root, "live-controls.jsonl")).Last().ShouldContain("\"success\":false");
         }
         else
         {
             apply.Exit.ShouldBe(0, VolumeRetirementFixture.Truncate(apply.Output));
             f.Host!.Removed.Length.ShouldBe(4);
+            receipt["state"]!.GetValue<string>().ShouldBe("Completed");
+            receipt["intents"]!.AsArray().Count.ShouldBe(4);
         }
         f.ControlRequests.ShouldBe(f.RenewalRequests + 2, "one new live check per expired observation");
     }

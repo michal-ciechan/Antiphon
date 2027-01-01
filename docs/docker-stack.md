@@ -901,11 +901,12 @@ check reports `control-deadline` and a timed-out reply reports `response-deadlin
 Match the nonce to `coordinator-exchanges.jsonl` (`networkMs` measures that
 exchange through digest preparation) or `coordinator-controls.jsonl`. A failed
 upload records `RecycleReceiptUnavailable` in `exchange-<nonce>/c590-result.json`.
-Staging alone grants no removal. A refused renewal or control at a volume gate
+Staging alone grants no removal. A refused graph renewal or initial control at a volume gate
 stops Apply or Resume with `RecycleGitAuditUnknown reason=proof-stale` before
 that volume's intent. Inspect the consumed receipt and journal for `Refused`
-with no intents or `PartialRefused` with earlier intents retained. The final
-host fence can still stop a removal after its intent is durable.
+with no intents or `PartialRefused` with earlier intents retained. If the final
+host check expires after an intent is durable, a failed replacement control
+leaves that intent pending and stops removal.
 
 Exhausted snapshot retries report `GitHub changed during every attempt` with
 attempts and seconds. A proof deadline reports `deadline` with the same counts.
