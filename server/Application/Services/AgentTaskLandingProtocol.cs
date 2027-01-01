@@ -366,7 +366,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     RecordBuildSlot(op, completedVerification, request?.Id);
                     if (completedVerification?.Passed != true)
                         await RememberFailureAsync(op, completedVerification, ct);
-                    RequireVerification(completedVerification);
+                    RequireVerification(completedVerification, op.RebasedSourceSha);
                     op.VerificationPassed = true;
                 }
                 else
@@ -408,7 +408,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     RecordBuildSlot(op, verification, request?.Id);
                     if (!verification.Passed)
                         await RememberFailureAsync(op, verification, ct);
-                    RequireVerification(verification);
+                    RequireVerification(verification, op.RebasedSourceSha);
                     op.VerificationPassed = true;
                 }
                 }
@@ -1537,23 +1537,28 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         if (!condition) throw new LandingRefusal(reason, detail);
     }
 
-    private static void RequireVerification(LandingVerification? verification) =>
+    private static void RequireVerification(LandingVerification? verification, string? rebasedSha) =>
         Require(verification?.Passed == true, verification?.FailureStep switch
             {
                 "build-target" => "build_target_unresolved",
                 "client-lint-infrastructure" => "client_lint_infrastructure",
                 _ => "verification_failed",
             },
-            LandVerificationFailure.EventDetail(verification?.FailureOutput));
+            verification?.Passed == true ? null : LandVerificationFailure.SavedFailure(
+                verification?.ExitCode, rebasedSha, verification?.FailureOutput, LandVerificationFailure.EventDetailChars));
 
     private async Task RememberFailureAsync(AgentTaskLanding op, LandingVerification? verification, CancellationToken ct)
     {
         if (verification is null) return;
         op.VerificationFailureStep = string.IsNullOrEmpty(verification.FailureStep) ? null
             : verification.FailureStep.Length <= 40 ? verification.FailureStep : verification.FailureStep[..40];
-        op.VerificationFailureOutput = string.IsNullOrEmpty(verification.FailureOutput) ? null : verification.FailureOutput;
+        var output = verification.FailureOutput;
+        op.VerificationFailureOutput = string.IsNullOrEmpty(output) && verification.ExitCode is null
+            ? null
+            : LandVerificationFailure.SavedFailure(verification.ExitCode, op.RebasedSourceSha, output,
+                LandVerificationFailure.StoredChars);
         op.VerificationFailingProjects = verification.FailureStep == "build"
-            ? await TargetBreakAsync(op, LandVerificationFailure.ProjectList(verification.FailureOutput, op.LandWorktreePath), ct)
+            ? await TargetBreakAsync(op, LandVerificationFailure.ProjectList(output, op.LandWorktreePath), ct)
             : null;
     }
 

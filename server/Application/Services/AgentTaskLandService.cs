@@ -2302,7 +2302,7 @@ public sealed class AgentTaskLandService
         var build = await runProcess(worktree, observer, ct, "dotnet", buildArgs);
         // CARD-1994: the build child returned an exit status (it was not cancelled or killed by this verifier).
         buildExited?.Invoke(build);
-        if (!build.Ok) return Finish(LandVerification.Failure("build", Output(build)));
+        if (!build.Ok) return Finish(LandVerification.Failure("build", Output(build), build.ExitCode));
         if (lintClient)
         {
             var lint = await VerifyClientLintAsync(worktree, observer, runProcess, TimeProvider.System, ct);
@@ -2330,7 +2330,7 @@ public sealed class AgentTaskLandService
             if (!tests.Ok && tests.ExitCode != TestHostExit.ZeroTests)
                 return Finish(LandVerification.Failure("tests", project + ": " + (tests.ExitCode == TestHostExit.Abnormal
                     ? TestHostExit.Describe(TestHostExit.Abnormal, tests.StdOut, tests.StdErr)
-                    : Output(tests))));
+                    : Output(tests)), tests.ExitCode));
             var reportPath = Path.Combine(results, "landing-verification.trx");
             if (!File.Exists(reportPath))
             {
@@ -2405,7 +2405,7 @@ public sealed class AgentTaskLandService
             string[] workers = OperatingSystem.IsWindows() ? ["--concurrency", "4"] : [];
             var lint = await NpmAsync(["run", "lint", "--", "--cache", "--cache-strategy", "content",
                 "--cache-location", "node_modules/.tmp/eslintcache", .. workers]);
-            return lint.Ok ? LandVerification.Success("client lint OK") : LandVerification.Failure("client-lint", Output(lint));
+            return lint.Ok ? LandVerification.Success("client lint OK") : LandVerification.Failure("client-lint", Output(lint), lint.ExitCode);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
         {
@@ -2588,12 +2588,19 @@ internal sealed record LandVerification(bool Ok, string Step, string Tail, strin
     /// <summary>CARD-1995: the last 40 lines of the failing step, kept in full up to <see cref="LandVerificationFailure.StoredChars"/>.</summary>
     public string KeptOutput { get; init; } = "";
 
+    /// <summary>CARD-0844: the child exit status, when this failure came from a process.</summary>
+    public int? ExitCode { get; init; }
+
     public static LandVerification Success(string description) => new(true, string.Empty, string.Empty, description);
-    public static LandVerification Failure(string step, string full)
+    public static LandVerification Failure(string step, string full, int? exitCode = null)
     {
-        var text = full ?? "";
+        var text = new DiagnosticsRedactor(includePaths: true).Redact(full ?? "");
         var tail = text.Length <= 1800 ? text : text[^1800..];
-        return new(false, step, tail, string.Empty) { KeptOutput = LandVerificationFailure.LastLines(text) };
+        return new(false, step, tail, string.Empty)
+        {
+            KeptOutput = LandVerificationFailure.LastLines(text),
+            ExitCode = exitCode,
+        };
     }
 }
 
