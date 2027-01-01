@@ -312,7 +312,7 @@ public sealed class RunnerRestartHealthTests
         r.Exit.ShouldBe(exit);
         var operations = mode switch
         {
-            "hard" => new[] { "write-state", "stop-service", "stop-supervisor", "delete-pids", "start-task" },
+            "hard" => new[] { "stop-supervisor", "delete-pids", "start-task" },
             "wait-only" => Array.Empty<string>(),
             _ => new[] { "write-state", "stop-service" },
         };
@@ -326,11 +326,12 @@ public sealed class RunnerRestartHealthTests
     [Test]
     public void Hard_restart_cannot_succeed_when_the_old_supervisor_survives_a_healthy_runner()
     {
-        using var f = new RunnerRestartWorld();
+        using var f = new RunnerRestartWorld { IgnoreNew = true };
         var result = f.Run("--hard");
         result.Exit.ShouldBe(1, "IgnoreNew can leave the old supervisor running after /health returns 200");
         result.Outcome.ShouldBe("wait-failed");
         result.Json.GetProperty("supervisor").GetProperty("pid").GetInt32().ShouldBe(RunnerRestartWorld.SupervisorProcess.Pid);
+        result.Json.GetProperty("supervisor").GetProperty("priority").GetString().ShouldBe("BelowNormal");
         result.Output.ShouldContain("install-autostart --no-apphost");
         result.Mutations.ShouldNotContain("kill-sessions");
     }

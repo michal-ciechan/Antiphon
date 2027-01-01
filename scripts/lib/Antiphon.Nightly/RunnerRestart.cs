@@ -6,9 +6,8 @@
 //   antiphon-scripts restart-session-runner [--hard] [--kill-sessions [--allow-younger]] [--wait-only] [--timeout-sec 180]
 //
 // The supervisor delay, the incremental build, the launch and the complete adoption precede HTTP; detached sessions
-// survive. A restart writes the desired state, stops the recorded service wrapper and the runners at this checkout's Debug
-// executable path (never an arbitrary port 17204 listener: another build path is left alone even with --hard) and, with
-// --hard or when no supervisor is recorded, stops the supervisor, deletes the PID files and starts the logon task.
+// survive. A soft restart stops the runners at this checkout's Debug executable path. A hard restart proves supervision,
+// asks the loop to exit with its runner, starts the logon task and requires a fresh supervisor behind the healthy runner.
 // --wait-only makes no desired-state write, process stop, PID deletion or Scheduled Task call. Then it waits, at most
 // --timeout-sec seconds (positive; default 180), for a completed HTTP 200 from /health whose port owner is this checkout's
 // runner, reading the startup milestones (ANTIPHON_STARTUP records) from logs/session-runner.log meanwhile. The last stdout
@@ -34,15 +33,23 @@ namespace Antiphon.Nightly
     /// <summary>A process as the restart identifies it: its id, its start (round-trip UTC text) and its executable path (null when unreadable).</summary>
     public sealed record RunnerProcessIdentity(int Pid, string StartTimeUtc, string Path)
     {
-        /// <summary>The result record's form: {"pid","startTimeUtc","path"}.</summary>
-        public JsonObject ToJson() => new JsonObject { ["pid"] = Pid, ["startTimeUtc"] = StartTimeUtc, ["path"] = Path };
+        /// <summary>The observed CPU priority class of the supervising CLI.</summary>
+        public string Priority { get; init; }
+
+        /// <summary>The identity in the restart result.</summary>
+        public JsonObject ToJson()
+        {
+            var json = new JsonObject { ["pid"] = Pid, ["startTimeUtc"] = StartTimeUtc, ["path"] = Path };
+            if (Priority != null) json["priority"] = Priority;
+            return json;
+        }
     }
 
     /// <summary>One /health probe: the HTTP status (0 when no answer arrived in time) and its result text.</summary>
     public sealed record RunnerProbeResult(int Status, string Result);
 
-    /// <summary>The recorded supervisor and service wrapper: null when there is no PID file or no process with its id.</summary>
-    public sealed record RunnerCensus(RunnerProcessIdentity Supervisor, RunnerProcessIdentity Wrapper);
+    /// <summary>The PID records, or the proven supervising CLI, wrapper and runner for a hard restart.</summary>
+    public sealed record RunnerCensus(RunnerProcessIdentity Supervisor, RunnerProcessIdentity Wrapper, RunnerProcessIdentity Runner = null);
 
     /// <summary>
     /// Everything the restart observes or changes (New-RunnerRestartPlatform's closures). A member may throw: before the
@@ -77,10 +84,13 @@ namespace Antiphon.Nightly
         /// <summary>The recorded supervisor and wrapper. Throws for a PID file that cannot be read or is not a positive integer.</summary>
         RunnerCensus Census();
 
+        /// <summary>Prove the runner's supervisor. Null runner requests admission before a hard restart.</summary>
+        RunnerCensus Supervision(RunnerProcessIdentity runner) => throw new NotSupportedException();
+
         /// <summary>The live process with the id, or null.</summary>
         RunnerProcessIdentity Process(int pid);
 
-        /// <summary>One control operation (RunnerRestartOperations); identity is the supervisor for stop-supervisor, else null.</summary>
+        /// <summary>One control operation. Hard stops take the identity of the checkout's runner.</summary>
         void Control(string operation, RunnerProcessIdentity identity);
 
         /// <summary>The runner's capture log, where the startup milestones are read.</summary>
@@ -102,10 +112,10 @@ namespace Antiphon.Nightly
         /// </summary>
         public const string KillSessions = "kill-sessions";
 
-        /// <summary>Stop the recorded wrapper and every runner at this checkout's Debug executable path.</summary>
+        /// <summary>Stop the runners at this checkout's Debug executable path.</summary>
         public const string StopService = "stop-service";
 
-        /// <summary>Stop the recorded supervisor (--hard).</summary>
+        /// <summary>Let the supervisor exit when its runner stops (--hard).</summary>
         public const string StopSupervisor = "stop-supervisor";
 
         /// <summary>Delete the service and supervisor PID files.</summary>
@@ -513,6 +523,8 @@ namespace Antiphon.Nightly
         /// <summary>The command an expired wait names to keep observing without another restart.</summary>
         public const string ContinueCommand = "scripts/antiphon restart-session-runner --wait-only --timeout-sec 180";
 
+        private const string Recovery = @" Inspect task ownership first. In an approved maintenance window run scripts\antiphon.cmd install-autostart --no-apphost then scripts\antiphon.cmd restart-session-runner --hard.";
+
         private const double PollMs = 2000;
         private const double ProbeCapMs = 5000;
         private const double ProgressMs = 15000;
@@ -560,19 +572,32 @@ namespace Antiphon.Nightly
                 result.Operation = "validate-arguments";
                 if (options.TimeoutSec <= 0 || (options.WaitOnly && (options.Hard || options.KillSessions)))
                     throw new RunnerRestartRefusedException("--timeout-sec must be positive; --wait-only cannot be combined with --hard or --kill-sessions");
-                var census = platform.Census();
+                if (options.Hard) result.Operation = "verify-supervisor";
+                var census = options.Hard ? platform.Supervision(null) : platform.Census();
                 result.Supervisor = census?.Supervisor;
                 result.Wrapper = census?.Wrapper;
                 var reader = new RunnerMilestoneReader(platform.LogPath, platform.Files);
                 var notBefore = options.WaitOnly ? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc) : ParseUtc(platform.Utc());
                 if (!options.WaitOnly)
                 {
-                    Control(platform, result, RunnerRestartOperations.WriteState, null);
+                    if (!options.Hard) Control(platform, result, RunnerRestartOperations.WriteState, null);
                     if (options.KillSessions) Control(platform, result, RunnerRestartOperations.KillSessions, null);
-                    Control(platform, result, RunnerRestartOperations.StopService, null);
+                    if (options.Hard)
+                    {
+                        if (census.Supervisor != null)
+                            Control(platform, result, RunnerRestartOperations.StopSupervisor, census.Runner);
+                        else
+                        {
+                            // The installer can leave an unsupervised listener. Never signal an unknown supervisor.
+                            Control(platform, result, RunnerRestartOperations.WriteState, null);
+                            if (census.Runner != null) Control(platform, result, RunnerRestartOperations.StopService, census.Runner);
+                        }
+                        result.Supervisor = null;
+                        result.Wrapper = null;
+                    }
+                    else Control(platform, result, RunnerRestartOperations.StopService, null);
                     if (options.Hard || census?.Supervisor == null)
                     {
-                        if (options.Hard && census?.Supervisor != null) Control(platform, result, RunnerRestartOperations.StopSupervisor, census.Supervisor);
                         Control(platform, result, RunnerRestartOperations.DeletePids, null);
                         Control(platform, result, RunnerRestartOperations.StartTask, null);
                     }
@@ -637,20 +662,28 @@ namespace Antiphon.Nightly
                 if (reader.Phase != null) result.PhaseAgeMs = Math.Max(0, (ParseUtc(platform.Utc()) - reader.Phase.Utc).TotalMilliseconds);
                 result.AttemptId = reader.Attempt;
                 result.ErrorCode = reader.ErrorCode;
+                var requireRefresh = options.Hard && result.Outcome == "healthy";
                 try
                 {
-                    var after = platform.Census();
+                    var after = result.Outcome == "healthy" ? platform.Supervision(result.Runner) : platform.Census();
                     result.Supervisor = after?.Supervisor;
                     result.Wrapper = after?.Wrapper;
                 }
-                catch (Exception)
+                catch (Exception) when (!requireRefresh)
                 {
-                    // The census after the wait is advisory: the wait's outcome stands.
+                    // A soft restart and --wait-only can still observe runners without supervisor evidence.
+                    result.Supervisor = null;
                 }
-                result.Supervisor ??= reader.SupervisorIdentity;
+                if (!requireRefresh) result.Supervisor ??= reader.SupervisorIdentity;
                 result.Runner ??= reader.RunnerIdentity;
                 result.SupervisorAlive = Alive(platform, result.Supervisor);
                 result.RunnerAlive = Alive(platform, result.Runner);
+                if (result.Supervisor?.Priority != null)
+                    output.WriteLine("Supervisor PID " + Text(result.Supervisor.Pid) + ", started " + result.Supervisor.StartTimeUtc + ", priority " + result.Supervisor.Priority + ".");
+                if (requireRefresh && (result.SupervisorAlive != true || result.Supervisor.Priority == null
+                    || !TryUtc(result.Supervisor.StartTimeUtc, out var start) || start < notBefore
+                    || (census.Supervisor?.Pid == result.Supervisor.Pid && census.Supervisor.StartTimeUtc == result.Supervisor.StartTimeUtc)))
+                    throw new InvalidOperationException("Healthy runner without a verified replacement supervisor.");
                 if (result.Outcome == "healthy")
                 {
                     output.WriteLine("healthy: first completed HTTP 200 at " + result.FirstHealth200ObservedAtUtc + "; wait " + Text(result.WaitElapsedMs) + " ms.");
@@ -676,6 +709,8 @@ namespace Antiphon.Nightly
             {
                 // Clock or observation failures must not suppress the stable final result line.
                 result.Error = e.Message;
+                if (options.Hard && (result.Operation is "verify-supervisor" or RunnerRestartOperations.StopSupervisor || result.Outcome == "healthy"))
+                    result.Error += Recovery;
                 if (waitStart is double begun)
                 {
                     result.Outcome = "wait-failed";

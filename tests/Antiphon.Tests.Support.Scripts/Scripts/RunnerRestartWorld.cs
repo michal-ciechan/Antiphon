@@ -35,6 +35,7 @@ internal sealed class RunnerRestartWorld : IRunnerRestartPlatform, IDisposable
     public static readonly DateTime Origin = new(2026, 9, 7, 10, 0, 0, DateTimeKind.Utc);
     public static readonly RunnerProcessIdentity Runner = new(900001, "2026-09-07T09:59:00.0000000Z", "synthetic-runner.exe");
     public static readonly RunnerProcessIdentity SupervisorProcess = new(900002, "2026-09-07T09:58:00.0000000Z", "synthetic-supervisor.exe");
+    private static readonly RunnerProcessIdentity Replacement = new(900004, Origin.ToString("o"), "synthetic-supervisor.exe") { Priority = "Normal" };
 
     private static readonly string[] Configured = ["write-state", "stop-service", "start-task", "stop-supervisor", "kill-sessions", "delete-pids"];
 
@@ -78,6 +79,8 @@ internal sealed class RunnerRestartWorld : IRunnerRestartPlatform, IDisposable
     public bool Reused { get; set; }
 
     public bool NoSupervisor { get; set; }
+
+    public bool IgnoreNew { get; set; }
 
     public bool Forbid { get; set; }
 
@@ -186,9 +189,15 @@ internal sealed class RunnerRestartWorld : IRunnerRestartPlatform, IDisposable
         return identity == Runner;
     }
 
-    public RunnerProcessIdentity? Process(int pid) => pid == Runner.Pid ? Runner : pid == SupervisorProcess.Pid ? SupervisorProcess : null;
+    public RunnerProcessIdentity? Process(int pid) => pid == Runner.Pid ? Runner : pid == SupervisorProcess.Pid ? SupervisorProcess
+        : pid == Replacement.Pid ? Replacement : null;
 
     public RunnerCensus Census() => new(NoSupervisor ? null : SupervisorProcess, null);
+
+    public RunnerCensus Supervision(RunnerProcessIdentity? runner) =>
+        runner != null && !IgnoreNew && _trace.Any(t => t.Op == RunnerRestartOperations.StartTask)
+            ? new RunnerCensus(Replacement, null, runner)
+            : new RunnerCensus(NoSupervisor ? null : SupervisorProcess with { Priority = "BelowNormal" }, null, Runner);
 
     public void Control(string operation, RunnerProcessIdentity? identity)
     {
