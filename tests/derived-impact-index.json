@@ -2578,9 +2578,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 149,
+      "classes": 150,
       "reason": "cap",
-      "owed": 124,
+      "owed": 125,
       "first": [
         "GrokRulesReadyOrderingTests",
         "LiveLaneIsolationTests",
@@ -2709,6 +2709,7 @@
         "SessionRunnerCapabilityGateTests",
         "SessionRunnerGenerationWireTests",
         "SourceLandingAdmissionTests",
+        "SpecialistToolPolicyTests",
         "StandingSessionSwitchConcurrencyTests",
         "TaskLaunchTokenBoundaryTests",
         "TaskPlatformPlacementTests",
@@ -11563,9 +11564,9 @@
     },
     {
       "path": "server/Application/Settings/AgentSessionSettings.cs",
-      "classes": 87,
+      "classes": 88,
       "reason": "cap",
-      "owed": 62,
+      "owed": 63,
       "first": [
         "ReviewLoopTests",
         "RunAttemptStallDetectorTests",
@@ -11629,6 +11630,7 @@
         "SessionRunnerHeldEventExitMatrixTests",
         "SessionRuntimeActionTests",
         "SessionTerminationSourcePersistenceTests",
+        "SpecialistToolPolicyLaunchTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingAgentHoldCreateTests",
         "TaskCompletionRestartTests",
@@ -30742,9 +30744,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -31546,6 +31548,7 @@
         "SpecialistPublicationTests",
         "SpecialistQualificationTests",
         "SpecialistStartIntentTests",
+        "SpecialistToolPolicyLaunchTests",
         "SpecialistToolPolicyTests",
         "StageOutcomeSummaryTests",
         "StaleWorkingTranscriptWatchdogTests",
@@ -45777,8 +45780,10 @@
         "CardDiagnosisApplyTests",
         "CardDiagnosisDecisionTests",
         "CardDiagnosisSweepTests",
+        "CheckSpecialistLaunchPolicyTests",
         "DiagnoseProvisionerTests",
-        "ProductionRunnerIsolationTests"
+        "ProductionRunnerIsolationTests",
+        "SpecialistToolPolicyLaunchTests"
       ]
     },
     {
@@ -47177,13 +47182,15 @@
     {
       "path": "server/Application/Services/OutputDistillerProvisioner.cs",
       "classes": [
+        "CheckSpecialistLaunchPolicyTests",
         "OutputDistillationApplyCanaryTests",
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "OutputDistillationTests",
         "OutputDistillerProvisionerTests",
         "ProductionRunnerIsolationTests",
-        "SpecialistTaskRunnerDeadlineTests"
+        "SpecialistTaskRunnerDeadlineTests",
+        "SpecialistToolPolicyLaunchTests"
       ]
     },
     {
@@ -74278,6 +74285,7 @@
       "classes": [
         "AgentTaskLandReceiptPointerTests",
         "ChannelReplyDurabilityTests",
+        "SpecialistToolPolicyLaunchTests",
         "SpecialistToolPolicyTests",
         "StandingResumeReceiptReadinessTests",
         "TaskCompletionRestartTests"
