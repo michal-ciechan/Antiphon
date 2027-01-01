@@ -974,13 +974,6 @@ public sealed class VolumeRetirementReceiptTests
         new FileInfo(padding).Length.ShouldBeGreaterThan(1_131_573);
         var trace = Path.Combine(f.Root, "render.trace");
         var hooks = $$"""
-            eval "$(declare -f c1609_monotonic_ms | sed '1s/c1609_monotonic_ms/c1955_real_monotonic_ms/')"
-            C1955_MONO_OFFSET=0
-            c1609_monotonic_ms() {
-                local value
-                value="$(c1955_real_monotonic_ms)" || return 1
-                printf '%s\n' "$((value + C1955_MONO_OFFSET))"
-            }
             eval "$(declare -f c1609_publication_gate | sed '1s/c1609_publication_gate/c1955_original_gate/')"
             c1609_publication_gate() {
                 cat -- {{VolumeRetirementFixture.Quote(padding)}} >> "$CASE_DIR/preview-audit.out" || return 1
@@ -989,9 +982,7 @@ public sealed class VolumeRetirementReceiptTests
             eval "$(declare -f c1609_copy_preview_rows | sed '1s/c1609_copy_preview_rows/c1955_original_render/')"
             c1609_copy_preview_rows() {
                 printf 'start %s\n' "$(c1609_monotonic_ms)" >> {{VolumeRetirementFixture.Quote(trace)}}
-                # The final binding clock is read after this render. Charge the
-                # loaded 12s here, on the clock the fence already calls.
-                C1955_MONO_OFFSET=$((C1955_MONO_OFFSET + 12000))
+                sleep 12
                 c1955_original_render "$@" || return 1
                 printf 'done %s\n' "$(c1609_monotonic_ms)" >> {{VolumeRetirementFixture.Quote(trace)}}
             }
@@ -1310,34 +1301,26 @@ public sealed class VolumeRetirementReceiptTests
         f.Host!.Removed.ShouldBeEmpty();
     }
 
-    // The 5,170 ms sample already includes one 1.5 s origin query. Advance the monotonic
-    // clock the fence reads so the first control observation is ageMs old, without sleeping.
-    // A later control step backdates the binding clock by the same age so the renewal matches.
+    // The 5,170 ms sample already includes one 1.5 s origin query. On the first control
+    // step, backdate the fence clock so the observation is ageMs old. A monotonic offset
+    // cannot do this: the renewal recheck compares that clock with the binding clock, and
+    // c1609_emit_binding_clock reads /proc/uptime directly. A later control step backdates
+    // the fresh binding clock by the same age so the renewal matches.
     private static async Task<((int Exit, string Output) Run, long Observed)> PreviewAgedControl(
         VolumeRetirementPublicationFixture f, VolumeRetirementPublicationFixture.Proof proof, int ageMs)
     {
         var trace = Path.Combine(f.Root, "control-age.trace");
         var hooks = $$"""
-            eval "$(declare -f c1609_monotonic_ms | sed '1s/c1609_monotonic_ms/c1955_real_monotonic_ms/')"
-            C1955_MONO_OFFSET=0
-            c1609_monotonic_ms() {
-                local value
-                value="$(c1955_real_monotonic_ms)" || return 1
-                printf '%s\n' "$((value + C1955_MONO_OFFSET))"
-            }
             eval "$(declare -f c1609_window_step | sed '1s/c1609_window_step/c1955_original_step/')"
             C1955_CONTROL_AGED=0
             c1609_window_step() {
-                local now started have
+                local now
                 if [ "$1" = control ] && [ "$C1955_CONTROL_AGED" = 0 ]; then
                     C1955_CONTROL_AGED=1
-                    now="$(c1955_real_monotonic_ms)" || return 1
-                    started=$((C1609_CONTROL_STARTED - C1955_MONO_OFFSET))
-                    have=$((now - started))
-                    if [ "$have" -lt {{ageMs}} ]; then
-                        C1955_MONO_OFFSET=$((C1955_MONO_OFFSET + {{ageMs}} - have))
-                    fi
                     now="$(c1609_monotonic_ms)" || return 1
+                    if [ "$now" -lt "$((C1609_CONTROL_STARTED + {{ageMs}}))" ]; then
+                        C1609_CONTROL_STARTED=$((now - {{ageMs}}))
+                    fi
                     printf '%s\n' "$((now - C1609_CONTROL_STARTED))" > {{VolumeRetirementFixture.Quote(trace)}}
                 elif [ "$1" = control ]; then
                     C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-{{ageMs}}))
