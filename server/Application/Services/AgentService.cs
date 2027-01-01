@@ -107,9 +107,17 @@ public sealed class AgentService
         _pins = pins;
     }
 
-    public async Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(CancellationToken ct)
+    public Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(CancellationToken ct) =>
+        GetAllAsync(hideStoppedWorkers: false, ct);
+
+    /// <summary>
+    /// CARD-2932: every agent, or without the stopped task workers (stopped pool delegates) the list pages leave behind a
+    /// click. In January 2027 the desktop held 3,148 agents, 3,115 of them stopped task workers: about 1 MB and 1.7 s a read,
+    /// and every list page polls it every five seconds.
+    /// </summary>
+    public async Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(bool hideStoppedWorkers, CancellationToken ct)
     {
-        var agents = await _store.ListSummariesAsync(ct);
+        var agents = await _store.ListSummariesAsync(hideStoppedWorkers, ct);
 
         var liveSessions = await LoadLiveSessionsAsync(agents.Select(a => a.PersistentSessionId), ct);
         var supervision = await LoadSupervisionAsync(agents.Select(a => a.Id), ct);

@@ -34,9 +34,12 @@ public sealed class AgentStore : IAgentStore
 
     public IProviderEndpointSettingsStore Endpoints { get; }
 
-    public Task<List<Agent>> ListSummariesAsync(CancellationToken ct) =>
+    public Task<List<Agent>> ListSummariesAsync(CancellationToken ct) => ListSummariesAsync(hideStoppedWorkers: false, ct);
+
+    public Task<List<Agent>> ListSummariesAsync(bool hideStoppedWorkers, CancellationToken ct) =>
         db.Agents
             .AsNoTracking()
+            .Where(a => !hideStoppedWorkers || !(a.IsPoolDelegate && a.Status == AgentStatus.Stopped))
             .Include(a => a.DefaultWorkflowTemplate)
             .Include(a => a.Board)
             .Include(a => a.QueueCards)

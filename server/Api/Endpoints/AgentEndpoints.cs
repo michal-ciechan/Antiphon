@@ -23,11 +23,14 @@ public static class AgentEndpoints
         var agents = app.MapGroup("/api/agents")
             .WithTags("Agents");
 
+        // Every agent, as scripts and docs/ops-http.md read it. CARD-2932: ?hideStoppedWorkers=true leaves out stopped task
+        // workers (stopped pool delegates), the form the list pages poll.
         agents.MapGet("/", async (
             AgentService service,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            bool hideStoppedWorkers = false) =>
         {
-            return Results.Ok(await service.GetAllAsync(cancellationToken));
+            return Results.Ok(await service.GetAllAsync(hideStoppedWorkers, cancellationToken));
         });
 
         agents.MapGet("/definitions", (AgentRegistry registry) =>
