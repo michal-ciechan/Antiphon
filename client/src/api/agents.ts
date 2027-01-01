@@ -524,6 +524,8 @@ export const agentKeys = {
   definitions: ['agents', 'definitions'] as const,
   bundles: ['agents', 'bundles'] as const,
   all: ['agents', 'list'] as const,
+  /** CARD-2932: the list with the stopped task workers, under `all` so every list invalidation refetches it too. */
+  allWithStoppedWorkers: ['agents', 'list', 'with-stopped-workers'] as const,
   detail: (id: string) => ['agents', 'detail', id] as const,
   queue: (id: string) => ['agents', 'queue', id] as const,
   incidents: (id: string) => ['agents', 'incidents', id] as const,
@@ -571,10 +573,15 @@ export function useInstructionBundles(enabled = true) {
   })
 }
 
-export function useAgentList() {
+/**
+ * The agent list. CARD-2932: stopped task workers (the per-task "task-…" pool delegates, thousands of them) stay behind a
+ * click: by default the list leaves them out, and `includeStoppedWorkers` loads every agent.
+ */
+export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) {
+  const includeStoppedWorkers = options.includeStoppedWorkers ?? false
   return useQuery({
-    queryKey: agentKeys.all,
-    queryFn: () => apiGet<AgentSummaryDto[]>('/agents'),
+    queryKey: includeStoppedWorkers ? agentKeys.allWithStoppedWorkers : agentKeys.all,
+    queryFn: () => apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents' : '/agents?hideStoppedWorkers=true'),
     // SignalR covers turn END (SessionFinished invalidates this key) but nothing fires on turn
     // START — poll so the cards' Working spinner appears without a manual refresh.
     refetchInterval: 5000,

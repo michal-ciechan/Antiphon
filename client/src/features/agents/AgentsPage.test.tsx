@@ -260,6 +260,31 @@ describe('AgentsPage', () => {
     await waitFor(() => expect(body).toEqual(held ? { resetHerdrFailureHold: true } : {}))
   })
 
+  it('leaves stopped task workers out until the switch is on, and then loads every agent (CARD-2932)', async () => {
+    const worker: AgentSummaryDto = { ...agentSummary, id: 'agent-task', name: 'task-1a2b3c4d', slug: 'task-1a2b3c4d', status: 'Stopped' }
+    const queries: string[] = []
+    server.use(
+      http.get('/api/agents', ({ request }) => {
+        const search = new URL(request.url).search
+        queries.push(search)
+        return HttpResponse.json(search.includes('hideStoppedWorkers=true') ? [agentSummary] : [agentSummary, worker])
+      }),
+      ...agentHandlers(),
+    )
+
+    renderWithProviders(<AgentsPage />)
+
+    expect(await screen.findByText('Frontend Claude')).toBeInTheDocument()
+    expect(screen.queryByText('task-1a2b3c4d')).not.toBeInTheDocument()
+    expect(queries[0]).toBe('?hideStoppedWorkers=true')
+
+    await userEvent.click(screen.getByLabelText('Show stopped task workers'))
+
+    expect(await screen.findByText('task-1a2b3c4d')).toBeInTheDocument()
+    expect(queries).toContain('')
+    expect(new URLSearchParams(window.location.search).get('workers')).toBe('all')
+  })
+
   it('renders agent roster with queue length and no badge for quiet states', async () => {
     server.use(...agentHandlers())
 

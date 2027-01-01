@@ -27,6 +27,12 @@ public interface IAgentStore
     /// <summary>Every agent, untracked, name order, with template, board, queue cards and the profile's active revision.</summary>
     Task<List<Agent>> ListSummariesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2932: the list without stopped task workers when <paramref name="hideStoppedWorkers"/> is set: pool delegates
+    /// (<see cref="Agent.IsPoolDelegate"/>, the per-task "task-…" agents) whose status is Stopped.
+    /// </summary>
+    Task<List<Agent>> ListSummariesAsync(bool hideStoppedWorkers, CancellationToken ct);
+
     /// <summary>The agent, untracked.</summary>
     Task<Agent?> FindUntrackedAsync(Guid id, CancellationToken ct);
 

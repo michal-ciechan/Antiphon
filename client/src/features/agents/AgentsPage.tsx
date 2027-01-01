@@ -16,6 +16,7 @@ import {
   Paper,
   SimpleGrid,
   Stack,
+  Switch,
   Table,
   Text,
   TextInput,
@@ -72,11 +73,13 @@ import { ActionMenu } from '../../shared/ActionMenu'
 import { PhoneTable } from '../../shared/PhoneTable'
 
 export function AgentsPage() {
-  const agents = useAgentList()
-  const boards = useBoards()
   // ?agent=<id> deep-links a specific agent — how the delegations board points at the delegate
   // that ran a task.
   const [searchParams, setSearchParams] = useSearchParams()
+  // CARD-2932: stopped task workers stay behind this switch; ?workers=all keeps it on across a reload or a link.
+  const showStoppedWorkers = searchParams.get('workers') === 'all'
+  const agents = useAgentList({ includeStoppedWorkers: showStoppedWorkers })
+  const boards = useBoards()
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(searchParams.get('agent'))
   const effectiveSelectedAgentId = selectedAgentId ?? agents.data?.[0]?.id ?? null
   const selected = useAgent(effectiveSelectedAgentId)
@@ -142,6 +145,20 @@ export function AgentsPage() {
         <Group justify="space-between" align="flex-end">
           <Title order={2}>Agents</Title>
           <Group>
+            <Switch
+              label="Show stopped task workers"
+              checked={showStoppedWorkers}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked
+                setSearchParams((current) => {
+                  const next = new URLSearchParams(current)
+                  if (checked) next.set('workers', 'all')
+                  else next.delete('workers')
+                  return next
+                }, { replace: true })
+              }}
+              data-testid="show-stopped-workers"
+            />
             <Button variant="light" leftSection={<TbPlus size={16} />} onClick={() => setSetupProjectOpen(true)}>
               Set up a project
             </Button>
