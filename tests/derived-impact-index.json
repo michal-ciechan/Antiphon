@@ -3139,9 +3139,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3273,6 +3273,7 @@
         "SessionTranscriptRedactionTests",
         "SourceLandingAdmissionTests",
         "SpecialistInputTransportTests",
+        "SpecialistToolPolicyTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingBootWatchdogTests",
         "StandingGrokInterruptTests",
@@ -45139,7 +45140,8 @@
     {
       "path": "server/Application/Services/CheckSpecialistLaunchPolicy.cs",
       "classes": [
-        "CheckSpecialistLaunchPolicyTests"
+        "CheckSpecialistLaunchPolicyTests",
+        "SpecialistToolPolicyTests"
       ]
     },
     {
@@ -51255,6 +51257,12 @@
       ]
     },
     {
+      "path": "server/Bundles/Fragments/git-common.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
+      ]
+    },
+    {
       "path": "server/Bundles/README.md",
       "classes": [
         "LandNonCodeSkipTests",
@@ -51272,6 +51280,7 @@
       "path": "server/Bundles/check-interpreter.md",
       "classes": [
         "BootStallDocumentationTests",
+        "BundlePinnedPhraseRosterTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests",
         "StandingBootDocumentationTests"
       ]
@@ -51281,6 +51290,7 @@
       "classes": [
         "AgentContextContractTests",
         "BlockedTaskParkProjectionTests",
+        "BundlePinnedPhraseRosterTests",
         "DelegationReportFormatterTests",
         "DockerStackContractTests",
         "MechanicalPcContractTests",
@@ -51289,8 +51299,15 @@
       ]
     },
     {
+      "path": "server/Bundles/diagnose.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
+      ]
+    },
+    {
       "path": "server/Bundles/orchestrator.md",
       "classes": [
+        "BundlePinnedPhraseRosterTests",
         "MechanicalPcContractTests",
         "OrchestratorInstructionsGuidanceTests",
         "PerTaskFinalUnitLaneWitnessTests",
@@ -51299,10 +51316,17 @@
       ]
     },
     {
+      "path": "server/Bundles/output-distiller.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
+      ]
+    },
+    {
       "path": "server/Bundles/stage-code.md",
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
         "AgentContextContractTests",
+        "BundlePinnedPhraseRosterTests",
         "CheckpointManifestDocumentationTests",
         "ImpactedClassesSelectorTests",
         "PerTaskFinalUnitLaneWitnessTests",
@@ -51310,8 +51334,15 @@
       ]
     },
     {
+      "path": "server/Bundles/stage-investigate.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
+      ]
+    },
+    {
       "path": "server/Bundles/stage-mutation.md",
       "classes": [
+        "BundlePinnedPhraseRosterTests",
         "RoutingPinScriptTests",
         "StableBuildOutputDocumentationTests"
       ]
@@ -51320,13 +51351,15 @@
       "path": "server/Bundles/stage-plan.md",
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
-        "BlockedTaskParkProjectionTests"
+        "BlockedTaskParkProjectionTests",
+        "BundlePinnedPhraseRosterTests"
       ]
     },
     {
       "path": "server/Bundles/stage-review.md",
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
+        "BundlePinnedPhraseRosterTests",
         "CheckpointManifestDocumentationTests",
         "ImpactedClassesSelectorTests",
         "PerTaskFinalUnitLaneWitnessTests",
@@ -51338,6 +51371,7 @@
       "path": "server/Bundles/stage-test-design.md",
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
+        "BundlePinnedPhraseRosterTests",
         "CheckpointManifestDocumentationTests"
       ]
     },
@@ -62896,6 +62930,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Contracts/ClaudePaste.cs",
+      "classes": [
+        "SpecialistToolPolicyTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Contracts/CodexCliVersion.cs",
       "classes": [
         "AgentProtocolAdapterFactoryTests",
@@ -74136,6 +74176,7 @@
       "classes": [
         "AgentTaskLandReceiptPointerTests",
         "ChannelReplyDurabilityTests",
+        "SpecialistToolPolicyTests",
         "StandingResumeReceiptReadinessTests",
         "TaskCompletionRestartTests"
       ]

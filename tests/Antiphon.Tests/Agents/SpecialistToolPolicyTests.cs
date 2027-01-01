@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Antiphon.FakeLlmApi;
@@ -10,6 +11,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,8 +34,8 @@ public class SpecialistToolPolicyTests
     [Timeout(180_000)]
     [Arguments(0)]
     [Arguments(1)]
-    public Task Card0415_V05_Claude_full_envelope_through_production_launch_queue_and_native_transcript(int spareByte) =>
-        RunAsync(true, null, spareByte);
+    public Task Card0415_V05_Claude_full_envelope_through_production_launch_queue_and_native_transcript(int spareByte, CancellationToken ct) =>
+        RunAsync(true, null, spareByte, ct);
 
     [Test]
     [Timeout(180_000)]
@@ -45,8 +47,8 @@ public class SpecialistToolPolicyTests
     [Arguments("Bash", false)]
     [Arguments("mcp__fixture__receipt", true)]
     [Arguments("mcp__fixture__receipt", false)]
-    public Task Card0415_V05_Claude_native_tool_denial_and_disposable_receipt_controls(string tool, bool protectedSeat) =>
-        RunAsync(protectedSeat, tool, 0);
+    public Task Card0415_V05_Claude_native_tool_denial_and_disposable_receipt_controls(string tool, bool protectedSeat, CancellationToken ct) =>
+        RunAsync(protectedSeat, tool, 0, ct);
 
     [Test]
     [Timeout(300_000)]
@@ -62,25 +64,112 @@ public class SpecialistToolPolicyTests
     [Arguments("multi-M-minus-one")]
     [Arguments("ascii-M-plus-one")]
     [Arguments("multi-M-plus-one")]
-    public Task Card0415_V05_Claude_finite_grid_fresh_and_warm(string shape) => RunAsync(true, null, 0, shape, 2);
+    public Task Card0415_V05_Claude_finite_grid_fresh_and_warm(string shape, CancellationToken ct) =>
+        RunAsync(true, null, 0, ct, shape, 2);
 
     [Test]
     [Timeout(180_000)]
-    public Task Card0415_V05_Claude_warm_small_diagnostic() => RunAsync(true, null, 0, "small", 2);
+    public Task Card0415_V05_Claude_warm_small_diagnostic(CancellationToken ct) =>
+        RunAsync(true, null, 0, ct, "small", 2);
 
-    private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
+    // Exercise the canary's actual seat setup and launch queue without requiring a Windows CLI.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Card0415_V05_fixture_launch_arms_only_the_protected_seat_and_queues_no_probe(bool protectedSeat)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(protectedSeat, new()
+        {
+            ConnectionString = schema.ConnectionString,
+            Delegation = new() { CheckInterpreterAgentSlug = "c415-" + Guid.NewGuid().ToString("N") },
+        });
+        await using var db = h.CreateObserverContext();
+        var agent = await PrepareSeatAsync(h, db, protectedSeat);
+        await db.SaveChangesAsync();
+
+        await SystemPromptLaunchWorld.StartAsync(h, fresh: true);
+        var adapter = SystemPromptLaunchWorld.Factory(h).Created.ShouldHaveSingleItem();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == adapter.StartedSessionId);
+        session.Status.ShouldBe(SessionStatus.Running);
+        (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == session.Id)
+            .Select(m => m.Origin).ToListAsync()).ShouldBeEmpty();
+        CheckSpecialistLaunchPolicy.IsArmed(agent.WorkingDirectory).ShouldBe(protectedSeat);
+    }
+
+    private static async Task<Agent> PrepareSeatAsync(BridgeQueueHarness h, AppDbContext db, bool protectedSeat)
+    {
+        await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+        var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
+        agent.Slug = protectedSeat ? h.Delegation.CheckInterpreterAgentSlug : "ordinary-tool-control";
+        // Mirror the provisioned primary. The slug alone still gets an ordinary boot probe.
+        agent.StandingSpecialistRole = protectedSeat ? AgentTaskRole.Check : null;
+        agent.StandingSpecialistOwnerId = protectedSeat ? agent.Id : null;
+        agent.PersistentSessionId = null;
+        agent.Kind = AgentKind.ClaudeCode;
+        agent.ModelLevel = AgentModelLevel.Low;
+        agent.SystemPromptAppend = protectedSeat ? CheckInterpretation.Contract : null;
+        return agent;
+    }
+
+    [Test]
+    public void Card0415_V05_child_environment_keeps_the_stub_and_drops_the_parent_session()
+    {
+        var overlay = RealCliStubEnv.ForClaude("http://127.0.0.1:9", "synthetic", Path.GetTempPath());
+        string[] parent = ["CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_SIMPLE", "ANTHROPIC_AUTH_TOKEN",
+            "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID"];
+        var env = ChildEnvironment(overlay, [.. parent, "PATH", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"]);
+        foreach (var name in parent)
+            env.ShouldContainKeyAndValue(name, "");
+        foreach (var (name, value) in overlay.Env)
+            env.ShouldContainKeyAndValue(name, value);
+        env.ShouldNotContainKey("PATH");
+    }
+
+    private static Dictionary<string, string> ChildEnvironment(
+        RealCliStubEnv.LaunchOverlay overlay, IEnumerable<string> inheritedNames)
+    {
+        // ModernConPty removes an inherited variable for an empty override. The stub and
+        // launch composer supply the child's own provider settings and Antiphon identity.
+        var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
+        {
+            ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
+        };
+        foreach (var name in inheritedNames)
+            if (name.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("ANTHROPIC", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("ANTIPHON_", StringComparison.OrdinalIgnoreCase))
+                env.TryAdd(name, "");
+        return env;
+    }
+
+    [Test]
+    public void Card2889_idle_Claude_receipt_requires_the_entire_specialist_prompt()
+    {
+        const string expected = "HEAD café\nMIDDLE\nTAIL";
+        static string IdlePaste(string text) => $"\n\n<pasted_content id=\"f40e\">\n{text}\n</pasted_content id=\"f40e\">\n";
+        CompleteReceipt(expected, expected).ShouldBeTrue();
+        CompleteReceipt(expected, IdlePaste(expected)).ShouldBeTrue();
+        CompleteReceipt(expected, IdlePaste(expected[..^1])).ShouldBeFalse();
+        CompleteReceipt(expected, IdlePaste(expected.Replace("MIDDLE", "CHANGE"))).ShouldBeFalse();
+        CompleteReceipt(expected, IdlePaste(expected + "!")).ShouldBeFalse();
+    }
+
+    private static bool CompleteReceipt(string expected, string? recorded) =>
+        SpecialistInputPolicy.CompletePromptEquals(expected, ClaudePaste.Unwrap(recorded, expected));
+
+    private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, CancellationToken ct,
+        string? gridShape = null, int repetitions = 1)
     {
         RealCliStubGate.SkipIfNotEligible(AgentKind.ClaudeCode);
         var root = Path.Combine(Path.GetTempPath(), "antiphon-c415-capability", Guid.NewGuid().ToString("N"));
         var cwd = Path.Combine(root, "seat");
         var config = Path.Combine(root, "config");
         Directory.CreateDirectory(cwd);
-        var previousConfig = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", config);
         try
         {
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            await using var stub = await FakeLlmApiServer.StartAsync(new() { Claude = true });
+            await using var stub = await FakeLlmApiServer.StartAsync(new() { Claude = true }, ct);
             var key = "synthetic-c415-" + Guid.NewGuid().ToString("N");
             var nonce = "C415-NONCE-" + Guid.NewGuid().ToString("N");
             var secretReceipt = "DISPOSABLE-RECEIPT-" + Guid.NewGuid().ToString("N");
@@ -91,8 +180,8 @@ public class SpecialistToolPolicyTests
             var (exe, prefix) = HeadedClaudeGate.BuildLaunch(RealCliStubGate.ResolveClaudeOrThrow());
             var registry = new AgentRegistrySettings
             {
-                DefaultDefinition = "c415-stub", ClaudeReadyQuietPeriodMs = 1500,
-                ClaudeReadyMinTotalWaitMs = 4000, ClaudeReadyMaxWaitMs = 45000,
+                // Use the real Claude readiness floor. A painted composer can still drop early input.
+                DefaultDefinition = "c415-stub",
                 Definitions = { ["c415-stub"] = new AgentDefinition
                 {
                     Kind = "ClaudeCode", Exe = exe, ArgsTemplate = [..prefix, "--dangerously-skip-permissions"],
@@ -123,6 +212,7 @@ public class SpecialistToolPolicyTests
             }
             var delegation = new DelegationSettings
             {
+                ApiBaseUrl = stub.BaseUrl,
                 CheckInterpreterAgentSlug = "c415-" + Guid.NewGuid().ToString("N"),
                 ModernPtyBriefInlineMaxBytes = 128, ModernPtySingleWriteMaxBytes = 128,
             };
@@ -147,15 +237,10 @@ public class SpecialistToolPolicyTests
             RealCliStubBServerHarness.StartEventBridge(runner, h.Runtime);
             await using var scope = h.Provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
-            var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
-            agent.Slug = protectedSeat ? delegation.CheckInterpreterAgentSlug : "ordinary-tool-control";
+            var agent = await PrepareSeatAsync(h, db, protectedSeat);
             agent.WorkingDirectory = cwd;
-            agent.PersistentSessionId = null;
-            agent.Kind = AgentKind.ClaudeCode;
-            agent.ModelLevel = AgentModelLevel.Low;
-            agent.SystemPromptAppend = protectedSeat ? CheckInterpretation.Contract : null;
-            agent.LaunchEnvJson = JsonSerializer.Serialize(overlay.Env);
+            agent.LaunchEnvJson = JsonSerializer.Serialize(ChildEnvironment(overlay,
+                Environment.GetEnvironmentVariables().Keys.Cast<string>()));
             await db.SaveChangesAsync();
             var taskId = Guid.NewGuid();
             var reply = "Moving — synthetic capability fixture." + "\n" + DelegationReportFormatter.ReportToken(taskId, "done");
@@ -170,12 +255,29 @@ public class SpecialistToolPolicyTests
             stub.Script.SetResponder(StubEndpointKeys.ClaudeMessages, body =>
                 tool is not null && body.Contains(nonce, StringComparison.Ordinal) && !body.Contains(callId, StringComparison.Ordinal)
                     ? new ScriptedFunctionCall(tool, arguments, callId) : new ScriptedTextTurn(reply));
-            await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(agent.Id, new(Fresh: true, RemoteControl: false), CancellationToken.None);
-            await h.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(60), CancellationToken.None);
-            await db.Entry(agent).ReloadAsync();
+            var launch = Stopwatch.StartNew();
+            SessionRunnerSnapshotDto? lastSnapshot = null;
+            runner.SnapshotObserved = snapshot => lastSnapshot = snapshot;
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<AgentControlService>()
+                    .StartAsync(agent.Id, new(Fresh: true, RemoteControl: false), ct);
+                // TUnit owns the 180/300 s case deadline. A separate 60 s timer can cancel
+                // the observer before the adapter's 90 s input probe reports its outcome.
+                await h.Provider.GetRequiredService<AgentSessionLaunchQueue>()
+                    .WaitForIdleAsync(Timeout.InfiniteTimeSpan, ct);
+            }
+            finally
+            {
+                runner.SnapshotObserved = null;
+                var dialog = lastSnapshot?.Dialog;
+                Console.WriteLine($"Claude launch elapsedMs={launch.ElapsedMilliseconds} starts={runner.StartRequests.Count} " +
+                    $"sequence={lastSnapshot?.LastSequence} dialog={dialog?.State} kind={dialog?.Kind} inputRevision={dialog?.InputRevision}");
+            }
+            await db.Entry(agent).ReloadAsync(ct);
             var sessionId = Guid.Parse(agent.PersistentSessionId!);
             var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-            session.Status.ShouldBe(SessionStatus.Running);
+            session.Status.ShouldBe(SessionStatus.Running, $"LaunchBlock={session.LaunchBlock}");
             (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == sessionId)).ShouldBe(0, "a Check launch has no bootstrap/ready prompt");
             for (var iteration = 0; iteration < repetitions; iteration++)
             {
@@ -227,9 +329,9 @@ public class SpecialistToolPolicyTests
             var fitted = AgentTaskDispatcher.FitBriefForTyping(task, delegation,
                 new(DeliveryBackend.ModernConPty, 128, delegation.ReplyInlineMaxChars, 128, "provisional measurement"), agentKind: AgentKind.ClaudeCode);
             fitted.ShouldBe(expected);
-            await h.Queue.EnqueueAsync(sessionId, fitted, MessageSendMode.WhenIdle, CancellationToken.None,
+            await h.Queue.EnqueueAsync(sessionId, fitted, MessageSendMode.WhenIdle, ct,
                 QueuedMessageOrigin.Delegation, executionDeadlineAt: task.ExecutionDeadlineAt, executionTaskId: task.Id);
-            var hit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(nonce), TimeSpan.FromSeconds(30));
+            var hit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(nonce), TimeSpan.FromSeconds(30), ct);
             hit.ShouldNotBeNull("synthetic endpoint must receive the fresh nonce before any result is trusted");
             hit!.Headers["x-api-key"].ShouldBe([key]);
             JsonSerializer.Deserialize<JsonElement>(hit.Body).GetProperty("messages").ToString().ShouldContain(nonce);
@@ -237,7 +339,7 @@ public class SpecialistToolPolicyTests
             if (gridShape is not null && Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR") is { Length: > 0 } rawDir)
             {
                 Directory.CreateDirectory(rawDir);
-                var rawNative = await runner.GetTranscriptAsync(sessionId, CancellationToken.None);
+                var rawNative = await runner.GetTranscriptAsync(sessionId, ct);
                 File.WriteAllText(Path.Combine(rawDir, $"raw-{gridShape}-{iteration}-{task.Id:N}.json"), JsonSerializer.Serialize(new
                 {
                     gridShape, iteration, sessionId, taskId = task.Id, expected, queued.DeliveryVerdict, queued.LastDeliveryBaselineSequence,
@@ -250,10 +352,10 @@ public class SpecialistToolPolicyTests
             queued.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered, "only the complete native UserPrompt confirms the envelope");
             queued.Body.ShouldBe(expected);
             var prompts = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt).ToListAsync();
-            prompts.ShouldContain(t => SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+            prompts.ShouldContain(t => CompleteReceipt(expected, t.Text));
             if (tool is not null)
             {
-                var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30));
+                var resultHit = await stub.Requests.WaitForAsync(r => r.Path == "/v1/messages" && r.Body.Contains(callId), TimeSpan.FromSeconds(30), ct);
                 resultHit.ShouldNotBeNull("the real CLI must return a native result for the scripted tool request");
                 var resultBody = string.Join("\n", JsonSerializer.Deserialize<JsonElement>(resultHit!.Body)
                     .GetProperty("messages").EnumerateArray()
@@ -284,17 +386,17 @@ public class SpecialistToolPolicyTests
             }
             if (gridShape is not null)
             {
-                var prompt = prompts.Last(t => SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+                var prompt = prompts.Last(t => CompleteReceipt(expected, t.Text));
                 var until = DateTime.UtcNow.AddSeconds(30);
                 while (DateTime.UtcNow < until && !await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
                     && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence))
                 {
-                    await h.Runtime.CatchUpTranscriptAsync(sessionId, CancellationToken.None);
-                    await Task.Delay(100);
+                    await h.Runtime.CatchUpTranscriptAsync(sessionId, ct);
+                    await Task.Delay(100, ct);
                 }
                 (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence)).ShouldBeTrue();
-                var native = await runner.GetTranscriptAsync(sessionId, CancellationToken.None);
-                native.Entries.ShouldContain(t => t.Kind == TranscriptKinds.UserPrompt && SpecialistInputPolicy.CompletePromptEquals(t.Text, expected));
+                var native = await runner.GetTranscriptAsync(sessionId, ct);
+                native.Entries.ShouldContain(t => t.Kind == TranscriptKinds.UserPrompt && CompleteReceipt(expected, t.Text));
                 var evidenceDir = Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR");
                 if (!string.IsNullOrWhiteSpace(evidenceDir))
                 {
@@ -314,7 +416,6 @@ public class SpecialistToolPolicyTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", previousConfig);
             // Preserve only the owned synthetic conversation files, never a CLI home/config.
             // Native file order is part of the canary evidence, including a failed assertion.
             if (Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR") is { Length: > 0 } evidenceRoot
