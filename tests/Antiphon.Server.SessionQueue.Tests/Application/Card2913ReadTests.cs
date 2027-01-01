@@ -150,7 +150,7 @@ public sealed class Card2913ReadTests
         var former = await db.AgentTasks.AsNoTracking().Where(t => t.AgentId != null && pool.Contains(t.AgentId.Value))
             .OrderByDescending(t => t.CreatedAt).ToListAsync();
         probe.Reads.Clear();
-        var actual = await Phase9DispatcherStore.Create(db).ListAgentTasksNewestFirstAsync(pool, default);
+        var actual = await Phase9DispatcherStore.Create(db).ListWarmPoolRunnerTasksNewestFirstAsync(pool, default);
         foreach (var parking in new[] { true, false })
         {
             bool Owns(string? runner, AgentTaskStatus status, Guid? operation) =>
@@ -158,7 +158,8 @@ public sealed class Card2913ReadTests
                     || status == AgentTaskStatus.Blocked && parking) && operation == null;
             var expected = former.Where(t => Owns(t.RunnerId, t.Status, t.SourceLandingOperationId))
                 .DistinctBy(t => t.AgentId).Select(t => t.Id);
-            actual.Where(t => Owns(t.RunnerId, t.Status, t.SourceLandingOperationId))
+            actual.Where(t => TerminalRunnerSeatReleaseService.EligibleForAutomaticPath(
+                    t.RunnerId, t.Status, t.SourceLandingOperationId, parking))
                 .DistinctBy(t => t.AgentId).Select(t => t.Id).ShouldBe(expected);
         }
         var read = probe.For("AgentTasks").ShouldHaveSingleItem();

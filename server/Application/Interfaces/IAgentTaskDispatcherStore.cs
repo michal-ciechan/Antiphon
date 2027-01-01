@@ -133,6 +133,10 @@ public sealed record PoolReleaseTaskRow(
     Guid AgentId, Guid Id, Guid RootTaskId, AgentTaskStatus Status, WorkspaceMode Workspace,
     DateTime? CompletedAt, string? RequestedModelAlias, bool Sourced);
 
+/// <summary>Only the ownership and dispatch keys needed before the seat coordinator reloads the task.</summary>
+public sealed record WarmPoolTaskRow(
+    Guid Id, Guid AgentId, string RunnerId, AgentTaskStatus Status, Guid? SourceLandingOperationId);
+
 /// <summary>Unfinished session columns the warm-pool sweep classifies. Untracked.</summary>
 public sealed record UnfinishedSessionRow(
     Guid Id, SessionStatus Status, DateTime StartedAt, string? RunnerId);
@@ -554,7 +558,7 @@ public interface IAgentTaskDispatcherStore
     /// <summary>Tracked retirable pool rows. The reservation filter stays correlated.</summary>
     Task<List<Agent>> ListRetirablePoolAgentsAsync(CancellationToken ct);
 
-    Task<List<AgentTask>> ListAgentTasksNewestFirstAsync(IReadOnlyCollection<Guid> agentIds, CancellationToken ct);
+    Task<List<WarmPoolTaskRow>> ListWarmPoolRunnerTasksNewestFirstAsync(IReadOnlyCollection<Guid> agentIds, CancellationToken ct);
 
     Task<List<UnfinishedSessionRow>> ListUnfinishedSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
 

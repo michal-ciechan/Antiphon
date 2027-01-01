@@ -58,10 +58,19 @@ public sealed class TerminalRunnerSeatReleaseService(
     private bool ParkingEnabled => parkingOptions?.Value.Enabled == true;
     private TerminalRunnerSeatDecision? TerminalAttempt(AgentTask? task) => policy.TerminalAttempt(task, ParkingEnabled);
 
-    public bool OwnsAutomaticPath(AgentTask task) => options.Value.AutomaticEnabled
-        && !string.IsNullOrWhiteSpace(task.RunnerId)
-        && (!RunnerRequestIntent.IsDesktopAlias(task.RunnerId) || task.Status == AgentTaskStatus.Blocked && ParkingEnabled)
-        && task.SourceLandingOperationId is null;
+    internal bool AutomaticEnabled => options.Value.AutomaticEnabled;
+
+    public bool OwnsAutomaticPath(AgentTask task) => AutomaticEnabled
+        && EligibleForAutomaticPath(task.RunnerId, task.Status, task.SourceLandingOperationId, ParkingEnabled);
+
+    internal bool OwnsAutomaticPath(WarmPoolTaskRow task) => AutomaticEnabled
+        && EligibleForAutomaticPath(task.RunnerId, task.Status, task.SourceLandingOperationId, ParkingEnabled);
+
+    internal static bool EligibleForAutomaticPath(
+        string? runnerId, AgentTaskStatus status, Guid? sourceLandingOperationId, bool parkingEnabled) =>
+        !string.IsNullOrWhiteSpace(runnerId)
+        && (!RunnerRequestIntent.IsDesktopAlias(runnerId) || status == AgentTaskStatus.Blocked && parkingEnabled)
+        && sourceLandingOperationId is null;
 
     /// <summary>True means this path owns disposition, including a hold or unavailable peer.
     /// Callers must never fall through to the ordinary stopper after a conditional refusal.</summary>

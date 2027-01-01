@@ -1035,13 +1035,14 @@ public sealed partial class AgentTaskDispatcherStore
                 && a.Status != AgentStatus.Stopped)
             .ToListAsync(ct);
 
-    public Task<List<AgentTask>> ListAgentTasksNewestFirstAsync(
+    public Task<List<WarmPoolTaskRow>> ListWarmPoolRunnerTasksNewestFirstAsync(
         IReadOnlyCollection<Guid> agentIds, CancellationToken ct)
     {
         var ids = agentIds as List<Guid> ?? agentIds.ToList();
         return db.AgentTasks.AsNoTracking()
-            .Where(t => t.AgentId != null && ids.Contains(t.AgentId.Value))
+            .Where(t => t.AgentId != null && ids.Contains(t.AgentId.Value) && t.RunnerId != null)
             .OrderByDescending(t => t.CreatedAt)
+            .Select(t => new WarmPoolTaskRow(t.Id, t.AgentId!.Value, t.RunnerId!, t.Status, t.SourceLandingOperationId))
             .ToListAsync(ct);
     }
 
