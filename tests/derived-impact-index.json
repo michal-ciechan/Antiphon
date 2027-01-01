@@ -4998,9 +4998,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "ReceiptFailureDeliveryTests",
         "ChannelReplyDurabilityTests",
@@ -5142,6 +5142,7 @@
         "SpecialistToolPolicyLaunchTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingAgentHoldCreateTests",
+        "StandingGrokInterruptTests",
         "StandingSessionQueueSwitchTests",
         "StandingSessionSelectionTests",
         "StandingSessionSwitchConcurrencyTests",
@@ -5160,9 +5161,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.cs",
-      "classes": 178,
+      "classes": 179,
       "reason": "cap",
-      "owed": 153,
+      "owed": 154,
       "first": [
         "ChannelReplyDurabilityTests",
         "AgentTaskMidTurnRefineTests",
@@ -5310,6 +5311,7 @@
         "SpecialistToolPolicyLaunchTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingAgentHoldCreateTests",
+        "StandingGrokInterruptTests",
         "StandingResumeReceiptReadinessTests",
         "StandingSessionQueueSwitchTests",
         "StandingSessionSelectionTests",
@@ -7047,6 +7049,73 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.CeilingHold.cs",
+      "classes": 74,
+      "reason": "cap",
+      "owed": 49,
+      "first": [
+        "ChannelOutboundRecoveryTests",
+        "DelegateBranchDeliveryTests",
+        "DispatchPreparationTests",
+        "OutputDistillationProducerTests",
+        "ProviderQuotaRefusalAcceptanceTests",
+        "RepairSourceSettlementTests",
+        "ReviewEvidenceConsistencyTests",
+        "ReviewEvidenceSettlementTests"
+      ],
+      "owedClasses": [
+        "AgentTaskCatchUpSettlementTests",
+        "AgentTaskCheckInterpreterTests",
+        "AgentTaskCommitEndpointTests",
+        "AgentTaskDeadSessionReconciliationTests",
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskRefineTests",
+        "AgentTaskStandingAgentDispatchTests",
+        "BlockedQuestionTests",
+        "BlockedTaskParkReleaseTests",
+        "C0824RefOnlyProducerLifecycleTests",
+        "C0824RefOnlyReceiptTests",
+        "C1081BlockedCeilingTests",
+        "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
+        "CheckpointSourceApprovalTests",
+        "CompletionWarningDeliveryTests",
+        "ContinuationSettlementTests",
+        "DelegateBranchDeliveryTests",
+        "DelegationDispatchRecoveryBoundaryTests",
+        "DelegationSequencingE2ETests",
+        "DispatchPreparationTests",
+        "GhostSeatReleaseTests",
+        "GrokDelegateEndToEndTests",
+        "HerdrStatusDisagreementTests",
+        "MatrixChildReceiptTests",
+        "MutationDispatchTests",
+        "MutationPipelineTests",
+        "OutputDistillationProducerTests",
+        "PermissionWaitTests",
+        "PipelineSpeedIntegrationTests",
+        "ProviderQuotaRefusalAcceptanceTests",
+        "ReadyGateFailureNoticeDeliveryTests",
+        "RepairSourceSettlementTests",
+        "ReviewEvidenceConsistencyTests",
+        "ReviewEvidenceDeliveryTests",
+        "ReviewEvidenceSettlementTests",
+        "ReviewLayerReviewerCountTests",
+        "SessionRunnerEventPumpTests",
+        "SessionRuntimeActionRecoveryTests",
+        "SessionRuntimeActionRoutingTests",
+        "SessionRuntimeActionTests",
+        "SettingOverridesApiTests",
+        "StandingAgentHoldCreateTests",
+        "TaskProgressStallSweepTests",
+        "TaskSupervisionReceiptTests",
+        "TaskSupervisionVisibilityTests",
+        "VerificationRoundDeliveryTests",
+        "VerificationRoundDispatchTests",
+        "WorktreeRetirementRaceTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/AgentTaskReplyService.StandingInterrupt.cs",
       "classes": 74,
       "reason": "cap",
       "owed": 49,
@@ -12932,9 +13001,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 384,
+      "classes": 385,
       "reason": "cap",
-      "owed": 359,
+      "owed": 360,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -13274,6 +13343,7 @@
         "StandingBootStatementBudgetTests",
         "StandingBootWatchObservationUnitTests",
         "StandingBootWatchdogTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingSessionOwnershipUnitTests",
         "StandingSessionRecoveryHttpTests",
@@ -15002,9 +15072,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 243,
+      "classes": 244,
       "reason": "cap",
-      "owed": 218,
+      "owed": 219,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -15221,6 +15291,7 @@
         "SettlementLockOrderTests",
         "SpecialistAttemptEvidenceTests",
         "StandingBootQueueWitnessTests",
+        "StandingGrokInterruptTests",
         "StandingRestartEscalationTests",
         "StandingResumeReceiptReadinessTests",
         "TaskCompletionRestartTests",
@@ -15899,9 +15970,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1003,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 978,
+      "owed": 979,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -16825,6 +16896,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -17015,9 +17087,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1001,
+      "classes": 1002,
       "reason": "cap",
-      "owed": 976,
+      "owed": 977,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -17939,6 +18011,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -18021,9 +18094,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1001,
+      "classes": 1002,
       "reason": "cap",
-      "owed": 976,
+      "owed": 977,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -18945,6 +19018,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -19485,9 +19559,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1003,
+      "classes": 1004,
       "reason": "cap",
-      "owed": 978,
+      "owed": 979,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -20411,6 +20485,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -20528,9 +20603,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1002,
+      "classes": 1003,
       "reason": "cap",
-      "owed": 977,
+      "owed": 978,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -21453,6 +21528,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -21523,9 +21599,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1001,
+      "classes": 1002,
       "reason": "cap",
-      "owed": 976,
+      "owed": 977,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -22447,6 +22523,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -22943,9 +23020,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1001,
+      "classes": 1002,
       "reason": "cap",
-      "owed": 976,
+      "owed": 977,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -23867,6 +23944,7 @@
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
+        "StandingGrokInterruptTests",
         "StandingRestartAccountingTests",
         "StandingRestartEscalationTests",
         "StandingSessionRecoveryHttpTests",
@@ -25180,9 +25258,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 605,
+      "classes": 606,
       "reason": "cap",
-      "owed": 580,
+      "owed": 581,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -25719,6 +25797,7 @@
         "StandingBootStatementBudgetTests",
         "StandingBootWatchPolicyTests",
         "StandingBootWatchdogTests",
+        "StandingGrokInterruptTests",
         "StandingRunnerCwdTests",
         "StandingSessionQueueSwitchTests",
         "StandingSessionSelectionTests",
@@ -43186,6 +43265,36 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.CeilingHold.cs",
+      "classes": [
+        "AgentTaskAnswerTests",
+        "AgentTaskCheckSweepTests",
+        "AgentTaskDeliveryWatchdogTests",
+        "AgentTaskEventDetailCutTests",
+        "AgentTaskInternalDecisionLifecycleTests",
+        "AgentTaskMidTurnRefineTests",
+        "AgentTaskPoolTests",
+        "AgentTaskReplyIntegrationTests",
+        "AgentTaskReplyOverlayTests",
+        "AgentTaskSettlementRaceTests",
+        "BlockedReplyReportRetentionTests",
+        "BlockedTaskParkDeliveryTests",
+        "C1081BlockedProjectionTests",
+        "CapacityLockOrderTests",
+        "DelegationQuestionDetectionTests",
+        "DelegationReportFormatterTests",
+        "OutputDistillationDeliveryTests",
+        "PostLandMutationCustodyTests",
+        "PostLandMutationDeliveryTests",
+        "PostLandMutationWorktreeTests",
+        "ReviewEvidenceResettlementTests",
+        "RunnerTaskSettlementTests",
+        "SpecialistQualificationTests",
+        "VerificationRoundSettlementTests",
+        "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/AgentTaskReplyService.StandingInterrupt.cs",
       "classes": [
         "AgentTaskAnswerTests",
         "AgentTaskCheckSweepTests",
@@ -68969,7 +69078,8 @@
     {
       "path": "tests/Antiphon.Server.TaskReply.Tests/TestHelpers/RecordingInterruptRunner.cs",
       "classes": [
-        "AgentTaskMidTurnRefineTests"
+        "AgentTaskMidTurnRefineTests",
+        "StandingGrokInterruptTests"
       ]
     },
     {
@@ -75656,7 +75766,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/GrokScreens.cs",
       "classes": [
         "AgentTaskMidTurnRefineTests",
-        "GrokComposerScreenTests"
+        "GrokComposerScreenTests",
+        "StandingGrokInterruptTests"
       ]
     },
     {
