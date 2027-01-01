@@ -1,8 +1,5 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;
 
@@ -181,7 +178,7 @@ public sealed class RunnerTempSweep
     private Func<Guid, bool>? _sessionKnown;
     private Func<Guid, Action, bool>? _withUntrackedSession;
     private RunnerScratchClonePolicy? _scratchPolicy;
-    private readonly RunnerEvidenceRetention _evidenceRetention;
+    private int _slotReceiptAgeDays = 7;
     internal Func<Guid, CancellationToken, Task<bool>>? OwnerIsTerminal { get; init; }
 
     public RunnerTempSweep(string tempRoot, IReadOnlyList<TempFamily> families, IWorkspaceHolderScan holders,
@@ -197,8 +194,6 @@ public sealed class RunnerTempSweep
         _limits = limits;
         _mirrorPresent = mirrorPresent;
         _retiringRoot = retiringRoot.Replace('\\', '/').TrimEnd('/');
-        _evidenceRetention = new RunnerEvidenceRetention(Path.GetDirectoryName(_retiringRoot)!, _tempRoot,
-            holders, ownerUid, runnerUid, clock, VerifyTerminalAsync);
     }
 
     private Task<bool> VerifyTerminalAsync(Guid taskId, CancellationToken ct) =>
@@ -221,7 +216,7 @@ public sealed class RunnerTempSweep
         IWorkspaceHolderScan? holders = null)
     {
         var sweep = CreateDefault(retiringRoot, tempRoot, ownerIsTerminal, holders);
-        sweep._evidenceRetention.SlotReceiptAgeDays = slotReceiptAgeDays;
+        sweep._slotReceiptAgeDays = slotReceiptAgeDays;
         sweep._sessionLogRoot = Path.GetFullPath(settings.SessionLogPath).Replace('\\', '/').TrimEnd('/');
         // Keep every tracked session, including one awaiting release after process exit.
         sweep._sessionKnown = id => !runtime.TryWithUntrackedSession(id, static () => { });
@@ -255,7 +250,7 @@ public sealed class RunnerTempSweep
 
     private async Task<PhoneHomeTempSweepResponse> SweepUnderTurnAsync(PhoneHomeTempSweepRequest request, CancellationToken ct)
     {
-        var started = Stopwatch.GetTimestamp();
+        var tick = new TempSweepTick(request, _limits, _clock, _holders, ct);
         var execute = request.Mode == TempSweepModes.Execute;
         if ((!execute && request.Mode != TempSweepModes.DryRun) || request.MinAgeHours is < 1 or > 87_600
             || request.MaxEntries < 1 || request.MaxBytes < 1)
@@ -267,8 +262,6 @@ public sealed class RunnerTempSweep
 
         var now = _clock.GetUtcNow().UtcDateTime;
         var separateLogs = _sessionLogRoot is not null && _sessionLogRoot != _tempRoot;
-        var maxEntries = Math.Min(request.MaxEntries, _limits.MaxEntries);
-        var maxBytes = Math.Min(request.MaxBytes, _limits.MaxBytes);
         var evidence = request.Evidence;
         if (evidence is not null && (!OperatingSystem.IsLinux() || evidence.Owners is null
                 || evidence.Exemptions is null || evidence.ReceiptAgeHours is < 1 or > 87_600
@@ -319,39 +312,26 @@ public sealed class RunnerTempSweep
         }
         names.Sort(StringComparer.Ordinal);
 
-        var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
-        var evidenceResult = evidence is null
-            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false,
-                Families: new Dictionary<string, (int Count, long Bytes)>(), Deferred: 0)
-            : await _evidenceRetention.SweepAsync(request, names, maxEntries, maxBytes, path => holderSnapshot.Value(path),
-                CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct);
-        if (evidenceResult.AuthorityLost)
-            return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
-                Removed: evidenceResult.Count, RemovedBytes: evidenceResult.Bytes,
-                Reason: "retention_authority_unavailable", Root: _tempRoot,
-                Families: FamilyTotals(evidenceResult.Families, null));
-        maxEntries -= evidenceResult.Count;
-        maxBytes -= evidenceResult.Bytes;
-        var kept = new List<TempSweepCandidate>();
-        var acted = new List<TempSweepCandidate>();
+        RunnerEvidenceRetention? retention = null;
+        if (evidence is not null)
+        {
+            retention = new RunnerEvidenceRetention(Path.GetDirectoryName(_retiringRoot)!, _tempRoot,
+                _ownerUid, _runnerUid, _clock, VerifyTerminalAsync, tick,
+                CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct) { SlotReceiptAgeDays = _slotReceiptAgeDays };
+            try { await retention.SweepAsync(names, ct); }
+            catch (RetentionAuthorityUnavailableException) { return tick.Report(_tempRoot, [], authorityLost: true); }
+        }
+
         var unregistered = new Dictionary<string, (int Count, long Bytes, bool Complete)>(StringComparer.Ordinal);
         var unregisteredBudget = _limits.UnregisteredWalkEntries;
         var eligible = new List<Facts>();
-        var keptCount = 0;
-
-        void Keep(TempSweepCandidate candidate)
-        {
-            keptCount++;
-            if (kept.Count < _limits.MaxReportedKept)
-                kept.Add(candidate);
-        }
 
         void Unregistered(string name, string path)
         {
             var (bytes, complete) = MeasureUnregistered(path, ref unregisteredBudget);
             if (TaskScratch.IsMatch(name))
             {
-                Keep(new TempSweepCandidate(name, "task-scratch", TempSweepCodes.Kept,
+                tick.Record(new TempSweepCandidate(name, "task-scratch", TempSweepCodes.Kept,
                     complete ? "unregistered_task_scratch" : "scratch_measurement_incomplete", bytes, Root: _tempRoot));
                 return;
             }
@@ -362,7 +342,10 @@ public sealed class RunnerTempSweep
 
         foreach (var name in names)
         {
-            ct.ThrowIfCancellationRequested();
+            if (!tick.CanList())
+                break;
+            if (evidence is not null && name.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
+                continue; // Already handled exclusively by evidence retention.
             var containerFamilies = _families.Where(f => f.Container == name).ToList();
             if (containerFamilies.Count > 0)
             {
@@ -370,7 +353,8 @@ public sealed class RunnerTempSweep
                 var refusal = ContainerRefusal(containerPath);
                 if (refusal is not null)
                 {
-                    Keep(new TempSweepCandidate(name, containerFamilies[0].Id, TempSweepCodes.Kept, refusal));
+                    tick.Complete = false;
+                    tick.Record(new TempSweepCandidate(name, containerFamilies[0].Id, TempSweepCodes.Kept, refusal));
                     continue;
                 }
                 List<string> children;
@@ -380,12 +364,15 @@ public sealed class RunnerTempSweep
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Keep(new TempSweepCandidate(name, containerFamilies[0].Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent, Detail: ex.GetType().Name));
+                    tick.Complete = false;
+                    tick.Record(new TempSweepCandidate(name, containerFamilies[0].Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent, Detail: ex.GetType().Name));
                     continue;
                 }
                 children.Sort(StringComparer.Ordinal);
                 foreach (var child in children)
                 {
+                    if (!tick.CanList())
+                        break;
                     var relative = name + "/" + child;
                     var family = IsDenied(child) || HasControl(child) ? null : containerFamilies.FirstOrDefault(f => f.Regex.IsMatch(relative));
                     if (family is null)
@@ -404,7 +391,7 @@ public sealed class RunnerTempSweep
             {
                 // Hard deny regardless of family; a denied name is never measured or touched.
                 if (match is not null)
-                    Keep(new TempSweepCandidate(name, match.Id, TempSweepCodes.Kept, TempSweepCodes.Denied));
+                    tick.Record(new TempSweepCandidate(name, match.Id, TempSweepCodes.Kept, TempSweepCodes.Denied));
                 else if (evidence is null && name.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
                     Unregistered(name, _tempRoot + "/" + name);
                 continue;
@@ -415,21 +402,25 @@ public sealed class RunnerTempSweep
                 Evaluate(name, match);
         }
 
-        if (separateLogs && Directory.Exists(_sessionLogRoot))
+        if (separateLogs && tick.CanList() && Directory.Exists(_sessionLogRoot))
         {
             var family = _families.Single(f => f.Id == SessionAnsi);
             var refusal = ContainerRefusal(_sessionLogRoot!);
             if (refusal is null && !RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(_sessionLogRoot!))
                 refusal = TempSweepCodes.Symlink;
             if (refusal is not null)
-                Keep(new TempSweepCandidate("", family.Id, TempSweepCodes.Kept, refusal, Root: _sessionLogRoot));
+            {
+                tick.Complete = false;
+                tick.Record(new TempSweepCandidate("", family.Id, TempSweepCodes.Kept, refusal, Root: _sessionLogRoot));
+            }
             else
             {
                 try
                 {
                     foreach (var path in Directory.EnumerateFileSystemEntries(_sessionLogRoot!).Order(StringComparer.Ordinal))
                     {
-                        ct.ThrowIfCancellationRequested();
+                        if (!tick.CanList())
+                            break;
                         var name = Path.GetFileName(path);
                         if (!HasControl(name) && family.Regex.IsMatch(name))
                             Evaluate(name, family, _sessionLogRoot);
@@ -437,7 +428,8 @@ public sealed class RunnerTempSweep
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Keep(new TempSweepCandidate("", family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
+                    tick.Complete = false;
+                    tick.Record(new TempSweepCandidate("", family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
                         Detail: ex.GetType().Name, Root: _sessionLogRoot));
                 }
             }
@@ -448,18 +440,18 @@ public sealed class RunnerTempSweep
             var path = (root ?? _tempRoot) + "/" + name;
             if (evidence is not null && RunnerEvidenceRetention.IsExempt(path, evidence.Exemptions))
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, "exempt", Root: root));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, "exempt", Root: root));
                 return;
             }
             var enabled = request.Families is not null && request.Families.TryGetValue(family.Id, out var flag) ? flag : family.DefaultEnabled;
             if (!enabled)
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.FamilyDisabled, Root: root));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.FamilyDisabled, Root: root));
                 return;
             }
             if (family.RequiresMirrorAbsent && MirrorPresent(name))
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
                 return;
             }
 
@@ -470,12 +462,14 @@ public sealed class RunnerTempSweep
                 try { leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId); }
                 catch (RunnerWorkspaceNoFollowDelete.Refusal denied)
                 {
-                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, denied.Reason, Root: root));
+                    tick.Complete = false;
+                    tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, denied.Reason, Root: root));
                     return;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
                 {
-                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
+                    tick.Complete = false;
+                    tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
                         Detail: ex.GetType().Name, Root: root));
                     return;
                 }
@@ -483,7 +477,9 @@ public sealed class RunnerTempSweep
             var walk = Walk(path, evidence is not null, reviewClone, family.InventoryCeiling);
             if (walk.Reason is not null)
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, walk.Reason, walk.Bytes, walk.Newest, Detail: walk.Detail, Root: root));
+                if (walk.Reason is TempSweepCodes.InventoryLimit or TempSweepCodes.UnprovenContent or TempSweepCodes.OwnerUnknown)
+                    tick.Complete = false;
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, walk.Reason, walk.Bytes, walk.Newest, Detail: walk.Detail, Root: root));
                 return;
             }
             if (family.Id == DotnetSdkEmpty)
@@ -491,33 +487,32 @@ public sealed class RunnerTempSweep
                 var sdk = SdkEmptyRefusal(path, walk);
                 if (sdk is not null)
                 {
-                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, sdk.Value.Reason, walk.Bytes, walk.Newest, Detail: sdk.Value.Detail, Root: root));
+                    tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, sdk.Value.Reason, walk.Bytes, walk.Newest, Detail: sdk.Value.Detail, Root: root));
                     return;
                 }
             }
             if (family.FilesOnly && !walk.IsFile)
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent, Root: root));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent, Root: root));
                 return;
             }
             if (walk.Newest is not { } newest)
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.AgeUnknown, walk.Bytes, Root: root));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.AgeUnknown, walk.Bytes, Root: root));
                 return;
             }
             var familyFloor = evidence is not null && family.Id == ReviewClone ? 24 : family.MinAgeHours;
             if (newest > now - TimeSpan.FromHours(Math.Max(request.MinAgeHours, familyFloor)))
             {
-                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.TooYoung, walk.Bytes, newest, Root: root));
+                tick.Record(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.TooYoung, walk.Bytes, newest, Root: root));
                 return;
             }
+            tick.Found(family.Id, walk.Bytes);
             eligible.Add(new Facts(name, path, family, walk.IsFile, walk.Bytes, newest, root, leaf));
         }
 
         // Each family gets one turn per round. Large entries lead each round and each
         // family's queue; age/name break ties deterministically. Refusals never spend a slot.
-        var removedBytes = 0L;
-        var familyTotals = new Dictionary<string, (int Count, long Bytes)>(StringComparer.Ordinal);
         // CARD-2915. Entries with bytes take the shared tick. Zero-byte entries use only what remains.
         var ordered = eligible.GroupBy(f => f.Family.Id, StringComparer.Ordinal)
             .SelectMany(group => group.OrderByDescending(f => f.Bytes).ThenBy(f => f.Newest)
@@ -528,29 +523,38 @@ public sealed class RunnerTempSweep
         var authorityLost = false;
         foreach (var (facts, _) in ordered)
         {
-            ct.ThrowIfCancellationRequested();
+            if (tick.Expired)
+            {
+                tick.Truncated = true;
+                break;
+            }
             // A historical clone with an unknown or matching live owner is refused before the tick
             // budget, and that refusal does not spend a removal slot.
             if (KeptForLiveOwner(facts, evidence))
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, "owner_not_terminal"));
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, "owner_not_terminal"));
                 continue;
             }
-            if (Stopwatch.GetElapsedTime(started) > _limits.TimeBudget)
+            if (!tick.Admit(facts.Bytes))
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBudget));
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBound));
                 continue;
             }
 
-            var scan = holderSnapshot.Value(facts.Path);
+            var scan = tick.InspectHolders(facts.Path);
+            if (tick.Expired)
+            {
+                tick.Truncated = true;
+                break;
+            }
             if (!scan.Complete)
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.HolderScanUnknown));
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.HolderScanUnknown));
                 continue;
             }
             if (scan.Holders.Count > 0)
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.LiveProcess) with
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.LiveProcess) with
                 {
                     Holders = scan.Holders.Select(h => new WorkspaceRetainHolder(h.Pid, h.Argv0, h.Kind)).ToList(),
                 });
@@ -562,86 +566,45 @@ public sealed class RunnerTempSweep
             catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (special is not null)
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, special));
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, special));
                 continue;
             }
 
-            var noted = familyTotals.TryGetValue(facts.Family.Id, out var tally) ? tally : (0, 0L);
-            familyTotals[facts.Family.Id] = (noted.Item1 + 1, noted.Item2 + facts.Bytes);
-            if (acted.Count >= maxEntries || facts.Bytes > maxBytes - removedBytes)
+            if (tick.Expired)
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBound));
-                continue;
+                tick.Truncated = true;
+                break;
             }
 
             if (!execute)
             {
-                acted.Add(Candidate(facts, TempSweepCodes.WouldRemove, null));
-                removedBytes += facts.Bytes;
+                tick.Record(Candidate(facts, TempSweepCodes.WouldRemove, null));
                 continue;
             }
 
             (string Reason, string? Detail)? failure;
             try
             {
-                failure = await DeleteAsync(facts, request, CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, ct);
+                failure = await DeleteAsync(facts, tick, CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, ct);
             }
             catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (failure is not null)
             {
-                Keep(Candidate(facts, TempSweepCodes.Kept, failure.Value.Reason) with { Detail = failure.Value.Detail });
+                tick.Record(Candidate(facts, TempSweepCodes.Kept, failure.Value.Reason) with { Detail = failure.Value.Detail });
                 continue;
             }
-            acted.Add(Candidate(facts, TempSweepCodes.Removed, null));
-            removedBytes += facts.Bytes;
+            tick.Record(Candidate(facts, TempSweepCodes.Removed, null));
         }
 
-        var drainedRows = new List<TempSweepCandidate>();
-        var drainedCount = 0;
-        var drainedBytes = 0L;
-        var drainTruncated = false;
-        if (evidence is not null && !authorityLost && evidenceResult.Deferred > 0)
+        if (retention is not null && !authorityLost)
         {
-            var drain = await _evidenceRetention.DrainDeferredAsync(
-                Math.Max(0, maxEntries - acted.Count), Math.Max(0, maxBytes - removedBytes), ct);
-            drainedRows = drain.Rows;
-            drainedCount = drain.Count;
-            drainedBytes = drain.Bytes;
-            drainTruncated = drain.Truncated;
-            if (drain.AuthorityLost)
-                authorityLost = true;
+            try { await retention.SweepEmptyAsync(ct); }
+            catch (RetentionAuthorityUnavailableException) { authorityLost = true; }
         }
 
-        return new PhoneHomeTempSweepResponse(
-            request.Mode,
-            [.. evidenceResult.Rows, .. acted, .. drainedRows, .. kept],
-            unregistered.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => new TempSweepUnregistered(pair.Key, pair.Value.Count, pair.Value.Bytes, pair.Value.Complete)).ToList(),
-            Complete: !authorityLost,
-            Truncated: evidenceResult.Truncated || drainTruncated || keptCount > kept.Count,
-            Removed: evidenceResult.Count + acted.Count + drainedCount,
-            RemovedBytes: evidenceResult.Bytes + removedBytes + drainedBytes,
-            Reason: authorityLost ? "retention_authority_unavailable" : null,
-            Root: _tempRoot,
-            Families: FamilyTotals(evidenceResult.Families, familyTotals));
-    }
-
-    private static List<TempSweepFamilyTotal> FamilyTotals(
-        Dictionary<string, (int Count, long Bytes)>? evidence, Dictionary<string, (int Count, long Bytes)>? families)
-    {
-        var merged = new Dictionary<string, (int Count, long Bytes)>(StringComparer.Ordinal);
-        foreach (var source in new[] { evidence, families })
-        {
-            if (source is null)
-                continue;
-            foreach (var pair in source)
-            {
-                var current = merged.TryGetValue(pair.Key, out var value) ? value : (0, 0L);
-                merged[pair.Key] = (current.Item1 + pair.Value.Count, current.Item2 + pair.Value.Bytes);
-            }
-        }
-        return merged.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new TempSweepFamilyTotal(pair.Key, pair.Value.Count, pair.Value.Bytes)).ToList();
+        return tick.Report(_tempRoot, unregistered.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new TempSweepUnregistered(pair.Key, pair.Value.Count, pair.Value.Bytes, pair.Value.Complete))
+            .ToList(), authorityLost);
     }
 
     public static bool ValidExemption(string? path) =>
@@ -897,9 +860,10 @@ public sealed class RunnerTempSweep
         }
     }
 
-    private async Task<(string Reason, string? Detail)?> DeleteAsync(Facts facts, PhoneHomeTempSweepRequest request,
+    private async Task<(string Reason, string? Detail)?> DeleteAsync(Facts facts, TempSweepTick tick,
         Func<Guid?, string, CancellationToken, Task>? authorize, CancellationToken ct)
     {
+        var request = tick.Request;
         var evidence = request.Evidence;
         Guid? owner = null;
         if (authorize is not null && facts.Family.Id is ReviewClone or ClaudeScratch)
@@ -913,7 +877,11 @@ public sealed class RunnerTempSweep
 
         void ConfirmHolders(bool forUnlink = false)
         {
+            if (tick.Expired)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal(TempSweepCodes.TickBudget, facts.Path);
             var scan = forUnlink ? _holders.ScanForUnlink(facts.Path, ct) : _holders.Scan(facts.Path, ct);
+            if (tick.Expired)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal(TempSweepCodes.TickBudget, facts.Path);
             if (!scan.Complete || scan.Holders.Count != 0)
                 throw new RunnerWorkspaceNoFollowDelete.Refusal(
                     scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, facts.Path);
@@ -1001,7 +969,7 @@ public sealed class RunnerTempSweep
         {
             var reason = refusal.Message.Contains("(inventory limit)", StringComparison.Ordinal)
                 ? TempSweepCodes.InventoryLimit
-                : refusal.Reason is TempSweepCodes.ChangedSinceInventory or TempSweepCodes.LiveProcess or TempSweepCodes.HolderScanUnknown or "owner_not_terminal"
+                : refusal.Reason is TempSweepCodes.TickBudget or TempSweepCodes.ChangedSinceInventory or TempSweepCodes.LiveProcess or TempSweepCodes.HolderScanUnknown or "owner_not_terminal"
                     ? refusal.Reason : TempSweepCodes.UnprovenContent;
             return (reason, Tail(refusal.Message));
         }

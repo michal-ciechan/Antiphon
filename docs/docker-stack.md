@@ -1678,6 +1678,19 @@ The runner reads the top-level temp directory once per tick. Evidence retention 
 families share that listing. Only evidence retention can remove CLR debug FIFOs. Diagnostic sockets
 stay in place and never consume the removal budget, regardless of the evidence setting.
 
+Each `family_summary` row reports `foundCount` and `foundBytes` for old entries that passed the
+inventory checks. This listing does not check holders or recheck terminal owners. It includes entries
+too large for this tick. Only `wouldRemoveNowCount` and `wouldRemoveNowBytes` describe the dry-run
+decisions that passed those checks within the limits. Execute reports `removedCount` and
+`removedBytes` for successful removals. Bytes are logical file lengths. A `temp_scan_incomplete`
+row means the listing may be partial. A `temp_report_truncated` row means candidate details were
+omitted and can occur even when the listing is complete.
+
+In both modes, evidence with bytes goes first, followed by registered entries with bytes.
+Empty entries get at most one attempt per remaining slot, including refusals. The original
+five-minute evidence and ten-minute sweep deadlines still apply. A sustained backlog of
+byte-bearing entries can leave no turns for empty entries.
+
 The runner (`src/Antiphon.SessionRunner/RunnerTempSweep.cs`) acts on a **registered family**: a top-level `/tmp`
 name matching one of its exact, anchored regexes, each
 pinned to the repository file that creates it (`C1677TempFamilyRegistryTests`): `c487-probe`, `c487`,
