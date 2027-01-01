@@ -855,7 +855,7 @@ public sealed partial class AgentTaskReplyService
                     if (interruptRequestId is Guid activeId)
                     {
                         (interruptWritten, refinementDelivered) = await EvaluateInterruptAsync(
-                            scope.ServiceProvider, db, queue, inputEvent, sessionId, activeId, ct);
+                            scope.ServiceProvider, db, queue, inputEvent, null, sessionId, activeId, ct);
                     }
                     break;
 
@@ -932,10 +932,19 @@ public sealed partial class AgentTaskReplyService
 
     private async Task<(string InterruptWritten, string? RefinementDelivered)> EvaluateInterruptAsync(
         IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
-        AgentTaskEvent refined, Guid sessionId, Guid requestId, CancellationToken ct)
+        AgentTaskEvent? refined, StandingInterrupt? standing, Guid sessionId, Guid requestId, CancellationToken ct)
     {
         var runtime = services.GetRequiredService<AgentSessionRuntime>();
-        var key = MidTurnInterruptPolicy.ConversationKey(refined.AgentTaskId, requestId);
+        var key = refined is null ? null : MidTurnInterruptPolicy.ConversationKey(refined.AgentTaskId, requestId);
+        void Stamp(string written, string? delivered, long? after)
+        {
+            if (refined is not null)
+                StampInterrupt(refined, written, delivered, requestId, after);
+            else
+                standing!.Row.ConversationKey = standing.Prefix
+                    + MidTurnInterruptStamp.Format(written, delivered, requestId, after, standing.Prompt);
+        }
+
         var gate = queue.GetLock(sessionId);
         await gate.WaitAsync(ct);
         // It starts with the first key.
@@ -955,8 +964,27 @@ public sealed partial class AgentTaskReplyService
                 if (!working && await db.MaxTranscriptSequenceAsync(sessionId, ct) != known)
                     await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
 
+                if (standing is not null)
+                {
+                    var current = await db.FindStandingGrokAsync(sessionId, ct);
+                    await db.ReloadAsync(standing.Row, ct);
+                    if (current is null || current.StandingAgentId != standing.Session.StandingAgentId
+                        || !SessionGeneration.Equal(current.StartedAt, standing.Session.StartedAt))
+                    {
+                        interruptWritten = "refused:standing-session-changed";
+                        break;
+                    }
+                    // A stale screen can be retried, but the caller did not ask to stop a successor turn.
+                    var prompt = await db.CurrentPromptSequenceAsync(sessionId, ct);
+                    if (working && (prompt is null || standing.Prompt is not null && prompt != standing.Prompt))
+                    {
+                        interruptWritten = "refused:turn-unproven";
+                        break;
+                    }
+                    standing = standing with { Session = current, Prompt = prompt };
+                }
                 var (facts, lastSequence) = await ReadInterruptFactsAsync(
-                    services, db, queue, refined.AgentTaskId, sessionId, key, requestId, working, ct);
+                    services, db, queue, refined?.AgentTaskId, standing, sessionId, key, requestId, working, ct);
                 var decision = MidTurnInterruptPolicy.Decide(facts);
                 if (!decision.Admitted)
                 {
@@ -988,7 +1016,7 @@ public sealed partial class AgentTaskReplyService
                 var after = await db.MaxTranscriptSequenceAsync(sessionId, ct) ?? 0;
                 if (after != stampedAfter)
                 {
-                    StampInterrupt(refined, MidTurnInterruptStamp.KeyUnknown, null, requestId, after);
+                    Stamp(MidTurnInterruptStamp.KeyUnknown, null, after);
                     await db.SaveAsync(ct);
                     if (stampedAfter is null)
                         limit.CancelAfter(InterruptLimit);
@@ -1032,9 +1060,9 @@ public sealed partial class AgentTaskReplyService
                 break;
             }
 
-            var row = await db.FindQueuedByConversationKeyAsync(key, ct);
+            var row = standing?.Row ?? await db.FindQueuedByConversationKeyAsync(key!, ct);
             var delivered = MidTurnInterruptPolicy.ReadRefinementDelivered(row?.DeliveryVerdict);
-            StampInterrupt(refined, interruptWritten, delivered, requestId, stampedAfter);
+            Stamp(interruptWritten, delivered, stampedAfter);
             await db.SaveAsync(ct);
             return (interruptWritten, delivered);
         }
@@ -1048,10 +1076,11 @@ public sealed partial class AgentTaskReplyService
     /// CARD-2824: another request sent a key in this start of the session, or may have, and no turn has ended after it.
     /// </summary>
     private static async Task<bool> IsInterruptUnansweredAsync(
-        IAgentTaskReplyStore db, Guid taskId, AgentSession session, Guid requestId, CancellationToken ct)
+        IAgentTaskReplyStore db, Guid? taskId, StandingInterrupt? standing, AgentSession session, Guid requestId, CancellationToken ct)
     {
-        var details = await db.ListRefinedDetailsAsync(
-            taskId, session.Id, session.StartedAt, MidTurnInterruptStamp.Prefix, ct);
+        var details = standing is null
+            ? await db.ListRefinedDetailsAsync(taskId!.Value, session.Id, session.StartedAt, MidTurnInterruptStamp.Prefix, ct)
+            : await db.ListStandingInterruptDetailsAsync(session.Id, standing.Prefix, ct);
         var last = details
             .Where(detail => MidTurnInterruptStamp.TryRead(detail, out var id, out _, out _) && id != requestId)
             .Max(MidTurnInterruptStamp.KeyAfter);
@@ -1060,11 +1089,12 @@ public sealed partial class AgentTaskReplyService
 
     private async Task<(MidTurnInterruptFacts Facts, long LastSequence)> ReadInterruptFactsAsync(
         IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
-        Guid taskId, Guid sessionId, string conversationKey, Guid requestId, bool working, CancellationToken ct)
+        Guid? taskId, StandingInterrupt? standing, Guid sessionId, string? conversationKey, Guid requestId, bool working, CancellationToken ct)
     {
-        var fresh = await db.FindTaskUntrackedSingleAsync(taskId, ct);
-        var session = await db.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
-        var row = await db.FindQueuedByConversationKeyAsync(conversationKey, ct);
+        var fresh = taskId is { } id ? await db.FindTaskUntrackedSingleAsync(id, ct) : null;
+        var session = standing is null ? await db.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct)
+            : standing.Session;
+        var row = standing?.Row ?? await db.FindQueuedByConversationKeyAsync(conversationKey!, ct);
         var client = services.GetRequiredService<ISessionRunnerClient>();
 
         var runnerFound = false;
@@ -1102,7 +1132,7 @@ public sealed partial class AgentTaskReplyService
         var rulesReadRunning = session?.GrokRulesState == GrokRulesState.Pending && await GrokRulesRefreshService.IsReadRunningAsync(
             services.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct);
         var modalBlocked = await queue.IsModalBlockedAsync(sessionId, ct);
-        var unanswered = session is not null && await IsInterruptUnansweredAsync(db, taskId, session, requestId, ct);
+        var unanswered = session is not null && await IsInterruptUnansweredAsync(db, taskId, standing, session, requestId, ct);
 
         // Last, and with its own sequence: the key is refused when the screen has changed since this reading.
         var composer = GrokComposerState.Unreadable;
@@ -1128,8 +1158,9 @@ public sealed partial class AgentTaskReplyService
         {
             Enabled = _settings.GrokMidTurnInterruptEnabled,
             Requested = true,
-            Status = fresh.Status,
-            TaskSessionId = fresh.AgentSessionId,
+            Status = fresh?.Status,
+            TaskSessionId = fresh?.AgentSessionId,
+            StandingSessionId = standing?.Session.Id,
             RowSessionId = row?.AgentSessionId,
             Kind = session?.AgentKind ?? AgentKind.Raw,
             SessionStatus = session?.Status ?? SessionStatus.Created,

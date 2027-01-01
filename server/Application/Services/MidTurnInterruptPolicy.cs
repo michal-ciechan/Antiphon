@@ -14,8 +14,9 @@ public sealed record MidTurnInterruptFacts
 {
     public required bool Enabled { get; init; }
     public required bool Requested { get; init; }
-    public required AgentTaskStatus Status { get; init; }
+    public required AgentTaskStatus? Status { get; init; }
     public required Guid? TaskSessionId { get; init; }
+    public Guid? StandingSessionId { get; init; }
     public required Guid? RowSessionId { get; init; }
     public required AgentKind Kind { get; init; }
     public required SessionStatus SessionStatus { get; init; }
@@ -84,11 +85,12 @@ public static class MidTurnInterruptPolicy
             return MidTurnInterruptDecision.Refuse("disabled");
         if (!facts.Requested)
             return MidTurnInterruptDecision.Refuse("not-requested");
-        if (facts.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
+        if (facts.StandingSessionId is null && facts.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working))
             return MidTurnInterruptDecision.Refuse("task-status");
-        if (facts.TaskSessionId is null)
+        var ownerSession = facts.StandingSessionId ?? facts.TaskSessionId;
+        if (ownerSession is null)
             return MidTurnInterruptDecision.Refuse("no-session");
-        if (facts.RowSessionId != facts.TaskSessionId)
+        if (facts.RowSessionId != ownerSession)
             return MidTurnInterruptDecision.Refuse("row-session-mismatch");
         if (facts.Kind != AgentKind.Grok)
             return MidTurnInterruptDecision.Refuse("kind-not-grok");
@@ -131,7 +133,7 @@ public static class MidTurnInterruptPolicy
     }
 }
 
-/// <summary>Leading record on a Refined event. Truncation keeps this prefix.</summary>
+/// <summary>Leading record on a Refined event or the stamp on a standing refinement row.</summary>
 internal static class MidTurnInterruptStamp
 {
     public const string Prefix = "[card-0491 ";
@@ -143,11 +145,13 @@ internal static class MidTurnInterruptStamp
     /// CARD-2824: the last transcript record before the key. Only a turn end after it can be the answer to the key.
     /// </param>
     public static string Format(
-        string interruptWritten, string? refinementDelivered, Guid requestId, long? afterSequence = null)
+        string interruptWritten, string? refinementDelivered, Guid requestId, long? afterSequence = null,
+        long? promptSequence = null)
     {
         var delivered = string.IsNullOrEmpty(refinementDelivered) ? "-" : refinementDelivered;
         var after = afterSequence is null ? "" : $" after={afterSequence}";
-        return $"{Prefix}interruptWritten={interruptWritten} refinementDelivered={delivered} requestId={requestId:N}{after}]";
+        var prompt = promptSequence is null ? "" : $" prompt={promptSequence}";
+        return $"{Prefix}interruptWritten={interruptWritten} refinementDelivered={delivered} requestId={requestId:N}{after}{prompt}]";
     }
 
     /// <summary>
@@ -155,20 +159,22 @@ internal static class MidTurnInterruptStamp
     /// certainly did not. A stamp of an older server has no such record.
     /// </summary>
     public static long? KeyAfter(string detail) =>
-        TryRead(detail, out _, out var written, out _, out var after)
+        TryRead(detail, out _, out var written, out _, out var after, out _)
         && written is ConditionalInputOutcomes.Written or KeyUnknown ? after : null;
 
     public static bool TryRead(
         string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered) =>
-        TryRead(detail, out requestId, out interruptWritten, out refinementDelivered, out _);
+        TryRead(detail, out requestId, out interruptWritten, out refinementDelivered, out _, out _);
 
-    private static bool TryRead(
-        string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered, out long? after)
+    public static bool TryRead(
+        string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered,
+        out long? after, out long? prompt)
     {
         requestId = default;
         interruptWritten = "";
         refinementDelivered = null;
         after = null;
+        prompt = null;
         if (string.IsNullOrEmpty(detail) || !detail.StartsWith(Prefix, StringComparison.Ordinal))
             return false;
         var end = detail.IndexOf(']');
@@ -197,6 +203,9 @@ internal static class MidTurnInterruptStamp
                     break;
                 case "after" when long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence):
                     after = sequence;
+                    break;
+                case "prompt" when long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number):
+                    prompt = number;
                     break;
             }
         }

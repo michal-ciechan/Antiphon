@@ -369,8 +369,9 @@ public sealed class GrokRulesRefreshService(
         if (wait.QuestionOpen)
             return " The read waits for the end of the running turn, and that turn waits for an answer to its question."
                 + (task is null ? "" : $" Answer it with: scripts/antiphon delegate reply {task} \"<answer>\"");
+        var target = task ?? (wait.StandingSessionId is { } session ? $"--session {session:D}" : null);
         return " The read waits for the end of the running turn."
-            + (task is null ? "" : $" To end that turn now: scripts/antiphon delegate refine {task} \"<message>\" --interrupt");
+            + (target is null ? "" : $" To end that turn now: scripts/antiphon delegate refine {target} \"<message>\" --interrupt");
     }
 
     public static string Prompt(Guid id, GrokRulesReceipt receipt) =>
