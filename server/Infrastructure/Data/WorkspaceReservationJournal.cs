@@ -76,6 +76,13 @@ public sealed class WorkspaceReservationJournal(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var key = command.Key.Normalized();
+        if (command is { ReplacesTaskLaunches: true, Kind: WorkspaceReservationKind.Launch, TaskId: { } taskId, SessionId: null }
+            && await RenewTaskLaunchAsync(db, key, taskId, now, ct) is { } renewed)
+        {
+            await tx.CommitAsync(ct);
+            return new(true, ToSnapshot(renewed), null);
+        }
+
         var row = new WorkspaceUseReservation
         {
             Id = Guid.NewGuid(),
@@ -92,21 +99,55 @@ public sealed class WorkspaceReservationJournal(
         };
         db.WorkspaceUseReservations.Add(row);
         await db.SaveChangesAsync(ct);
-        if (command is { ReplacesTaskLaunches: true, Kind: WorkspaceReservationKind.Launch, TaskId: { } taskId, SessionId: null })
-        {
-            // A held task is claimed again every few seconds. The new row protects the same key for the same
-            // owner, so the earlier ones add nothing. Session rows and other keys are other consumers.
-            await db.WorkspaceUseReservations
-                .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch
-                    && r.CanonicalPath == key.CanonicalPath && r.SourceFullRef == key.SourceFullRef
-                    && r.CommonDirectory == key.CommonDirectory
-                    && r.TaskId == taskId && r.SessionId == null && r.Id != row.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct);
-        }
-
         await tx.CommitAsync(ct);
         return new(true, ToSnapshot(row), null);
     }
+
+    /// <summary>
+    /// A held task is claimed again every few seconds. Its active row at the same key is renewed instead of replaced, so
+    /// retries do not add rows. The new generation keeps every release that was decided on the earlier claim away from it.
+    /// Session rows and other keys are other consumers. Runs under the admission lock; null when there is no such row.
+    /// </summary>
+    private static async Task<WorkspaceUseReservation?> RenewTaskLaunchAsync(
+        AppDbContext db, WorkspaceReservationKey key, Guid taskId, DateTime now, CancellationToken ct)
+    {
+        var mine = await db.WorkspaceUseReservations.AsNoTracking()
+            .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch
+                && r.CanonicalPath == key.CanonicalPath && r.SourceFullRef == key.SourceFullRef
+                && r.CommonDirectory == key.CommonDirectory
+                && r.TaskId == taskId && r.SessionId == null)
+            .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
+            .ToListAsync(ct);
+        WorkspaceUseReservation? renewed = null;
+        foreach (var row in mine)
+        {
+            if (renewed is not null)
+            {
+                await ReleaseGenerationAsync(db, row, now, ct);
+                continue;
+            }
+
+            // A release does not take the admission lock, so the row may have ended since it was read.
+            if (await db.WorkspaceUseReservations
+                    .Where(r => r.Id == row.Id && r.Active && r.Generation == row.Generation)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(r => r.Generation, row.Generation + 1)
+                        .SetProperty(r => r.CreatedAt, now), ct) == 0)
+                continue;
+            row.Generation++;
+            row.CreatedAt = now;
+            renewed = row;
+        }
+
+        return renewed;
+    }
+
+    /// <summary>Releases the row as it was read: one that was renewed since belongs to a newer claim and stays.</summary>
+    private static Task<int> ReleaseGenerationAsync(
+        AppDbContext db, WorkspaceUseReservation row, DateTime now, CancellationToken ct) =>
+        db.WorkspaceUseReservations
+            .Where(r => r.Id == row.Id && r.Active && r.Generation == row.Generation)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct);
 
     public async Task<WorkspaceReservationCommitResult> TryClaimRetirementAsync(WorkspaceReservationCommand command, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
@@ -185,11 +226,8 @@ public sealed class WorkspaceReservationJournal(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var row = await db.WorkspaceUseReservations.SingleOrDefaultAsync(r => r.Id == reservationId, ct);
-        if (row is null || row.Generation != generation) return;
-        row.Active = false;
-        row.ReleasedAt = clock.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await ReleaseGenerationAsync(db, new WorkspaceUseReservation { Id = reservationId, Generation = generation },
+            clock.GetUtcNow().UtcDateTime, ct);
     }
 
     /// <summary>
@@ -206,14 +244,11 @@ public sealed class WorkspaceReservationJournal(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.WorkspaceUseReservations
+        var rows = await db.WorkspaceUseReservations.AsNoTracking()
             .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch)
             .ToListAsync(ct);
         var orphaned = await FindOrphanedLaunchRowsAsync(db, rows, LaunchGrace, ct);
-        if (orphaned.Count == 0) return 0;
-        Release(orphaned);
-        await db.SaveChangesAsync(ct);
-        return orphaned.Count;
+        return await ReleaseGenerationsAsync(db, orphaned, ct);
     }
 
     private async Task ReleaseEndedOwnerRowsAsync(
@@ -221,14 +256,12 @@ public sealed class WorkspaceReservationJournal(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.WorkspaceUseReservations
+        var rows = await db.WorkspaceUseReservations.AsNoTracking()
             .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch)
             .Where(owner)
             .ToListAsync(ct);
         var ended = await FindOrphanedLaunchRowsAsync(db, rows, TimeSpan.Zero, ct);
-        if (ended.Count == 0) return;
-        Release(ended);
-        await db.SaveChangesAsync(ct);
+        await ReleaseGenerationsAsync(db, ended, ct);
     }
 
     /// <summary>The <c>Launch</c> rows among <paramref name="rows"/> that D-1 says no longer block.</summary>
@@ -261,6 +294,16 @@ public sealed class WorkspaceReservationJournal(
                 session is not null, session);
             return !WorkspaceReservationLiveness.Blocks(r.Kind, r.RetirementId, null, r.CreatedAt, now, grace, facts);
         }).ToList();
+    }
+
+    private async Task<int> ReleaseGenerationsAsync(
+        AppDbContext db, IReadOnlyList<WorkspaceUseReservation> rows, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var released = 0;
+        foreach (var row in rows)
+            released += await ReleaseGenerationAsync(db, row, now, ct);
+        return released;
     }
 
     private void Release(IEnumerable<WorkspaceUseReservation> rows)
