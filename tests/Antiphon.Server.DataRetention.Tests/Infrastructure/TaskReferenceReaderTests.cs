@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -300,31 +301,50 @@ public sealed class TaskReferenceReaderTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         // Half old (candidates), half recent (the other side of the identity join), no identity shared.
         var template = TaskRow(db, 181);
+        template.WorktreeBranch = "feat/b-0";
+        template.WorktreePath = "C:/w/0";
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTasks"
-            SELECT r.*
-            FROM "AgentTasks" t
-            CROSS JOIN (SELECT gen_random_uuid() AS id, n FROM generate_series(1, 20000) AS n) g
-            CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object('Id', g.id, 'RootTaskId', g.id,
-                'WorktreeBranch', 'feat/b-' || g.n, 'WorktreePath', 'C:/w/' || g.n,
-                'CreatedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END,
-                'CompletedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END)) r
-            WHERE t."Id" = {template.Id}
-            """);
-        // Production tables have statistics (autovacuum); without them the planner guesses one row and loops.
-        await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks" """);
         var identity = TaskReferenceInventory.ExistenceDependencies.Where(d => d.Name == "worktree_identity_ambiguity").ToList();
         var sql = TaskReferenceQuery.BuildExistenceHolds(db.Model, identity);
 
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var rows = await db.Database.SqlQueryRaw<TaskReferenceRow>(sql, new Npgsql.NpgsqlParameter("retention_cutoff", Cutoff)).ToListAsync();
-        clock.Stop();
-        Console.WriteLine($"identity hold over 20000 tasks: {clock.ElapsedMilliseconds} ms");
+        var seeded = 1;
+        foreach (var size in new[] { 2_000, 20_000 })
+        {
+            seeded += await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "AgentTasks"
+                SELECT r.*
+                FROM "AgentTasks" t
+                CROSS JOIN (SELECT gen_random_uuid() AS id, n FROM generate_series({seeded}, {size - 1}) AS n) g
+                CROSS JOIN LATERAL jsonb_populate_record(t, jsonb_build_object('Id', g.id, 'RootTaskId', g.id,
+                    'WorktreeBranch', 'feat/b-' || g.n, 'WorktreePath', 'C:/w/' || g.n,
+                    'CreatedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END,
+                    'CompletedAt', CASE WHEN g.n % 2 = 0 THEN {Now.AddDays(-181)} ELSE {Now.AddDays(-1)} END)) r
+                WHERE t."Id" = {template.Id}
+                """);
+            seeded.ShouldBe(size);
+            // Production tables have statistics (autovacuum); without them the planner guesses one row and loops.
+            await db.Database.ExecuteSqlRawAsync("""ANALYZE "AgentTasks" """);
 
-        rows.ShouldBeEmpty();
-        // Review finding 1: the OR join took 6.2 s here (21 s in the review); the separate branch and path joins take about 0.14 s.
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+            var plans = await db.Database.SqlQueryRaw<string>("EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + sql,
+                new Npgsql.NpgsqlParameter("retention_cutoff", Cutoff)).ToListAsync();
+            using var document = JsonDocument.Parse(plans.Single());
+            var plan = document.RootElement[0].GetProperty("Plan");
+            plan.GetProperty("Actual Rows").GetDouble().ShouldBe(0, "no two tasks share a worktree identity");
+
+            // Allow several scans plus hash or sort steps. The old OR join tested every task against every recent task.
+            var visits = PlanRowVisits(plan);
+            Console.WriteLine($"identity hold over {size} tasks: {visits} plan row visits");
+            visits.ShouldBeInRange(size, 32 * size, "worktree identity checks should scale linearly with task count");
+        }
+    }
+
+    private static double PlanRowVisits(JsonElement node)
+    {
+        // EXPLAIN reports per-loop averages. Count rejected pairs even when the join returns nothing.
+        double Removed(string name) => node.TryGetProperty(name, out var value) ? value.GetDouble() : 0;
+        var rows = node.GetProperty("Actual Rows").GetDouble() + Removed("Rows Removed by Filter") + Removed("Rows Removed by Join Filter");
+        var visits = rows * node.GetProperty("Actual Loops").GetDouble();
+        return visits + (node.TryGetProperty("Plans", out var children) ? children.EnumerateArray().Sum(PlanRowVisits) : 0);
     }
 
     private static void Retired(AppDbContext db, AgentTask task) => db.TaskWorktreeRetirements.Add(new TaskWorktreeRetirement
