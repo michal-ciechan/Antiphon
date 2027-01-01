@@ -199,8 +199,16 @@ are copied, byte-verified, under `WorktreeCleanup:RetainedEvidenceRoot` before t
 Null or whitespace derives `Path.Combine(WorktreeRoots.Resolve(GitSettings), ".retained")/<taskId:N>/<attemptId:N>/`
 (CARD-2244). `WorktreeRoots.Resolve` resolves `Git:WorktreeBasePath` once for creation and cleanup:
 an absolute value is only `Path.GetFullPath`; a relative value resolves under `AppContext.BaseDirectory`,
-never the process working directory. A configured `WorktreeCleanup:RetainedEvidenceRoot` is that root
-as given. An unlisted
+never the process working directory. For an explicit override, use a fully qualified path outside
+the current and other managed worktrees. Replace relative or drive-relative overrides such as
+`C:retained` with a full path or clear the override to use the default. Before copying, cleanup
+checks the normalized path with the host's case rules. An invalid override or two blank settings
+refuse evidence-bearing removal and leave the tree in place. Correct the setting and retry cleanup.
+Each file is verified beside its destination and renamed into place. On retry, an identical file
+is reused. Only a nonempty, shorter, exact prefix at the same task, attempt and relative path is
+replaced as an interrupted legacy copy. Other conflicts keep both the original tree and retained
+file. Outside writes to the attempt directory are unsupported and can invalidate that attribution.
+An unlisted
 `.antiphon` spill is evidence (`**/.antiphon/**`, S4b). Publication can still succeed while
 cleanup refuses on a protected name and retains residue. Whole completed-card worktree removal belongs to CARD-1017;
 this policy supplies neither that deletion authority nor durable raw-artifact storage.

@@ -19,7 +19,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 public sealed partial class WorktreeManager : IWorktreeManager
 {
     private const string BranchPrefix = "feat/card-";
-    private const string DirectoryPrefix = "card-";
+    internal const string DirectoryPrefix = "card-";
     private const string MetadataDirectoryName = ".antiphon";
     private const string WorktreeMetadataDirectoryName = "worktrees";
     private static readonly Regex CardIdPattern = new("^[A-Za-z0-9._-]+$", RegexOptions.Compiled);

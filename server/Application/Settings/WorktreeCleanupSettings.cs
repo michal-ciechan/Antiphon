@@ -68,10 +68,8 @@ public sealed class WorktreeCleanupSettings
     /// <see cref="WorktreeRoots"/> resolves <c>Git:WorktreeBasePath</c> once for creation and cleanup:
     /// an absolute value is only normalised by <c>Path.GetFullPath</c>; a relative value resolves under
     /// <c>AppContext.BaseDirectory</c>, never the process working directory. A configured
-    /// <c>WorktreeCleanup:RetainedEvidenceRoot</c> is that root as given.
-    /// <c>FileSystemEvidenceRetention</c> refuses a relative root, a root that is the worktree or
-    /// inside it, and a blank root when <c>Git:WorktreeBasePath</c> is also blank (CARD-1468).
-    /// Retained copies are never deleted by code.
+    /// <c>WorktreeCleanup:RetainedEvidenceRoot</c> must be fully qualified and outside the current
+    /// and other managed worktrees. With both settings blank, retention refuses removal (CARD-1468).
     /// </summary>
     public string? RetainedEvidenceRoot { get; set; }
 
