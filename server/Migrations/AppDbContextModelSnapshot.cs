@@ -14487,6 +14487,10 @@ namespace Antiphon.Server.Migrations
                         .HasDatabaseName("IX_SessionQueuedMessages_DelegationConversation")
                         .HasFilter("\"Origin\" = 3");
 
+                    b.HasIndex("AgentSessionId", "HoldUntil")
+                        .HasDatabaseName("IX_SessionQueuedMessages_CompletionHold")
+                        .HasFilter("((\"Status\" = 0) AND (\"DeliveryAttempts\" = 0) AND (\"SourceTaskId\" IS NOT NULL) AND (\"ContentDigest\" IS NOT NULL) AND (\"HoldUntil\" IS NOT NULL))");
+
                     b.HasIndex("AgentSessionId", "MaintenanceAcceptedStartedAt")
                         .IsUnique()
                         .HasDatabaseName("IX_SessionQueuedMessages_ActiveAutomaticArm")
