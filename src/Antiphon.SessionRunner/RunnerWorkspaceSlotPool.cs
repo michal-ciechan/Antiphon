@@ -799,8 +799,9 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
 
     private async Task<string> VerifyTerminalTreeAsync(WorkspaceSlotRecord slot, Owned owned, CancellationToken ct)
     {
-        if (await RefreshOriginAsync(ct) is { } failure)
-            throw Refuse(failure.Detail);
+        // RefusalCode admits only the bounded code. The diagnostic stays on the ledger.
+        if (await RefreshOriginAsync(ct) is not null)
+            throw Refuse("origin_unavailable");
         var head = await SlotGitAsync(slot.Path, ct, "rev-parse", "--verify", "HEAD");
         var sha = head.Stdout.Trim();
         if (head.ExitCode != 0 || !IsFullSha(sha))
