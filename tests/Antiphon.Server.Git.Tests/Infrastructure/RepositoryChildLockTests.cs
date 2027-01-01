@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 
@@ -26,6 +29,9 @@ public sealed class RepositoryChildLockTests
         using var child = owner.Start(Cat());
         try
         {
+            // A concurrent fork can pause before exec closes its CLOEXEC descriptors.
+            // Keep the same open file description alive across both close and probe.
+            using var forkCopy = CopyServerDescriptor(second);
             owner.Dispose();
             second.Dispose();
             child.StandardInput.WriteLine("inherited");
@@ -60,6 +66,62 @@ public sealed class RepositoryChildLockTests
         RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free);
         RepositoryChildLock.Delete(entry);
         File.Exists(legacy).ShouldBeFalse();
+    }
+
+    private static SafeFileHandle CopyServerDescriptor(RepositoryChildLock owner)
+    {
+        var start = Cat();
+        owner.PrepareLinuxStart(start);
+        var path = start.ArgumentList.Single(arg => arg.StartsWith($"/proc/{Environment.ProcessId}/fd/", StringComparison.Ordinal));
+        const int duplicateCloseOnExec = 1030; // F_DUPFD_CLOEXEC
+        var copy = Fcntl(int.Parse(Path.GetFileName(path), CultureInfo.InvariantCulture), duplicateCloseOnExec, 0);
+        copy.ShouldBeGreaterThanOrEqualTo(0);
+        return new SafeFileHandle(copy, ownsHandle: true);
+    }
+
+    [DllImport("libc", EntryPoint = "fcntl")]
+    private static extern int Fcntl(int fd, int command, int value);
+
+    [Test]
+    [Timeout(11_000)]
+    public async Task Release_after_root_exit_and_EOF_clears_the_free_journal_despite_an_unreadable_neighbour(CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("journal-eof");
+        var log = new List<string>();
+        using var marker = OwnedChildMarker.Create(log.Add);
+        var start = new ProcessStartInfo("git")
+        {
+            ArgumentList = { "--version" }, WorkingDirectory = repo.Path,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var journal = await RepositoryChildJournal.BeginGitAsync(repo.Path, null, start, marker, ct);
+        using var child = journal.Start(start);
+        marker.Attach(child, log.Add);
+        await journal.StartedAsync(child, ct);
+        Task[] streams = [child.StandardOutput.ReadToEndAsync(), child.StandardError.ReadToEndAsync()];
+        await child.WaitForExitAsync(ct);
+        await Task.WhenAll(streams);
+        child.ExitCode.ShouldBe(0);
+
+        // Force the inconclusive census AFTER both reads completed. The neighbour
+        // started later than Git and owns neither its pipes nor its lock.
+        await using var neighbour = OperatingSystem.IsLinux() ? new Neighbour() : null;
+        if (neighbour is not null)
+        {
+            var read = marker.ReadEnviron;
+            marker.ReadEnviron = path => path == neighbour.Environ
+                ? throw new UnauthorizedAccessException() : read(path);
+        }
+        var handedOff = await new LandingGit().ReleaseChildAsync(child, marker, journal, null, streams, log.Add);
+        if (!handedOff) journal.Exited(child);
+        if (neighbour is not null)
+        {
+            neighbour.AssertRunning();
+            log.ShouldContain(line => line.Contains("state=Unknown survivors=0", StringComparison.Ordinal));
+        }
+        journal.Removed.ShouldBeTrue(string.Join(" | ", log));
+        Directory.GetFiles(Path.Combine(repo.Path, ".git", "antiphon", "children")).ShouldBeEmpty();
+        handedOff.ShouldBeFalse();
     }
 
     [Test]
@@ -103,6 +165,8 @@ public sealed class RepositoryChildLockTests
     private sealed class Neighbour : IAsyncDisposable
     {
         private readonly Process _child = Process.Start(Cat())!;
+
+        public string Environ => $"/proc/{_child.Id}/environ";
 
         public void AssertRunning() => _child.HasExited.ShouldBeFalse();
 

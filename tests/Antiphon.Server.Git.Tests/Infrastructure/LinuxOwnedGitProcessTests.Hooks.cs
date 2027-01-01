@@ -21,6 +21,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("landing", "after-exit")]
     [Arguments("landing", "ignore-term")]
     [Arguments("landing", "unconfirmed")]
+    [Arguments("landing", "unseen")]
     [Arguments("card", "closed")]
     [Arguments("worktree", "closed")]
     [Arguments("worktree", "stranger")]
@@ -65,8 +66,8 @@ public sealed partial class LinuxOwnedGitProcessTests
             var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance);
             call = manager.CreateAsync(repo.Path, "task-deadbeef", "HEAD", cancel.Token);
         }
-        else if (mode == "unconfirmed")
-            call = new UnconfirmedGit(ready).RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "hook"], cancel.Token);
+        else if (mode is "unconfirmed" or "unseen")
+            call = new UnconfirmedGit(ready, mode == "unseen").RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "hook"], cancel.Token);
         else
             call = new LandingGit().RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "hook"], cancel.Token);
 
@@ -97,7 +98,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             }
             cancel.Cancel();
             await Should.ThrowAsync<OperationCanceledException>(() => call);
-            if (mode == "unconfirmed")
+            if (mode is "unconfirmed" or "unseen")
             {
                 OwnedProcessContainmentFixture.IsAlive(orphan).ShouldBeTrue();
                 var records = Directory.GetFiles(children);
@@ -200,8 +201,8 @@ public sealed partial class LinuxOwnedGitProcessTests
         }
     }
 
-    // A member was seen and then became unreadable before it could be signalled.
-    private sealed class UnconfirmedGit(string ready) : LandingGit
+    // The orphan is unreadable either from the first scan or after being seen once.
+    private sealed class UnconfirmedGit(string ready, bool unseen) : LandingGit
     {
         internal override OwnedChildMarker CreateOwnedMarker(Action<string> log)
         {
@@ -214,7 +215,7 @@ public sealed partial class LinuxOwnedGitProcessTests
                 target ??= "/proc/" + File.ReadAllText(ready).Trim() + "/environ";
                 if (path == target)
                 {
-                    if (seen) throw new UnauthorizedAccessException();
+                    if (unseen || seen) throw new UnauthorizedAccessException();
                     seen = true;
                 }
                 return read(path);
