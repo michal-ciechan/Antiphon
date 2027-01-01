@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -14,7 +15,7 @@ public sealed class CheckpointWarmCompilerTests : CheckpointTestBase
     [Test]
     public async Task production_driver_keeps_the_cold_windows_build_policy()
     {
-        if (!OperatingSystem.IsWindows()) Skip.Test("the cold build policy is the Windows driver policy");
+        NativeWindowsGate.Require("the cold build policy is the Windows driver policy");
         if (Environment.GetEnvironmentVariable("ANTIPHON_BUILD_MEMORY_POLICY_OPTOUT") == "1") Skip.Test("the invoking environment opted out of the build policy");
         var factory = new CapturingFactory();
         await new ProcessDriver(factory).RunAsync(new DriverRequest("dotnet", ["--version"], TempDir()), CancellationToken.None);
@@ -29,7 +30,7 @@ public sealed class CheckpointWarmCompilerTests : CheckpointTestBase
     [Test]
     public async Task test_start_override_runs_after_the_production_policy()
     {
-        if (!OperatingSystem.IsWindows()) Skip.Test("the cold build policy is the Windows driver policy");
+        NativeWindowsGate.Require("the cold build policy is the Windows driver policy");
         if (Environment.GetEnvironmentVariable("ANTIPHON_BUILD_MEMORY_POLICY_OPTOUT") == "1") Skip.Test("the invoking environment opted out of the build policy");
         var factory = new CapturingFactory();
         string? seen = null;
