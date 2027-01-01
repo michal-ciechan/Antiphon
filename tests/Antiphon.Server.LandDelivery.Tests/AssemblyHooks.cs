@@ -6,10 +6,11 @@ namespace Antiphon.Tests.TestHelpers;
 // The linked ProductionRunnerGuardAssemblyHook runs at order 0, before database initialization.
 internal static partial class AssemblyHooks
 {
-    // The landing harnesses and the bridge harness share a PostgreSQL server.
+    // The landing harnesses and the bridge harness share a PostgreSQL server; each test owns its schema. Four at
+    // once take half the time of one and gave the same results (2027-01-01).
     [Before(TestDiscovery)]
     public static void LimitConcurrentTests(BeforeTestDiscoveryContext context) =>
-        context.Settings.Parallelism.MaximumParallelTests ??= 1;
+        context.Settings.Parallelism.MaximumParallelTests ??= 4;
 
     [Before(Assembly, Order = 1)]
     public static Task InitializeAsync(AssemblyHookContext context)
