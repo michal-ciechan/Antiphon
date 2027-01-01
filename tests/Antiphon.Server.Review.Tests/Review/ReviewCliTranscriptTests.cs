@@ -17,7 +17,7 @@ public sealed class ReviewCliTranscriptTests
     {
         var store = new MemoryStore();
         var transcript = new ReviewCliTranscript(store, default, 1, TimeProvider.System);
-        await transcript.CaptureAsync("""{"type":"assistant","env":{"ANTIPHON_TASK_TOKEN":"sample-a"},"text":"PATH=here\nSERVICE_TOKEN=sample-b"}""");
+        await transcript.CaptureAsync("""{"type":"assistant","env":{"ANTIPHON_TASK_TOKEN":"sample-a"},"text":"PATH=here\nSERVICE_TOKEN=sample-b","code":"let next_token = tokens[0];"}""");
         var partial = store.Snapshot;
         await transcript.FinishAsync("completed", CancellationToken.None);
         foreach (var snapshot in new[] { partial, store.Snapshot })
@@ -25,6 +25,7 @@ public sealed class ReviewCliTranscriptTests
             var entry = JsonNode.Parse(snapshot.Split('\n')[1])!;
             entry["env"]!["ANTIPHON_TASK_TOKEN"]!.GetValue<string>().ShouldBe("***");
             entry["text"]!.GetValue<string>().ShouldBe("PATH=here\nSERVICE_TOKEN=***");
+            entry["code"]!.GetValue<string>().ShouldBe("let next_token = tokens[0];");
         }
     }
 

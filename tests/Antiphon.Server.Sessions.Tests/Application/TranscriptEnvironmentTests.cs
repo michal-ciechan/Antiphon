@@ -1,5 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -10,6 +14,88 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class TranscriptEnvironmentTests
 {
+    [Test]
+    [Arguments(TranscriptKinds.UserPrompt, 0)]
+    [Arguments(TranscriptKinds.UserPrompt, 610)]
+    [Arguments(TranscriptKinds.QueuedUserPrompt, 0)]
+    [Arguments(TranscriptKinds.QueuedUserPrompt, 610)]
+    [Arguments(TranscriptKinds.ToolResult, 0)]
+    public async Task Environment_assignment_in_a_receipt_confirms_one_delivery(string kind, int padding)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await BridgeQueueHarness.CreateAsync(new()
+        {
+            ConnectionString = schema.ConnectionString, AlwaysOn = true, ClaudeDialogObservation = true,
+            TimeProvider = QueueTestClock.SkippingDelays()
+        });
+        await h.InsertTurnAsync("earlier question", "earlier answer");
+        var body = new string('a', padding) +
+            "Run it with ANTHROPIC_API_KEY=abc docker compose up, then report the exit code and the last line.";
+        string Record(string submitted) => kind == TranscriptKinds.ToolResult
+            ? $"{GrokQuestionTool.CompletedAnswerPrefix} \"q\"=\"{submitted}\"" : submitted;
+        // The harness normally inserts directly into the database, bypassing ingestion.
+        h.Adapter.OnSubmitted = submitted => h.Runtime.PersistTranscriptAsync(h.SessionId,
+            [new(h.SessionId, 4, kind, "receipt", null, h.Clock.GetUtcNow(), "user", Record(submitted),
+                null, null, null, null, null)]);
+
+        await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
+
+        await using var db = h.CreateObserverContext();
+        var message = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId);
+        message.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        message.Status.ShouldBe(QueuedMessageStatus.Sent);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        h.Adapter.Killed.ShouldBeFalse();
+        var row = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "receipt");
+        row.Text.ShouldBe(Record(body));
+        SessionTranscriptRedaction.Mask(row.Text).ShouldContain("ANTHROPIC_API_KEY=***");
+    }
+
+    [Test]
+    [Arguments("""{"command":"env | grep GH_TOKEN=","description":"Find the token"}""")]
+    [Arguments("""{"pattern":"API_KEY=","path":"src"}""")]
+    [Arguments("""{"file_path":"src/a.js","old_string":"let next_token = ","new_string":"let next = "}""")]
+    public async Task Empty_assignment_keeps_all_tool_fields(string input)
+    {
+        await using var f = await SessionStateTestFixture.CreateAsync();
+        await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1, "ToolUse") with { ToolInput = input }]);
+        var stored = (await f.RowsAsync()).Single().ToolInput;
+        JsonNode.DeepEquals(JsonNode.Parse(stored!), JsonNode.Parse(input)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Tool_values_are_masked_after_decoding_and_clipped_input_falls_back_to_text()
+    {
+        await using var f = await SessionStateTestFixture.CreateAsync();
+        var call = f.Event(1, "ToolUse") with
+        {
+            ToolInput = """{"args":["GH_TOKEN\u003dexample","echo ok",3,true,null],"env":{"API_KEY":"","OTHER_TOKEN":false,"GH_TOKEN":"example"},"path":"src"}"""
+        };
+        var clipped = f.Event(2, "ToolUse") with { ToolInput = "{\"command\":\"GH_TOKEN=sample…[truncated]" };
+        await f.Runtime.PersistTranscriptAsync(f.SessionId, [call, clipped]);
+        var rows = await f.RowsAsync();
+        var expected = JsonNode.Parse("""{"args":["GH_TOKEN=***","echo ok",3,true,null],"env":{"API_KEY":"","OTHER_TOKEN":false,"GH_TOKEN":"***"},"path":"src"}""");
+        JsonNode.DeepEquals(JsonNode.Parse(rows[0].ToolInput!), expected).ShouldBeTrue();
+        rows[1].ToolInput.ShouldBe("{\"command\":\"GH_TOKEN=***…[truncated]");
+    }
+
+    [Test]
+    public async Task Stored_code_prose_and_references_are_unchanged()
+    {
+        const string text = """
+            let next_token = tokens[0];
+            has_external_api_key=false
+            ANTIPHON_TASK_TOKEN: never print it
+            GH_TOKEN  is set
+            GH_TOKEN=$GH_TOKEN
+            GH_TOKEN=
+            GH_TOKEN=''
+            """;
+        await using var f = await SessionStateTestFixture.CreateAsync();
+        await f.Runtime.PersistTranscriptAsync(f.SessionId, [f.Event(1, "AssistantText", text: text)]);
+        (await f.RowsAsync()).Single().Text.ShouldBe(text);
+    }
+
     [Test]
     public async Task Unset_values_keep_valid_json_and_cut_quoted_values_keep_the_runner_marker()
     {
@@ -43,7 +129,8 @@ public sealed class TranscriptEnvironmentTests
         using var input = JsonDocument.Parse(rows[1].ToolInput!);
         var env = input.RootElement.GetProperty("env");
         env.GetProperty("ANTIPHON_TASK_TOKEN").GetString().ShouldBe("***");
-        env.GetProperty("api_key").GetString().ShouldBe("***");
+        env.GetProperty("api_key").GetString().ShouldBe("sample-four");
+        SessionTranscriptRedaction.Mask(rows[1].ToolInput).ShouldNotContain("sample-four");
         env.GetProperty("MODE").GetString().ShouldBe("ok");
         input.RootElement.GetProperty("command").GetString().ShouldBe("export OTHER_SECRET='***'");
         rows[2].Text.ShouldBe(prompt.Text);
