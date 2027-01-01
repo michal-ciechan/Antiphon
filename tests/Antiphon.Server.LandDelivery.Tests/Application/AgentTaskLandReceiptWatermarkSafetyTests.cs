@@ -391,11 +391,11 @@ public sealed class AgentTaskLandReceiptWatermarkSafetyTests
                 await h.UpdateNoteAsync(note.Id, n => n.IsLegacy = true);
                 break;
             case "live-committed-row-9-8":
-                // The catch-up's own StartedAt, identity and MAX statements, never a cache probe.
+                // One ingest prelude per pull. CARD-2919 skips admission for this already stored row.
                 h.Runner.Transcript = Mode.Entries;
                 h.Runner.NextEntries = _ => [events[5]];
-                commands = [8, 7, 7];
-                transcript = [3, 2, 2];
+                commands = [6, 5, 5];
+                transcript = [2, 1, 1];
                 break;
         }
 
@@ -413,7 +413,7 @@ public sealed class AgentTaskLandReceiptWatermarkSafetyTests
         passes.Select(p => p.Commands).ShouldBe(commands, roster);
         passes.Select(p => p.TranscriptStatements).ShouldBe(transcript, "no per-note existence, count or max probe\n" + roster);
         var scans = passes.Select(p => p.ReceiptSelects).ToArray();
-        scans.ShouldBe(transcript.Select(t => shape == "live-committed-row-9-8" ? t - 2 : t).ToArray());
+        scans.ShouldBe(transcript.Select(t => shape == "live-committed-row-9-8" ? t - 1 : t).ToArray());
         passes.Select(p => p.ReceiptRows).ShouldBe(scans.Select(s => s * candidates).ToArray(), "the full scan reads every candidate");
         passes.SelectMany(p => p.Floors).ShouldAllBe(f => f == Floor, "the floor is the keyed row's baseline on every scan");
         passes.ShouldAllBe(p => p.Pulls == 1, "the catch-up pull runs every pass");
