@@ -33,10 +33,36 @@ public class CardFileIgnoreAcceptanceTests
         await using var db = world.Db();
         var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db, repository: repository));
         var result = await service.CreateAsync(new($"c408-install-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
-        result.CardFileWarnings.ShouldContain("card_files_ignore_missing");
+        result.CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
         (await db.Projects.AnyAsync(p => p.Id == result.Id)).ShouldBeTrue();
         (await File.ReadAllTextAsync(file)).ShouldBe(original); Directory.Exists(world.DirectoryPath).ShouldBeFalse();
         await db.Projects.Where(p => p.Id == result.Id).ExecuteDeleteAsync();
+    }
+
+    [Test]
+    public async Task The_list_leaves_the_card_file_checks_out_and_the_project_read_answers_them_fresh()
+    {
+        // CARD-2928: GET /api/projects answers without a Git probe per project; null is "not checked", never "no warnings".
+        await using var world = new CardFilePrivacyWorld(); await world.Repo.CommitFileAsync("seed", "seed");
+        var file = Path.Combine(world.Repo.Path, ".gitignore");
+        await File.WriteAllTextAsync(file, "# BEGIN ANTIPHON CARD FILES\n# malformed\n");
+        await using var db = world.Db();
+        var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
+        var created = await service.CreateAsync(new($"c2928-list-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
+        try
+        {
+            created.CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
+
+            var listed = (await service.GetAllAsync(default)).Single(p => p.Id == created.Id);
+            listed.CardFileWarnings.ShouldBeNull();
+
+            (await service.GetByIdAsync(created.Id, default)).CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
+            // Fixed on disk: the next project read says so at once (nothing remembered).
+            await File.WriteAllTextAsync(file, "");
+            await new CardFileRepository(new GitProcessGate(), Options.Create(new GitSettings()), NullLogger<CardFileRepository>.Instance).InstallIgnoreAsync(world.Repo.Path, default);
+            (await service.GetByIdAsync(created.Id, default)).CardFileWarnings.ShouldNotBeNull().ShouldNotContain("card_files_ignore_missing");
+        }
+        finally { await db.Projects.Where(p => p.Id == created.Id).ExecuteDeleteAsync(); }
     }
 
     [Test]
@@ -53,7 +79,7 @@ public class CardFileIgnoreAcceptanceTests
             var result = await service.CreateAsync(new($"c408-install-{Guid.NewGuid():N}", "", null, false, false, world.Repo.Path, "master"), default);
             try
             {
-                result.CardFileWarnings.ShouldContain("card_files_ignore_missing");
+                result.CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing");
                 (await db.Projects.AnyAsync(p => p.Id == result.Id)).ShouldBeTrue();
                 (await File.ReadAllTextAsync(file)).ShouldBe(original); Directory.Exists(world.DirectoryPath).ShouldBeFalse();
                 return result.Id;
@@ -89,7 +115,7 @@ public class CardFileIgnoreAcceptanceTests
         var service = new ProjectService(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!, Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: world.Service(db));
         var result = await service.UpdateAsync(world.ProjectId, new($"c408-target-{Guid.NewGuid():N}", "", null, false, false, target.Path, "master"), default);
         result.RepositoryVisibility.ShouldBe(RepositoryVisibility.Unknown);
-        result.CardFileWarnings.ShouldContain("card_files_ignore_missing"); File.Exists(Path.Combine(target.Path, ".gitignore")).ShouldBeFalse();
+        result.CardFileWarnings.ShouldNotBeNull().ShouldContain("card_files_ignore_missing"); File.Exists(Path.Combine(target.Path, ".gitignore")).ShouldBeFalse();
         (await db.Boards.AsNoTracking().SingleAsync(b => b.Id == world.BoardId)).SyncCardFiles.ShouldBeTrue();
     }
 

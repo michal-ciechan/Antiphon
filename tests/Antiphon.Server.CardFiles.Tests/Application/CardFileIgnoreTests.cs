@@ -31,7 +31,7 @@ public class CardFileIgnoreTests
         {
             created.RepositoryVisibility.ShouldBe(Antiphon.Server.Domain.Enums.RepositoryVisibility.Unknown);
             (await File.ReadAllTextAsync(Path.Combine(repo.Path, ".gitignore"))).Replace("\r", "").ShouldBe("# BEGIN ANTIPHON CARD FILES\n/docs/cards/\n# END ANTIPHON CARD FILES\n");
-            created.CardFileWarnings.ShouldBeEmpty();
+            created.CardFileWarnings.ShouldNotBeNull().ShouldBeEmpty();
             Directory.Exists(Path.Combine(repo.Path, "docs/cards")).ShouldBeFalse();
             (await repo.GitReadAsync("diff", "--cached", "--name-only")).ShouldBeEmpty();
         }

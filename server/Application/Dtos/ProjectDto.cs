@@ -17,7 +17,11 @@ public record ProjectDto(
     string? ArchivedBy = null)
 {
     public Antiphon.Server.Domain.Enums.RepositoryVisibility RepositoryVisibility { get; init; }
-    public string[] CardFileWarnings { get; init; } = [];
+    /// <summary>
+    /// The card-file setup warnings; empty when the checks found none. Null means not checked: GET /api/projects leaves the
+    /// Git checks out (CARD-2928) and GET /api/projects/{id} answers them for one project.
+    /// </summary>
+    public string[]? CardFileWarnings { get; init; } = [];
     /// <summary>On, Off, or null (inherit the global default).</summary>
     public string? CommitOnSettle { get; init; }
     /// <summary>Resolved project-or-global switch. True means settlement will try to commit.</summary>
