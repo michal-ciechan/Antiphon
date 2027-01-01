@@ -30157,9 +30157,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
         "TimingJournalTests",
         "ProjectReportTests",
@@ -30209,6 +30209,7 @@
         "RerunFilterHostTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
+        "RunStateStoreTests",
         "ScriptModelSpawnLaneTests",
         "ScriptsLaneRepairTests",
         "TimingJournalTests",
@@ -61225,6 +61226,7 @@
         "ProjectReportTests",
         "RowVerbTests",
         "RunSchedulerTests",
+        "RunStateStoreTests",
         "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "TempRootSweepAnchoredDeleteTests",
