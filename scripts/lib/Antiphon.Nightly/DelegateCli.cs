@@ -36,6 +36,7 @@
 //            [--operator-extend --ceiling-reason r]
 //   continue <task>
 //   refine   <task> <message> | --message-file p [--now | --interrupt]
+//   refine   --session <guid> <message> | --message-file p [--interrupt]
 //   finding  <task> --stage S (--found "what" | --clean) [--reviewed-source-sha sha] [--reviewed-source-clean true|false]
 //   flag     <task> --verdict Lost|Noisy|Good [--note n]
 //   reroute  <task> --kind K --level L
@@ -213,7 +214,7 @@ namespace Antiphon.Nightly
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
             ["continue"] = Array.Empty<string>(),
-            ["refine"] = new[] { "--message", "--message-file", "--interrupt", "--now" },
+            ["refine"] = new[] { "--message", "--message-file", "--interrupt", "--now", "--session" },
             ["finding"] = new[] { "--stage", "--found", "--clean", "--reviewed-source-sha", "--reviewed-source-clean" },
             ["flag"] = new[] { "--verdict", "--note" },
             ["reroute"] = new[] { "--kind", "--level" },
@@ -316,12 +317,18 @@ namespace Antiphon.Nightly
 
             var task = "";
             string message = null;
-            var expected = TaskVerbs.Contains(verb) ? (MessageVerbs.Contains(verb) ? 2 : 1) : 0;
+            var sessionRefine = verb == "refine" && flags.Has("--session");
+            var expected = sessionRefine ? 1 : TaskVerbs.Contains(verb) ? (MessageVerbs.Contains(verb) ? 2 : 1) : 0;
             if (verb != "watch" && positionals.Count > expected)
                 throw new NightlyUsageException(expected == 0
                     ? verb + " takes no positional argument, not '" + positionals[0] + "'"
                     : "unexpected argument '" + positionals[expected] + "' (quote a message that has spaces)");
-            if (TaskVerbs.Contains(verb))
+            if (sessionRefine)
+            {
+                if (flags.Switch("--now")) throw new NightlyUsageException("--now does not apply to a session refinement.");
+                message = positionals.FirstOrDefault();
+            }
+            else if (TaskVerbs.Contains(verb))
             {
                 if (positionals.Count == 0 || string.IsNullOrWhiteSpace(positionals[0]))
                     throw new NightlyUsageException("which task? Pass it after the verb: scripts/antiphon delegate " + verb + " <task> ...");
@@ -1112,10 +1119,35 @@ namespace Antiphon.Nightly
             {
                 var message = MessageText();
                 if (string.IsNullOrWhiteSpace(message))
-                    throw new DelegateRefusal("Pass the message after the task: scripts/antiphon delegate refine <taskId> \"your message\" (or --message-file <path>)");
+                    throw new DelegateRefusal("Pass the message after the task or --session <guid> (or --message-file <path>)");
                 var interrupt = _o.Switch("--interrupt");
                 var now = _o.Switch("--now");
                 if (now && interrupt) throw new DelegateRefusal("Choose either --now or --interrupt.", 2);
+                if (_o.Has("--session"))
+                {
+                    var session = Guid.Parse(_o.Text("--session")).ToString("D");
+                    var answer = Request("POST", "/api/sessions/" + session + "/messages", new JsonObject
+                    {
+                        ["body"] = message,
+                        ["mode"] = "WhenIdle",
+                        ["interruptCurrentTurn"] = interrupt,
+                        ["requestId"] = Guid.NewGuid().ToString("D"),
+                    });
+                    Out.WriteLine("Message accepted for session " + session + ".");
+                    if (!interrupt) return 0;
+                    var outcome = T(answer, "interruptWritten");
+                    if (string.IsNullOrEmpty(outcome))
+                        throw new DelegateRefusal("The server returned no interrupt result. Check the session queue before resending.");
+                    Out.WriteLine(outcome);
+                    if (!IsNull(BoardCli.Get(answer, "interruptedPromptSequence")))
+                    {
+                        var turn = "the turn for prompt #" + T(answer, "interruptedPromptSequence");
+                        Out.WriteLine((Same(outcome, "written") ? "Sent Ctrl+C to " : "Ctrl+C may have reached ") + turn
+                            + ". Work in that turn may be lost or incomplete.");
+                    }
+                    Out.WriteLine("Message delivery " + T(answer, "refinementDelivered"));
+                    return 0;
+                }
                 var summary = Request("POST", "/api/agent-tasks/" + _o.Task + "/refine", new JsonObject
                 {
                     ["message"] = message,

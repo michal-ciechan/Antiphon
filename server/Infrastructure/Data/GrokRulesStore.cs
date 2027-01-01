@@ -61,12 +61,17 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
         db.Agents.Where(a => a.PersistentSessionId == sessionText)
                 .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
 
-    public async Task<GrokRulesWait> ReadWaitAsync(Guid sessionId, CancellationToken ct) => new(
-        await db.AgentTasks.Where(t => t.AgentSessionId == sessionId
+    public async Task<GrokRulesWait> ReadWaitAsync(Guid sessionId, CancellationToken ct)
+    {
+        var task = await db.AgentTasks.Where(t => t.AgentSessionId == sessionId
                 && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
-            .OrderByDescending(t => t.DispatchedAt).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct),
-        (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "grokrulesstore.readwait"))[sessionId],
-        await new AgentTaskReplyStore(db).FindLiveQuestionAsync(sessionId, ct) is not null);
+            .OrderByDescending(t => t.DispatchedAt).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+        var working = (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "grokrulesstore.readwait"))[sessionId];
+        var replies = new AgentTaskReplyStore(db);
+        var question = await replies.FindLiveQuestionAsync(sessionId, ct) is not null;
+        var standing = task is null && working && !question ? await replies.FindStandingGrokAsync(sessionId, ct) : null;
+        return new(task, working, question, standing?.Id);
+    }
 
     public Task<bool> HasIncidentAsync(Guid id, CancellationToken ct) =>
         db.AgentIncidents.AnyAsync(i => i.Id == id, ct);

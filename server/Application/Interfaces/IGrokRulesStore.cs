@@ -3,7 +3,7 @@ using Antiphon.Server.Domain.Entities;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>What a rules read that is not typed yet waits for. TaskId is the newest active task of the session.</summary>
-public sealed record GrokRulesWait(Guid? TaskId, bool Working, bool QuestionOpen)
+public sealed record GrokRulesWait(Guid? TaskId, bool Working, bool QuestionOpen, Guid? StandingSessionId = null)
 {
     /// <summary>The incident of a long wait. Its id is the id of the queue row, and it is shown only while that row waits.</summary>
     public const string IncidentReason = "grok_rules_refresh_waiting";

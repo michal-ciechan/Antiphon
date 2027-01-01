@@ -127,8 +127,12 @@ public static class SessionEndpoints
             Guid id,
             EnqueueMessageRequest request,
             SessionMessageQueueService queue,
+            AgentTaskReplyService replies,
             CancellationToken cancellationToken) =>
         {
+            if (request.InterruptCurrentTurn)
+                return Results.Ok(await replies.InterruptStandingAsync(id, request, cancellationToken));
+
             Task<SessionQueueDto> Enqueue() => queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken);
             return Results.Ok(await (request.Mode == MessageSendMode.Now
                 ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
