@@ -2839,10 +2839,21 @@ a UserPrompt that reached the server before its neighbours.
 
 Roll either endpoint first. Without subprotocol acceptance the runner sends single
 objects and the server continues to accept them. Both new endpoints negotiate
-per-message deflate without context takeover for transcript sends. Other messages
-stay uncompressed. A proxy declining compression leaves the same JSON protocol.
+per-message deflate without context takeover for transcript sends and successful
+Snapshot and Buffer replies of at least 1 KiB of JSON. A paint changes the PTY
+validator, so the next read can repeat most of the previous raw screen tail.
+Compression preserves that complete reply and the uncompressed size limit.
+Other messages stay uncompressed. A proxy declining compression leaves the same JSON protocol.
 After the rollout no older peer is required. There is no change to local SSE,
 the tailers, the replay cursor or the receipt decision.
+
+The runner connection line reports the accepted subprotocol (`single` for no
+selection) and deflate separately. The first completed data send at or after
+each hour, including a heartbeat, logs the interval's logical event count,
+frame count, JSON and WebSocket bytes, both maxima and frames/JSON/bytes by kind.
+Counts cover runner sends on that connection, including results. WebSocket bytes
+include the mask and header before TLS. No session content is recorded. Compare
+SessionOutput with List LastSequence and use SessionTranscript for transcript traffic.
 
 After the successful List, each listed session waits for its own bounded replay
 before its FIFO becomes ready. Held keys occupy no workers. Active sessions, and

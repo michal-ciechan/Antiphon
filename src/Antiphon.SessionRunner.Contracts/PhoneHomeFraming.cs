@@ -153,7 +153,7 @@ public static class PhoneHomeFraming
     public static Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct) =>
         WriteFrameAsync(socket, frame, maxUtf8Bytes, countOnlyPool: false, ct);
 
-    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
+    public static async Task<int> WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
         bool countOnlyPool, CancellationToken ct)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
@@ -179,6 +179,7 @@ public static class PhoneHomeFraming
             && frame.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.Buffer
             && bytes.Length >= 1024;
         await WriteMessageAsync(socket, bytes, maxUtf8Bytes, compress, ct);
+        return bytes.Length;
     }
 
     public static ValueTask WriteMessageAsync(WebSocket socket, ReadOnlyMemory<byte> bytes,
