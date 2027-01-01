@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "1f100ce338a7ac1ed8ba27f80d55997042d08de634e335d5b2c8fd07ed42cde7",
+  "policyHash": "d090d78c07c35d0fccce95ad5fa353ec3c0505d792150621ba458e8e80916ab3",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1698,7 +1698,7 @@
           "reason": "Linux-only by construction: private CLR debug FIFOs and Linux evidence inventories remain required on Linux.",
           "owner": "CARD-2915",
           "runsOn": "test-linux",
-          "until": "2027-04-01"
+          "until": "2027-03-31"
         },
         {
           "suite": "session-runner",
