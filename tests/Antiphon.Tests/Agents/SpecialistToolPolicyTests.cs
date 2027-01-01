@@ -109,6 +109,24 @@ public class SpecialistToolPolicyTests
         return agent;
     }
 
+    [Test]
+    public void Card0415_V05_child_environment_keeps_the_stub_and_drops_the_parent_session()
+    {
+        var overlay = RealCliStubEnv.ForClaude("http://127.0.0.1:9", "synthetic", Path.GetTempPath());
+        string[] parent = ["CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_SIMPLE", "ANTHROPIC_AUTH_TOKEN",
+            "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID"];
+        var env = ChildEnvironment(overlay, [.. parent, "PATH", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"]);
+        foreach (var name in parent)
+            env.ShouldContainKeyAndValue(name, "");
+        foreach (var (name, value) in overlay.Env)
+            env.ShouldContainKeyAndValue(name, value);
+        env.ShouldNotContainKey("PATH");
+    }
+
+    private static Dictionary<string, string> ChildEnvironment(
+        RealCliStubEnv.LaunchOverlay overlay, IEnumerable<string> inheritedNames) =>
+        new(overlay.Env, StringComparer.OrdinalIgnoreCase);
+
     private static async Task RunAsync(bool protectedSeat, string? tool, int spareByte, string? gridShape = null, int repetitions = 1)
     {
         RealCliStubGate.SkipIfNotEligible(AgentKind.ClaudeCode);
@@ -190,7 +208,8 @@ public class SpecialistToolPolicyTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var agent = await PrepareSeatAsync(h, db, protectedSeat);
             agent.WorkingDirectory = cwd;
-            agent.LaunchEnvJson = JsonSerializer.Serialize(overlay.Env);
+            agent.LaunchEnvJson = JsonSerializer.Serialize(ChildEnvironment(overlay,
+                Environment.GetEnvironmentVariables().Keys.Cast<string>()));
             await db.SaveChangesAsync();
             var taskId = Guid.NewGuid();
             var reply = "Moving — synthetic capability fixture." + "\n" + DelegationReportFormatter.ReportToken(taskId, "done");
