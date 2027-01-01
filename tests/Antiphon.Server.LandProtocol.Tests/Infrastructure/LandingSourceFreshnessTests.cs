@@ -322,6 +322,7 @@ public sealed class LandingSourceFreshnessTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var local = await h.AddSourceAsync();
         local.ShouldNotBe(h.Git.SeedSha);
         h.Git.RemoteSource.ShouldBe(h.Git.SeedSha);
@@ -390,6 +391,7 @@ public sealed class LandingSourceFreshnessTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var b = h.Git.AdvanceRemoteSource();
         await h.RequestAsync(expectedSourceSha: b);
         await h.RunQueuedAsync();

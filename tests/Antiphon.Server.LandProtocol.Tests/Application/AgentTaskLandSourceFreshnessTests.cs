@@ -26,6 +26,7 @@ public sealed class AgentTaskLandSourceFreshnessTests
     {
         await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
+        h.Git.AdvanceRemoteTarget(); // otherwise the rebase has nothing to do and keeps the commit
         var original = await h.AddSourceAsync();
         h.Verifier.Passed = false;
         await h.RunAsync();
