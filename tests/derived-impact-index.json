@@ -27188,23 +27188,23 @@
       "reason": "cap",
       "owed": 14,
       "first": [
+        "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
         "HerdrAdoptionEmptyPaneIdTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
         "RunnerStartupReadinessTests",
         "SessionLivenessTests",
-        "DerivedImpactIndexTests",
-        "ImpactedClassesSelectorTests"
+        "DerivedImpactIndexTests"
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
-        "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "DerivedImpactIndexTests",
+        "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
         "HerdrAdoptionEmptyPaneIdTests",
         "ImpactedClassesSelectorTests",
@@ -70349,6 +70349,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs",
       "classes": [
         "C1022BackendLaunchTests",
+        "C1677TempSweepNativeTests",
         "C1793SessionPwshCacheTests",
         "C2626ReleaseAcksExitedHostTests",
         "Card1636AdoptionIdentityTests",
@@ -70361,7 +70362,6 @@
         "GrokRulesAdoptionTests",
         "GrokRulesFileLaunchTests",
         "GrokRulesHttpAcceptanceTests",
-        "GrokRulesRunnerRefusalTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PtyBackendSeamTests",
         "PtyHostAdoptionStopTests",
