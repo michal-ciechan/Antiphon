@@ -110,7 +110,7 @@ public sealed class DelegateCommandTests
                      (["create", "--goal-file", "absent.md"], "--goal-file 'absent.md' does not exist."),
                      (["create", "--role", "Code"], "A --goal (or --goal-file) is required. Write it as an outcome, not a procedure."),
                      (["reply", TaskId], "Pass the answer after the task: scripts/antiphon delegate reply <taskId> \"your answer\" (or --message-file <path>)"),
-                     (["refine", TaskId, "   "], "Pass the message after the task: scripts/antiphon delegate refine <taskId> \"your message\""),
+                     (["refine", TaskId, "   "], "Pass the message after the task or --session <guid> (or --message-file <path>)"),
                  })
         {
             var refused = Ok("{}");
