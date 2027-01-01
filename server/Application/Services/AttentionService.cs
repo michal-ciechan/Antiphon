@@ -265,7 +265,8 @@ public sealed partial class AttentionService
         // The order of the ITEMS is the order in which they are collected further down.
         await using var reads = new AttentionFeedReads(this, _scopes, ct);
 
-        // In turn: a task that changes its status meanwhile is then still in at least one of the lists.
+        // In turn, in the order a task usually moves, so that one that moves meanwhile is rarely missed. Nothing holds the
+        // lists to one moment: a task can still change between two of them and be in both, or in neither.
         var openRead = reads.Read("open tasks", (s, c) => s._store.ListOpenAttentionTasksAsync(c));
         var blockedRead = reads.Read("blocked tasks", (s, c) => s._store.ListBlockedNonSpecialistTasksAsync(c), openRead);
         // CARD-0231: an unacknowledged pre-dispatch failure is counted until the reminder
@@ -330,7 +331,9 @@ public sealed partial class AttentionService
         var unboundReviews = reads.Read("unbound reviews", (s, c) => s._store.ListUnboundReviewsAsync(since, c));
         // One local List for both stop evidence and disagreement. Remote liveness is the
         // CARD-0679 cached live/unknown inventory, never an RPC to an unavailable runner.
-        var runnerRead = reads.Read("runner sessions", (s, c) => s.TryListRunnerSessionsAsync(c));
+        // After the open task items: a session that ends after the runner answered must not also be read as dead there.
+        // The two rows together would say that the task is alive, and offer to kill its session.
+        var runnerRead = reads.Read("runner sessions", (s, c) => s.TryListRunnerSessionsAsync(c), openItemsRead);
         var sessionLeaks = reads.Read("session leaks", (s, c) => s.BuildSessionLeakItemsAsync(now, runnerRead.Result,
             (_runnerDirectory?.LiveRemoteSessionIds() ?? []).ToHashSet(),
             (_runnerDirectory?.UnknownRemoteSessionIds() ?? []).ToHashSet(), c), runnerRead);
