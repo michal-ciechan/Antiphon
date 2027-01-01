@@ -1,9 +1,11 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -11,7 +13,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>The removal cases that need a real repository: a submodule, a private repository inside the worktree, and
-/// another checkout of the branch. What the removal decides is tested in <see cref="AgentTaskLandRemovalControlledTests"/>.</summary>
+/// another checkout of the branch and a link in place of the worktree. What the removal decides is tested in <see cref="AgentTaskLandRemovalControlledTests"/>.</summary>
 [Category("Integration")]
 [ParallelLimiter<GitProcessSpawnLimit>]
 [Category("Slow")]
@@ -121,6 +123,44 @@ public sealed class AgentTaskLandRemovalMatrixTests
         h.Fixture.Git.Trace.ShouldNotContain(a => a[0] == "update-ref" && a.Contains("-d"));
         (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", "--verify", h.Fixture.SourceRef)).Trim().ShouldBe(source);
         (await File.ReadAllTextAsync(Path.Combine(newCheckout, "feature.txt"))).ShouldBe("valuable feature\n");
+        await h.Fixture.AssertRemoteSourceAsync();
+    }
+
+    [Test]
+    public async Task C1536_A_link_in_place_of_the_worktree_keeps_the_admission_hold()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        await h.AddSourceAsync();
+        var report = Path.Combine(h.Fixture.Source, ".antiphon", "report.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(report)!);
+        await File.WriteAllTextAsync(report, "precious report\n");
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+        var receipt = (await h.OperationAsync()).ShouldNotBeNull();
+        receipt.Cleanup.ShouldBe(LandCleanupStatus.Refused);
+        File.Delete(report);
+        await h.RepostAsync(); // Queue while evidence is valid; admission must judge the altered input.
+        await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
+        var foreign = Path.Combine(h.Fixture.Root, "foreign");
+        Directory.CreateDirectory(foreign);
+        await File.WriteAllTextAsync(Path.Combine(foreign, "new.txt"), "new work\n");
+        Directory.CreateSymbolicLink(h.Fixture.Source, foreign);
+        File.GetAttributes(h.Fixture.Source).HasFlag(FileAttributes.ReparsePoint).ShouldBeTrue();
+        (await h.Fixture.Git.CanonicalDirectoryAsync(h.Fixture.Source, CancellationToken.None)).ShouldBe(foreign);
+        h.Fixture.Git.Trace.Clear();
+
+        (await h.RunQueuedAsync()).ShouldBe(LandRunResult.Held);
+
+        await using var after = h.CreateContext();
+        var request = await after.AgentTaskLandRequests.SingleAsync(r => r.IsPending);
+        request.State.ShouldBe(LandRequestState.Held);
+        request.HoldReasonCode.ShouldBe(GitIndexLock.HeldCode);
+        request.HoldDetail.ShouldContain(GitIndexLock.PathErrorReason);
+        request.Attempt.ShouldBe(0);
+        (await after.AgentTaskEvents.AnyAsync(x => x.LandRequestId == request.Id && x.IsLandTerminal)).ShouldBeFalse();
+        (await after.AgentTaskLandings.SingleAsync(o => o.Id == receipt.Id)).Mode.ShouldBe(receipt.Mode);
+        h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("remove") || a.Contains("rebase") || a[0] == "push");
+        (await File.ReadAllTextAsync(Path.Combine(foreign, "new.txt"))).ShouldBe("new work\n");
         await h.Fixture.AssertRemoteSourceAsync();
     }
 

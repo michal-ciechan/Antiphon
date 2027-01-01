@@ -119,6 +119,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         _refs[TargetRef] = SeedSha;
         _endpoint = Remote.Replace('\\', '/');
         Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_endpoint)));
+        File.WriteAllText(Path.Combine(Source, ".git"), "gitdir: " + SourceGitDirectory + "\n");
         File.WriteAllText(Path.Combine(Repository, "keep.txt"), "seed\n");
         File.WriteAllText(Path.Combine(Source, "keep.txt"), "seed\n");
         File.WriteAllText(Path.Combine(Repository, "fixture-owner.txt"), TaskId.ToString("N") + "\n");
@@ -195,6 +196,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public string RemoteTarget => _remoteTarget;
     public string RemoteSource => _remoteSource;
     public bool RemoteSourceMissing { get; set; }
+    public bool RemoteTargetMissing { get; set; }
     public string? SourceReadError { get; set; }
     public int SourceObservationAttempts { get; private set; }
     public Func<int, Task>? OnSourceObservation { get; set; }
@@ -263,19 +265,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         return Task.FromResult(set.Count > 0);
     }
 
-    public Task<IReadOnlyList<LandingRegistration>> RegistrationsAsync(string repository, CancellationToken ct)
+    public async Task<IReadOnlyList<LandingRegistration>> RegistrationsAsync(string repository, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        var rows = new List<LandingRegistration>();
-        foreach (var wt in _worktrees.Values)
-        {
-            var locked = PathsEqual(wt.Path, Source) ? _sourceLocked
-                : PathsEqual(wt.Path, Repository) ? _targetLocked : false;
-            var prunable = PathsEqual(wt.Path, Source) ? _sourcePrunable
-                : PathsEqual(wt.Path, Repository) ? _targetPrunable : false;
-            rows.Add(new(wt.Path, wt.Branch.Length == 0 ? null : wt.Branch, wt.Head, locked || IsLand(wt.Path), prunable));
-        }
-        return Task.FromResult<IReadOnlyList<LandingRegistration>>(rows);
+        string[] list = ["worktree", "list", "--porcelain", "-z"];
+        var result = await RunAsync(repository, list, ct);
+        if (!result.Succeeded)
+            throw new LandingGitCommandException(LandCommandDiagnostic.CommandTemplate(list), result.ExitCode, $"git_exit_{result.ExitCode}");
+        return Antiphon.Server.Infrastructure.Git.LandingGit.ParseRegistrations(result.Output);
     }
 
     /// <summary>CARD-0642: each scoped inspection with the trace length when it was asked for.</summary>
@@ -316,6 +312,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<LandingIndexLockObservation> InspectIndexLockAsync(string checkout, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // Git finds the lock through the worktree's .git file; without one this is no checkout.
+        var link = new FileInfo(Path.Combine(Source, ".git"));
+        if (IsSource(checkout) && (!link.Exists || link.Length == 0 || !Directory.Exists(SourceGitDirectory)))
+            return Task.FromResult(new LandingIndexLockObservation("", false, null, null, [], GitIndexLock.PathErrorReason));
         var gitDir = IsSource(checkout) ? SourceGitDirectory : LandAt(checkout) is { } tree ? tree.Admin : GitDirectory;
         var path = Path.Combine(gitDir, "index.lock");
         // No git process of the host has anything to do with this model, so none is a candidate holder.
@@ -338,19 +338,25 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         _observations++;
         if (_observations == 1 && OnFirstRemoteObservation is not null) await OnFirstRemoteObservation();
         if (_observations == 2 && OnSecondRemoteObservation is not null) await OnSecondRemoteObservation();
+        var read = await RunAsync(repository, ["ls-remote", "--refs", "--exit-code", _endpoint, destination.FullRef], ct);
+        if (!read.Succeeded) return Judged(new(null, false, "remote_read_failed"));
         var fetch = await RunAsync(repository,
             ["fetch", "--no-tags", "--no-write-fetch-head", _endpoint, $"{destination.FullRef}:{observationRef}/{Guid.NewGuid():N}"], ct);
-        if (!fetch.Succeeded) return new(null, false, "remote_fetch_failed");
+        if (!fetch.Succeeded) return Judged(new(null, false, "remote_fetch_failed"));
         var observed = _remoteTarget;
         var ancestry = await RunAsync(repository, ["merge-base", "--is-ancestor", sourceSha, observed], ct);
-        LandingRemoteObservation result = ancestry.ExitCode switch
+        return Judged(ancestry.ExitCode switch
         {
             0 => new(observed, true, null),
             1 => new(observed, false, null),
-            _ => new(null, false, "remote_ancestry_error"),
-        };
-        AfterObservation?.Invoke(destination, sourceSha, result);
-        return result;
+            _ => new LandingRemoteObservation(null, false, "remote_ancestry_error"),
+        });
+
+        LandingRemoteObservation Judged(LandingRemoteObservation result)
+        {
+            AfterObservation?.Invoke(destination, sourceSha, result);
+            return result;
+        }
     }
 
     public async Task<LandingSourceObservation> ObserveSourceAsync(string repository, string sourceFullRef,
@@ -497,6 +503,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     public void SetSourcePrunable() => _sourcePrunable = true;
 
+    // Git's word for a registered worktree whose .git file is gone; a locked one is never prunable.
+    private bool SourcePrunable => _sourcePrunable || !_sourceLocked && !File.Exists(Path.Combine(Source, ".git"));
+
     public void SetAmbiguousTargetRegistrations()
     {
         var extra = Path.Combine(Root, "canonical-alias");
@@ -560,6 +569,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 args.Count > 4 && args.Skip(4).All(path => IsRelativeFile(path, afterSeparator: true)),
             ["worktree", "list", "--porcelain", "-z"] => true,
             ["worktree", "remove", "--registration-only", var path] => PathsEqual(path, Source),
+            ["worktree", "remove", var path] => PathsEqual(path, Source),
+            ["worktree", "add", var path, var branch] => Path.IsPathRooted(path) && IsFullRef("refs/heads/" + branch),
             ["worktree", "lock", var path] => PathsEqual(path, Source),
             ["worktree", "lock", "--reason", "antiphon-land", var path] => IsLandPath(path),
             ["worktree", "add", "--detach", "--force", "--force", var path, var sha] => IsLandPath(path) && LooksOid(sha),
@@ -582,6 +593,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 land.StartsWith("refs/antiphon/land/", StringComparison.Ordinal) && land.EndsWith('/')
                 && progress.StartsWith("refs/antiphon/progress/", StringComparison.Ordinal) && progress.EndsWith('/'),
             ["update-ref", var name, var sha, var expected] => IsFullRef(name) && LooksOid(sha) && LooksOid(expected),
+            ["update-ref", "-d", var name] => IsFullRef(name),
+            ["update-ref", var name, var sha] => IsFullRef(name) && LooksOid(sha),
             ["update-ref", "--no-deref", "-d", var name, var expected] => IsFullRef(name) && LooksOid(expected),
             ["rebase", "--abort"] => true,
             ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", var sha] => LooksOid(sha),
@@ -741,6 +754,25 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             else _sourceLocked = true;
             return new(0, "", "");
         }
+        if (args is ["worktree", "add", var checkout, var branchName])
+        {
+            var full = "refs/heads/" + branchName;
+            if (!_refs.TryGetValue(full, out var branchTip)) return new(128, "", "git_exit_128");
+            if (_worktrees.Values.Any(w => w.Branch == full)) return new(128, "", "git_exit_128");
+            foreach (var (path, file) in _objects[branchTip].Tree)
+            {
+                var disk = Path.Combine(checkout, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
+                File.WriteAllText(disk, file.Content);
+            }
+            var admin = Path.Combine(CommonDir, "worktrees", Path.GetFileName(checkout));
+            Directory.CreateDirectory(admin);
+            File.WriteAllText(Path.Combine(checkout, ".git"), "gitdir: " + admin + "\n");
+            File.WriteAllText(Path.Combine(admin, "HEAD"), $"ref: {full}\n");
+            File.WriteAllText(Path.Combine(admin, "gitdir"), Path.Combine(checkout, ".git") + "\n");
+            _worktrees[checkout] = new Worktree(checkout, full, branchTip);
+            return new(0, "", "");
+        }
         if (args[0] == "worktree" && args.Count > 1 && args[1] == "add")
         {
             var path = Path.GetFullPath(args[^2]);
@@ -768,7 +800,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 if (SourceReadError is not null) return new(1, "", SourceReadError);
                 return new(0, $"{_remoteSource}\t{SourceRef}\n", "");
             }
-            if (fullRef == TargetRef)
+            if (fullRef == TargetRef && !RemoteTargetMissing)
                 return new(0, $"{_remoteTarget}\t{TargetRef}\n", "");
             return new(2, "", "git_exit_2");
         }
@@ -780,6 +812,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             {
                 var from = dest[..colon];
                 var pin = dest[(colon + 1)..];
+                if (from == TargetRef && RemoteTargetMissing) return new(128, "", "git_exit_128");
                 _refs[pin] = from == SourceRef || from.StartsWith(SourceRef, StringComparison.Ordinal) ? _remoteSource : _remoteTarget;
             }
             return new(0, "", "");
@@ -796,7 +829,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 ? new(0, string.Join(" ", node.Parents.Prepend(tip)) + "\n", "")
                 : new(128, "", "unknown object");
         if (args[0] == "rev-list") return MergeScan(args[^1]);
-        if (args[0] == "update-ref") return UpdateRef(args);
+        if (args[0] == "update-ref") return IsRemote(repository) ? UpdateRemoteTarget(args) : UpdateRef(args);
         // CARD-0688 D-12: no production caller rebases or fast-forwards the task worktree any more.
         if (args.Contains("rebase") || args.Contains("merge") && IsSource(repository)) throw Unsupported(args);
         if (args.Contains("merge") && args.Contains("--ff-only"))
@@ -870,6 +903,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             var modes = IsSource(repository) ? _indexModes : _targetIndexModes;
             IEnumerable<string> names = name is null
                 ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(root, p).Replace('\\', '/'))
+                    .Where(p => p != ".git" && !p.StartsWith(".git/", StringComparison.Ordinal) && !IsIgnored(p))
                 : [name];
             foreach (var item in names)
             {
@@ -1019,7 +1053,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (spec.EndsWith("^{commit}", StringComparison.Ordinal)) spec = spec[..^9];
         if (spec is "HEAD") return new(0, HeadOf(repository) + "\n", "");
         // The remote has its own branches; the local ones have the same names.
-        if (IsRemote(repository) && spec == TargetRef) return new(0, _remoteTarget + "\n", "");
+        if (IsRemote(repository) && spec == TargetRef && !RemoteTargetMissing) return new(0, _remoteTarget + "\n", "");
         if (IsRemote(repository) && spec == SourceRef && !RemoteSourceMissing) return new(0, _remoteSource + "\n", "");
         if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))
             return new(0, sha + "\n", "");
@@ -1048,7 +1082,16 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         }
         if (_refs.TryGetValue(name, out var sha))
             return new(0, args.Contains("--hash") || args.Contains("--verify") ? sha + "\n" : $"{sha} {name}\n", "");
-        return new(128, "", "git_exit_128");
+        return new(128, "", "git_exit_128") { WroteStandardError = true };
+    }
+
+    private LandingGitResult UpdateRemoteTarget(IReadOnlyList<string> args)
+    {
+        if (!args.Contains(TargetRef)) throw Unsupported(args);
+        if (args is [_, "--no-deref", _, _, var expected] && expected != _remoteTarget) return new(1, "", "cas_failed");
+        RemoteTargetMissing = args.Contains("-d");
+        if (!RemoteTargetMissing) _remoteTarget = args[2];
+        return new(0, "", "");
     }
 
     private LandingGitResult UpdateRef(IReadOnlyList<string> args)
@@ -1096,7 +1139,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             else sb.Append("branch ").Append(wt.Branch).Append('\0');
             if (LandAt(wt.Path) is { } tree && File.Exists(Path.Combine(tree.Admin, "locked"))) sb.Append("locked antiphon-land\0");
             if (PathsEqual(wt.Path, Source) && _sourceLocked) sb.Append("locked\0");
-            if (PathsEqual(wt.Path, Source) && _sourcePrunable) sb.Append("prunable\0");
+            if (PathsEqual(wt.Path, Source) && SourcePrunable) sb.Append("prunable gitdir file points to non-existent location\0");
             if (PathsEqual(wt.Path, Repository) && _targetLocked) sb.Append("locked\0");
             if (PathsEqual(wt.Path, Repository) && _targetPrunable) sb.Append("prunable\0");
             sb.Append('\0');
@@ -1108,6 +1151,12 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     {
         // Only the administrative entry goes; like production, the working tree is never touched.
         var path = args[^1];
+        if (!args.Contains("--registration-only"))
+        {
+            // What a person types: Git deletes a clean tree, ignored files included, and then the entry.
+            if (_sourceLocked || StatusOutput(source: true).Length != 0) return new(128, "", "git_exit_128");
+            Antiphon.Server.Infrastructure.Git.WorktreeNoFollowDelete.DeleteSettled(path, preserveNestedRepositories: false, AdminDeleteRenames);
+        }
         try { _ = File.GetAttributes(path); return new(1, "", "worktree_path_recreated"); }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
         if (PathsEqual(path, Source))
@@ -1148,7 +1197,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                      : [])
         {
             var rel = Path.GetRelativePath(root, path).Replace('\\', '/');
-            if (rel.StartsWith(".git/", StringComparison.OrdinalIgnoreCase) || IsIgnored(rel)) continue;
+            if (rel == ".git" || rel.StartsWith(".git/", StringComparison.OrdinalIgnoreCase) || IsIgnored(rel)) continue;
             if (!files.ContainsKey(rel) && !index.ContainsKey(rel) && !untracked.ContainsKey(rel)
                 && Path.GetFileName(rel) is not ("keep.txt" or "fixture-owner.txt" or "feature.txt"))
                 sb.Append("?? ").Append(rel).Append('\0');

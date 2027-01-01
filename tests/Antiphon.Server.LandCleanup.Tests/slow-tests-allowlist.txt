@@ -1,5 +1,3 @@
-# CARD-0475: retained real cleanup safety matrix.
-Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests
 # CARD-0665: real Git and database removal cases; the decisions are in AgentTaskLandRemovalControlledTests.
 Antiphon.Tests.Application.AgentTaskLandRemovalMatrixTests
 # CARD-0452: V01-V08 real Git and PostgreSQL remote-source preservation refusals and recovery.
