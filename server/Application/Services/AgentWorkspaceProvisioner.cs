@@ -289,7 +289,7 @@ public sealed class AgentWorkspaceProvisioner
         {
             return string.Equals(
                 Normalise(File.ReadAllText(hookPath)),
-                Normalise(CheckInterpretation.DenyAllToolsSettingsJson),
+                Normalise(CheckInterpretation.DenyAllToolsSettingsJson(directory)),
                 StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -65,8 +65,8 @@ public static class Diagnosis
     /// A deny-all <c>PreToolUse</c> hook — the hard half of "use no tools". Same mechanism as
     /// the check interpreter: matcher <c>*</c>, exit 2 so Claude Code feeds the stderr line back.
     /// </summary>
-    public static string DenyAllToolsSettingsJson =>
-        SpecialistSpec.BuildDenyAllToolsSettingsJson(DenyHookStderr);
+    public static string DenyAllToolsSettingsJson(string workingDirectory) =>
+        SpecialistSpec.BuildDenyAllToolsSettingsJson(DenyHookStderr, workingDirectory);
 
     /// <summary>Where the hook file goes, relative to the specialist's working directory.</summary>
     public const string DenyHookRelativePath = SpecialistSpec.DenyHookRelativePath;

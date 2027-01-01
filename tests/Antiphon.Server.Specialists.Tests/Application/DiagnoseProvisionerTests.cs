@@ -57,7 +57,7 @@ public class DiagnoseProvisionerTests
         var hookPath = Path.Combine(scratch.Path, ".claude", "settings.json");
         File.Exists(hookPath).ShouldBeTrue();
         var content = await File.ReadAllTextAsync(hookPath);
-        content.ShouldBe(Diagnosis.DenyAllToolsSettingsJson);
+        content.ShouldBe(Diagnosis.DenyAllToolsSettingsJson(scratch.Path));
         content.ShouldContain("\"PreToolUse\"");
         content.ShouldContain(
             "\"matcher\": \"*\"",

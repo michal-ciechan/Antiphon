@@ -37,7 +37,7 @@ public sealed class SpecialistExecutionEvidenceReader(IOptions<SupervisionSettin
         SpecialistLaunchEvidence? launch;
         try { launch = JsonSerializer.Deserialize<SpecialistLaunchEvidence>(session.SpecialistLaunchEvidenceJson); }
         catch (JsonException) { return null; }
-        if (launch is null || launch.PolicyFingerprint != PolicyFingerprint
+        if (launch is null || launch.PolicyFingerprint != PolicyFingerprint(seat.WorkingDirectory)
             || !CheckSpecialistLaunchPolicy.IsArmed(seat.WorkingDirectory)) return null;
         var key = launch.ExecutableSha256 + ":" + launch.PolicyFingerprint;
         if (!CertifiedEnvelopes.TryGetValue(key, out var max)) return null;
@@ -68,10 +68,12 @@ public sealed class SpecialistExecutionEvidenceReader(IOptions<SupervisionSettin
         && evidence.EvidenceNonces.Count == 2 && evidence.EvidenceNonces.Distinct().Count() == 2
         && evidence.EvidenceNonces.All(n => !string.IsNullOrWhiteSpace(n));
 
-    public static string PolicyFingerprint => Hash("claude-check-isolated-settings-mcp-v1\n" + CheckInterpretation.DenyAllToolsSettingsJson);
+    private static string PolicyFingerprint(string workingDirectory) =>
+        Hash("claude-check-isolated-settings-mcp-v1\n" + StandingSpecialistProvisioner.DenyToolsArgument
+            + "\n" + CheckInterpretation.DenyAllToolsSettingsJson(workingDirectory));
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    public static string? CaptureLaunch(AgentLaunchSpec launch)
+    public static string? CaptureLaunch(AgentLaunchSpec launch, string workingDirectory)
     {
         if (launch.Kind != AgentKind.ClaudeCode || !File.Exists(launch.Exe)
             || !Path.GetFileName(launch.Exe).Equals("claude.exe", StringComparison.OrdinalIgnoreCase)) return null;
@@ -84,7 +86,7 @@ public sealed class SpecialistExecutionEvidenceReader(IOptions<SupervisionSettin
             if (!string.IsNullOrWhiteSpace(url))
                 provenance = Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.Host == "api.anthropic.com"
                     ? SpecialistEvidenceProvenance.RealProvider : SpecialistEvidenceProvenance.Synthetic;
-            return JsonSerializer.Serialize(new SpecialistLaunchEvidence(launch.Exe, hash, PolicyFingerprint, provenance));
+            return JsonSerializer.Serialize(new SpecialistLaunchEvidence(launch.Exe, hash, PolicyFingerprint(workingDirectory), provenance));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

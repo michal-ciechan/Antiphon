@@ -12,10 +12,7 @@ public static class CheckSpecialistLaunchPolicy
     {
         try
         {
-            var expected = JsonNode.Parse(CheckInterpretation.DenyAllToolsSettingsJson)!.AsObject();
-            expected["disableAllHooks"] = false;
-            expected["remoteControlAtStartup"] = false;
-            expected["skipDangerousModePermissionPrompt"] = true;
+            var expected = ExplicitSettings(CheckInterpretation.DenyAllToolsSettingsJson(workingDirectory));
             return JsonNode.DeepEquals(expected, JsonNode.Parse(File.ReadAllText(Path.Combine(workingDirectory, ".antiphon", "check-tool-policy-v1.json"))))
                 && JsonNode.DeepEquals(JsonNode.Parse("{\"mcpServers\":{}}"),
                     JsonNode.Parse(File.ReadAllText(Path.Combine(workingDirectory, ".antiphon", "check-no-mcp-v1.json"))));
@@ -25,6 +22,7 @@ public static class CheckSpecialistLaunchPolicy
 
     public static AgentLaunchSpec Apply(AgentLaunchSpec launch, SpecialistSpec specialist, SessionBackend backend)
     {
+        var locked = StandingSpecialistProvisioner.DenyClaudeTools(launch, specialist.WorkingDirectory);
         StandingSpecialistProvisioner.RequireCheckLaunchToolPolicy(specialist, launch.Kind);
         if (backend != SessionBackend.PtyHost)
             throw Refused("Check tool policy has not been certified for this session backend.");
@@ -54,12 +52,7 @@ public static class CheckSpecialistLaunchPolicy
         // A final explicit settings source protects against user/local disableAllHooks. The
         // common RC overlay preserves this object because remoteControlAtStartup is already off.
         // These are owned scratch files; no user settings or credentials are read or modified.
-        var settings = JsonNode.Parse(specialist.DenyAllToolsSettingsJson)!.AsObject();
-        settings["disableAllHooks"] = false;
-        settings["remoteControlAtStartup"] = false;
-        // CARD-2402: --setting-sources "" hides the operator's accepted bypass-permissions
-        // setting, so the check file carries it; without it the CLI stops on the warning dialog.
-        settings["skipDangerousModePermissionPrompt"] = true;
+        var settings = ExplicitSettings(specialist.DenyAllToolsSettingsJson);
         var path = Path.Combine(specialist.WorkingDirectory, ".antiphon", "check-tool-policy-v1.json");
         var mcpPath = Path.Combine(specialist.WorkingDirectory, ".antiphon", "check-no-mcp-v1.json");
         try
@@ -75,11 +68,22 @@ public static class CheckSpecialistLaunchPolicy
         var env = launch.Env.ToDictionary(p => p.Key, p => p.Value);
         env["CLAUDE_CODE_SIMPLE"] = "";
         env["CLAUDE_CODE_SAFE_MODE"] = "";
-        return launch with
+        return locked with
         {
-            Args = [.. launch.Args, "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcpPath, "--settings", path],
+            Args = [.. locked.Args, "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcpPath, "--settings", path],
             Env = env,
         };
+    }
+
+    private static JsonObject ExplicitSettings(string policy)
+    {
+        var settings = JsonNode.Parse(policy)!.AsObject();
+        settings["disableAllHooks"] = false;
+        settings["remoteControlAtStartup"] = false;
+        // CARD-2402: --setting-sources "" hides the operator's accepted bypass-permissions
+        // setting, so the check file carries it to avoid the warning dialog.
+        settings["skipDangerousModePermissionPrompt"] = true;
+        return settings;
     }
 
     private static ConflictException Refused(string reason) => new(reason, "specialist_tool_policy_unsupported");

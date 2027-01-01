@@ -553,8 +553,15 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var isProvisionedSeat = StandingSpecialistSeatPolicy.IsCheck(agent);
         if (isProvisionedSeat)
             spec = CheckSpecialistLaunchPolicy.Apply(spec,
-                CheckInterpreterProvisioner.Spec(_delegationSettings) with { WorkingDirectory = cwd }, agent.SessionBackend);
-        var specialistLaunchEvidence = isProvisionedSeat ? SpecialistExecutionEvidenceReader.CaptureLaunch(spec) : null;
+                CheckInterpreterProvisioner.Spec(_delegationSettings) with { WorkingDirectory = agent.WorkingDirectory }, agent.SessionBackend);
+        // Distill and Diagnose have no typed Check ownership. Match their standing
+        // contracts as well as their configured names, including on supervised starts.
+        else if (spec.Kind == AgentKind.ClaudeCode && agent.AlwaysOn && !agent.IsPoolDelegate
+            && ((agent.Slug == DiagnoseProvisioner.Slug(_delegationSettings) && agent.SystemPromptAppend == Diagnosis.Contract)
+                || (agent.Slug == OutputDistillerProvisioner.Slug(_delegationSettings) && agent.SystemPromptAppend == OutputDistillation.Contract)))
+            spec = StandingSpecialistProvisioner.DenyClaudeTools(spec, agent.WorkingDirectory);
+        var specialistLaunchEvidence = isProvisionedSeat
+            ? SpecialistExecutionEvidenceReader.CaptureLaunch(spec, agent.WorkingDirectory) : null;
         GrokLaunchArgs.EnsureWindowsRulesArgv(spec.Args, spec.Kind, agent.SessionBackend, spec.Env, $"Agent '{agent.Name}'");
 
         // Bootstrap/restart notes ride on every launch of a preamble-configured agent; the launch
