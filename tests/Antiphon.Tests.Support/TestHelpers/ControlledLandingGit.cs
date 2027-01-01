@@ -544,6 +544,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["ls-files", "-z"] => true,
             ["ls-files", "--stage", "-z"] => true,
             ["ls-tree", "-r", "-z", "--full-tree", var revision] => IsRevision(revision),
+            ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff",
+                "--no-textconv", "--find-renames", var from, var to, "--"] => LooksOid(from) && LooksOid(to),
             ["-c", "core.safecrlf=false", "hash-object", "--", ..] =>
                 args.Count > 4 && args.Skip(4).All(path => IsRelativeFile(path, afterSeparator: true)),
             ["worktree", "list", "--porcelain", "-z"] => true,
@@ -651,6 +653,28 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             .Select(p => $"{p.Value.Mode} blob {BlobOf(p.Value.Content)}\t{p.Key}\0")), "");
     }
 
+    private LandingGitResult DiffTree(string from, string to)
+    {
+        if (!_objects.TryGetValue(from, out var before) || !_objects.TryGetValue(to, out var after))
+            return new(128, "", "git_exit_128") { WroteStandardError = true };
+
+        // The policy checks both paths of a rename, so a delete and an add carry the same inputs.
+        var output = new StringBuilder();
+        var zero = new string('0', 40);
+        foreach (var path in before.Tree.Keys.Union(after.Tree.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            before.Tree.TryGetValue(path, out var oldFile);
+            after.Tree.TryGetValue(path, out var newFile);
+            if (oldFile == newFile) continue;
+            var status = oldFile is null ? 'A' : newFile is null ? 'D'
+                : oldFile.Mode[..3] == newFile.Mode[..3] ? 'M' : 'T';
+            var oldId = oldFile is null ? zero : BlobOf(oldFile.Content);
+            var newId = newFile is null ? zero : BlobOf(newFile.Content);
+            output.Append($":{oldFile?.Mode ?? "000000"} {newFile?.Mode ?? "000000"} {oldId} {newId} {status}\0{path}\0");
+        }
+        return new(0, output.ToString(), "");
+    }
+
     private static string BlobOf(string content)
     {
         using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
@@ -690,6 +714,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Count == 0) throw Unsupported(args);
         if (args[0] == "ls-files") return ListFiles(repository, args);
         if (args[0] == "ls-tree") return ListTree(repository, args[^1]);
+        if (args[0] == "diff-tree") return DiffTree(args[^3], args[^2]);
         if (args[0] == "-c" && args[2] == "hash-object") return HashObjects(repository, args.Skip(4));
         if (LandAt(repository) is { } landTree) return DispatchLand(landTree, args);
         if (args[0] == "rev-parse") return RevParse(repository, args);
