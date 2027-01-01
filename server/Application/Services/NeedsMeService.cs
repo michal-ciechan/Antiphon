@@ -41,16 +41,22 @@ public sealed class NeedsMeService(
     {
         var chosen = NormalizeLens(lens);
         var isOperator = await directory.IsOperatorAsync(viewer.Login, ct);
-        var (items, fleet) = await CollectAsync(chosen, isOperator, includeFleet: isOperator, ct);
-        var count = chosen == LensMe ? items.Count : (await CollectAsync(LensMe, isOperator, includeFleet: false, ct)).Items.Count;
+        var (items, fleet) = await CollectAsync(chosen, isOperator, includeFleet: isOperator, counting: false, ct);
+        var count = chosen == LensMe ? items.Count : (await CollectAsync(LensMe, isOperator, includeFleet: false, counting: true, ct)).Items.Count;
         return new NeedsMeDto(viewer.Login, viewer.DisplayName, isOperator, viewer.Teams, chosen, items,
             isOperator && HasFleetAccess(viewer) ? fleet : null, count, time.GetUtcNow().UtcDateTime);
     }
 
+    /// <summary>
+    /// The header's count: the Me lens's item ids in its order and the newest five. CARD-2933: review gates and my changes come
+    /// from <see cref="ReviewService.MineQueueFactsAsync"/> and <see cref="ReviewService.AwaitingFixesFactsAsync"/>, so the count
+    /// skips the queue's and the runs list's enrichment and permission probes; every other source is read as the page reads it.
+    /// A failing read fails the count rather than dropping items, so the header never announces a false change.
+    /// </summary>
     public async Task<NeedsMeCountDto> CountAsync(CancellationToken ct)
     {
         var isOperator = await directory.IsOperatorAsync(viewer.Login, ct);
-        var (items, _) = await CollectAsync(LensMe, isOperator, includeFleet: false, ct);
+        var (items, _) = await CollectAsync(LensMe, isOperator, includeFleet: false, counting: true, ct);
         return new NeedsMeCountDto(items.Count, items.Select(i => i.Id).ToList(),
             items.OrderByDescending(i => i.Since).Take(5).Select(i => new NeedsMeHeadlineDto(i.Id, i.Title, i.Link, i.Since)).ToList());
     }
@@ -83,20 +89,32 @@ public sealed class NeedsMeService(
         _ => throw new ValidationException("lens", "lens must be me, team or everyone."),
     };
 
+    /// <param name="counting">CARD-2933: only ids, titles, links and times are read (the count); the Me lens only.</param>
     private async Task<(List<NeedsMeItemDto> Items, List<AttentionItemDto> Fleet)> CollectAsync(string lens, bool isOperator,
-        bool includeFleet, CancellationToken ct)
+        bool includeFleet, bool counting, CancellationToken ct)
     {
         var me = viewer.Login;
         var items = new List<NeedsMeItemDto>();
         var teamMates = lens == LensTeam ? await TeamMatesAsync(ct) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // 1. Review gates: the queue already knows "assigned to me or unassigned from my teams", within the viewer's repos.
-        var queue = await reviews.GetQueueAsync(lens switch { LensTeam => "Teams", LensEveryone => "All", _ => "Mine" }, null, ct);
         var gateIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in queue.Items)
+        if (counting && lens == LensMe)
         {
-            gateIds.Add(entry.Gate.Id.ToString("D"));
-            items.Add(GateItem(entry, me));
+            foreach (var fact in await reviews.MineQueueFactsAsync(ct))
+            {
+                gateIds.Add(fact.GateId.ToString("D"));
+                items.Add(CountedGateItem(fact));
+            }
+        }
+        else
+        {
+            var queue = await reviews.GetQueueAsync(lens switch { LensTeam => "Teams", LensEveryone => "All", _ => "Mine" }, null, ct);
+            foreach (var entry in queue.Items)
+            {
+                gateIds.Add(entry.Gate.Id.ToString("D"));
+                items.Add(GateItem(entry, me));
+            }
         }
 
         // A repository-scoped sign-in reaches only review routes (ReviewSignInGateMiddleware): asks, cards, agent tasks and
@@ -138,7 +156,7 @@ public sealed class NeedsMeService(
         }
 
         // 5. GitHub #236: my changes waiting for fixes (open findings), unless an agent is already fixing them.
-        await AddMyChangesAsync(items, me, ct);
+        await AddMyChangesAsync(items, me, counting, ct);
 
         // 6. GitHub #237: architecture stages waiting on a person (D6), for their approvers.
         items.AddRange(await flows.NeedsMeAsync(viewer, lens, isOperator, teamMates, ct));
@@ -157,26 +175,57 @@ public sealed class NeedsMeService(
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
     }
 
-    private async Task AddMyChangesAsync(List<NeedsMeItemDto> items, string me, CancellationToken ct)
+    private async Task AddMyChangesAsync(List<NeedsMeItemDto> items, string me, bool counting, CancellationToken ct)
     {
-        var authored = (await reviews.ListRunsAsync([ReviewRunStatus.AwaitingFixes], null, null, null, null, activeOnly: true, ct, author: me)).Items;
         // PRs my agents built (linked to my tasks or cards), whoever opened them.
         var linkRuns = await changes.LatestRunsAsync(await changes.LinksAsync(me, null, null, 100, ct), ct);
+        if (counting)
+        {
+            var facts = (await reviews.AwaitingFixesFactsAsync(me, linkRuns.Select(r => r.RunId).ToList(), ct))
+                .Where(r => r.OpenFindings > 0 && r.PrNumber is not null).ToList();
+            foreach (var run in await NotBeingFixedAsync(facts, r => r.RunId, ct))
+                items.Add(CountedChangeItem(run, me));
+            return;
+        }
+
+        var authored = (await reviews.ListRunsAsync([ReviewRunStatus.AwaitingFixes], null, null, null, null, activeOnly: true, ct, author: me)).Items;
         var authoredIds = authored.Select(r => r.Id).ToHashSet();
         var built = await reviews.RunSummariesAsync(linkRuns.Select(r => r.RunId).Where(id => !authoredIds.Contains(id)).ToList(), ct);
         var waiting = authored.Concat(built.Where(r => r.Status == ReviewRunStatus.AwaitingFixes))
             .Where(r => r.OpenFindings > 0 && r.Subject.PrNumber is not null).ToList();
-        if (waiting.Count == 0)
-            return;
-        var latest = await changes.LatestFixesAsync(waiting.Select(r => r.Id).ToList(), ct);
-        var fixing = await changes.TasksAsync(latest.Values.Select(f => f.AgentTaskId).OfType<Guid>().ToList(), ct);
-        foreach (var run in waiting)
-        {
-            if (latest.TryGetValue(run.Id, out var fix) && fix.AgentTaskId is Guid taskId && fixing.TryGetValue(taskId, out var task)
-                && task.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
-                continue;
+        foreach (var run in await NotBeingFixedAsync(waiting, r => r.Id, ct))
             items.Add(ChangeItem(run, me));
-        }
+    }
+
+    /// <summary>The runs no agent is already fixing (their latest fix's task is still queued, dispatched, working or blocked).</summary>
+    private async Task<List<T>> NotBeingFixedAsync<T>(List<T> waiting, Func<T, Guid> runId, CancellationToken ct)
+    {
+        if (waiting.Count == 0)
+            return [];
+        var latest = await changes.LatestFixesAsync(waiting.Select(runId).ToList(), ct);
+        var fixing = await changes.TasksAsync(latest.Values.Select(f => f.AgentTaskId).OfType<Guid>().ToList(), ct);
+        return waiting.Where(run => !(latest.TryGetValue(runId(run), out var fix) && fix.AgentTaskId is Guid taskId
+                && fixing.TryGetValue(taskId, out var task)
+                && task.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked))
+            .ToList();
+    }
+
+    /// <summary>CARD-2933: a counted change: the id, title, link and time <see cref="ChangeItem"/> gives it.</summary>
+    private static NeedsMeItemDto CountedChangeItem(ReviewService.ChangeFact run, string me)
+    {
+        var link = $"/reviews/{run.RunId:D}";
+        var open = new NeedsMeActionDto("open", "Open run", null, link);
+        return new NeedsMeItemDto($"change:{run.RunId:D}", "MyChange", NeedsMeKind.Code, run.Title, null, link, run.UpdatedAt, null,
+            null, null, me, "me", open, [open]);
+    }
+
+    /// <summary>CARD-2933: a counted gate: the id, title, link, time and SLA state <see cref="GateItem"/> gives it.</summary>
+    private static NeedsMeItemDto CountedGateItem(ReviewService.QueueFact gate)
+    {
+        var link = $"/reviews/{gate.RunId:D}";
+        var open = new NeedsMeActionDto("open", "Open gate", null, link);
+        return new NeedsMeItemDto($"gate:{gate.GateId:D}", "ReviewGate", NeedsMeKind.Code, gate.Title, null, link, gate.OpenedAt,
+            gate.SlaState, null, null, null, "me", open, [open]);
     }
 
     private static NeedsMeItemDto ChangeItem(ReviewRunSummaryDto run, string me)
