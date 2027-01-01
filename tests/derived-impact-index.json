@@ -3145,9 +3145,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3174,6 +3174,7 @@
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
+        "AttentionFeedReadsTests",
         "AttentionServiceTests",
         "BootStallDetectionTests",
         "C1081BlockedCeilingTests",
@@ -24248,20 +24249,21 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
+        "C1307CliCancellationTests",
         "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
-        "ChannelOutboundDeliveryTests",
-        "CheckpointAdmissionBudgetTests"
+        "ChannelOutboundDeliveryTests"
       ],
       "owedClasses": [
+        "C1307CliCancellationTests",
         "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
@@ -58418,9 +58420,9 @@
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "AttentionFeedReadsTests",
         "C0824WindowsSlotAdmissionTests",
         "C1307CancellationTests",
-        "C1307CliCancellationTests",
         "C1656RecordReleaseHardeningTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
@@ -68620,6 +68622,7 @@
     {
       "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewLayerReMergeTests.Evidence.cs",
       "classes": [
+        "AttentionScaleProbeTests",
         "BlockedTaskParkReclaimTests",
         "ReviewSourceWatcherTests"
       ]
