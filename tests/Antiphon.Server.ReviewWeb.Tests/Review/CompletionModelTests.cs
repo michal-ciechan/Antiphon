@@ -291,6 +291,50 @@ public class CompletionModelTests
     }
 
     [Test]
+    [Arguments("""{"choices":[]}""")]
+    [Arguments("[]")]
+    public async Task Billed_chat_decision_without_choices_keeps_its_cost_after_fallback(string body)
+    {
+        var attempt = 0;
+        const string answer = """{"answers":[{"name":"risk","value":"Hard","p":0.8}]}""";
+        var handler = new Handler(_ =>
+        {
+            var first = ++attempt == 1;
+            var response = Json(HttpStatusCode.OK, first
+                ? body
+                : JsonSerializer.Serialize(new
+                {
+                    choices = new[] { new { message = new { content = answer }, finish_reason = "stop" } },
+                    usage = new { prompt_tokens = 12, completion_tokens = 8 },
+                }));
+            response.Headers.Add(OpenAiChatCompletionModel.CostHeader, first ? "0.0042" : "0.0011");
+            return response;
+        });
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["primary"] = new()
+        {
+            Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example", ApiKey = "test-key", Model = "test-model",
+        };
+        settings.Providers["fallback"] = new()
+        {
+            Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example", ApiKey = "test-key", Model = "test-model",
+        };
+        settings.Chains["verify"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
+        using var http = new HttpClient(handler);
+        var chain = new DecisionChain([new ChatDecisionModel(http, Options.Create(settings))],
+            Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
+        var request = new DecisionRequest("A deployment change",
+            [new("risk", DecisionQuestionKind.Score, "How hard to undo?", [new("Easy"), new("Hard")])]);
+
+        var result = await chain.DecideAsync("verify", request, CancellationToken.None);
+
+        result.Answers["risk"].Value.ShouldBe("Hard");
+        result.Calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe(
+            [("primary", "schema-failure", 0.0042m), ("fallback", "ok", 0.0011m)]);
+        result.CostUsd.ShouldBe(0.0053m);
+    }
+
+    [Test]
     public async Task A_rate_limited_proxy_falls_back_to_the_anthropic_messages_api_in_the_chain()
     {
         var handler = new Handler(r => r.RequestUri!.Host == "llm.example"
