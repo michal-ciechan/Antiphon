@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "fb772ac150fea57d9c4c907aff4e6ecfb94e379a38c52f99f759a0aa10336564",
+  "policyHash": "1f100ce338a7ac1ed8ba27f80d55997042d08de634e335d5b2c8fd07ed42cde7",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1690,6 +1690,15 @@
           "owner": "CARD-2126",
           "runsOn": "test-linux",
           "until": "2027-03-27"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2915TempSweepBudgetTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: private CLR debug FIFOs and Linux evidence inventories remain required on Linux.",
+          "owner": "CARD-2915",
+          "runsOn": "test-linux",
+          "until": "2027-04-01"
         },
         {
           "suite": "session-runner",
