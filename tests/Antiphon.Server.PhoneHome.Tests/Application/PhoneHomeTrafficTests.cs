@@ -121,7 +121,7 @@ public sealed class PhoneHomeTrafficTests
             var request = await PhoneHomeFraming.ReadFrameAsync(socket, limit, ct);
             var payload = JsonSerializer.SerializeToElement(dto, PhoneHomeFraming.Json);
             await SendAsync(new(PhoneHomeFrameKind.Result, ticket.Epoch, request!.RequestId, operation, payload));
-            (await reply).Payload!.Value.GetRawText().ShouldBe(payload.GetRawText());
+            JsonElement.DeepEquals((await reply).Payload!.Value, payload).ShouldBeTrue();
         }
 
         async Task SendAsync(PhoneHomeFrame frame)
