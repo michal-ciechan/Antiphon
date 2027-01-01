@@ -1,3 +1,4 @@
+using System.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
@@ -57,20 +58,50 @@ internal static class LandNoteReceipt
     /// CARD-1073. Same rows as <see cref="Prompts"/>, in sequence order, projecting sequence and
     /// text only and stopping at the first <see cref="IsReceipt"/> match.
     /// </summary>
-    public static async Task<ReceiptPrompt?> FirstReceiptAsync(
-        IQueryable<TranscriptEntry> prompts, string expected, CancellationToken ct)
-    {
-        await foreach (var row in prompts
-            .OrderBy(p => p.Sequence)
-            .Select(p => new { p.Sequence, p.Text })
-            .AsAsyncEnumerable()
-            .WithCancellation(ct))
-        {
-            if (row.Text is not null && IsReceipt(expected, row.Text))
-                return new ReceiptPrompt(row.Sequence, row.Text);
-        }
+    public static Task<ReceiptPrompt?> FirstReceiptAsync(
+        AppDbContext db, IQueryable<TranscriptEntry> prompts, string expected, CancellationToken ct) =>
+        FirstMatchingAsync(db, prompts, text => IsReceipt(expected, text), ct);
 
-        return null;
+    // One page covers the 1,506-candidate miss budget (CARD-1121). Stream even the
+    // first page so we stop matching immediately. The limit also bounds Npgsql's drain.
+    private const int PageSize = 1536;
+
+    internal static async Task<ReceiptPrompt?> FirstMatchingAsync(
+        AppDbContext db, IQueryable<TranscriptEntry> prompts, Func<string, bool> matches, CancellationToken ct)
+    {
+        // Preserve the original SELECT's snapshot across page boundaries, including late
+        // inserts into gaps. A caller-owned transaction (e.g. provider wait) may already
+        // be READ COMMITTED. Keep one statement there instead of changing its isolation.
+        if (db.Database.CurrentTransaction is not null)
+            return await ScanAsync(prompts, matches, page: false, ct);
+
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var receipt = await ScanAsync(prompts, matches, page: true, ct);
+        await snapshot.CommitAsync(ct);
+        return receipt;
+    }
+
+    private static async Task<ReceiptPrompt?> ScanAsync(
+        IQueryable<TranscriptEntry> prompts, Func<string, bool> matches, bool page, CancellationToken ct)
+    {
+        long? cursor = null;
+        while (true)
+        {
+            // The input is one session, unique on (AgentSessionId, Sequence). Each
+            // full page removes exactly the prefix just tested, even with sparse keys.
+            var remaining = cursor is long after ? prompts.Where(p => p.Sequence > after) : prompts;
+            var query = remaining.OrderBy(p => p.Sequence).Select(p => new ReceiptPrompt(p.Sequence, p.Text!));
+            if (page) query = query.Take(PageSize);
+
+            var count = 0;
+            await foreach (var row in query.AsAsyncEnumerable().WithCancellation(ct))
+            {
+                if (matches(row.Text)) return row;
+                cursor = row.Sequence;
+                count++;
+            }
+            if (!page || count < PageSize) return null;
+        }
     }
 
     /// <summary>Identity (head window) and completeness (whole expected text), CARD-0055/CARD-0024.</summary>

@@ -30,7 +30,7 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
     {
         var prompts = LandNoteReceipt.Prompts(db.TranscriptEntries.AsNoTracking(), session, note.IsLegacy, note.Kind,
             row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, tolerance);
-        return prompts is null ? null : await LandNoteReceipt.FirstReceiptAsync(prompts, expected, ct);
+        return prompts is null ? null : await LandNoteReceipt.FirstReceiptAsync(db, prompts, expected, ct);
     }
 
     public Task<LandSessionScan?> SessionScanByIdAsync(Guid id, CancellationToken ct) =>

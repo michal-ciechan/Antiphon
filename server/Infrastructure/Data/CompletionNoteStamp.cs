@@ -65,18 +65,11 @@ internal static class CompletionNoteStamp
             else if (message.LastDeliveryStartedAt is DateTime started)
                 prompts = prompts.Where(e => e.Timestamp >= started);
             else continue;
-            long? sequence = null;
-            await foreach (var prompt in prompts.OrderBy(e => e.Sequence).Select(e => new { e.Sequence, e.Text })
-                .AsAsyncEnumerable().WithCancellation(ct))
-            {
-                if (PromptSubmissionMatch.RequiresTextMatch(message.Body)
-                    ? PromptSubmissionMatch.IsCompleteIn(message.Body, prompt.Text)
-                    : !string.IsNullOrWhiteSpace(message.Body) && prompt.Text!.Contains(message.Body, StringComparison.Ordinal))
-                {
-                    sequence = prompt.Sequence;
-                    break;
-                }
-            }
+            var strong = PromptSubmissionMatch.RequiresTextMatch(message.Body);
+            var receipt = await LandNoteReceipt.FirstMatchingAsync(db, prompts, text => strong
+                ? PromptSubmissionMatch.IsCompleteIn(message.Body, text)
+                : !string.IsNullOrWhiteSpace(message.Body) && text.Contains(message.Body, StringComparison.Ordinal), ct);
+            var sequence = receipt?.Sequence;
             if (sequence is null) continue;
 
             await db.AgentTasks.Where(t => t.Id == message.SourceTaskId && t.ParentSessionId == message.AgentSessionId

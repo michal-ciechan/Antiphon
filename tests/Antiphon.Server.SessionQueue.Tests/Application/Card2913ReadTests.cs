@@ -83,6 +83,15 @@ public sealed class Card2913ReadTests
                     : PromptSubmissionMatch.RequiresTextMatch(body) ? PromptSubmissionMatch.IsCompleteIn(body, p.Text)
                     : p.Text!.Contains(body, StringComparison.Ordinal));
             probe.Reads.Clear();
+            // A second connection backfills a gap after page one. A single ordered
+            // SELECT cannot see that new, earlier match on the way to the original hit.
+            if (body == late)
+                probe.AfterPromptPage = async () =>
+                {
+                    await using var writer = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+                    writer.TranscriptEntries.Add(Prompt(15000, late));
+                    await writer.SaveChangesAsync();
+                };
             if (completion)
             {
                 await CompletionNoteStamp.RecordReceiptsAsync(db, [message], default);
@@ -97,6 +106,7 @@ public sealed class Card2913ReadTests
                 (receipt?.Text).ShouldBe(expected?.Text, body);
             }
             var pages = probe.For("TranscriptEntries");
+            if (!completion) pages.ShouldAllBe(p => ReceiptScanRecognizer.IsReceiptScan(p.Sql));
             costs.Add((body, pages.Count, pages.Max(p => p.Rows)));
         }
         costs.Max(c => c.Largest).ShouldBeLessThanOrEqualTo(pageSize, "including rows drained by the driver");
@@ -282,6 +292,7 @@ public sealed class Card2913ReadTests
 
     private sealed class ReadProbe : DbCommandInterceptor
     {
+        public Func<Task>? AfterPromptPage { get; set; }
         public List<Read> Reads { get; } = [];
         public List<Read> For(string table) => Reads.Where(r => r.Sql.Contains($"FROM \"{table}\"", StringComparison.Ordinal)).ToList();
 
@@ -298,6 +309,11 @@ public sealed class Card2913ReadTests
                 while (await reader.ReadAsync(default)) { }
                 var owners = command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<Guid[]>().Sum(a => a.Length);
                 Reads.Add(new Read(command.CommandText, reader.FieldCount, owners, reader.Rows));
+                if (AfterPromptPage is { } after && command.CommandText.Contains("\"TranscriptEntries\"", StringComparison.Ordinal))
+                {
+                    AfterPromptPage = null;
+                    await after();
+                }
             }
             return result;
         }
