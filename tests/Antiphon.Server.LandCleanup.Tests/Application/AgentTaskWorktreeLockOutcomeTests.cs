@@ -259,7 +259,7 @@ public sealed class AgentTaskWorktreeLockOutcomeTests
     private sealed class DeliveryWorkers(BridgeQueueHarness receiver) : IAsyncDisposable
     {
         private readonly AgentTaskLandNotificationHostedService _notes = new(receiver.Provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<AgentTaskLandNotificationHostedService>.Instance);
+            NullLogger<AgentTaskLandNotificationHostedService>.Instance) { PassInterval = TimeSpan.FromMilliseconds(200) };
         private readonly CompletionNoteWorkHostedService _completion = new(receiver.Provider.GetRequiredService<IServiceScopeFactory>(),
             receiver.Provider.GetRequiredService<CompletionNoteFlushQueue>(), receiver.Provider.GetRequiredService<SpecialistFailureQueue>(),
             TimeProvider.System, NullLogger<CompletionNoteWorkHostedService>.Instance);
