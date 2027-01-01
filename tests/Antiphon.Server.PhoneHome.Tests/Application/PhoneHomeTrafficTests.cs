@@ -75,7 +75,8 @@ public sealed class PhoneHomeTrafficTests
                 var wire = (long)first["WireBytes"]!;
                 wire.ShouldBeLessThan(size / 2);
                 ((long)first["LargestFrameBytes"]!).ShouldBeInRange(1, wire - 1);
-                first.Message.ShouldContain("Snapshot");
+                first.Message.ShouldContain("Snapshot=0/1/");
+                first.Message.ShouldContain("SessionOutput=1/1/");
                 first.Message.ShouldNotContain("private-paint");
                 Hours()[1]["Events"].ShouldBe(0L);
                 Hours()[1].Message.ShouldNotContain("Snapshot");

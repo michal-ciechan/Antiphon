@@ -2850,7 +2850,7 @@ the tailers, the replay cursor or the receipt decision.
 The runner connection line reports the accepted subprotocol (`single` for no
 selection) and deflate separately. The first completed data send at or after
 each hour, including a heartbeat, logs the interval's logical event count,
-frame count, JSON and WebSocket bytes, both maxima and frames/JSON/bytes by kind.
+frame count, JSON and WebSocket bytes, both maxima and events/frames/JSON/wire by kind.
 Counts cover runner sends on that connection, including results. WebSocket bytes
 include the mask and header before TLS. No session content is recorded. Compare
 SessionOutput with List LastSequence and use SessionTranscript for transcript traffic.
