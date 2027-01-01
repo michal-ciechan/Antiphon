@@ -146,8 +146,8 @@ namespace Antiphon.Nightly
         /// <summary>The wrapper's start time in UTC (null when unreadable).</summary>
         DateTime? StartTimeUtc { get; }
 
-        /// <summary>Waits for the wrapper's exit and returns its exit code.</summary>
-        int WaitForExit();
+        /// <summary>Waits for the wrapper's exit, calling the optional maintenance action while it runs.</summary>
+        int WaitForExit(Action maintain);
     }
 
     /// <summary>Starts a service wrapper; throws when it cannot start.</summary>
@@ -209,8 +209,10 @@ namespace Antiphon.Nightly
 
             public DateTime? StartTimeUtc { get; }
 
-            public int WaitForExit()
+            public int WaitForExit(Action maintain)
             {
+                if (maintain != null)
+                    while (!_process.WaitForExit(30000)) maintain();
                 _process.WaitForExit();
                 return _process.ExitCode;
             }
@@ -264,6 +266,7 @@ namespace Antiphon.Nightly
                         return 0;
                     }
                     if (SupervisorGone()) return StopForGoneSupervisor();
+                    if (_options.Name == SessionRunnerAutostart.ServiceName) RestoreLauncherPid();
                     RotateLog();
                     _attempt = Guid.NewGuid().ToString("N");
                     if (!string.IsNullOrEmpty(_options.BuildProjectDir) && !Build()) continue;
@@ -370,7 +373,7 @@ namespace Antiphon.Nightly
                         WriteLog("[WRN] Service PID file not written: " + e.Message);
                     }
                     WriteLog("Service PID " + Pid(service.Pid));
-                    var code = service.WaitForExit();
+                    var code = service.WaitForExit(_options.Name == SessionRunnerAutostart.ServiceName ? RestoreLauncherPid : null);
                     WriteStartup("service-exit", exitCode: code);
                     WriteLog("Exited (code " + code.ToString(CultureInfo.InvariantCulture) + ")");
                 }
@@ -461,6 +464,24 @@ namespace Antiphon.Nightly
                 WriteLog("Supervisor PID " + Pid(_supervisorPid) + " is gone - stopping.");
                 DeleteServicePid();
                 return 0;
+            }
+
+            // CARD-2916: the launcher owns the original record. Repair only a missing record while that
+            // same launcher is alive. A replacement launcher's PID must survive an old loop winding down.
+            private void RestoreLauncherPid()
+            {
+                var path = _files.Path.Combine(_files.Path.GetDirectoryName(_options.ServicePidFile) ?? "", "session-runner.supervisor.pid");
+                if (_files.File.Exists(path) || _supervisorStart == null || SupervisorGone()) return;
+                try
+                {
+                    using var stream = _files.FileStream.New(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    stream.Write(Utf8.GetBytes(Pid(_supervisorPid) + Environment.NewLine));
+                    WriteLog("Restored missing supervisor PID file.");
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    WriteLog("[WRN] Could not restore supervisor PID file: " + e.Message);
+                }
             }
 
             private void DeleteServicePid()
