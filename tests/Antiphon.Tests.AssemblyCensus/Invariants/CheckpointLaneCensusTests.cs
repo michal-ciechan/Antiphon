@@ -17,8 +17,8 @@ public sealed class CheckpointLaneCensusTests
     // Of the seven classes the old roster named, the source walk must still find these, and every class it finds keeps
     // the marker and the strict limiter. Unit 20 of the 2026-11-22 plan moved the other five off a ProcessStartInfo in the
     // checkout: their run-checkpoint.ps1 and validate-checkpoint-receipt.ps1 children became the row and validate verbs in
-    // process. CheckpointRepeatBuildIsolationTests keeps its marker by hand (its real leg's row verb builds in the
-    // checkout through the ProcessDriver, which the walk does not see); PhaseJournalKillDiagnosticTests starts no child.
+    // process. CheckpointRepeatBuildIsolationTests left the marker on 2027-01-01, when its real builds moved from the
+    // checkout to a repository of their own; PhaseJournalKillDiagnosticTests starts no child.
     // Group-110 round 26: CheckpointSourceExecutionTests had kept its hand marker and the strict lane since unit 20 although
     // its validators had become Program.RunAsync calls; its only children are `git init` in temp roots, so it is unlimited.
     private static readonly string[] SharedCheckoutFloor =
