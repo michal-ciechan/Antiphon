@@ -347,6 +347,9 @@ public sealed class RunnerRestartOsTests
     [Arguments("missing")]
     [Arguments("recorded")]
     [Arguments("ready-after-install")]
+    [Arguments("apphost-recorded")]
+    [Arguments("task-with-apphost-recorded")]
+    [Arguments("apphost-missing")]
     [Arguments("foreign-cli")]
     [Arguments("wrong-command")]
     [Arguments("wrong-launcher")]
@@ -365,12 +368,16 @@ public sealed class RunnerRestartOsTests
         var pid = fixture.PathOf("logs", "session-runner.supervisor.pid");
         var wrapper = fixture.PathOf("logs", "session-runner.service.pid");
         Directory.CreateDirectory(fixture.PathOf("logs"));
-        var ready = scenario == "ready-after-install";
+        var appHostOwnsRunner = scenario is "apphost-recorded" or "apphost-missing";
+        var appHostPid = appHostOwnsRunner ? 69828 : scenario == "task-with-apphost-recorded" ? 18 : 0;
+        var ready = appHostOwnsRunner || scenario == "ready-after-install";
         var started = false;
         var stopped = new List<int>();
+        var table = new Dictionary<int, RunnerProcessIdentity>();
         var task = new RecordingLauncher(_ =>
         {
             ready.ShouldBeTrue();
+            table.ContainsKey(appHostPid).ShouldBeFalse("Ready can precede AppHost launcher exit");
             File.ReadAllText(state).Trim().ShouldBe("running");
             File.Exists(pid).ShouldBeFalse();
             started = true;
@@ -378,9 +385,14 @@ public sealed class RunnerRestartOsTests
             File.WriteAllText(wrapper, "25");
             return new NightlyLaunchResult { ExitCode = 0 };
         });
-        var host = Host(fixture, trees, task, _ => { });
+        var host = Host(fixture, trees, task, _ =>
+        {
+            if (appHostPid == 0 || started) return;
+            stopped.ShouldBe([16]);
+            File.ReadAllText(state).Trim().ShouldBe("stopped");
+            table.Remove(appHostPid);
+        });
         var processes = (FakeProcessTable)host.Processes;
-        var table = new Dictionary<int, RunnerProcessIdentity>();
         var expected = fixture.PathOf("src", "Antiphon.SessionRunner", "bin", "Debug", "net9.0", "Antiphon.SessionRunner.exe");
         void Add(int id, string path, int parent, DateTime start)
         {
@@ -389,8 +401,8 @@ public sealed class RunnerRestartOsTests
         }
         var now = NightlyFixture.DefaultNow.UtcDateTime;
         var old = now.AddDays(-12);
-        Add(11, "pwsh.exe", 0, old);
-        Add(14, "dotnet.exe", 11, scenario == "reused-parent" ? now : old.AddSeconds(1));
+        Add(69828, "pwsh.exe", 0, old);
+        Add(14, "dotnet.exe", 69828, scenario == "reused-parent" ? now : old.AddSeconds(1));
         Add(15, "cmd.exe", 14, old.AddSeconds(2));
         Add(16, expected, 15, old.AddSeconds(3));
         Add(17, "Antiphon.PtyHost.exe", 0, old);
@@ -400,18 +412,42 @@ public sealed class RunnerRestartOsTests
         Add(24, "dotnet.exe", 23, now.AddSeconds(3));
         Add(25, "cmd.exe", 24, now.AddSeconds(4));
         Add(26, expected, 25, now.AddSeconds(5));
-        if (scenario == "recorded") File.WriteAllText(pid, "11");
+        if (scenario == "ready-after-install")
+        {
+            // The installer ended the task. Only its orphaned wrapper and listener remain.
+            table.Remove(14);
+            table.Remove(69828);
+            processes.Exit(14);
+        }
+        if (scenario is "recorded" or "apphost-recorded") File.WriteAllText(pid, "69828");
         if (scenario == "stale-launcher-file") File.WriteAllText(pid, "17");
         File.WriteAllText(wrapper, scenario == "stale-wrapper-file" ? "17" : "15");
         var dll = fixture.PathOf("bin-launcher", "antiphon-scripts", new string('a', 24), "Antiphon.Scripts.dll");
         var command = "dotnet exec \"" + dll + "\" autostart-session-runner --supervisor-pid ";
         trees.CommandLines[14] = scenario switch
         {
-            "foreign-cli" => command.Replace(fixture.Root, fixture.Root + "-other") + "11",
-            "wrong-command" => command.Replace("autostart-session-runner", "some-other-command") + "11",
+            "foreign-cli" => command.Replace(fixture.Root, fixture.Root + "-other") + "69828",
+            "wrong-command" => command.Replace("autostart-session-runner", "some-other-command") + "69828",
             "wrong-launcher" => command + "17",
-            _ => command + "11",
+            _ => command + "69828",
         };
+        var project = fixture.PathOf("src", "Antiphon.SessionRunner");
+        var log = fixture.PathOf("logs", "session-runner.log");
+        if (appHostOwnsRunner)
+            trees.CommandLines[14] = QualificationDetach.CommandLine(["dotnet", "exec", dll, "run-daemon",
+                "--name", "session-runner", "--work-dir", project, "--exe", expected,
+                "--exe-args", " --urls http://localhost:17204", "--log-file", log,
+                "--service-pid-file", wrapper, "--state-file", state, "--build-project-dir", project,
+                "--log-max-mb", "20", "--log-retain-days", "5", "--log-retain-count", "10", "--supervisor-pid", "69828"]);
+        if (scenario == "task-with-apphost-recorded")
+        {
+            Add(18, "pwsh.exe", 0, old.AddSeconds(6));
+            File.WriteAllText(pid, "18");
+            var script = fixture.PathOf("scripts", "run-daemon.ps1");
+            trees.CommandLines[18] = $"pwsh.exe -NonInteractive -NoProfile -File \"{script}\" -Name \"session-runner\""
+                + $" -WorkDir \"{project}\" -Exe \"{expected}\" -ExeArgs \" --urls http://localhost:17204\" -LogFile \"{log}\""
+                + $" -ServicePidFile \"{wrapper}\" -StateFile \"{state}\" -BuildProjectDir \"{project}\"";
+        }
         if (scenario != "unproved-replacement") trees.CommandLines[24] = command + "21";
         var seams = new RunnerProcessSeams
         {
@@ -430,10 +466,10 @@ public sealed class RunnerRestartOsTests
         var platform = Platform(fixture, host, http.Port, seams);
         var result = RunnerRestart.Restart(new RunnerRestartOptions { Hard = true, TimeoutSec = 1 }, platform, fixture.Out);
         trees.Stops.ShouldBeEmpty("no taskkill tree can reach a session");
-        if (scenario is "missing" or "recorded" or "ready-after-install" or "unproved-replacement")
+        if (appHostPid != 0 || scenario is "missing" or "recorded" or "ready-after-install" or "unproved-replacement")
         {
-            stopped.ShouldBe([16]);
-            task.Launches.Count.ShouldBe(1);
+            stopped.ShouldBe([16], result.ToJsonText());
+            task.Launches.Count.ShouldBe(1, result.ToJsonText());
             if (scenario == "unproved-replacement")
             {
                 result.Outcome.ShouldBe("wait-failed");
@@ -453,15 +489,18 @@ public sealed class RunnerRestartOsTests
         {
             result.Outcome.ShouldBe("action-failed", result.ToJsonText());
             result.Error.ShouldContain("install-autostart --no-apphost");
+            result.Error.ShouldContain("restart-session-runner --hard");
             task.Launches.ShouldBeEmpty();
             if (scenario == "still-running")
             {
                 stopped.ShouldBe([16]);
+                result.Error.ShouldContain("runner was stopped");
                 File.ReadAllText(state).Trim().ShouldBe("running");
             }
             else
             {
                 stopped.ShouldBeEmpty();
+                if (scenario == "stale-launcher-file") result.Error.ShouldContain("logs\\session-runner.state");
                 File.Exists(state).ShouldBeFalse();
             }
             File.Exists(wrapper).ShouldBeTrue();
