@@ -2,7 +2,7 @@ import { Anchor, Badge, Button, Grid, Group, Paper, Stack, Text } from '@mantine
 import { useMediaQuery } from '@mantine/hooks'
 import { TbLayoutDashboard } from 'react-icons/tb'
 import { Link } from 'react-router'
-import { useAgentTasks } from '../../api/agentTasks'
+import { useAgentTasks, type AgentTaskStatus } from '../../api/agentTasks'
 import { useCards } from '../../api/boards'
 import { useMe } from '../../api/teamHome'
 import { stateLabel } from '../board/boardVisuals'
@@ -16,7 +16,7 @@ import { MyChangesPane } from './MyChangesPane'
 import { myWorkSince } from './myWorkSince'
 import { NeedsYouList } from './NeedsYouList'
 
-const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
+const ACTIVE_TASK_STATES: AgentTaskStatus[] = ['Queued', 'Dispatched', 'Working', 'Blocked']
 
 /**
  * GitHub #235: the team home at `/` (docs/features/017-team-home/design.md). GitHub #241/#244: the next steps and the first-day Set up
@@ -103,14 +103,16 @@ function TeamHomeDesktop({ now }: { now: number }) {
 export function MyWorkPane({ login, now }: { login: string | null; now: number }) {
   const since = myWorkSince(now)
   const cards = useCards({ updatedSince: since }, login !== null)
-  const tasks = useAgentTasks(false, { since: 'default' })
+  // The server returns only the running and waiting tasks (about 12 KB instead of 2.2 MB of the week's tasks on the desktop,
+  // refetched every 15 s); whose they are is still decided here.
+  const tasks = useAgentTasks(false, { since: 'default', status: ACTIVE_TASK_STATES })
   const mine = (owner: string | null | undefined) => !!login && !!owner && owner.toLowerCase() === login.toLowerCase()
   const myCards = (cards.data?.cards ?? [])
     .filter((c) => mine(c.ownerLogin) && c.status !== 'Done' && c.status !== 'Canceled' && !c.archivedAt)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 12)
   const myTasks = (tasks.data?.items ?? [])
-    .filter((t) => mine(t.ownerLogin) && ACTIVE_TASK_STATES.has(t.status))
+    .filter((t) => mine(t.ownerLogin) && ACTIVE_TASK_STATES.includes(t.status))
     .slice(0, 12)
 
   return (

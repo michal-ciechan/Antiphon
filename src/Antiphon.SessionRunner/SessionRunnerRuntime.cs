@@ -1068,8 +1068,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// CARD-1365: the herdr snapshot read is async on every hop and bounded by
     /// <see cref="IHerdrRunnerBackend.PaneReadTimeout"/>; a pty-host snapshot stays the same in-memory read.
     /// </summary>
-    public Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(Guid sessionId, string? ifNoneMatch, CancellationToken ct) =>
-        GetSession(sessionId).ReadSnapshotAsync(_labelClock, _herdr.PaneReadTimeout, ct, _terminalSeatEpoch, ifNoneMatch);
+    public Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(
+        Guid sessionId, string? ifNoneMatch, CancellationToken ct, bool screenOnly = false) =>
+        GetSession(sessionId).ReadSnapshotAsync(_labelClock, _herdr.PaneReadTimeout, ct, _terminalSeatEpoch, ifNoneMatch, screenOnly);
 
     public async Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct)
     {

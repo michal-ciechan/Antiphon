@@ -365,12 +365,20 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         }, "buffer", ct);
 
     public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
-        ReadConditionalAsync(sessionId, PhoneHomeOperation.Snapshot, _connection.PtyReads.Snapshot, payload =>
+        ReadSnapshotAsync(sessionId, ct, screenOnly: false);
+
+    public Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+        ReadSnapshotAsync(sessionId, ct, screenOnly: _connection.Capabilities?.Features?.Contains(
+            RunnerCapabilityFeatures.ScreenOnlySnapshotV1, StringComparer.Ordinal) == true);
+
+    private Task<SessionRunnerSnapshotDto> ReadSnapshotAsync(Guid sessionId, CancellationToken ct, bool screenOnly) =>
+        ReadConditionalAsync(sessionId, PhoneHomeOperation.Snapshot,
+            screenOnly ? _connection.PtyReads.Screen : _connection.PtyReads.Snapshot, payload =>
         {
             var dto = RunnerReadJson.ReadElement(payload, RunnerReadJson.PhoneSnapshot) ?? throw Missing("snapshot");
             return new SessionRunnerSnapshotDto(dto.SessionId, dto.RawOutput, dto.RenderedScreen, dto.LastSequence,
                 dto.StartedAt, dto.AcceptedStartedAt, dto.Dialog);
-        }, "snapshot", ct);
+        }, "snapshot", ct, screenOnly);
 
     private async Task<T> ReadConditionalAsync<T>(
         Guid sessionId,
@@ -378,17 +386,23 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         PtyReadHold<T> hold,
         Func<JsonElement?, T> read,
         string missing,
-        CancellationToken ct) where T : class
+        CancellationToken ct,
+        bool screenOnly = false) where T : class
     {
         var conditional = _connection.Capabilities?.Features?.Contains(
             RunnerCapabilityFeatures.PtyConditionalReadV1, StringComparer.Ordinal) == true;
         string? match = null;
         if (conditional && hold.TryGet(sessionId, out var etag, out _))
             match = etag;
-        object payload = match is null
-            ? new { sessionId }
-            : new { sessionId, ifNoneMatch = match };
-        var frame = await _connection.RequestAsync(operation, payload, ct);
+        object Payload(string? ifNoneMatch) => (screenOnly, ifNoneMatch) switch
+        {
+            (true, null) => new { sessionId, screenOnly },
+            (true, _) => new { sessionId, screenOnly, ifNoneMatch },
+            (false, null) => new { sessionId },
+            _ => new { sessionId, ifNoneMatch },
+        };
+
+        var frame = await _connection.RequestAsync(operation, Payload(match), ct);
         ThrowIfError(frame);
         if (PtyConditionalSignals.IsNotModified(frame.Payload))
         {
@@ -398,7 +412,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
                 && (frame.Match is null || string.Equals(frame.Match, current, StringComparison.Ordinal)))
                 return held;
 
-            frame = await _connection.RequestAsync(operation, new { sessionId }, ct);
+            frame = await _connection.RequestAsync(operation, Payload(null), ct);
             ThrowIfError(frame);
             if (PtyConditionalSignals.IsNotModified(frame.Payload))
                 throw new InvalidOperationException($"Phone-home repeated a conditional {missing} response with no held body.");

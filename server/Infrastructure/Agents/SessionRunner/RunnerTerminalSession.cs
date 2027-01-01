@@ -165,7 +165,7 @@ internal sealed class RunnerTerminalSession
         var attempt = 0;
         while (true)
         {
-            var snapshot = await GetSnapshotAsync(ct);
+            var snapshot = await GetScreenSnapshotAsync(ct);
             var screen = snapshot.RenderedScreen;
             var kind = ClaudeBlockingPromptDetector.Detect(screen)?.Kind;
             var intent = kind == ClaudeBlockingPromptKind.TrustFolder ? ClaudeDialogInputIntent.StartupTrust
@@ -286,14 +286,18 @@ internal sealed class RunnerTerminalSession
 
     public async Task<string> SnapshotTextAsync(CancellationToken ct)
     {
-        EnsureStarted();
-        return (await RefusalTolerantReadAsync("snapshot", token => _client.GetSnapshotAsync(_sessionId, token), ct)).RawOutput;
+        return (await GetSnapshotAsync(ct)).RawOutput;
     }
 
     public async Task<string> SnapshotScreenAsync(CancellationToken ct)
     {
+        return (await GetScreenSnapshotAsync(ct)).RenderedScreen;
+    }
+
+    public Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(CancellationToken ct)
+    {
         EnsureStarted();
-        return (await GetSnapshotAsync(ct)).RenderedScreen;
+        return RefusalTolerantReadAsync("snapshot", token => _client.GetScreenSnapshotAsync(_sessionId, token), ct);
     }
 
     /// <summary>

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using LibGit2Sharp;
 
@@ -59,8 +58,7 @@ internal static class GitRemoteConfigView
 
     private sealed record View(IReadOnlyList<Entry> Entries, Stamp[] Stamps, int HomeCount);
 
-    private static readonly ConcurrentDictionary<string, View> Views = new(StringComparer.Ordinal);
-    private const int ViewLimit = 256;
+    private static readonly BoundedCache<View> Views = new(256);
     private const long HashedLength = 1 << 20;
     private static readonly TimeSpan RacyWindow = TimeSpan.FromSeconds(2);
 
@@ -144,13 +142,14 @@ internal static class GitRemoteConfigView
         var signature = string.Join('\0', EnvironmentNames.Select(n => n + "=" + env(n)))
             + '\0' + string.Join('\0', Enumerable.Range(0, int.TryParse(env("GIT_CONFIG_COUNT"), out var n) ? Math.Min(n, 64) : 0)
                 .Select(i => env("GIT_CONFIG_KEY_" + i) + "=" + env("GIT_CONFIG_VALUE_" + i)));
-        if (Views.TryGetValue(signature, out var cached) && Fresh(cached) is { } fresh)
+        var cached = Views.Get(signature);
+        if (cached is not null && Fresh(cached) is { } fresh)
         {
-            if (!ReferenceEquals(fresh, cached)) Views.TryUpdate(signature, fresh, cached);
+            if (!ReferenceEquals(fresh, cached)) Views.Replace(signature, fresh, cached);
             return fresh;
         }
         var view = Ask(env, cached?.Stamps.SkipLast(cached.HomeCount).Select(s => s.Path) ?? []);
-        if (view is not null && (Views.Count < ViewLimit || Views.ContainsKey(signature))) Views[signature] = view;
+        if (view is not null) Views.Set(signature, view);
         return view;
     }
 

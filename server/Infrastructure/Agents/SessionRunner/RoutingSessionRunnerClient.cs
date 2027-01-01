@@ -143,6 +143,9 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
     public async Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) =>
         await (await Route(sessionId, ct)).GetSnapshotAsync(sessionId, ct);
 
+    public async Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).GetScreenSnapshotAsync(sessionId, ct);
+
     public async Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         await (await Route(sessionId, ct)).GetTranscriptAsync(sessionId, ct);
 

@@ -144,7 +144,7 @@ public sealed class RemoteControlRecoveryService
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var seconds = Math.Max(1, _settings.RcModalWatch.SnapshotTimeoutSeconds);
             timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
-            return await _runner.GetSnapshotAsync(sessionId, timeout.Token);
+            return await _runner.GetScreenSnapshotAsync(sessionId, timeout.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

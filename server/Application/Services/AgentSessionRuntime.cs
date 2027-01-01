@@ -2367,7 +2367,7 @@ public sealed partial class AgentSessionRuntime
             using (deadline)
             using (linked)
             {
-                var runnerSnapshot = await _runnerClient.GetSnapshotAsync(sessionId, linked.Token).WaitAsync(linked.Token);
+                var runnerSnapshot = await _runnerClient.GetScreenSnapshotAsync(sessionId, linked.Token).WaitAsync(linked.Token);
                 var readTail = ansiTail == LiveAnsiTail.Include
                     || (ansiTail == LiveAnsiTail.WhenScreenEmpty
                         && string.IsNullOrWhiteSpace(runnerSnapshot.RenderedScreen));
@@ -3479,6 +3479,7 @@ public enum LiveAnsiTail
     WhenScreenEmpty = 2,
 }
 
+/// <summary>Live screen evidence. RawOutput is populated only by callers using the full snapshot fallback.</summary>
 public sealed record AgentSessionLiveSnapshot(
     Guid SessionId,
     string RawOutput,

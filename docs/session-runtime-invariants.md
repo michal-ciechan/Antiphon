@@ -2882,6 +2882,15 @@ Other messages stay uncompressed. A proxy declining compression leaves the same 
 After the rollout no older peer is required. There is no change to local SSE,
 the tailers, the replay cursor or the receipt decision.
 
+CARD-2926. A screen reader may ask for `screenOnly=true` on Snapshot when the
+connection advertises `screenOnlySnapshotV1`. The desktop snapshot GET accepts
+the same query parameter. Older HTTP runners ignore it. An omitted flag keeps
+the full reply. A screen reply leaves `RawOutput` empty and preserves the rendered
+screen, generation, sequence and dialog evidence from the same read. Each form
+has its own validator and held body. The watchdog still reads the separate ANSI
+tail on an empty screen. Startup checks that use raw text and output waits keep
+the full snapshot.
+
 The runner connection line reports the accepted subprotocol (`single` for no
 selection) and deflate separately. The first completed data send at or after
 each hour, including a heartbeat, logs the interval's logical event count,

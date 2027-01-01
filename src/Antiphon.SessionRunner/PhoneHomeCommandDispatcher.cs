@@ -71,7 +71,8 @@ public interface IPhoneHomeRuntimeSurface
     PtyRead<RunnerBufferDto> ReadBuffer(Guid sessionId, string? ifNoneMatch) =>
         new(false, null, GetBuffer(sessionId));
 
-    async Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(Guid sessionId, string? ifNoneMatch, CancellationToken ct) =>
+    async Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(
+        Guid sessionId, string? ifNoneMatch, CancellationToken ct, bool screenOnly = false) =>
         new(false, null, await GetSnapshotAsync(sessionId, ct));
     RunnerTranscriptDto GetTranscript(Guid sessionId);
 
@@ -524,7 +525,8 @@ public sealed class PhoneHomeCommandDispatcher
                     request.Payload?.Deserialize<PhoneHomeApplySettingsRequest>(PhoneHomeFraming.Json)
                     ?? throw new ArgumentException("A settings request is required."))),
                 PhoneHomeOperation.Buffer => ConditionalFrame(request, _runtime.ReadBuffer(ReadSessionId(request), ReadIfNoneMatch(request)), RunnerReadJson.PhoneBuffer),
-                PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
+                PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(
+                    ReadSessionId(request), ReadIfNoneMatch(request), ct, ReadScreenOnly(request)), RunnerReadJson.PhoneSnapshot),
                 PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
                     ReadSince(request), ReadStream(request), ReadTranscriptPage(request)), RunnerReadJson.PhoneTranscript),
                 PhoneHomeOperation.TaskTranscriptRanges => Result(request, _runtime.GetTaskTranscriptRanges(ReadSessionId(request),
@@ -1712,6 +1714,10 @@ public sealed class PhoneHomeCommandDispatcher
         && payload.TryGetProperty(TranscriptPage.QueryName, out var page)
         && page.ValueKind == JsonValueKind.Number
         && page.TryGetInt32(out var value) && value == 1;
+
+    private static bool ReadScreenOnly(PhoneHomeFrame request) =>
+        request.Payload is { ValueKind: JsonValueKind.Object } payload
+        && payload.TryGetProperty("screenOnly", out var flag) && flag.ValueKind == JsonValueKind.True;
 
     private static string? ReadIfNoneMatch(PhoneHomeFrame request)
     {

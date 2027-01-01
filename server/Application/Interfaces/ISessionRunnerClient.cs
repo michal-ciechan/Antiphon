@@ -155,6 +155,13 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
     Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct);
     Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct);
     Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct);
+    /// <summary>
+    /// Rendered screen, sequence, generation and dialog from one observation. RawOutput can be
+    /// empty even when the session has history. Older clients and runners return the full frame.
+    /// </summary>
+    Task<SessionRunnerSnapshotDto> GetScreenSnapshotAsync(Guid sessionId, CancellationToken ct) =>
+        GetSnapshotAsync(sessionId, ct);
+
     Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct);
 
     Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(

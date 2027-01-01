@@ -25,7 +25,7 @@ public sealed class RunnerReadSourcePinTests
         var retiredRead = new Regex(
             @"\b(TryGetLiveSnapshot|TryGetLiveMetadata|IsLiveOrUnknown|GetBufferSnapshot)\s*\("
             + @"|\b(ListLiveSessions|ListLiveOrUnknownSessions|ListUnknownSessions|ListLocalLiveSessions)\s*\(\s*\)");
-        var runnerRead = new Regex(@"\b(_runnerClient|_runner)\s*\.\s*(ListAsync|GetAsync|GetBufferAsync|GetSnapshotAsync)\s*\(");
+        var runnerRead = new Regex(@"\b(_runnerClient|_runner)\s*\.\s*(ListAsync|GetAsync|GetBufferAsync|GetSnapshotAsync|GetScreenSnapshotAsync)\s*\(");
         var blockingWait = new Regex(@"\.\s*GetAwaiter\s*\(\s*\)\s*\.\s*GetResult\s*\(\s*\)|\.\s*Result\b");
         var offenders = new List<string>();
 

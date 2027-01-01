@@ -23,6 +23,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         RunnerCapabilityFeatures.WorkspaceCardBranchV1,
         ICodexRunnerBackend.CliVersionCapability,
         RunnerCapabilityFeatures.PtyConditionalReadV1,
+        RunnerCapabilityFeatures.ScreenOnlySnapshotV1,
         RunnerCapabilityFeatures.TranscriptSinceV1,
     ];
     private readonly SessionRunnerRuntime _runtime;
@@ -167,8 +168,9 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public Task<RunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct) => _runtime.GetSnapshotAsync(sessionId, ct);
     public PtyRead<RunnerBufferDto> ReadBuffer(Guid sessionId, string? ifNoneMatch) =>
         _runtime.ReadBuffer(sessionId, ifNoneMatch);
-    public Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(Guid sessionId, string? ifNoneMatch, CancellationToken ct) =>
-        _runtime.ReadSnapshotAsync(sessionId, ifNoneMatch, ct);
+    public Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(
+        Guid sessionId, string? ifNoneMatch, CancellationToken ct, bool screenOnly = false) =>
+        _runtime.ReadSnapshotAsync(sessionId, ifNoneMatch, ct, screenOnly);
     public RunnerTranscriptDto GetTranscript(Guid sessionId) => _runtime.GetTranscript(sessionId);
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream) =>
         _runtime.GetTranscript(sessionId, since, stream);

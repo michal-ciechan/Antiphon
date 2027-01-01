@@ -1639,7 +1639,7 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
-        internal void ArmPtyReadForTest(DateTime generation, string? ansiLogPath)
+        internal void ArmPtyReadForTest(DateTime generation, string? ansiLogPath, int rows = 40)
         {
             BindAcceptedGeneration(generation);
             _startedAt = generation;
@@ -1648,7 +1648,7 @@ public sealed partial class SessionRunnerRuntime
             _pendingReason = null;
             _ansiLogPath = ansiLogPath;
             lock (_gate)
-                _screen = new TerminalScreen(120, 40);
+                _screen = new TerminalScreen(120, rows);
             _clientReady.TrySetResult(true);
         }
 
@@ -1761,7 +1761,7 @@ public sealed partial class SessionRunnerRuntime
 
         public async Task<PtyRead<RunnerSnapshotDto>> ReadSnapshotAsync(
             TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct, Guid runtimeEpoch = default,
-            string? ifNoneMatch = null)
+            string? ifNoneMatch = null, bool screenOnly = false)
         {
             // The mirror still has the last screen of a host that does not answer.
             if (_pendingReason is not null and not HostUnreachablePendingReason)
@@ -1787,7 +1787,7 @@ public sealed partial class SessionRunnerRuntime
                                 _lastSequence, Math.Max(screen.Revision, screen.ContentSequence));
                             return new PtyRead<RunnerSnapshotDto>(false, null, new RunnerSnapshotDto(
                                 _sessionId,
-                                screen.Text,
+                                screenOnly ? string.Empty : screen.Text,
                                 screen.Text,
                                 _lastSequence,
                                 _startedAt,
@@ -1821,15 +1821,20 @@ public sealed partial class SessionRunnerRuntime
                 var conditional = !herdrLane && CanConditionalPtyRead();
                 var etag = conditional
                     ? PtyObservationMatch.Snapshot(
-                        _acceptedStartedAt, _startedAt, _lastSequence, _inputRevision, _ptyContentEpoch, dialog)
+                        _acceptedStartedAt, _startedAt, _lastSequence, _inputRevision, _ptyContentEpoch, dialog, screenOnly)
                     : null;
                 if (conditional && PtyObservationMatch.Matches(ifNoneMatch, etag!))
                     return new(true, etag, null);
 
-                Interlocked.Increment(ref LiveBufferMaterializations);
+                var raw = string.Empty;
+                if (!screenOnly)
+                {
+                    Interlocked.Increment(ref LiveBufferMaterializations);
+                    raw = _packedBuffer?.Unpack() ?? _liveBuffer.ToString();
+                }
                 return new(false, etag, new RunnerSnapshotDto(
                     _sessionId,
-                    _packedBuffer?.Unpack() ?? _liveBuffer.ToString(),
+                    raw,
                     _screen?.GetScreenText() ?? "",
                     _lastSequence,
                     _startedAt,

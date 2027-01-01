@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using LibGit2Sharp;
 
@@ -63,8 +62,7 @@ internal static class GitStatusConfigAgreement
         (string Path, long Length, DateTime Written)[] Stamps, string? DefaultIgnore, string? DefaultAttributes,
         string? SystemAttributes, bool SystemAttributesKnown, DateTime AskedUtc);
 
-    private static readonly ConcurrentDictionary<string, ChildConfig> Views = new(StringComparer.Ordinal);
-    private const int ViewLimit = 256;
+    private static readonly BoundedCache<ChildConfig> Views = new(256);
 
     /// <summary>
     /// True when every status key agrees. <paramref name="childEnvironment"/> is the child's whole environment
@@ -218,9 +216,9 @@ internal static class GitStatusConfigAgreement
         var signature = string.Join('\0', EnvironmentNames.Select(n => n + "=" + env(n)))
             + '\0' + string.Join('\0', Enumerable.Range(0, int.TryParse(env("GIT_CONFIG_COUNT"), out var n) ? Math.Min(n, 64) : 0)
                 .Select(i => env("GIT_CONFIG_KEY_" + i) + "=" + env("GIT_CONFIG_VALUE_" + i)));
-        if (Views.TryGetValue(signature, out var cached) && Fresh(cached)) return cached;
+        if (Views.Get(signature) is { } cached && Fresh(cached)) return cached;
         var view = Ask(env);
-        if (view is not null && (Views.Count < ViewLimit || Views.ContainsKey(signature))) Views[signature] = view;
+        if (view is not null) Views.Set(signature, view);
         return view;
     }
 

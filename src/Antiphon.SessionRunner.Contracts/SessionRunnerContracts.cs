@@ -217,6 +217,9 @@ public static class RunnerCapabilityFeatures
     /// </summary>
     public const string PtyConditionalReadV1 = "ptyConditionalReadV1";
 
+    /// <summary>Snapshot accepts screenOnly=true and returns an empty RawOutput with its own validator.</summary>
+    public const string ScreenOnlySnapshotV1 = "screenOnlySnapshotV1";
+
     /// <summary>
     /// CARD-1764. Transcript reads honour <c>since</c> and <c>stream</c> (<see cref="TranscriptSince"/>).
     /// Absence means the caller asks for the full transcript; an old peer still returns it.
