@@ -147,6 +147,19 @@ public sealed class C2126EvidenceRetentionTests
         foreach (var name in new[] { live, dead, wrongType })
             File.SetLastWriteTimeUtc(Path.Combine(scratch.Tmp, name), Now.UtcDateTime.AddHours(-49));
 
+        // An old file moved into temp during FIFO processing belongs to the next tick.
+        var late = "c487-reg-" + Hex32() + ".txt";
+        var staged = Path.Combine(scratch.Root, late);
+        var arrived = Path.Combine(scratch.Tmp, late);
+        File.WriteAllText(staged, "next tick");
+        scratch.Age(staged, TimeSpan.FromHours(49));
+        scratch.Holders.Next = _ =>
+        {
+            if (File.Exists(staged))
+                File.Move(staged, arrived);
+            return new(true, []);
+        };
+
         var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
             _ => Uid, Uid, scratch.Clock, new TempSweepLimits(), _ => false,
             retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"));
@@ -158,6 +171,8 @@ public sealed class C2126EvidenceRetentionTests
         Single(response, wrongType).Reason.ShouldBe(TempSweepCodes.UnprovenContent);
         Path.Exists(Path.Combine(scratch.Tmp, dead)).ShouldBeFalse();
         File.ReadAllText(Path.Combine(scratch.Tmp, wrongType)).ShouldBe("keep");
+        response.Candidates.ShouldNotContain(candidate => candidate.Name == late);
+        File.ReadAllText(arrived).ShouldBe("next tick");
     }
 
     [Test]
