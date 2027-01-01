@@ -1681,7 +1681,8 @@ stay in place and never consume the removal budget, regardless of the evidence s
 Each `family_summary` row reports `foundCount` and `foundBytes` for old entries that passed the
 inventory checks. This listing does not check holders or recheck terminal owners. It includes entries
 too large for this tick. Only `wouldRemoveNowCount` and `wouldRemoveNowBytes` describe the dry-run
-decisions that passed those checks within the limits. Execute reports `removedCount` and
+decisions that passed those checks within the limits. The preview excludes removal time, so
+execution may remove fewer entries before the deadline. Execute reports `removedCount` and
 `removedBytes` for successful removals. Bytes are logical file lengths. A `temp_scan_incomplete`
 row means the listing may be partial. A `temp_report_truncated` row means candidate details were
 omitted and can occur even when the listing is complete.
