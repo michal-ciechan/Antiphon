@@ -32,6 +32,7 @@ public sealed class ScreenSnapshotTests
     public Task Ten_watchdog_scans_of_five_moving_screens_fit_the_socket_budget() =>
         ConnectedAsync(async (host, live, sessions, clock, logs, ct) =>
         {
+            live.DispatchEligible = true; // This loopback host has no recovery pump.
             var client = new RunnerScopedSessionRunnerClient(host.Directory, host.AllowedRunnerId);
             var watchdog = new WatchdogService(new InMemoryWatchdogStore(), Runtime(client, host.App.Services),
                 new WatchdogMatcher(), new WatchdogCooldownStore(), new MockEventBus(),
