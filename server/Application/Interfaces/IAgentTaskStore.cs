@@ -28,6 +28,9 @@ public sealed record AgentTaskCardAdmissionRow(
 /// <summary>One status bucket of the non-specialist fleet.</summary>
 public sealed record AgentTaskStatusCount(AgentTaskStatus Status, int Count);
 
+/// <summary>CARD-2933: the unscoped task totals; <see cref="ByStatus"/> holds only statuses with tasks.</summary>
+public sealed record AgentTaskTotals(IReadOnlyList<AgentTaskStatusCount> ByStatus, int Runs, decimal TotalCostUsd);
+
 /// <summary>The columns a scoped list summary partitions in memory.</summary>
 public sealed record AgentTaskScopeCandidateRow(
     Guid Id, Guid RootTaskId, AgentTaskStatus Status, decimal CostUsd, Guid? CardId, Guid? ProjectId);
@@ -222,11 +225,11 @@ public interface IAgentTaskStore
 
     Task<Agent> ResolveStandingAgentAsync(string reference, string fieldName, CancellationToken ct);
 
-    Task<List<AgentTaskStatusCount>> CountNonSpecialistByStatusAsync(CancellationToken ct);
-
-    Task<int> CountNonSpecialistRunsAsync(CancellationToken ct);
-
-    Task<decimal> SumNonSpecialistCostAsync(CancellationToken ct);
+    /// <summary>
+    /// CARD-2933: the unscoped task totals in one statement: every non-specialist task counted by status (zero buckets left
+    /// out), the distinct roots and the summed cost. It replaced three serial aggregates on the every-page summary poll.
+    /// </summary>
+    Task<AgentTaskTotals> LoadNonSpecialistTotalsAsync(CancellationToken ct);
 
     Task<List<AgentTaskScopeCandidateRow>> ListNonSpecialistScopeRowsAsync(CancellationToken ct);
 

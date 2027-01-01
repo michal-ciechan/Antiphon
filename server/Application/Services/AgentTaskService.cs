@@ -2892,9 +2892,10 @@ public sealed class AgentTaskService
     {
         if (scope is null)
         {
-            var byStatus = await _store.CountNonSpecialistByStatusAsync(ct);
-            var runs = await _store.CountNonSpecialistRunsAsync(ct);
-            var totalCostUsd = await _store.SumNonSpecialistCostAsync(ct);
+            var totals = await _store.LoadNonSpecialistTotalsAsync(ct);
+            var byStatus = totals.ByStatus;
+            var runs = totals.Runs;
+            var totalCostUsd = totals.TotalCostUsd;
             var counts = byStatus.ToDictionary(group => group.Status.ToString(), group => group.Count);
             return new AgentTaskListSummaryDto(
                 Active: byStatus.Where(group => group.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
