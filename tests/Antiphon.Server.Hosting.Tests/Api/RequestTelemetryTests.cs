@@ -78,7 +78,8 @@ public sealed class RequestTelemetryTests
         last[1].ShouldNotContain("/route-10");
     }
 
-    internal static async Task<WebApplication> StartAsync(FakeTimeProvider clock, Lines log, bool enabled = true)
+    internal static async Task<WebApplication> StartAsync(FakeTimeProvider clock, Lines log, bool enabled = true,
+        Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -87,6 +88,7 @@ public sealed class RequestTelemetryTests
         builder.Configuration["Observability:RequestCosts:Enabled"] = enabled.ToString();
         builder.Services.AddSingleton<TimeProvider>(clock);
         builder.Services.AddSingleton<DbCommandMetrics>();
+        configure?.Invoke(builder.Services);
         builder.AddAntiphonOpenTelemetry();
         var app = builder.Build();
         app.MapAntiphonMetrics();
