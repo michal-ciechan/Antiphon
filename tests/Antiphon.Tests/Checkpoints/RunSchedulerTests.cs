@@ -275,6 +275,47 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         driver.MaxInFlight.ShouldBe(1);
     }
 
+    // CARD-0789: CP-13's test-client install and CP-14's client build ran together. The build
+    // has to wait for a sibling package install, listed first or not. A client lint may overlap.
+    [Test]
+    public async Task C0789_a_client_build_waits_until_the_package_install_finishes()
+    {
+        var releaseInstall = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = new FakeDriver();
+        driver.When(request => CommandHas(request, "test-client"), async (_, token) =>
+        {
+            await releaseInstall.Task.WaitAsync(token);
+            return new DriverResult(0, "", "");
+        });
+        var manifest = new CheckpointManifest();
+        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-build", Command = "npm run build --prefix client" });
+        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-install", Command = "pwsh -NoProfile -File scripts/test-client.ps1" });
+        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-lint", Command = "npm run lint --prefix client" });
+        var task = Schedule(driver, manifest, manifest.Checkpoints, 2);
+        try
+        {
+            await CheckpointFixtures.WaitUntil(() => driver.Count(request => CommandHas(request, "test-client")) == 1
+                && driver.Count(request => CommandHas(request, "npm run lint")) == 1);
+            await Task.Delay(150);
+            driver.Count(request => CommandHas(request, "npm run build")).ShouldBe(0);
+        }
+        finally { releaseInstall.TrySetResult(); }
+
+        var result = await task;
+        result.ExitCode.ShouldBe(ExitCodes.Green);
+        result.Rows.Count(row => row.State == "green").ShouldBe(3);
+        var buildStart = driver.Starts.Single(start => CommandHas(start.Request, "npm run build"));
+        buildStart.InFlight.Any(request => CommandHas(request, "test-client")).ShouldBeFalse();
+        var order = driver.Starts.Select(start =>
+            CommandHas(start.Request, "test-client") ? "install"
+            : CommandHas(start.Request, "npm run build") ? "build"
+            : "lint").ToList();
+        order.IndexOf("install").ShouldBeLessThan(order.IndexOf("build"));
+    }
+
+    private static bool CommandHas(DriverRequest request, string text) =>
+        request.Arguments.Any(arg => arg.Contains(text, StringComparison.Ordinal));
+
     [Test]
     public async Task an_exclusive_row_waits_for_the_in_flight_build_of_another_row()
     {
