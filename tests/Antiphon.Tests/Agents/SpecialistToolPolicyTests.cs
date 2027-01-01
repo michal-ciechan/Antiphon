@@ -374,6 +374,14 @@ public class SpecialistToolPolicyTests
                 var dialog = lastSnapshot?.Dialog;
                 Console.WriteLine($"Claude launch elapsedMs={launch.ElapsedMilliseconds} starts={runner.StartRequests.Count} " +
                     $"sequence={lastSnapshot?.LastSequence} dialog={dialog?.State} kind={dialog?.Kind} inputRevision={dialog?.InputRevision}");
+                if (tool is not null && lastSnapshot is { } snapshot
+                    && Environment.GetEnvironmentVariable("ANTIPHON_C415_EVIDENCE_DIR") is { Length: > 0 } dir)
+                {
+                    Directory.CreateDirectory(dir);
+                    var seat = protectedSeat ? "protected" : "unprotected";
+                    File.WriteAllText(Path.Combine(dir, $"launch-{tool}-{seat}-{snapshot.SessionId:N}.txt"),
+                        snapshot.RenderedScreen.Replace(key, "[synthetic]").Replace(key[^20..], "[synthetic]"));
+                }
             }
             await db.Entry(agent).ReloadAsync(ct);
             var sessionId = Guid.Parse(agent.PersistentSessionId!);
