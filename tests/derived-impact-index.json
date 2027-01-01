@@ -76544,7 +76544,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FixtureExecutable.cs",
       "classes": [
-        "AgentTaskLandRecoveryTests",
         "DetachedLauncherTests",
         "HostJqPrerequisiteScriptTests",
         "JqRunnerImageContractTests",
