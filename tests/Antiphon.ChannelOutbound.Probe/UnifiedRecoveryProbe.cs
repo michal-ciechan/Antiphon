@@ -167,7 +167,10 @@ internal static class UnifiedRecoveryProbe
 
     private static string NativeStart(Process process)
     {
-        if (OperatingSystem.IsWindows()) return process.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Linux: the kernel start tick. Process.StartTime rebuilds UTC from a sampled uptime, so the parent and
+        // this child can disagree. macOS has no /proc; both sides read StartTime there, and on Windows.
+        if (!OperatingSystem.IsLinux())
+            return process.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var stat = File.ReadAllText($"/proc/{process.Id}/stat");
         return stat[(stat.LastIndexOf(')') + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[19];
     }

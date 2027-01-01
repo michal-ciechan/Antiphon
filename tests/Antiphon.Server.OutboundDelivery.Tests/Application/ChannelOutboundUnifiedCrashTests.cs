@@ -11,8 +11,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[NotInParallel]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<OutboundDeliveryProcessLimit>]
 public sealed class ChannelOutboundUnifiedCrashTests
 {
     [Test, Arguments("main"), Arguments("trailing"), Arguments("machine")]

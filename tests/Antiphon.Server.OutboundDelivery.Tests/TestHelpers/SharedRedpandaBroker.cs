@@ -13,8 +13,9 @@ namespace Antiphon.Tests.TestHelpers;
 /// have finished (<see cref="ClassFinishedAsync"/>, from each class's After(Class): the second of those runs only when
 /// no test of either class is left), or after the test assembly when a run selects only one of them
 /// (SharedRedpandaBrokerHooks). A single class's hook must not dispose it, since hooks do not run under the classes'
-/// ProcessSpawnLimit and the other class's test could be using it. The classes run one test at a time (ProcessSpawnLimit), and every
-/// scenario has its own topic (with its own size cap, deleted when the scenario is disposed), consumer group, database
+/// OutboundDeliveryProcessLimit and the other class's test could be using it. Several of those tests may use this
+/// broker at once (that limiter's degree). Every scenario has its own topic
+/// (with its own size cap, deleted when the scenario is disposed), consumer group, database
 /// schema and gateway (UnifiedOutboundTransport), so no test sees another's broker state; a test must not change
 /// broker-wide state. Started by the first test that needs it, with the CARD-1934 timed start (both classes' broker
 /// lines carry the C1934_BROKER_PHASE label); a later test that reuses it prints `C1934_BROKER_PHASE shared=true`.

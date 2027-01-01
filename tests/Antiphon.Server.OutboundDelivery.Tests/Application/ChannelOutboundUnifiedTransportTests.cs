@@ -30,14 +30,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration"), Category("Slow")]
-[NotInParallel]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<OutboundDeliveryProcessLimit>]
 public sealed class ChannelOutboundUnifiedTransportTests
 {
-    [Test, Arguments("main"), Arguments("trailing"), Arguments("machine")]
+    // Twelve in-process worlds per test. One of these tests at a time, so that fan-out stays the cap.
+    [Test, NotInParallel("C519QueueToAdapter"), Arguments("main"), Arguments("trailing"), Arguments("machine")]
     public Task C519_Queue_to_adapter(string kind) => QueueToAdapterAsync(kind, busy: false);
 
-    [Test, Arguments("main"), Arguments("trailing"), Arguments("machine")]
+    [Test, NotInParallel("C519QueueToAdapter"), Arguments("main"), Arguments("trailing"), Arguments("machine")]
     public Task C519_Queue_to_busy_adapter(string kind) => QueueToAdapterAsync(kind, busy: true);
 
     // One Redpanda broker shared by the C519 classes (SharedRedpandaBroker.C519: isolation, the reuse probe,
