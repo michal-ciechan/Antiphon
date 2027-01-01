@@ -961,7 +961,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 465,
+      "classes": 466,
       "reason": "allowlist"
     },
     {
@@ -27189,20 +27189,21 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeGit.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "DesktopPostgresTests",
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
         "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
-        "PostgresJitWindowTests",
-        "PtyHostReaperTests"
+        "PostgresJitWindowTests"
       ],
       "owedClasses": [
+        "DesktopPostgresTests",
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
@@ -27226,20 +27227,21 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "NightlyScriptsTests",
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationRefusalLinesTests",
-        "RcRunEvidenceTests",
-        "ReleaseCutTests"
+        "RcRunEvidenceTests"
       ],
       "owedClasses": [
+        "NightlyScriptsTests",
         "NightlyTestsParityTests",
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
@@ -27397,9 +27399,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
         "AppHostWorktreeGuardTests",
         "AutostartInstallTests",
@@ -27419,6 +27421,7 @@
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
         "ClientChecksTests",
+        "ClientLintGateTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
         "DelegateWatchScriptTests",
@@ -71294,12 +71297,12 @@
         "CardCommandTests",
         "CheckpointToolCommandTests",
         "ClientChecksTests",
+        "ClientLintGateTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
         "DelegateWatchScriptTests",
         "DeployLocalTests",
-        "DesktopPostgresTests",
         "NightlyRunTests",
         "NightlyTestHelpersTests",
         "NightlyVerificationContractTests",
@@ -71322,6 +71325,7 @@
         "C1744G3PhoneHomeSupervisionTests",
         "CheckpointToolCommandTests",
         "ClientChecksTests",
+        "ClientLintGateTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
@@ -71334,7 +71338,6 @@
         "LongPathsCheckoutScriptTests",
         "MeasureSessionStateCacheScriptTests",
         "NightlyRunTests",
-        "NightlyScriptsTests",
         "QualificationInvariantPreflightTests",
         "ReviewEngineScriptsTests",
         "ToolchainFloorWarningTests"
