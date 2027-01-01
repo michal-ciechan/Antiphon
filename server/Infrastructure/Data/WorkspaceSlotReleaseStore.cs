@@ -19,10 +19,12 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         let runnerId = t.RunnerId ?? RunnerPlatformWire.DesktopId
         // SelectMany with Take(1) ranks every task's leases. Look up the latest lease
         // id for this candidate via (AgentTaskId, At), keeping tasks without a lease.
-        join latest in db.AgentTaskEvents on t.Events
+        let leaseId = t.Events
             .Where(e => e.Type == AgentTaskEventType.WorkspaceSlotLeased)
-            .OrderByDescending(e => e.At).Select(e => (Guid?)e.Id).FirstOrDefault() equals latest.Id into leases
-        from lease in leases.DefaultIfEmpty()
+            .OrderByDescending(e => e.At).Select(e => (Guid?)e.Id).FirstOrDefault()
+        // Keep the primary-key lookup lateral even when the planner overestimates the
+        // number of unreleased tasks and would otherwise hash the entire event table.
+        from lease in db.AgentTaskEvents.Where(e => e.Id == leaseId).Take(1).DefaultIfEmpty()
         let attempt = "slot " + t.RemoteWorkspaceSlotId + " generation " + (t.RemoteWorkspaceSlotGeneration ?? 0).ToString()
             + " task attempt " + t.Attempt.ToString()
         let runner = "runner '" + runnerId + "' "
