@@ -65036,6 +65036,7 @@
       "classes": [
         "C0824WorkspaceSlotColdResetTests",
         "C0824WorkspaceSlotCustodyTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2682WarmRetentionTests",
         "C2912WorkspaceRefreshTests"
       ]
@@ -65120,6 +65121,7 @@
       "classes": [
         "C0824WorkspaceSlotServerTests",
         "C1677RetentionEngineTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "HerdrAttachWorkspaceGuardTests",
