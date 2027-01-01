@@ -25,11 +25,17 @@ public partial class LandingGitRecorder : DispatchProxy
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
-        var answer = targetMethod!.Invoke(_inner, BindingFlags.DoNotWrapExceptions, null, args, null);
-        if (answer is IGitRepository repository) return Wrap(repository, _root, _calls);
-        var question = targetMethod.Name + "(" + string.Join(", ", (args ?? [])
+        var question = targetMethod!.Name + "(" + string.Join(", ", (args ?? [])
             .Where(a => a is not CancellationToken and not Delegate).Select(Text)) + ")";
-        lock (_calls) _calls.Add((question, answer));
+        // The place is taken before the call: a question that calls back into the landing code, which asks the next one
+        // meanwhile, comes first however long either of them takes.
+        int place;
+        lock (_calls) { place = _calls.Count; _calls.Add((question, "no answer")); }
+        object? answer;
+        try { answer = targetMethod.Invoke(_inner, BindingFlags.DoNotWrapExceptions, null, args, null); }
+        catch (Exception error) { lock (_calls) _calls[place] = (question, $"throws {error.GetType().Name}"); throw; }
+        if (answer is IGitRepository repository) answer = Wrap(repository, _root, _calls);
+        lock (_calls) _calls[place] = (question, answer is IGitRepository ? "a repository" : answer);
         return answer;
     }
 
