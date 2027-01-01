@@ -4,8 +4,10 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
@@ -114,16 +116,131 @@ public sealed class GrokStartupReadyOrderingTests
         Directory.GetFiles(h.TempRoot, "grok-startup-*.txt").Length.ShouldBe(1);
     }
 
+    [Test]
+    [Arguments("ready")]
+    [Arguments("again")]
+    [Arguments("unconfirmed")]
+    [Arguments("attempted")]
+    [Arguments("other-screen")]
+    public async Task C2925_Only_an_untouched_starting_session_with_a_confirmed_end_relaunches_once(string outcome)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var runner = new ScriptedRunner { RefuseKill = outcome == "unconfirmed", UnknownScreen = outcome == "other-screen" };
+        var factory = new Factory(runner) { MaxWaitMs = 180 };
+        await using var h = await CreateHarness(schema.ConnectionString, runner, factory, dispatch: true);
+        factory.CaptureDirectory = h.TempRoot;
+        await Prepare(h);
+        var id = Guid.NewGuid();
+        await using var db = h.CreateObserverContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        session.RunnerId = "runner-a";
+        session.RunnerStoreId = runner.StoreId;
+        session.RunnerCwd = "/work/remote";
+        var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
+        agent.Kind = AgentKind.Grok;
+        agent.IsPoolDelegate = true;
+        agent.Status = AgentStatus.Running;
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = id, AgentId = agent.Id, AgentSessionId = session.Id,
+            Title = "Grok launch", Goal = Nonce, Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Code,
+            AgentKind = AgentKind.Grok, ModelLevel = AgentModelLevel.Frontier, Workspace = WorkspaceMode.Shared,
+            WorkingDirectory = session.Cwd, RunnerId = session.RunnerId, ReplyTo = AgentTaskReplyTo.None,
+            Status = AgentTaskStatus.Dispatched, CreatedAt = session.StartedAt, DispatchedAt = session.StartedAt,
+            ConcurrencyToken = Guid.NewGuid(), Attempt = 1,
+        });
+        await db.SaveChangesAsync();
+        h.Provider.GetRequiredService<AgentRegistry>().Settings.Definitions["grok"] =
+            new AgentDefinition { Kind = "Grok", Exe = "grok", ArgsTemplate = ["--always-approve"] };
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = deadline.Token;
+        using (var scope = h.Provider.CreateScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
+            await Should.ThrowAsync<InvalidOperationException>(() => service.LaunchInteractiveAsync(
+                session.Id, agent.Id, Spec(h, new GrokRulesPayload("rules\n", 1, Guid.NewGuid())), null, false, null, ct));
+        }
+        runner.Writes.ShouldBeEmpty();
+        runner.KillGenerationCalls.ShouldBe(1);
+        var read = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == session.Id, ct);
+        read.DeliveryAttempts.ShouldBe(0);
+        if (outcome == "attempted")
+        {
+            read.DeliveryAttempts = 1;
+            await db.SaveChangesAsync(ct);
+        }
+        if (outcome == "ready")
+        {
+            runner.ReleaseReady();
+            factory.MaxWaitMs = 60_000;
+        }
+
+        async Task SweepAsync(DateTime generation)
+        {
+            // Age the first observation without sleeping through the three-minute reconciliation grace.
+            h.Provider.GetRequiredService<DeadSessionFirstSeenState>().Observe(id, generation,
+                h.Clock.GetTimestamp() - 300 * h.Clock.TimestampFrequency);
+            using var scope = h.Provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().FailDeadSessionTasksAsync(ct);
+            await h.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(25), ct);
+        }
+
+        await SweepAsync(session.StartedAt);
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct);
+        if (outcome is not ("ready" or "again"))
+        {
+            runner.Starts.ShouldBe([session.Id]);
+            runner.Writes.ShouldBeEmpty();
+            task.BootWedgeRelaunchCount.ShouldBe(0);
+            return;
+        }
+
+        task.AgentSessionId.ShouldNotBe(session.Id, task.FailureReason);
+        task.Attempt.ShouldBe(1);
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        task.BootWedgeRelaunchCount.ShouldBe(1);
+        var replacement = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == task.AgentSessionId, ct);
+        replacement.RunnerStoreId.ShouldBe(runner.StoreId);
+        replacement.RunnerCwd.ShouldBe(session.RunnerCwd);
+        await SweepAsync(replacement.StartedAt);
+        runner.Starts.ShouldBe([session.Id, replacement.Id]);
+        if (outcome == "again")
+        {
+            runner.KillGenerationCalls.ShouldBe(2);
+            runner.Writes.ShouldBeEmpty();
+            (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct)).Status.ShouldBe(AgentTaskStatus.Failed);
+            return;
+        }
+        replacement.GrokRulesState.ShouldBe(GrokRulesState.Ready, replacement.FailureReason);
+        runner.SubmittedBodies.Count.ShouldBe(2);
+        runner.SubmittedBodies[0].ShouldStartWith("[antiphon-grok-rules:");
+        runner.SubmittedBodies[1].ShouldContain(Nonce);
+        await h.Runtime.SyncTranscriptAsync(replacement.Id, ct);
+        (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == replacement.Id
+            && t.Kind == TranscriptKinds.UserPrompt && t.Text != null && t.Text.Contains(Nonce), ct)).ShouldBe(1);
+    }
+
     private static async Task<BridgeQueueHarness> CreateHarness(string connection,
-        ScriptedRunner runner, Factory factory) => await BridgeQueueHarness.CreateAsync(new()
+        ScriptedRunner runner, Factory factory, bool dispatch = false) => await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = connection,
+            AlwaysOn = !dispatch,
             ConfigureServices = services =>
             {
                 services.AddSingleton<ISessionRunnerClient>(runner);
                 services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
                 services.AddSingleton(Options.Create(new GrokRulesSettings()));
                 services.AddSingleton<GrokRulesRefreshService>();
+                if (!dispatch) return;
+                services.AddSingleton<ISessionRunnerDirectory>(runner);
+                services.AddSingleton<DeadSessionFirstSeenState>();
+                services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                services.AddSingleton<DelegationWorkspaceResolver>();
+                services.AddDelegationWorktreeGraph(new GitSettings());
+                services.AddScoped<IAgentTaskStore, AgentTaskStore>();
+                services.AddScoped<AgentTaskService>();
+                services.AddPhase9DispatcherStore();
+                services.AddScoped<AgentTaskDispatcher>();
             },
         });
 
@@ -163,8 +280,22 @@ public sealed class GrokStartupReadyOrderingTests
             }));
     }
 
-    private sealed class ScriptedRunner : ISessionRunnerClient
+    private sealed class ScriptedRunner : ISessionRunnerClient, ISessionRunnerDirectory
     {
+        public Guid StoreId { get; } = Guid.NewGuid();
+        public bool RefuseKill { get; init; }
+        public bool UnknownScreen { get; init; }
+        public List<Guid> Starts { get; } = [];
+        public ISessionRunnerClient Local => this;
+        public ISessionRunnerClient Resolve(string? runnerId) => this;
+        public Guid? GetLiveStoreId(string? runnerId) => runnerId == "runner-a" ? StoreId : null;
+        public IReadOnlyList<string> KnownRunnerIds => ["runner-a"];
+        public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) =>
+            Task.FromResult<SessionRunnerOwner?>(new("runner-a", StoreId, "/work/remote"));
+        public async Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) =>
+            new SessionRunnerBinding.Remote((await GetOwnerAsync(sessionId, ct))!);
+        public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
+            Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
         private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<SessionRunnerTranscriptEvent> _entries = [];
         private Guid _id;
@@ -183,6 +314,9 @@ public sealed class GrokStartupReadyOrderingTests
                 Features: [GrokRulesTransport.Capability]));
         public Task<SessionRunnerSessionDto> StartAsync(Guid id, AgentLaunchSpec spec, CancellationToken ct)
         {
+            if (Starts.Count > 0) _killed.ShouldBeTrue("The old process must be gone before starting its replacement");
+            Starts.Add(id);
+            _killed = false;
             _id = id;
             _started = DateTime.UtcNow;
             if (spec.GrokRulesPayload is { } rules)
@@ -206,7 +340,7 @@ public sealed class GrokStartupReadyOrderingTests
         {
             SnapshotReads++;
             _sequence++;
-            var screen = _ready.Task.IsCompleted ? GrokStartupFixture.ReadyScreen() : StartingScreen;
+            var screen = UnknownScreen ? "unrecognized" : _ready.Task.IsCompleted ? GrokStartupFixture.ReadyScreen() : StartingScreen;
             if (_body is not null) screen += "\n" + _body;
             return Task.FromResult(new SessionRunnerSnapshotDto(id, screen, screen, _sequence, _started));
         }
@@ -252,6 +386,7 @@ public sealed class GrokStartupReadyOrderingTests
             DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             KillGenerationCalls++;
+            if (RefuseKill) throw new IOException("Stop was not confirmed");
             _killed = true;
             return Task.FromResult(new RunnerKillGenerationResult(id, true,
                 KillGenerationOutcomes.Killed, expectedAcceptedStartedAt));
