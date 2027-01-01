@@ -15,8 +15,9 @@ public sealed record ReviewViewerIdentitiesDto(string Identity, bool CanEdit, IR
 
 /// <summary>
 /// The body of <c>PUT /api/me/identities</c>. A null, missing or whitespace <see cref="Login"/> clears the row. CARD-2933 review:
-/// <see cref="Identity"/>, when sent, is the identity the editor showed; another signed-in identity is refused (409), so a page
-/// still holding one person's editor never writes for the next.
+/// <see cref="Identity"/> is the identity the editor showed, required (not blank) for saving and for clearing wherever the viewer
+/// can edit (400 identity_required); another signed-in identity is refused (409 identity_changed), so a page still holding one
+/// person's editor, or an old page that never sends it, never writes for the next.
 /// </summary>
 public sealed record ReviewViewerIdentityUpdate(string? Host, string? Login, string? Identity = null);
 
@@ -44,7 +45,11 @@ public sealed class ReviewViewerIdentityService(
     public ReviewViewerIdentitiesDto Put(ReviewViewerIdentityUpdate update)
     {
         RefuseUnlessEditable();
-        if (update.Identity is not null && !string.Equals(update.Identity, viewer.Identity, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(update.Identity))
+            throw new BadRequestException(
+                "Say whose login this is: send the identity the editor showed.",
+                "identity_required");
+        if (!string.Equals(update.Identity, viewer.Identity, StringComparison.OrdinalIgnoreCase))
             throw new ConflictException(
                 "The signed-in person changed since this login was shown; read it again before saving.",
                 "identity_changed");

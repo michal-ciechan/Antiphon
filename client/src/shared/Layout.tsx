@@ -28,9 +28,10 @@ type Counts = Record<string, Count[]>
 
 /** GitHub #235: what needs the signed-in person, on every page; also raises the browser's "something needs you" notice. */
 function useMenuCounts(): Counts {
-  const needsMe = useNeedsMeCount(viewerKeyOf(useReviewAuthStatus()))
+  const viewer = viewerKeyOf(useReviewAuthStatus())
+  const needsMe = useNeedsMeCount(viewer)
   const newest = needsMe.data?.newest?.[0]
-  useNeedsMeNotifier(needsMe.data?.ids ?? null, newest?.title ?? null, newest?.link ?? '/')
+  useNeedsMeNotifier(needsMe.data?.ids ?? null, newest?.title ?? null, newest?.link ?? '/', viewer)
   const tasks = useAgentTaskListSummary()
   const states = tasks.data?.byStatus ?? {}
   const running = (states.Working ?? 0) + (states.Dispatched ?? 0)

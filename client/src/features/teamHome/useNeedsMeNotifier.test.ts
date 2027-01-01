@@ -29,4 +29,14 @@ describe('CARD-2933 the Needs me notice', () => {
     rerender({ ids: ['gate:x', 'gate:y', 'gate:z'] })
     await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(1))
   })
+
+  it("another viewer's stored count is a new baseline even though the ids never pass through null (CARD-2933 review 2)", async () => {
+    const { rerender } = renderHook(({ ids, viewer }) => useNeedsMeNotifier(ids, 'Newest', '/', viewer),
+      { initialProps: { ids: ['gate:a'] as string[] | null, viewer: 'None:a' } })
+    rerender({ ids: ['gate:x', 'gate:y'], viewer: 'None:b' })
+    await Promise.resolve()
+    expect(shown).not.toHaveBeenCalled()
+    rerender({ ids: ['gate:x', 'gate:y', 'gate:z'], viewer: 'None:b' })
+    await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(1))
+  })
 })

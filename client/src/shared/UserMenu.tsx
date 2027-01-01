@@ -129,6 +129,13 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
   })
   const data = status.data
   const savedLogin = identities.data?.items[0]?.login ?? ''
+  // CARD-2933 review 2: the name shown comes from the viewer read and the identity saved from the identities read; they are
+  // shown (and Save offered) only when both are settled and name the same identity, so the page never shows A while saving
+  // for B. Still reading, or the two disagreeing, shows "loading" and no Save.
+  const settled = viewer.isSuccess && identities.isSuccess && !viewer.isFetching && !identities.isFetching && !status.isFetching
+  const sameIdentity = settled
+    && (viewer.data.identity ?? '').toLowerCase() === identities.data.identity.toLowerCase()
+  const waiting = opened && (viewer.isFetching || identities.isFetching || status.isFetching || (settled && !sameIdentity))
   const signInMode = data?.mode === 'GitHub' || data?.mode === 'Oidc'
   if (!data || !signInMode || !data.signedIn || !data.login)
     return (
@@ -139,9 +146,15 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
           </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
-          <IdentityFacts viewer={viewer.data} />
-          {/* A refreshing or failed identity read hides the editor rather than offering the previous viewer's login. */}
-          {identities.data?.canEdit && identities.isSuccess && !identities.isFetching && !status.isFetching ? (
+          {waiting ? (
+            <Text size="xs" c="dimmed" data-testid="user-menu-identity-loading">
+              Loading who is signed in…
+            </Text>
+          ) : (
+            <IdentityFacts viewer={viewer.data} />
+          )}
+          {/* Only an identity the viewer read agrees with gets an editor: a refreshing, failed or disagreeing read has none. */}
+          {!waiting && sameIdentity && identities.data.canEdit ? (
             <IdentityLoginEditor key={`${viewerKey}|${identities.data.identity}`} initial={savedLogin}
               onSave={(login) => save.mutate({ login, identity: identities.data.identity })} />
           ) : null}

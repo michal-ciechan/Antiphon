@@ -31,7 +31,7 @@ public sealed class ReviewViewerIdentityApiTests(ReviewViewerIdentityApiTests.Fa
     {
         using var client = Client("c2187.first");
 
-        using var saved = await client.PutAsJsonAsync("/api/me/identities", new { login = "flast-mine" });
+        using var saved = await client.PutAsJsonAsync("/api/me/identities", new { login = "flast-mine", identity = "c2187.first" });
         saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
         var me = await client.GetFromJsonAsync<JsonElement>("/api/review-me");
         (me.GetProperty("login").GetString(), me.GetProperty("loginSource").GetString()).ShouldBe(("flast-mine", "user"));
@@ -44,7 +44,7 @@ public sealed class ReviewViewerIdentityApiTests(ReviewViewerIdentityApiTests.Fa
         items[0].GetProperty("login").GetString().ShouldBe("flast-mine");
         var savedCache = identities.Headers.CacheControl?.ToString();
 
-        using var cleared = await client.PutAsJsonAsync("/api/me/identities", new { login = (string?)null });
+        using var cleared = await client.PutAsJsonAsync("/api/me/identities", new { login = (string?)null, identity = "c2187.first" });
         cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
         var restored = await client.GetFromJsonAsync<JsonElement>("/api/review-me");
         (restored.GetProperty("login").GetString(), restored.GetProperty("loginSource").GetString()).ShouldBe(("flast-gh", "override"));
@@ -57,11 +57,34 @@ public sealed class ReviewViewerIdentityApiTests(ReviewViewerIdentityApiTests.Fa
     }
 
     [Test]
+    public async Task An_old_page_without_the_identity_neither_saves_nor_clears_and_another_identity_is_refused()
+    {
+        // CARD-2933 review 2: the identity is required for saving and clearing; a different one is a 409.
+        using var client = Client("c2187.fourth");
+        using var saved = await client.PutAsJsonAsync("/api/me/identities", new { login = "flast-kept", identity = "c2187.fourth" });
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        foreach (object body in new object[] { new { login = "flast-other" }, new { login = (string?)null }, new { login = "flast-other", identity = " " } })
+        {
+            using var refused = await client.PutAsJsonAsync("/api/me/identities", body);
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("identity_required");
+        }
+        using var other = await client.PutAsJsonAsync("/api/me/identities", new { login = (string?)null, identity = "c2187.someone" });
+        other.StatusCode.ShouldBe(HttpStatusCode.Conflict, await other.Content.ReadAsStringAsync());
+        (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("identity_changed");
+
+        var items = (await client.GetFromJsonAsync<JsonElement>("/api/me/identities")).GetProperty("items");
+        items.GetArrayLength().ShouldBe(1);
+        items[0].GetProperty("login").GetString().ShouldBe("flast-kept");
+    }
+
+    [Test]
     public async Task A_login_with_a_dot_is_refused_and_the_override_stands()
     {
         using var client = Client("c2187.second");
 
-        using var denied = await client.PutAsJsonAsync("/api/me/identities", new { login = "first.last" });
+        using var denied = await client.PutAsJsonAsync("/api/me/identities", new { login = "first.last", identity = "c2187.second" });
         denied.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await denied.Content.ReadAsStringAsync());
         var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
         problem.GetProperty("code").GetString().ShouldBe("identity_login_invalid");
@@ -75,7 +98,7 @@ public sealed class ReviewViewerIdentityApiTests(ReviewViewerIdentityApiTests.Fa
     {
         using (var owner = Client("c2187.third"))
         {
-            using var saved = await owner.PutAsJsonAsync("/api/me/identities", new { login = "flast-mine" });
+            using var saved = await owner.PutAsJsonAsync("/api/me/identities", new { login = "flast-mine", identity = "c2187.third" });
             saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
         }
 

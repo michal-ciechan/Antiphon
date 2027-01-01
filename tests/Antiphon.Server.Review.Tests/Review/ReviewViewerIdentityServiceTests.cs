@@ -47,6 +47,9 @@ public class ReviewViewerIdentityServiceTests
         public IReadOnlyList<ReviewViewerIdentity> LoadAll() => Row is null ? [] : [Row];
     }
 
+    /// <summary>The identity the editor showed: the viewer's own.</summary>
+    private const string Me = "First.Last";
+
     private static ReviewViewer Viewer(string source) =>
         new("flast", null, []) { Identity = "First.Last", LoginSource = source };
 
@@ -65,7 +68,7 @@ public class ReviewViewerIdentityServiceTests
     {
         var (service, store, catalog) = Subject();
 
-        var response = service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine"));
+        var response = service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me));
 
         store.Row.ShouldNotBeNull();
         (store.Row.Host, store.Row.Login).ShouldBe(("github", "flast-mine"));
@@ -94,19 +97,36 @@ public class ReviewViewerIdentityServiceTests
     }
 
     [Test]
+    public void A_save_or_clear_without_the_identity_is_refused_and_changes_nothing()
+    {
+        // CARD-2933 review 2: an old page that never sends the identity must not overwrite or clear the login.
+        var (service, store, _) = Subject();
+        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me));
+
+        foreach (var identity in new string?[] { null, "", "   " })
+        {
+            Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "someone-else", identity))).Code.ShouldBe("identity_required");
+            Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, null, identity))).Code.ShouldBe("identity_required");
+        }
+
+        (store.Upserts, store.Deletes).ShouldBe((1, 0));
+        store.Row!.Login.ShouldBe("flast-mine");
+    }
+
+    [Test]
     public void An_empty_login_clears_the_row()
     {
         var (service, store, catalog) = Subject();
-        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine"));
+        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me));
 
-        service.Put(new ReviewViewerIdentityUpdate(null, "  "));
+        service.Put(new ReviewViewerIdentityUpdate(null, "  ", Me));
 
         store.Row.ShouldBeNull();
         store.Deletes.ShouldBe(1);
         catalog.TryGet("FIRST.LAST", "GitHub", out _).ShouldBeFalse();
 
-        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine"));
-        service.Put(new ReviewViewerIdentityUpdate(null, null));
+        service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me));
+        service.Put(new ReviewViewerIdentityUpdate(null, null, Me));
         store.Row.ShouldBeNull();
         catalog.TryGet("FIRST.LAST", "GitHub", out _).ShouldBeFalse();
     }
@@ -118,7 +138,7 @@ public class ReviewViewerIdentityServiceTests
 
         foreach (var login in new[] { "first.last", "-ab", "ab-", "a--b", new string('a', 40) })
         {
-            var ex = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, login)));
+            var ex = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, login, Me)));
             ex.Code.ShouldBe("identity_login_invalid");
         }
 
@@ -131,7 +151,7 @@ public class ReviewViewerIdentityServiceTests
     {
         var (service, store, _) = Subject("code-host sign-in");
 
-        var ex = Should.Throw<ConflictException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine")));
+        var ex = Should.Throw<ConflictException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me)));
         ex.Code.ShouldBe("identity_login_from_code_host");
         store.Upserts.ShouldBe(0);
 
@@ -145,7 +165,7 @@ public class ReviewViewerIdentityServiceTests
     {
         var (service, store, _) = Subject(ByoaAuth.LoginSource);
 
-        var ex = Should.Throw<ForbiddenException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine")));
+        var ex = Should.Throw<ForbiddenException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me)));
 
         ex.Code.ShouldBe("identity_login_not_for_byoa");
         store.Upserts.ShouldBe(0);
@@ -169,12 +189,12 @@ public class ReviewViewerIdentityServiceTests
         var settings = new ReviewSettings();
         var (service, store, _) = Subject(settings: settings);
 
-        var named = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate("gitlab", "flast-mine")));
+        var named = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate("gitlab", "flast-mine", Me)));
         named.Code.ShouldBe("identity_host_unsupported");
         store.Upserts.ShouldBe(0);
 
         settings.Identity.DefaultHost = "gitlab";
-        var omitted = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine")));
+        var omitted = Should.Throw<BadRequestException>(() => service.Put(new ReviewViewerIdentityUpdate(null, "flast-mine", Me)));
         omitted.Code.ShouldBe("identity_host_unsupported");
         store.Upserts.ShouldBe(0);
         store.Row.ShouldBeNull();

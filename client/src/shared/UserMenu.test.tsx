@@ -124,17 +124,21 @@ describe('CARD-2933 review: the identity editor belongs to the person signed in'
     await expect.poll(() => puts).toEqual([{ login: 'other-gh', identity: 'other.person' }])
   })
 
-  test('a save the server refuses because the person changed writes nothing and says so', async () => {
+  test('a save the server refuses because the person changed writes nothing, shows the new person and saves for them', async () => {
     let refused = false
-    let puts = 0
+    const puts: unknown[] = []
+    const other = { ...meUser, login: 'other-gh', identity: 'other.person' }
     server.use(
       auth(none),
-      http.get('/api/review-me', () => HttpResponse.json(meUser)),
+      http.get('/api/review-me', () => HttpResponse.json(refused ? other : meUser)),
       http.get('/api/me/identities', () => HttpResponse.json(refused ? otherIdentities : identities)),
-      http.put('/api/me/identities', () => {
-        puts++
-        refused = true
-        return HttpResponse.json({ title: 'The signed-in person changed', code: 'identity_changed' }, { status: 409 })
+      http.put('/api/me/identities', async ({ request }) => {
+        puts.push(await request.json())
+        if (!refused) {
+          refused = true
+          return HttpResponse.json({ title: 'The signed-in person changed', code: 'identity_changed' }, { status: 409 })
+        }
+        return HttpResponse.json(otherIdentities)
       }),
     )
     const user = userEvent.setup()
@@ -147,7 +151,31 @@ describe('CARD-2933 review: the identity editor belongs to the person signed in'
 
     expect(await screen.findByTestId('user-menu-identity-changed')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('user-menu-identity-login')).toHaveValue('other-gh'))
-    expect(puts).toBe(1)
+    expect(screen.getByTestId('user-menu-identity')).toHaveTextContent('other.person')
+    await user.click(screen.getByTestId('user-menu-identity-save'))
+    await expect.poll(() => puts).toEqual([
+      { login: 'typed-for-a', identity: 'first.last' },
+      { login: 'other-gh', identity: 'other.person' },
+    ])
+  })
+
+  test('a viewer read and an identity read naming different people show loading and no Save', async () => {
+    // CARD-2933 review 2: the name shown (viewer) and the identity saved (identities) come from two reads; when they
+    // disagree the page must not show A while offering to save for B.
+    server.use(
+      auth(none),
+      http.get('/api/review-me', () => HttpResponse.json(meUser)),
+      http.get('/api/me/identities', () => HttpResponse.json(otherIdentities)),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserMenu fallback={<span>fallback</span>} />)
+    await user.click(screen.getByTestId('user-menu'))
+
+    expect(await screen.findByTestId('user-menu-identity-loading')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByTestId('user-menu-identity-save')).toBeNull()
+    expect(screen.queryByTestId('user-menu-identity-login')).toBeNull()
+    expect(screen.queryByTestId('user-menu-identity')).toBeNull()
   })
 })
 
