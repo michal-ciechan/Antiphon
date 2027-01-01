@@ -771,6 +771,41 @@
       "platform": "linux",
       "test": "Antiphon.Tests.Infrastructure.ScratchCheckoutTests.A_mount_in_a_commands_checkout_is_not_emptied",
       "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_private_history_keeps_everything_except_proved_output",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_published_reset_held_by_a_debug_pipe",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_refuses_the_whole_protected_root",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_requires_settled_owner_and_exclusive_use",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_restart_reproves_and_counts_once",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_roots_share_the_metadata_inventory_budget",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_settled_dirty_folder_never_grants_whole_tree_release",
+      "reasonPrefix": "CARD-2923 Linux phone-home trim requires no-follow inventory and flock"
     }
   ]
 }

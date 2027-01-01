@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "d090d78c07c35d0fccce95ad5fa353ec3c0505d792150621ba458e8e80916ab3",
+  "policyHash": "c384754fe2dac601108038efc0dd9aba06205966cd40d063501d7cc1de93a6aa",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2392,6 +2392,24 @@
           "owner": "CARD-2804",
           "runsOn": "test-linux",
           "until": "2027-03-01"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2541QuarantineAutoReleaseTests",
+          "methods": [
+            "C2923_Trim_private_history_keeps_everything_except_proved_output",
+            "C2923_Trim_published_reset_held_by_a_debug_pipe",
+            "C2923_Trim_refuses_the_whole_protected_root",
+            "C2923_Trim_requires_settled_owner_and_exclusive_use",
+            "C2923_Trim_restart_reproves_and_counts_once",
+            "C2923_Trim_roots_share_the_metadata_inventory_budget",
+            "C2923_Trim_settled_dirty_folder_never_grants_whole_tree_release"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: phone-home trim requires no-follow inventory and flock. The cases remain required on Linux.",
+          "owner": "CARD-2923",
+          "runsOn": "test-linux",
+          "until": "2027-03-19"
         },
         {
           "suite": "pty-host",
