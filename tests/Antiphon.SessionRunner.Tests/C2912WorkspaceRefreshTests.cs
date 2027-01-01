@@ -42,6 +42,185 @@ public sealed class C2912WorkspaceRefreshTests
         JsonSerializer.Deserialize<WorkspaceSlotPoolSummary>(
             JsonSerializer.Serialize(pool.Ledger().PoolSummary(100)))!;
 
+
+    private static GitFault UnrelatedRefFailure(int count) =>
+        new((_, args) => args.Contains("--atomic"), "error: cannot update an unrelated ref", count);
+
+    [Test]
+    public async Task C2923_Refs_only_live_heads_can_release_and_reuse_the_slot(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var release = Settled(lease, TaskA);
+        var tip = ScratchGit.CommitEmpty(lease.Path, "on the task branch");
+        // Publish without updating the runner's tracking ref. Even the released tip
+        // must be proved through the two live exclusions.
+        Git(scratch.Origin, "fetch", scratch.Clone, tip + ":refs/heads/" + BranchA);
+        ScratchGit.RefSha(scratch.Clone, "refs/remotes/origin/" + BranchA).ShouldBe(scratch.ShaA);
+        scratch.Faults.Add(UnrelatedRefFailure(2));
+        (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
+        scratch.Argv.Clear();
+        var result = await pool.ReleaseAsync(release, ct);
+        Heartbeat(pool).Degraded.ShouldBeTrue();
+        if (!OperatingSystem.IsLinux())
+        {
+            result.Outcome.ShouldBe("deferred");
+            return;
+        }
+        result.Outcome.ShouldBe("released", result.Detail);
+        scratch.Argv.Single(a => a.Contains("ls-remote")).TakeLast(5).ToArray()
+            .ShouldBe(new[] { "ls-remote", "--refs", "origin", "refs/heads/" + BranchA, "refs/heads/main" });
+        scratch.Argv.Single(a => a.Contains("rev-list")).ShouldNotContain("--remotes=origin");
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.Base);
+        (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldBe(lease.Path);
+    }
+
+    [Test]
+    [Arguments("deleted")]
+    [Arguments("rewound")]
+    [Arguments("published advanced")]
+    [Arguments("private reflog")]
+    [Arguments("failed walk")]
+    [Arguments("other origin")]
+    [Arguments("duplicate")]
+    [Arguments("wrong name")]
+    [Arguments("short id")]
+    public async Task C2923_Refs_incomplete_proof_defers_instead_of_discarding_or_condemning_work(string cause, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var scratch = Create();
+        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var release = Settled(lease, TaskA);
+        scratch.Faults.Add(UnrelatedRefFailure(2));
+        (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
+        var task = "refs/heads/" + BranchA;
+        var taskLine = scratch.ShaA + "\t" + task + "\n";
+        var publishedLine = scratch.Base + "\trefs/heads/main\n";
+        switch (cause)
+        {
+            case "deleted":
+                Git(scratch.Origin, "update-ref", "-d", task);
+                break;
+            case "rewound":
+                Git(scratch.Origin, "update-ref", task, scratch.Base);
+                break;
+            case "published advanced":
+                ScratchGit.CommitEmpty(scratch.Origin, "new main");
+                break;
+            case "private reflog":
+                var only = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "keep", "c2923");
+                File.AppendAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD"),
+                    only + " " + scratch.ShaA + " c2923 <c2923@localhost> 1700000000 +0000\treset\n");
+                Git(scratch.Clone, "update-ref", "refs/remotes/origin/stale", only);
+                break;
+            case "failed walk":
+                scratch.Faults.Add(new GitFault((_, args) => args.Contains("rev-list"), "failed walk"));
+                break;
+            case "other origin":
+                var fork = Path.Combine(scratch.Root, "fork");
+                Git(scratch.Root, "clone", "--bare", scratch.Origin, fork);
+                ScratchGit.SetRemoteUrl(scratch.Clone, fork);
+                break;
+            default:
+                var reply = cause switch
+                {
+                    "duplicate" => taskLine + taskLine,
+                    "wrong name" => taskLine.Replace(BranchA, BranchB),
+                    _ => taskLine[1..],
+                };
+                scratch.Faults.Add(new GitFault((_, args) => args.Contains("ls-remote"), "", exitCode: 0)
+                    { Stdout = publishedLine + reply });
+                break;
+        }
+        scratch.Argv.Clear();
+        var answer = await pool.ReleaseAsync(release, ct);
+        answer.Outcome.ShouldBe("deferred", answer.Detail);
+        answer.Detail.ShouldNotBeNull().ShouldContain("ls-remote");
+        if (cause != "other origin") scratch.Argv.Count(a => a.Contains("ls-remote")).ShouldBe(1);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        pool.Ledger().Slot(lease.SlotId)!.ReleaseRequested.ShouldBeTrue();
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaA);
+    }
+
+    [Test]
+    public async Task C2923_Refs_recheck_needs_a_fresh_answer_and_one_complete_walk(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var scratch = Create();
+        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
+        await QuarantineAsync(scratch, pool, ct);
+        scratch.Faults.Add(UnrelatedRefFailure(5));
+        await pool.MaintainAsync(ct);
+        var held = pool.Ledger().QuarantinedDirectories.Single();
+        var task = "refs/heads/" + BranchA;
+        Git(scratch.Origin, "update-ref", task, scratch.Base);
+        scratch.Clock.Advance(TimeSpan.FromMinutes(16));
+        await pool.MaintainAsync(ct);
+        Directory.Exists(held.Path).ShouldBeTrue();
+        scratch.Argv.Count(a => a.Contains("ls-remote")).ShouldBe(1);
+
+        Git(scratch.Origin, "update-ref", task, scratch.ShaA);
+        scratch.Argv.Clear();
+        scratch.Clock.Advance(TimeSpan.FromMinutes(16));
+        await pool.MaintainAsync(ct);
+        pool.Ledger().QuarantinedDirectories.Single().Disposition.ShouldBe("Pushed");
+        Directory.Exists(held.Path).ShouldBeFalse();
+        scratch.Argv.Count(a => a.Contains("ls-remote")).ShouldBe(1);
+        scratch.Argv.Single(a => a.Contains("rev-list")).ShouldNotContain("--remotes=origin");
+        scratch.Argv.Count(a => a.Contains("status")).ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("saved")]
+    [Arguments("lookup timeout")]
+    [Arguments("cancel")]
+    public async Task C2923_Refs_fetch_timeout_leaves_time_for_one_lookup(string result, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var scratch = Create();
+        var service = scratch.Service();
+        using var pool = scratch.Pool(service: service);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var lookups = 0;
+        service.GitCallForTest = args =>
+        {
+            if (args.Contains("--atomic"))
+                throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "git fetch timed out.", 409);
+            if (!args.Contains("ls-remote")) return;
+            lookups++;
+            if (result == "cancel") stop.Cancel();
+            if (result == "lookup timeout")
+                throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "git ls-remote timed out.", 409);
+        };
+        var release = pool.ReleaseAsync(Settled(lease, TaskA), stop.Token);
+        if (result == "cancel")
+            await Should.ThrowAsync<OperationCanceledException>(() => release);
+        else
+        {
+            var answer = await release;
+            answer.Outcome.ShouldBe(result == "saved" ? "released" : "deferred", answer.Detail);
+            if (result == "lookup timeout")
+            {
+                answer.Detail.ShouldNotBeNull().ShouldContain("ls-remote");
+                answer.Detail.ShouldContain("4s");
+            }
+            var warning = Heartbeat(pool).OriginFailure.ShouldNotBeNull();
+            warning.ShouldContain("fetch");
+            warning.ShouldContain("11s");
+        }
+        lookups.ShouldBe(1);
+    }
+
+    // These outage cases deny both Git transports. Keep the old full-fetch fault count.
+    private static void OriginOutage(C0824SlotScratch scratch, int count)
+    {
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", count));
+        scratch.Faults.Add(new GitFault((_, args) => args.Contains("ls-remote"), "fatal: origin unavailable", count));
+    }
+
     [Test]
     public async Task Stale_ref_lock_is_healed_and_the_real_atomic_fetch_retried(CancellationToken ct)
     {
@@ -189,7 +368,7 @@ public sealed class C2912WorkspaceRefreshTests
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         var release = Settled(lease, TaskA);
         scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: Could not resolve host: example.invalid"));
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable"));
+        OriginOutage(scratch, 1);
         (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
         Heartbeat(pool).Degraded.ShouldBeFalse();
         (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
@@ -276,7 +455,7 @@ public sealed class C2912WorkspaceRefreshTests
         var release = Settled(pending, TaskA);
         if (cut == "degraded lease")
         {
-            scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: offline", 2));
+            OriginOutage(scratch, 2);
             for (var i = 0; i < 2; i++)
                 (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("deferred");
             Heartbeat(pool).Degraded.ShouldBeTrue();
@@ -300,6 +479,7 @@ public sealed class C2912WorkspaceRefreshTests
 
         if (cut is "release" or "release timeout")
         {
+            scratch.Faults.Add(new GitFault((_, args) => args.Contains("ls-remote"), "fatal: offline"));
             var result = await pool.ReleaseAsync(release, ct);
             result.Outcome.ShouldBe("deferred", result.Detail);
             if (cut == "release timeout") result.Detail.ShouldNotBeNull().ShouldContain("timeout");
@@ -375,7 +555,7 @@ public sealed class C2912WorkspaceRefreshTests
             pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: protected_removal_unsupported");
             return;
         }
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", remaining: 2));
+        OriginOutage(scratch, 2);
         scratch.Clock.Advance(TimeSpan.FromMinutes(16));
         await executor.MaintainAsync(ct);
         pool.Ledger().Slots.ShouldAllBe(s => !s.ReleaseRequested);
@@ -397,7 +577,7 @@ public sealed class C2912WorkspaceRefreshTests
         using var scratch = Create();
         using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
         await QuarantineAsync(scratch, pool, ct);
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", int.MaxValue));
+        OriginOutage(scratch, int.MaxValue);
         for (var day = 1; day <= 3; day++)
         {
             scratch.Clock.Advance(TimeSpan.FromDays(1));
@@ -425,7 +605,7 @@ public sealed class C2912WorkspaceRefreshTests
         using var scratch = Create();
         using var pool = scratch.Pool();
         var pending = await scratch.LeaseExtras(pool, 4);
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", 4));
+        OriginOutage(scratch, 4);
         for (var i = 0; i < pending.Count; i++)
             (await pool.ReleaseAsync(Settled(pending[i], ExtraTask(i + 1)), ct)).Outcome.ShouldBe("deferred");
         var active = await scratch.LeaseExtras(pool, 2, first: 5);
@@ -480,7 +660,7 @@ public sealed class C2912WorkspaceRefreshTests
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         (await pool.ReleaseAsync(Settled(a, TaskA), ct)).Outcome.ShouldBe("released");
         Plant(a.Path, "only-copy", "keep");
-        scratch.Faults.Add(new GitFault((_, args) => args.Contains("--atomic"), "fatal: origin unavailable", 3));
+        OriginOutage(scratch, 3);
         for (var i = 0; i < 2; i++)
             (await pool.ReleaseAsync(Settled(b, TaskB), ct)).Outcome.ShouldBe("deferred");
         Heartbeat(pool).Degraded.ShouldBeTrue();
