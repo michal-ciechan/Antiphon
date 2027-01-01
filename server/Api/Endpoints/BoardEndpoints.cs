@@ -41,6 +41,18 @@ public static class BoardEndpoints
             return Results.Ok(await service.GetColumnsAsync(id, cancellationToken));
         });
 
+        // The board page's "Show older": one column's cards newest first, a page at a time, after the summary view sent a
+        // terminal column's newest Cards:SummaryTerminalCards.
+        boards.MapGet("/{id:guid}/columns/{columnId:guid}/cards", async (
+            Guid id,
+            Guid columnId,
+            BoardService service,
+            CancellationToken cancellationToken,
+            int skip = 0,
+            int? take = null,
+            bool includeArchived = false) =>
+            Results.Ok(await service.GetColumnCardsAsync(id, columnId, skip, take, includeArchived, cancellationToken)));
+
         boards.MapPost("/", async (
             HttpContext http,
             BoardService service,

@@ -61,24 +61,77 @@ public sealed class BoardService
     public async Task<BoardDetailDto> GetByIdAsync(
         Guid id, bool includeArchived, bool summary, CancellationToken ct)
     {
+        if (summary)
+            return await GetSummaryAsync(id, includeArchived, ct);
+
         var board = await LoadBoardAsync(id, ct);
         var detail = ToDetailDto(board, includeArchived) with
         {
             Pipeline = await _runtime.ResolvePipelineAsync(board, ct)
         };
+        detail = await WithBlockersAsync(detail, ct);
+        return await _runtime.AttachSessionContextAsync(detail, _contextWindow, _logger, ct);
+    }
+
+    // The summary view reads the board without tracking, sends only the newest Cards:SummaryTerminalCards of each terminal
+    // column and says every column's card count. The Antiphon board's Done column held 2,582 of its 2,915 cards
+    // (4.9 MB of JSON, about 3 s) in January 2027.
+    private async Task<BoardDetailDto> GetSummaryAsync(Guid id, bool includeArchived, CancellationToken ct)
+    {
+        var terminalCards = _cards.SummaryTerminalCards > 0 ? _cards.SummaryTerminalCards : int.MaxValue;
+        var graph = await _store.LoadSummaryGraphAsync(id, includeArchived, terminalCards, ct)
+            ?? throw new NotFoundException(nameof(Board), id);
+        var detail = ToDetailDto(graph.Board, includeArchived) with
+        {
+            Pipeline = await _runtime.ResolvePipelineAsync(graph.Board, ct)
+        };
+        detail = detail with
+        {
+            Columns = detail.Columns
+                .Select(column => column with { CardCount = graph.ColumnCardCounts.GetValueOrDefault(column.Id) })
+                .ToList(),
+        };
+        detail = await WithBlockersAsync(detail, ct);
+        return ToSummaryBoardDto(detail, _cards.SummaryPreviewChars);
+    }
+
+    /// <summary>
+    /// One column's cards newest first, in the summary projection: what the board page's "Show older" asks for after the
+    /// summary view sent a terminal column's newest cards.
+    /// </summary>
+    public async Task<BoardColumnCardsDto> GetColumnCardsAsync(
+        Guid boardId, Guid columnId, int skip, int? take, bool includeArchived, CancellationToken ct)
+    {
+        if (skip < 0) throw new ValidationException("skip", "skip must not be negative.");
+        var limit = Math.Max(1, _cards.MaxListResults);
+        var size = take ?? limit;
+        if (size <= 0 || size > limit) throw new ValidationException("take", $"take must be between 1 and {limit}.");
+        var columns = await _store.ListColumnsAsync(boardId, ct);
+        if (columns.Count == 0 && !await _store.ExistsAsync(boardId, ct)) throw new NotFoundException(nameof(Board), boardId);
+        if (columns.All(c => c.Id != columnId)) throw new NotFoundException(nameof(BoardColumn), columnId);
+
+        var (cards, total) = await _store.ListColumnCardsAsync(boardId, columnId, includeArchived, skip, size, ct);
+        var now = DateTime.UtcNow;
+        var dtos = cards.Select(card => ToCardDto(card, now)).ToList();
+        var blockers = await _runtime.LoadBlockersAsync(dtos.Select(card => card.Id).ToList(), ct);
+        var page = dtos
+            .Select(card => ToSummaryDto(CardBlockers.AttachSummaries(card, blockers), _cards.SummaryPreviewChars))
+            .ToList();
+        var next = skip + cards.Count;
+        return new BoardColumnCardsDto(page, total, cards.Count == size && next < total ? next : null);
+    }
+
+    private async Task<BoardDetailDto> WithBlockersAsync(BoardDetailDto detail, CancellationToken ct)
+    {
         var blockers = await _runtime.LoadBlockersAsync(
             detail.Columns.SelectMany(column => column.Cards).Select(card => card.Id).ToList(), ct);
-        detail = detail with
+        return detail with
         {
             Columns = detail.Columns.Select(column => column with
             {
                 Cards = column.Cards.Select(card => CardBlockers.AttachSummaries(card, blockers)).ToList(),
             }).ToList(),
         };
-        if (summary)
-            return ToSummaryBoardDto(detail, _cards.SummaryPreviewChars);
-
-        return await _runtime.AttachSessionContextAsync(detail, _contextWindow, _logger, ct);
     }
 
     /// <summary>

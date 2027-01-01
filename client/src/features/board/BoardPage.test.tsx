@@ -748,6 +748,54 @@ describe('the mobile state pager', () => {
   })
 })
 
+describe('older terminal cards', () => {
+  function cappedBoard(): BoardDetailDto {
+    const detail = structuredClone(board)
+    // The summary sent Done's newest card and says the column holds three.
+    detail.columns[3].cardCount = 3
+    return detail
+  }
+
+  const older = [
+    card({ id: 'card-5', identifier: 'CARD-0005', boardColumnId: 'column-done', status: 'Done', title: 'Shipped last month', completedAt: '2025-12-02T00:00:00Z' }),
+    card({ id: 'card-6', identifier: 'CARD-0006', boardColumnId: 'column-done', status: 'Done', title: 'Shipped last year', completedAt: '2025-01-02T00:00:00Z' }),
+  ]
+
+  it('counts the cards the summary did not send and pages them in on Show older', async () => {
+    const pageQueries: string[] = []
+    server.use(
+      ...boardHandlers(cappedBoard()),
+      http.get('/api/boards/board-1/columns/column-done/cards', ({ request }) => {
+        pageQueries.push(new URL(request.url).search)
+        return HttpResponse.json({ cards: older, total: 3, nextSkip: null })
+      }),
+    )
+    renderBoardRoute('/boards/board-1?state=done')
+
+    expect(within(await screen.findByTestId('state-node-done')).getByText('3')).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'CARD-0004 Shipped already' })).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'CARD-0005 Shipped last month' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: /Show older · 2 more/ }))
+
+    expect(await screen.findByRole('article', { name: 'CARD-0005 Shipped last month' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'CARD-0006 Shipped last year' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show older/ })).toBeNull()
+    expect(pageQueries).toEqual(['?skip=1&take=200'])
+  })
+
+  it('opens a linked card the summary did not send by fetching it on its own', async () => {
+    server.use(
+      ...boardHandlers(cappedBoard()),
+      http.get('/api/cards/card-6', () => HttpResponse.json(older[1])),
+    )
+    renderBoardRoute('/boards/board-1?card=card-6')
+
+    const cardPage = await screen.findByTestId('card-detail-page')
+    expect(within(cardPage).getByRole('heading', { name: 'Shipped last year' })).toBeInTheDocument()
+  })
+})
+
 describe('BoardPage board selector', () => {
   it('requests the selected board summary representation', async () => {
     const queries: string[] = []

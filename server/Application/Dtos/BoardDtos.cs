@@ -50,7 +50,18 @@ public sealed record BoardColumnDto(
     bool IsActive,
     bool IsTerminal,
     int? MaxConcurrentSessions,
-    IReadOnlyList<CardDto> Cards);
+    IReadOnlyList<CardDto> Cards)
+{
+    /// <summary>
+    /// The summary view's count of the column's cards, including those it did not send (a terminal column sends its newest
+    /// <c>Cards:SummaryTerminalCards</c>). Null, and omitted, on every other route: there <see cref="Cards"/> is the whole column.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CardCount { get; init; }
+}
+
+/// <summary>A page of one column's cards, newest first, in the summary projection; <c>NextSkip</c> is null on the last page.</summary>
+public sealed record BoardColumnCardsDto(IReadOnlyList<CardDto> Cards, int Total, int? NextSkip);
 
 public sealed record CardDto(
     Guid Id,

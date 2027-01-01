@@ -68,6 +68,12 @@ public sealed class BoardServiceDefaultsTests
 
         public Task<IReadOnlyList<BoardColumn>> ListColumnsAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<BoardSummaryGraph?> LoadSummaryGraphAsync(Guid id, bool includeArchived, int terminalCards, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<(IReadOnlyList<Card> Cards, int Total)> ListColumnCardsAsync(
+            Guid boardId, Guid columnId, bool includeArchived, int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<Board?> FindForArchiveAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> ExistsAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();

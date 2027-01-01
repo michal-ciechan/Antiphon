@@ -554,7 +554,7 @@ export function boardContribution(board: BoardDetailDto | null, selected: CardDt
     guide: 'cards-and-agents',
     filters: { archived: showArchived },
     ids: { ...(board ? { boardId: board.id, projectId: board.projectId } : {}), ...(selected ? { cardId: selected.id } : {}) },
-    visible: board ? Object.fromEntries(board.columns.map((c) => [c.name, c.cards.length])) : {},
+    visible: board ? Object.fromEntries(board.columns.map((c) => [c.name, c.cardCount ?? c.cards.length])) : {},
     selection: selected ? [cardItem(selected)] : [],
     links: board ? [{ label: 'This board', href: `/boards/${board.id}` }] : [{ label: 'Boards', href: '/boards' }],
     apiRoutes: [

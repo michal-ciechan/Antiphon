@@ -33,8 +33,13 @@ export function BoardColumn({ column, onOpenCard }: BoardColumnProps) {
           {column.isActive && <Badge size="xs" color="green" variant="light">Active</Badge>}
           {column.isTerminal && <Badge size="xs" color="gray" variant="light">Terminal</Badge>}
         </Group>
-        <Badge size="sm" variant="outline">{column.cards.length}</Badge>
+        <Badge size="sm" variant="outline">{column.cardCount ?? column.cards.length}</Badge>
       </Group>
+      {(column.cardCount ?? 0) > column.cards.length && (
+        <Text size="xs" c="dimmed" mb="xs" data-testid={`board-column-newest-${column.stateKey}`}>
+          Newest {column.cards.length} shown; open a board for older cards.
+        </Text>
+      )}
 
       <ScrollArea style={{ flex: 1 }} offsetScrollbars>
         <Stack gap="sm">

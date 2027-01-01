@@ -54,6 +54,8 @@ public static class SettingKeys
         "Delegation", "Supervision",
         // GitHub #290: the avatar style, upload limits and approval, read per request.
         "People:Avatars",
+        // The board summary's terminal-column cap and the card list bounds: BoardService and CardService copy .Value per scope.
+        "Cards",
         // CARD-2896 S2: the retention service is built per sweep scope and reads the task mode again between its mark writes.
         "Retention",
     ];

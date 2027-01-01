@@ -41,6 +41,8 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewCompletionSettings>();
         builder.Services.AddLiveOptions<ReviewModelCacheSettings>();
         builder.Services.AddLiveOptions<ReviewIntakeSettings>();
+        // The board summary's terminal-column cap and the card list bounds: BoardService and CardService are scoped and copy .Value per scope.
+        builder.Services.AddLiveOptions<CardsSettings>();
         // GitHub #274: the context-miss map; ReviewContextMapQuery (scoped) and the context plan step read .Value per request and per walk.
         builder.Services.AddLiveOptions<ReviewContextMapSettings>();
         // GitHub #344: the review lists read Review:Queue:IgnoreUntil per request.

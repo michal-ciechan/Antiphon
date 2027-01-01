@@ -294,3 +294,30 @@ describe('orderCards — position inside a rank cell', () => {
     expect(orderCards([lowPlaced, highUnplaced]).map((card) => card.id)).toEqual(['high', 'low'])
   })
 })
+
+describe('buildBoardShape - a terminal column the summary capped', () => {
+  // The Done column arrives with its 13 newest cards and says it holds 2,582.
+  const capped: BoardDetailDto = {
+    ...board,
+    columns: board.columns.map((column) => (column.stateKey === 'done' ? { ...column, cardCount: 2582 } : column)),
+  }
+
+  it('counts the cards it did not send, unfiltered', () => {
+    const done = state(buildBoardShape(capped, EMPTY_FILTER, NOW), 'done')
+    expect(done.cards).toHaveLength(13)
+    expect(done.unloadedCount).toBe(2569)
+    expect(done.filteredCount).toBe(2582)
+    expect(done.totalCount).toBe(2582)
+    expect(buildBoardShape(capped, EMPTY_FILTER, NOW).totalCount).toBe(31 + 1 + 0 + 2582)
+  })
+
+  it('filters only the loaded cards, against the real total', () => {
+    const done = state(buildBoardShape(capped, { ...EMPTY_FILTER, urgentOnly: true }, NOW), 'done')
+    expect(done.filteredCount).toBe(done.cards.length)
+    expect(done.totalCount).toBe(2582)
+  })
+
+  it('has nothing unloaded on the full view, which sends no count', () => {
+    expect(state(buildBoardShape(board, EMPTY_FILTER, NOW), 'done').unloadedCount).toBe(0)
+  })
+})

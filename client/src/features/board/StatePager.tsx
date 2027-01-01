@@ -17,6 +17,8 @@ interface StatePagerProps {
   onOpenCard: (cardId: string) => void
   expandedBands: ReadonlySet<string>
   onToggleBand: (bandKey: string) => void
+  onShowOlder?: (columnId: string) => void
+  loadingColumns?: ReadonlySet<string>
 }
 
 const SWIPE_THRESHOLD = 48
@@ -40,6 +42,8 @@ export function StatePager({
   onOpenCard,
   expandedBands,
   onToggleBand,
+  onShowOlder,
+  loadingColumns,
 }: StatePagerProps) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const touchStart = useRef<number | null>(null)
@@ -127,6 +131,8 @@ export function StatePager({
             expandedBands={expandedBands}
             onToggleBand={onToggleBand}
             layout="stacked"
+            onShowOlder={onShowOlder}
+            olderLoading={loadingColumns?.has(current.columnId) ?? false}
           />
         )}
 

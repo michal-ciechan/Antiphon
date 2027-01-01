@@ -513,7 +513,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped(sp => sp.GetRequiredService<IOptions<ExpectationWatchdogSettings>>().Value.Timing);
         builder.Services.Configure<TranscriptBindingSettings>(builder.Configuration.GetSection("TranscriptBinding"));
         builder.Services.Configure<ContextWindowSettings>(builder.Configuration.GetSection("ContextWindow"));
-        builder.Services.Configure<CardsSettings>(builder.Configuration.GetSection("Cards"));
+        builder.Services.Configure<CardsSettings>(builder.Configuration.GetSection(CardsSettings.SectionName));
         builder.Services.AddSingleton<IValidateOptions<ContextCompactionSettings>, ContextCompactionSettingsValidator>();
         builder.Services.AddOptions<ContextCompactionSettings>()
             .Bind(builder.Configuration.GetSection("ContextCompaction"))
