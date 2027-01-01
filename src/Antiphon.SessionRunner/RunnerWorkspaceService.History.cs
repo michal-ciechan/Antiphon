@@ -15,22 +15,19 @@ public sealed partial class RunnerWorkspaceService
         string repository, string path, string[] args, string? standardInput, CancellationToken ct)
     {
         using var git = Activity?.EnterGit();
-        var environment = new Dictionary<string, string>(GitEnvironmentForTest ?? new Dictionary<string, string>())
-        {
-            ["LC_ALL"] = "C",
-            ["GIT_NO_LAZY_FETCH"] = "1"
-        };
-        string? failure = null;
+        Dictionary<string, string> environment = GitEnvironmentForTest is { } settings ? new(settings) : [];
+        environment["LC_ALL"] = "C";
+        environment["GIT_NO_LAZY_FETCH"] = "1";
         for (var attempt = 0; ; attempt++)
         {
             GitCallForTest?.Invoke(args);
             var walk = await RunGitCoreAsync(path, _startProcess, _timeout, ct, args, inspection: false,
                 extraEnvironment: environment, standardInput: standardInput);
             var match = MissingCommit().Match(walk.Stderr);
-            if (!match.Success) return walk.ExitCode == 0 ? (walk.Stdout, null) : (null, failure);
+            if (!match.Success) return (walk.ExitCode == 0 ? walk.Stdout : null, null);
 
             var id = match.Groups["id"].Value;
-            failure = "object missing: " + id;
+            var failure = "object missing: " + id;
             Serilog.Log.Warning("Runner history audit: object missing {CommitId}", id);
             if (attempt != 0) return (null, failure);
             try
@@ -54,7 +51,7 @@ public sealed partial class RunnerWorkspaceService
     private async Task<bool> FetchCommitAsync(string gitDir, string id, Dictionary<string, string> environment, CancellationToken ct)
     {
         // --depth=1 in the real repository would truncate ancestry. Keep refs,
-        // shallow and config private and put only the tree-less pack in the shared ODB.
+        // shallow and config private. Only the object store receives the commit pack.
         var temp = Directory.CreateTempSubdirectory("runner-commit-");
         try
         {
