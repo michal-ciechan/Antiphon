@@ -35,9 +35,10 @@ namespace Antiphon.GitInProcess;
 /// its mtime put back is dirty to git and clean to libgit2. Here every entry whose mtime second is not before the
 /// index's (git's racy set at either precision) whose work-tree column libgit2 left blank is checked the way git
 /// would: its work-tree bytes hashed as a blob and compared with the index id. That is git's comparison only where
-/// git's clean conversion is the identity, so an entry that is not a regular file, holds a CR byte (autocrlf,
-/// text/eol) or <c>$Id</c> (ident), or whose stat moves while it is read, declines; so does a different blob (git
-/// would list it). The index must be the same file, by length, mtime and bytes, before and after the listing.
+/// git's clean conversion is the identity, so an entry that is not a regular file, holds <c>$Id</c> (ident), or whose
+/// stat moves while it is read, declines; so does a different blob (git would list it). An entry holding CR, as every
+/// text file a Windows checkout has just written, is compared without its CRs, and only where the checkout would write
+/// these very bytes (<see cref="CheckedOutAs"/>); line-ending settings as in <see cref="GitStatusConfigAgreement.LibGit2LineEndings"/>. The index must be the same file, by length, mtime and bytes, before and after the listing.
 /// </para>
 /// </summary>
 internal static class WorkTreeHeadState
@@ -218,7 +219,7 @@ internal static class WorkTreeHeadState
         foreach (var entry in entries)
         {
             if (entry.MtimeSeconds < indexSecond || workTreeChanged.Contains(entry.Path)) continue;
-            if (!SameBlob(session.Root, entry)) throw new WorkTreeIdentityDeclinedException("racy " + entry.Path);
+            if (!SameBlob(session, entry)) throw new WorkTreeIdentityDeclinedException("racy " + entry.Path);
         }
     }
 
@@ -337,13 +338,14 @@ internal static class WorkTreeHeadState
 
     /// <summary>
     /// Whether git, re-reading this racy entry, finds the blob the index records: a regular file of the recorded
-    /// size whose raw bytes (git's clean conversion is the identity without CR or <c>$Id</c>) hash to the index id.
+    /// size whose raw bytes (git's clean conversion is the identity without CR or <c>$Id</c>) hash to the index id, or
+    /// whose bytes without the CR of each CRLF do and are checked out as the file holds them.
     /// False (the caller declines) for anything else, including a file that changes while it is read.
     /// </summary>
-    private static bool SameBlob(string root, IndexEntry entry)
+    private static bool SameBlob(Session session, IndexEntry entry)
     {
         if (entry.Mode is not (0x81A4 or 0x81ED)) return false;
-        var full = Path.Combine(root, entry.Path.Replace('/', Path.DirectorySeparatorChar));
+        var full = Path.Combine(session.Root, entry.Path.Replace('/', Path.DirectorySeparatorChar));
         var info = new FileInfo(full);
         if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
         if (info.Length > int.MaxValue / 2 || (uint)info.Length != entry.Size) return false;
@@ -358,11 +360,43 @@ internal static class WorkTreeHeadState
         }
         info.Refresh();
         if (!info.Exists || info.Length != length || info.LastWriteTimeUtc != written) return false;
-        if (content.AsSpan().IndexOf((byte)'\r') >= 0 || content.AsSpan().IndexOf("$Id"u8) >= 0) return false;
+        if (content.AsSpan().IndexOf("$Id"u8) >= 0) return false;
+        if (content.AsSpan().IndexOf((byte)'\r') < 0) return BlobId(content).AsSpan().SequenceEqual(entry.Oid);
+        return WithoutCrlf(content) is { } stored && BlobId(stored).AsSpan().SequenceEqual(entry.Oid)
+            && CheckedOutAs(session.Repository, entry, content);
+    }
+
+    private static byte[] BlobId(byte[] content)
+    {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        sha.AppendData(System.Text.Encoding.ASCII.GetBytes("blob " + length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
+        sha.AppendData(System.Text.Encoding.ASCII.GetBytes("blob " + content.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
         sha.AppendData(content);
-        return sha.GetHashAndReset().AsSpan().SequenceEqual(entry.Oid);
+        return sha.GetHashAndReset();
+    }
+
+    /// <summary><paramref name="content"/> with every CRLF as LF, or null when a CR stands without its LF.</summary>
+    private static byte[]? WithoutCrlf(byte[] content)
+    {
+        var stored = new byte[content.Length];
+        var length = 0;
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] != (byte)'\r') stored[length++] = content[i];
+            else if (i + 1 == content.Length || content[i + 1] != (byte)'\n') return null;
+        }
+        return stored[..length];
+    }
+
+    /// <summary>
+    /// Whether a checkout of the entry's blob writes exactly <paramref name="content"/>. The blob holds no CR, so a CR
+    /// in what is written means the path is converted text, and git's clean conversion of it takes the CRs out again.
+    /// </summary>
+    private static bool CheckedOutAs(Repository repo, IndexEntry entry, byte[] content)
+    {
+        if (repo.Lookup<Blob>(new ObjectId(entry.Oid)) is not { } blob) return false;
+        using var written = new MemoryStream(content.Length);
+        using (var stream = blob.GetContentStream(new FilteringOptions(entry.Path))) stream.CopyTo(written);
+        return written.GetBuffer().AsSpan(0, (int)written.Length).SequenceEqual(content);
     }
 
     private static (long Length, DateTime Written)? Stamp(string file)
