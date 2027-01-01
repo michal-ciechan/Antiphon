@@ -3145,9 +3145,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3174,6 +3174,7 @@
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
+        "AttentionFeedReadsTests",
         "AttentionServiceTests",
         "BootStallDetectionTests",
         "C1081BlockedCeilingTests",
@@ -7560,9 +7561,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7574,6 +7575,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7618,9 +7620,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.CardPublications.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7632,6 +7634,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7676,9 +7679,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.ChannelOutbound.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7690,6 +7693,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7734,9 +7738,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Leaks.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7748,6 +7752,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7792,9 +7797,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Seats.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7806,6 +7811,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7850,9 +7856,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Supervision.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7864,6 +7870,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7908,9 +7915,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TaskInputs.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7922,6 +7929,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -7966,9 +7974,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TrackerPushes.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -7980,6 +7988,7 @@
         "DispatchBaseInspectionDiagnosticsTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
@@ -8024,9 +8033,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
         "ChannelInboundRecoveryTests",
         "ChannelIngressIncidentTests",
@@ -8038,6 +8047,7 @@
         "DispatchHeldAttentionTests"
       ],
       "owedClasses": [
+        "AttentionFeedReadsTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
         "AttentionServiceTests",
@@ -13015,18 +13025,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
+        "HerdrSupervisionAttentionTests",
         "Phase9ChannelBridgeStoreTests",
         "Phase9ChannelReplyStoreTests",
         "Phase9ContextCompactionStoreTests",
         "Phase9OrchestratorInstructionsStoreTests",
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9RunnerRetireStoreTests",
-        "Phase9StandingBootWarningStoreTests",
-        "Phase9StandingContinuityStoreTests"
+        "Phase9StandingBootWarningStoreTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -13046,6 +13056,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesMidTurnReachTests",
         "HerdrStatusCorroborationSaveTests",
+        "HerdrSupervisionAttentionTests",
         "IncidentPageNotifierUnitTests",
         "OrchestratorInstructionsServiceUnitTests",
         "OrchestratorInvestigationSweepTests",
@@ -13107,9 +13118,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 391,
+      "classes": 392,
       "reason": "cap",
-      "owed": 366,
+      "owed": 367,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ReviewSignInApiTests",
@@ -13174,6 +13185,7 @@
         "AgentTuiProfileServiceTests",
         "ApiErrorRecoveryPolicyTests",
         "AppDbContextModelTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
@@ -13521,9 +13533,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 618,
+      "classes": 619,
       "reason": "cap",
-      "owed": 593,
+      "owed": 594,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13632,6 +13644,7 @@
         "ApiErrorRecoveryServiceTests",
         "AppDbContextModelTests",
         "AttentionApiTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceStoreUnitTests",
@@ -15491,9 +15504,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 187,
+      "classes": 188,
       "reason": "cap",
-      "owed": 162,
+      "owed": 163,
       "first": [
         "ContextCompactionSweepTests",
         "ContractSnapshotTests",
@@ -15525,6 +15538,7 @@
         "AgentTaskReplyIntegrationTests",
         "AgentTaskStallEscalationTests",
         "ApiErrorRecoveryStoreTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -16109,9 +16123,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16248,6 +16262,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -17246,9 +17261,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17385,6 +17400,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -18261,9 +18277,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18400,6 +18416,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -19737,9 +19754,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19876,6 +19893,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -20791,9 +20809,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1011,
+      "classes": 1012,
       "reason": "cap",
-      "owed": 986,
+      "owed": 987,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20930,6 +20948,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -21795,9 +21814,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21934,6 +21953,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -23228,9 +23248,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1010,
+      "classes": 1011,
       "reason": "cap",
-      "owed": 985,
+      "owed": 986,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23367,6 +23387,7 @@
         "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
         "AttentionServiceTests",
@@ -24231,20 +24252,21 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
+        "C1307CliCancellationTests",
         "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
-        "ChannelOutboundDeliveryTests",
-        "CheckpointAdmissionBudgetTests"
+        "ChannelOutboundDeliveryTests"
       ],
       "owedClasses": [
+        "C1307CliCancellationTests",
         "C1307ToolRemovalTests",
         "C2531HeldSyncDebtTests",
         "C2880MovedSpillTests",
@@ -25489,9 +25511,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 610,
+      "classes": 611,
       "reason": "cap",
-      "owed": 585,
+      "owed": 586,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -25547,6 +25569,7 @@
         "ApiErrorRecoveryPolicyTests",
         "ApiErrorRecoveryServiceTests",
         "ApiErrorRecoveryStoreTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionServiceTests",
         "BlockedParkWireTests",
@@ -30866,9 +30889,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 881,
+      "classes": 882,
       "reason": "cap",
-      "owed": 856,
+      "owed": 857,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -30978,6 +31001,7 @@
         "AskSchemaTests",
         "AskStatsDigestPreferenceSchemaTests",
         "AttentionFeedNoiseTests",
+        "AttentionFeedReadsTests",
         "AttentionLandReadTests",
         "AttentionServiceTests",
         "AttentionSettlementTests",
@@ -44107,6 +44131,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/AttentionFeedReads.cs",
+      "classes": [
+        "AttentionFeedReadsTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
@@ -51750,6 +51780,7 @@
         "AgentTaskPoolTests",
         "AgentTaskServiceIntegrationTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AttentionFeedReadsTests",
         "AttentionServiceTests",
         "AttentionSettlementTests",
         "C2074IncidentCapIntentTests",
@@ -51762,7 +51793,6 @@
         "DelegateCheckProbeTests",
         "DiagnosticsBundleServiceTests",
         "GrokSignInIncidentTests",
-        "HerdrSupervisionAttentionTests",
         "IncidentPageNotifierTests",
         "Phase9IncidentPageStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
@@ -58393,9 +58423,9 @@
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "AttentionFeedReadsTests",
         "C0824WindowsSlotAdmissionTests",
         "C1307CancellationTests",
-        "C1307CliCancellationTests",
         "C1656RecordReleaseHardeningTests",
         "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
@@ -68617,6 +68647,7 @@
     {
       "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewLayerReMergeTests.Evidence.cs",
       "classes": [
+        "AttentionScaleProbeTests",
         "BlockedTaskParkReclaimTests",
         "ReviewSourceWatcherTests"
       ]
