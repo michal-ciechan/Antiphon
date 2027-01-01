@@ -379,9 +379,9 @@ public sealed partial class AgentTaskDispatcherStore(
         }
 
         // A validation refusal names its field even when an inner timeout would otherwise
-        // collapse the whole failure to a storage label.
-        if (DispatchFailureText.HasValidation(ex))
-            return DispatchFailureText.Detail(ex);
+        // collapse the whole failure to a storage label. One walk covers both.
+        if (DispatchFailureText.TryDetail(ex, out var named))
+            return named;
 
         return IsAdmissionStorageFailure(ex)
             ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})"

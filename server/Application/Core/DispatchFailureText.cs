@@ -19,22 +19,36 @@ internal static class DispatchFailureText
 
     private static readonly DiagnosticsRedactor Secrets = new(includePaths: true);
 
-    public static bool HasValidation(Exception ex) => Find(ex) is not null;
+    /// <summary>
+    /// One walk. True when the chain carries a <see cref="Exceptions.ValidationException"/>,
+    /// including one with no field text, so a storage label does not replace the message.
+    /// </summary>
+    public static bool TryDetail(Exception ex, out string detail)
+    {
+        if (Find(ex) is not { } validation)
+        {
+            detail = string.Empty;
+            return false;
+        }
+
+        if (!HasFieldText(validation))
+        {
+            detail = ex.Message;
+            return true;
+        }
+
+        var composed = Compose(ex.Message, validation);
+        var clean = Secrets.Redact(ColumnText.WithoutNul(composed) ?? composed);
+        detail = ColumnText.Clip(clean, DetailBudget);
+        return true;
+    }
 
     /// <summary>
     /// The exception message, with each refused field named when the chain carries a
     /// <see cref="Exceptions.ValidationException"/>. An ordinary exception is returned unchanged.
     /// </summary>
-    public static string Detail(Exception ex)
-    {
-        var validation = Find(ex);
-        if (validation is null || !HasFieldText(validation))
-            return ex.Message;
-
-        var composed = Compose(ex.Message, validation);
-        var clean = Secrets.Redact(ColumnText.WithoutNul(composed) ?? composed);
-        return ColumnText.Clip(clean, DetailBudget);
-    }
+    public static string Detail(Exception ex) =>
+        TryDetail(ex, out var named) ? named : ex.Message;
 
     private static Exceptions.ValidationException? Find(Exception ex)
     {
