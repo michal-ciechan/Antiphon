@@ -43,6 +43,13 @@ public sealed partial class ControlledLandingGitContractTests
     [Arguments("late-detach")]
     [Arguments("late-switch")]
     [Arguments("late-advance")]
+    [Arguments("late-removed")]
+    [Arguments("late-replaced")]
+    [Arguments("late-broken-link")]
+    [Arguments("late-other-checkout")]
+    [Arguments("late-remote-rewritten")]
+    [Arguments("late-remote-deleted")]
+    [Arguments("late-pin-deleted")]
     public async Task The_model_answers_a_land_as_real_git_does(string shape)
     {
         var id = Guid.NewGuid();
@@ -79,7 +86,8 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
-            await LateChangeAsync(shape, h.Fixture.Source, h.Fixture.Repository, h.Fixture.SeedSha, h.Fixture.RequiredAsync);
+            await LateChangeAsync(shape, new(h.Fixture.Source, h.Fixture.Repository, h.Fixture.Remote, h.Fixture.SeedSha,
+                h.Fixture.SourceRef, h.Fixture.TargetRef, (await h.OperationAsync())!.RecoveryRefPrefix), h.Fixture.RequiredAsync);
             await h.RestartServicesAsync();
         }
         return await LinesAsync(h.RunAsync(), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
@@ -111,7 +119,8 @@ public sealed partial class ControlledLandingGitContractTests
             (h.Fault.Phase, h.Fault.AfterCommit) = (phase, true);
             await InterruptedAsync(h.RunAsync());
             (h.Fault.Phase, h.Fault.AfterCommit) = (null, false);
-            await LateChangeAsync(shape, h.Git.Source, h.Git.Repository, h.Git.SeedSha, h.Git.RequiredAsync);
+            await LateChangeAsync(shape, new(h.Git.Source, h.Git.Repository, h.Git.Remote, h.Git.SeedSha,
+                h.Git.SourceRef, h.Git.TargetRef, (await h.OperationAsync())!.RecoveryRefPrefix), h.Git.RequiredAsync);
             await h.RestartServicesAsync();
             RecordRemoval();
         }
@@ -128,14 +137,27 @@ public sealed partial class ControlledLandingGitContractTests
         : shape.StartsWith("late-", StringComparison.Ordinal) ? shape.StartsWith("late-target", StringComparison.Ordinal) ? LandPhase.PushStarted : LandPhase.CleanupStarted : null;
 
     private delegate Task<string> RunGit(string directory, params string[] arguments);
+    private sealed record Place(string Source, string Repository, string Remote, string Seed, string SourceRef, string TargetRef, string Pins);
 
     /// <summary>Somebody uses the worktree again after the land was published and before it is removed.</summary>
-    private static async Task LateChangeAsync(string shape, string source, string repository, string seed, RunGit git)
+    private static async Task LateChangeAsync(string shape, Place at, RunGit git)
     {
         if (!shape.StartsWith("late-", StringComparison.Ordinal)) return;
-        var change = shape["late-".Length..];
-        if (change == "target-reset") await git(repository, "reset", "--hard", seed);
-        else if (change == "target-advance") await git(repository, "commit", "--allow-empty", "-m", "local only");
+        var (change, source) = (shape["late-".Length..], at.Source);
+        if (change is "removed" or "replaced" or "other-checkout") await git(at.Repository, "worktree", "remove", source);
+        if (change == "removed") return;
+        if (change == "replaced")
+        {
+            Directory.CreateDirectory(source);
+            await File.WriteAllTextAsync(Path.Combine(source, "new.txt"), "new work\n");
+        }
+        else if (change == "broken-link") File.Delete(Path.Combine(source, ".git"));
+        else if (change == "other-checkout") await git(at.Repository, "worktree", "add", source + "-other", at.SourceRef[11..]);
+        else if (change == "remote-rewritten") await git(at.Remote, "update-ref", at.TargetRef, at.Seed);
+        else if (change == "remote-deleted") await git(at.Remote, "update-ref", "-d", at.TargetRef);
+        else if (change == "pin-deleted") await git(at.Repository, "update-ref", "-d", at.Pins + "/source");
+        else if (change == "target-reset") await git(at.Repository, "reset", "--hard", at.Seed);
+        else if (change == "target-advance") await git(at.Repository, "commit", "--allow-empty", "-m", "local only");
         else if (change == "detach") await git(source, "checkout", "--detach");
         else if (change == "switch") await git(source, "checkout", "-b", "new-owner");
         else if (change == "advance") await git(source, "commit", "--allow-empty", "-m", "new owner");
@@ -168,6 +190,8 @@ public sealed partial class ControlledLandingGitContractTests
         {
             // Counters of the real implementation, not an answer of Git.
             if (question.StartsWith(nameof(ILandingGit.BeginOperationScope), StringComparison.Ordinal)) continue;
+            // Asked of each worktree until the wanted one is found, so how often depends on the order of the list (see Comparable).
+            if (LandPathWalk().IsMatch(names.Apply(question))) continue;
             lines.Add(Comparable(question, question + " => " + await LandingGitRecorder.AnswerAsync(answer), names));
         }
         lines.Add(names.Apply("RESULT " + result));
@@ -201,6 +225,8 @@ public sealed partial class ControlledLandingGitContractTests
         return entry.Replace(line, _ => sorted.Dequeue());
     }
 
+    [GeneratedRegex("^CanonicalDirectoryAsync\\(\"<root>/trees/land/")]
+    private static partial Regex LandPathWalk();
     [GeneratedRegex("-observed/[0-9a-f]{32}")]
     private static partial Regex ObservationPin();
     [GeneratedRegex("refs/antiphon/[^ ,]+,? [^␊)]+")]

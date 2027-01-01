@@ -18,7 +18,7 @@ internal static partial class AssemblyHooks
         RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandHalfResetWindowsTests), typeof(AgentTaskLandRegistrationSafetyWindowsTests),
             typeof(AgentTaskLandRemoteSourceRetentionDTests), typeof(AgentTaskWorktreeLockOutcomeTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionConcurrencyTests),
-            typeof(AgentTaskLandCleanupSafetyTests), typeof(AgentTaskLandHalfResetTests),
+            typeof(AgentTaskLandHalfResetTests),
             typeof(AgentTaskLandRegistrationSafetyTests), typeof(AgentTaskLandRemovalMatrixTests), typeof(AgentTaskLandRemoteSourceRetentionATests),
             typeof(AgentTaskLandRemoteSourceRetentionBTests), typeof(AgentTaskLandRemoteSourceRetentionCTests),
             typeof(AgentTaskLandBareRepositoryCleanupTests), typeof(AgentTaskLandNestedRepositoryCleanupTests), typeof(AgentTaskLandRefusedRetryTests),

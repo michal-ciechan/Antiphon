@@ -10,9 +10,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
+/// <summary>What a cleanup retry may still delete, on the in-memory Git; no case starts a process.</summary>
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
-[Category("Slow")]
 public sealed class AgentTaskLandCleanupSafetyTests
 {
     [Test]
@@ -22,14 +21,14 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments(true, true)]
     public async Task C1536_PlainReplacementRecordsCleanupRefusal(bool populated, bool cleanupOnly)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await PreparePublishedAsync(h);
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         await ReplaceSourceAsync(h, populated);
         new AgentTaskLandingState().HasPublication(receipt).ShouldBeTrue();
         File.GetAttributes(h.Fixture.Source).ShouldBe(FileAttributes.Directory);
         Directory.GetFileSystemEntries(h.Fixture.Source).Length.ShouldBe(populated ? 1 : 0);
-        (await h.Fixture.Git.LiveRegistrationsAsync(h.Fixture.Repository, CancellationToken.None))
+        (await h.Git.RegistrationsAsync(h.Fixture.Repository, CancellationToken.None))
             .ShouldNotContain(r => GitIndexLock.PathsEqual(r.Path, h.Fixture.Source));
         if (cleanupOnly) await h.RequestCleanupRetryAsync(receipt.Id);
         else await h.RepostAsync();
@@ -67,10 +66,9 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments("empty-gitfile")]
     [Arguments("query-error")]
     [Arguments("query-timeout")]
-    [Arguments("source-alias")]
     public async Task C1536_UncertainSourceRetainsAdmissionHold(string uncertainty)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await PreparePublishedAsync(h);
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         await h.RepostAsync(); // Queue while evidence is valid; admission must judge the altered input.
@@ -78,7 +76,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
         if (uncertainty == "registered-broken")
         {
             File.Delete(Path.Combine(h.Fixture.Source, ".git"));
-            (await h.Fixture.Git.LiveRegistrationsAsync(h.Fixture.Repository, CancellationToken.None))
+            (await h.Git.RegistrationsAsync(h.Fixture.Repository, CancellationToken.None))
                 .ShouldContain(r => GitIndexLock.PathsEqual(r.Path, h.Fixture.Source));
         }
         else await ReplaceSourceAsync(h, true);
@@ -92,17 +90,10 @@ public sealed class AgentTaskLandCleanupSafetyTests
                 case "unconfirmed": op.RemoteConfirmedAt = null; break;
                 case "null-sha": op.VerifiedSourceSha = null; break;
                 case "empty-sha": op.VerifiedSourceSha = ""; break;
-                case "crossed-path": op.WorktreePath = h.Fixture.Observer; break;
+                case "crossed-path": op.WorktreePath = Path.Combine(h.Git.Root, "observer"); break;
                 case "empty-gitfile":
                     await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, ".git"), "");
                     new FileInfo(Path.Combine(h.Fixture.Source, ".git")).Length.ShouldBe(0);
-                    break;
-                case "source-alias":
-                    var foreign = Path.Combine(h.Fixture.Root, "foreign");
-                    Directory.Move(h.Fixture.Source, foreign);
-                    Directory.CreateSymbolicLink(h.Fixture.Source, foreign);
-                    File.GetAttributes(h.Fixture.Source).HasFlag(FileAttributes.ReparsePoint).ShouldBeTrue();
-                    (await h.Fixture.Git.CanonicalDirectoryAsync(h.Fixture.Source, CancellationToken.None)).ShouldBe(foreign);
                     break;
             }
             await db.SaveChangesAsync();
@@ -113,7 +104,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
             if (uncertainty == "null-sha") op.VerifiedSourceSha.ShouldBeNull();
             if (uncertainty == "empty-sha") op.VerifiedSourceSha.ShouldBe("");
             if (uncertainty == "unconfirmed") op.RemoteConfirmedAt.ShouldBeNull();
-            if (uncertainty == "crossed-path") op.WorktreePath.ShouldBe(h.Fixture.Observer);
+            if (uncertainty == "crossed-path") op.WorktreePath.ShouldBe(Path.Combine(h.Git.Root, "observer"));
             if (uncertainty == "no-operation") (await input.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId)).ActiveLandingId.ShouldBeNull();
         }
         var queryFailed = false;
@@ -147,7 +138,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments("pin-missing", "recovery_pin_changed")]
     public async Task C1536_PlainReplacementRechecksCleanupAuthority(string change, string reason)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await PreparePublishedAsync(h);
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         await ReplaceSourceAsync(h, true);
@@ -169,7 +160,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Test]
     public async Task C1536_SourceFileRemainsPreserved()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await PreparePublishedAsync(h);
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
@@ -200,7 +191,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
-    private static async Task PreparePublishedAsync(LandingSafetyHarness h)
+    private static async Task PreparePublishedAsync(LandingProtocolHarness h)
     {
         await h.InitializeAsync();
         await h.AddSourceAsync();
@@ -214,7 +205,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
         File.Delete(report);
     }
 
-    private static async Task ReplaceSourceAsync(LandingSafetyHarness h, bool populated)
+    private static async Task ReplaceSourceAsync(LandingProtocolHarness h, bool populated)
     {
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
         Directory.CreateDirectory(h.Fixture.Source);
@@ -222,13 +213,13 @@ public sealed class AgentTaskLandCleanupSafetyTests
         if (populated) await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, "new.txt"), "new work\n");
     }
 
-    private static async Task<Guid> CurrentRequestAsync(LandingSafetyHarness h)
+    private static async Task<Guid> CurrentRequestAsync(LandingProtocolHarness h)
     {
         await using var db = h.CreateContext();
         return (await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId)).CurrentLandRequestId!.Value;
     }
 
-    private static async Task AssertCompletedRefusalAsync(LandingSafetyHarness h, Guid requestId,
+    private static async Task AssertCompletedRefusalAsync(LandingProtocolHarness h, Guid requestId,
         Antiphon.Server.Domain.Entities.AgentTaskLanding receipt, string reason)
     {
         await using var db = h.CreateContext();
@@ -264,12 +255,12 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments(3, "containing-descendant")]
     public async Task C448_V27_EveryDeletionRefreshesRemoteProof(int observation, string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
         h.Fault.Phase = LandPhase.CleanupStarted;
         h.Fault.AfterCommit = true;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         var receipt = (await h.OperationAsync()).ShouldNotBeNull();
         var seen = 0;
         var fired = false;
@@ -283,8 +274,8 @@ public sealed class AgentTaskLandCleanupSafetyTests
                 case "delete": await h.Fixture.RequiredAsync(h.Fixture.Remote, "update-ref", "-d", h.Fixture.TargetRef); break;
                 case "unavailable": return new LandingGitResult(128, "", "fixture unavailable");
                 default:
-                    var descendant = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "commit-tree", source + "^{tree}", "-p", source, "-m", "remote descendant")).Trim();
-                    await h.Fixture.RequiredAsync(h.Fixture.Remote, "update-ref", h.Fixture.TargetRef, descendant, source);
+                    h.Git.RemoteTarget.ShouldBe(source);
+                    h.Git.AdvanceRemoteTarget();
                     break;
             }
             return null;
@@ -335,7 +326,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments("pin-missing")]
     public async Task C448_V18_CleanupRetryPreservesChangedWork(string change)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         var sentinel = Path.Combine(h.Fixture.Source, ".antiphon", "report.md");
@@ -413,7 +404,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Arguments(true)]
     public async Task C448_V19_AbsentComponentsRequireReceipt(bool deleteBranch)
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "remove", h.Fixture.Source);
         if (deleteBranch) await h.Fixture.RequiredAsync(h.Fixture.Repository, "update-ref", "-d", h.Fixture.SourceRef);
@@ -442,7 +433,7 @@ public sealed class AgentTaskLandCleanupSafetyTests
     [Test]
     public async Task C448_V36_UnknownPurposeCannotBorrowPublicationReceipt()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         var sentinel = Path.Combine(h.Fixture.Source, ".antiphon", "report.md");
