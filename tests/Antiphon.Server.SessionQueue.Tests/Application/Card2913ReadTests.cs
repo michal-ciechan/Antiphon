@@ -252,7 +252,7 @@ public sealed class Card2913ReadTests
         probe.Reads.Clear();
         (await journal.ReadActiveAsync(key, default)).Select(r => r.Id).Order().ShouldBe(expected);
         var owners = probe.For("AgentTasks").ShouldHaveSingleItem();
-        var unrelated = key with { SourceFullRef = "refs/heads/new" };
+        var unrelated = key with { SourceFullRef = "refs/heads/feat/new" };
         probe.Reads.Clear();
         (await journal.ReadActiveAsync(unrelated, default)).Single().TaskId.ShouldBe(rows[1000].TaskId);
         var redundant = probe.For("AgentTasks").Count;
