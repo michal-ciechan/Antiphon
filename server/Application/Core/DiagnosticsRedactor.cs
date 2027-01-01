@@ -43,6 +43,7 @@ public sealed partial class DiagnosticsRedactor
         s = BearerRegex().Replace(s, "Bearer ***");
         s = TelegramBotTokenRegex().Replace(s, "***TELEGRAM_TOKEN***");
         s = ConnectionStringPasswordRegex().Replace(s, "Password=***");
+        s = UrlUserInfoRegex().Replace(s, "$1***:***@");
 
         if (!_includePaths)
         {
@@ -115,6 +116,10 @@ public sealed partial class DiagnosticsRedactor
 
     [GeneratedRegex(@"Password=[^;\r\n]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ConnectionStringPasswordRegex();
+
+    // scheme://user:password@ — mask the user information and keep the host.
+    [GeneratedRegex(@"([a-z][a-z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UrlUserInfoRegex();
 
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WindowsUserProfileRegex();
