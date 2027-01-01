@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.TestHelpers;
@@ -225,9 +227,10 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     }
 
     [Test]
+    [SupportedOSPlatform("windows")]
     public async Task teardown_retains_a_root_with_a_nested_folder_it_cannot_list()
     {
-        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL deny"); return; }
+        NativeWindowsGate.Require("Windows ACL deny");
         var scope = new CheckpointTestScope();
         var root = scope.TempDir();
         var closed = new DirectoryInfo(Path.Combine(root, "a", "closed"));
@@ -511,9 +514,10 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     }
 
     [Test]
+    [SupportedOSPlatform("windows")]
     public void shallow_root_creates_an_owner_only_folder_and_admits_it_again()
     {
-        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership"); return; }
+        NativeWindowsGate.Require("Windows ACL ownership");
         var candidate = Path.Combine(TempDir(), "shallow");
         CheckpointTestTemp.Admit(candidate, create: false).ShouldBe("absent");
         Directory.Exists(candidate).ShouldBeFalse();
@@ -534,9 +538,10 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     }
 
     [Test]
+    [SupportedOSPlatform("windows")]
     public void shallow_root_refuses_inherited_or_shared_acl_file_link_and_repository()
     {
-        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership and junctions"); return; }
+        NativeWindowsGate.Require("Windows ACL ownership and junctions");
         var sandbox = TempDir();
         var plain = Directory.CreateDirectory(Path.Combine(sandbox, "plain")).FullName;
         CheckpointTestTemp.Admit(plain, create: false).ShouldBe("inherited-acl");

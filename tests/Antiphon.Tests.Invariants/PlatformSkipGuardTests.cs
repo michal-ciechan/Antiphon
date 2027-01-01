@@ -14,7 +14,7 @@ public sealed class PlatformSkipGuardTests
 {
     // Count each site once in the source project, including files linked into other assemblies.
     // Reduce both ceilings when moving a site to a shared gate. New projects start at zero.
-    private const int TotalCeiling = 325;
+    private const int TotalCeiling = 320;
     private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal)
     {
         ["Antiphon.Agents.Codex.Tests"] = 7,
@@ -52,7 +52,7 @@ public sealed class PlatformSkipGuardTests
         ["Antiphon.ServerStack.Tests"] = 3,
         ["Antiphon.SessionRunner.Tests"] = 25,
         ["Antiphon.TestHarness.Tests"] = 2,
-        ["Antiphon.Tests"] = 34,
+        ["Antiphon.Tests"] = 29,
         ["Antiphon.Tests.Checkpoints.Contracts"] = 35,
         ["Antiphon.Tests.Release"] = 10,
         ["Antiphon.Tests.Scripts"] = 21,

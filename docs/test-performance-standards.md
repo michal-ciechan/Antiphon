@@ -1218,3 +1218,14 @@ each Final batch. The requested whole checkpoint logic assembly covers
 state readers, scheduler, recovery and evidence producers. Inspect the
 TRX for all five writer methods, expanded cases and the separately
 selected contract, impact and repository invariant rows.
+
+The first green writer class at `d20cc6ce3c` recorded 259,341 bytes
+(mean 3,602 per row) and 5.30 s for the 60-row case. The sample shows
+a size reduction and establishes no speedup. The full assembly's six
+Windows skips included five unmarked cases absent from the skip roster.
+Three ACL cases and two compiler cases now use the shared Windows gate.
+This changes only skip reporting. The gate starts no children, adds no
+setup or delay and keeps the same Windows tests and opt-out behavior.
+The compiler tests capture starts in process. The ACL cases still need
+native isolated directories. PlatformSkipGuardTests keeps the same
+checkout scan and checks five fewer permitted raw skip sites.
