@@ -833,6 +833,18 @@ that queue response. Terminal-task briefs with an empty composer are canceled by
 `WhenIdle`, which holds until the agent finishes its turn). That queue owns the delivery contract —
 LF, bracketed paste, and a separate Enter — and the delivery verification that goes with it.
 
+For a standing Grok agent, use `scripts/antiphon delegate refine --session <session-guid> "correction" --interrupt`
+only when a person or the caller explicitly wants to stop the running turn. Omit `--interrupt` to wait for idle.
+The API equivalent is `POST /api/sessions/{id}/messages` with
+`{"body":"correction","mode":"WhenIdle","interruptCurrentTurn":true,"requestId":"<fresh-guid>"}`.
+Reuse that request id for a retry. A fresh command queues a new message.
+
+The session id and `interruptedPromptSequence` identify the turn whose work may be lost. Look up that
+prompt in the session transcript. `interruptWritten` reports the key. A value of `written` means the key
+was sent. With `not-confirmed:unknown` it may have been sent. In either case wait for a turn end before
+asking for another interrupt. A refusal leaves the message queued. `refinementDelivered` stays `pending`
+until the transcript confirms the message. A rules read that is due goes first.
+
 To correct a working delegate, use `scripts/antiphon delegate refine <taskId> "correction" --now`
 or POST `{"message":"correction","now":true}` to `/api/agent-tasks/{id}/refine`.
 This promotes the same marked queue row. A complete Claude `QueuedUserPrompt` at a tool

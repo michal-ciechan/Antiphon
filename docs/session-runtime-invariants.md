@@ -2423,8 +2423,19 @@ Established-session refresh failure holds queued work and records an error incid
 A read that is due after a compaction does not stop the deadlines of the task; only the first read of a
 launch and a failed read do. When a running turn has held such a read back for 10 minutes, one error
 incident with the id of its queue row reports it; attention shows it only while that row waits. The incident
-and the refusal of a message sent now name the way out: `delegate reply` when the turn waits for an answer,
-otherwise `delegate refine --interrupt`. Both are for tasks; a standing agent has neither.
+and the refusal of a message sent now name the way out. A task waiting for an answer takes `delegate reply`.
+An open question never offers an interrupt. Otherwise a task takes `delegate refine <task> "<message>" --interrupt`
+and a standing Grok agent takes `delegate refine --session <session-guid> "<message>" --interrupt`.
+
+Only an explicit request from a person or caller can interrupt a standing turn (CARD-2824).
+The session must be the stamped owner's current running Grok session on the PTY backend, without a card,
+worktree or live task. The standing path shares the task's settle gate, queue lock, policy and conditional
+write. The queue row's `RuntimeActionKey` identifies a request within a session. Its `refine:standing:`
+conversation key carries the session, generation and interrupt stamp in place of a task event. The stamp
+keeps the prompt sequence across replay, including a write whose outcome is unknown. The answer names
+the affected turn by session and prompt sequence without copying prompt text. A changed owner, launch
+or prompt during a repaint prevents a retry. The ordinary queue still waits for the cancelled turn's end
+and any due rules read. See `StandingGrokInterruptTests` and `GrokRulesMidTurnReachTests`.
 
 The initial implementation still needs the full crash/ownership, native-wire and live endurance
 verification specified by the plan. Do not infer acceptance from the FakeGrok E2E tests.
