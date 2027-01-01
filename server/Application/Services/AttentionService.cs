@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -130,6 +131,8 @@ public sealed partial class AttentionService
         AgentTaskEventType.LandingCleanup,
     ];
 
+    private static readonly TimeSpan SlowFeed = TimeSpan.FromSeconds(1);
+
     private const int EvidenceChars = 400;
     private const int CheckDigestTailLines = 6;
 
@@ -184,6 +187,9 @@ public sealed partial class AttentionService
     // CARD-2837: optional. Absent, a parked row says only what the row itself shows.
     private readonly SessionMessageQueueService? _queue;
 
+    // Optional. Absent, the feed's reads run one after another on this service's own store.
+    private readonly IServiceScopeFactory? _scopes;
+
     public AttentionService(
         IAttentionStore store,
         ISessionRunnerClient runnerClient,
@@ -213,8 +219,10 @@ public sealed partial class AttentionService
         MasterCiSweep? masterCi = null,
         DeadSessionFirstSeenState? deadSessions = null,
         IOptions<LandingSettings>? landing = null,
-        SessionMessageQueueService? queue = null)
+        SessionMessageQueueService? queue = null,
+        IServiceScopeFactory? scopes = null)
     {
+        _scopes = scopes;
         _queue = queue;
         _deadSessions = deadSessions;
         _masterCi = masterCi;
@@ -251,61 +259,142 @@ public sealed partial class AttentionService
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var since = now - RecencyWindow;
+        var occupancy = _seats?.Current;
 
-        var items = new List<AttentionItemDto>();
+        // Every read below starts now and runs beside the others, except after the reads it names.
+        // The order of the ITEMS is the order in which they are collected further down.
+        await using var reads = new AttentionFeedReads(this, _scopes, ct);
+
+        // In turn: a task that changes its status meanwhile is then still in at least one of the lists.
+        var openRead = reads.Read("open tasks", (s, c) => s._store.ListOpenAttentionTasksAsync(c));
+        var blockedRead = reads.Read("blocked tasks", (s, c) => s._store.ListBlockedNonSpecialistTasksAsync(c), openRead);
+        // CARD-0231: an unacknowledged pre-dispatch failure is counted until the reminder
+        // disarms, and is NOT subject to RecentFailure's 24h window or its cap of 20.
+        var unacknowledgedRead = reads.Read("unacknowledged failures", (s, c) => s._store.ListUnacknowledgedFailuresAsync(c), blockedRead);
+        var failedRead = reads.Read("recent failures", (s, c) => s._store.ListRecentFailuresAsync(since, RecentFailureCap, c), unacknowledgedRead);
+        List<AgentTask> Subjects() =>
+            [.. openRead.Result, .. blockedRead.Result, .. failedRead.Result, .. unacknowledgedRead.Result];
+        var costsRead = reads.Read("task costs", (s, c) => s.LoadSubtreeCostsAsync(Subjects(), c), failedRead);
+        var digestsRead = reads.Read("check digests", (s, c) => s.LoadLatestCheckDigestsAsync(Subjects(), c), failedRead);
 
         // Incidents consumed as a row's own evidence are struck off the recent-incident sweep, so
         // the same fact is never reported twice under two names.
-        var attachedIncidents = new HashSet<Guid>();
-
-        var open = await _store.ListOpenAttentionTasksAsync(ct);
-        var blocked = await _store.ListBlockedNonSpecialistTasksAsync(ct);
-        // CARD-0231: an unacknowledged pre-dispatch failure is counted until the reminder
-        // disarms, and is NOT subject to RecentFailure's 24h window or its cap of 20.
-        var unacknowledged = await _store.ListUnacknowledgedFailuresAsync(ct);
-        var failed = await _store.ListRecentFailuresAsync(since, RecentFailureCap, ct);
-
-        var subjects = open.Concat(blocked).Concat(failed).Concat(unacknowledged).ToList();
-        var costs = await LoadSubtreeCostsAsync(subjects, ct);
-        var checkDigests = await LoadLatestCheckDigestsAsync(subjects, ct);
-
-        var occupancy = _seats?.Current;
-        items.AddRange(await BuildBlockedAsync(blocked, costs, checkDigests, now,
-            _attention.SeatWatchEnabled ? occupancy : null, questionsOnly: false, ct));
-        items.AddRange(await BuildCardNeedsDecisionAsync(ct));
-        items.AddRange((await CardPublicationsAsync(null, ct)).Select(PublicationWarning));
-        items.AddRange(await BuildImportedIssueNeedsReviewAsync(ct));
-        items.AddRange(await BuildTrackerPushRefusedAsync(ct));
-        items.AddRange(await BuildCardStalledAsync(now, ct));
-        var openItems = await BuildOpenTaskItemsAsync(
-            open, now, costs, checkDigests, attachedIncidents, includeProgressProbe, ct);
-        items.AddRange(openItems);
-        items.AddRange(await BuildTaskInputUnreadableItemsAsync(open.Concat(blocked).ToList(), ct));
-        var parkedPage = await BuildParkedMessageItemsAsync(parkedSkip, parkedLimit, lookAtParked, ct);
-        items.AddRange(parkedPage.Items);
-        items.AddRange(await BuildCallerNoteUndeliveredItemsAsync(now, ct));
-        items.AddRange(await BuildUnreadReportItemsAsync(_store, now, ct));
-        items.AddRange(await BuildSupervisionNoticeItemsAsync(ct));
-        items.AddRange(await BuildPendingNotesAgedItemsAsync(now, ct));
-        items.AddRange(await BuildLandItemsAsync(now, ct));
-        items.AddRange(await BuildDispatchHeldItemsAsync(now, ct));
-        items.AddRange(await BuildCardlessDetailsNoPromptItemsAsync(now, ct));
-        items.AddRange(await BuildInboundUnconsumedItemsAsync(since, ct));
-        // CARD-1156: ahead of the recent-incident sweep, so a current standing boot episode's Error
+        var openItemsRead = reads.Read("open task items", async (s, c) =>
+        {
+            var attached = new HashSet<Guid>();
+            return (Items: await s.BuildOpenTaskItemsAsync(openRead.Result, now, costsRead.Result, digestsRead.Result,
+                attached, includeProgressProbe, c), Attached: attached);
+        }, costsRead, digestsRead);
+        var blockedItems = reads.Read("blocked items", (s, c) => s.BuildBlockedAsync(blockedRead.Result, costsRead.Result,
+            digestsRead.Result, now, _attention.SeatWatchEnabled ? occupancy : null, questionsOnly: false, c),
+            costsRead, digestsRead);
+        var needsDecision = reads.Read("cards that need a decision", (s, c) => s.BuildCardNeedsDecisionAsync(c));
+        var publications = reads.Read("card publications", (s, c) => s.CardPublicationsAsync(null, c));
+        var importedIssues = reads.Read("imported issues", (s, c) => s.BuildImportedIssueNeedsReviewAsync(c));
+        var refusedPushes = reads.Read("refused tracker pushes", (s, c) => s.BuildTrackerPushRefusedAsync(c));
+        var stalledCards = reads.Read("stalled cards", (s, c) => s.BuildCardStalledAsync(now, c));
+        var taskInputs = reads.Read("task inputs", (s, c) => s.BuildTaskInputUnreadableItemsAsync(
+            openRead.Result.Concat(blockedRead.Result).ToList(), c), openRead, blockedRead);
+        var parkedRead = reads.Read("parked messages", (s, c) => s.BuildParkedMessageItemsAsync(
+            parkedSkip, parkedLimit, lookAtParked, c));
+        var callerNotes = reads.Read("caller notes", (s, c) => s.BuildCallerNoteUndeliveredItemsAsync(now, c));
+        var unreadReports = reads.Read("unread reports", (s, c) => BuildUnreadReportItemsAsync(s._store, now, c));
+        var supervisionNotices = reads.Read("supervision notices", (s, c) => s.BuildSupervisionNoticeItemsAsync(c));
+        var agedNotes = reads.Read("aged notes", (s, c) => s.BuildPendingNotesAgedItemsAsync(now, c));
+        var lands = reads.Read("lands", (s, c) => s.BuildLandItemsAsync(now, c));
+        var heldDispatches = reads.Read("held dispatches", (s, c) => s.BuildDispatchHeldItemsAsync(now, c));
+        var cardless = reads.Read("cardless sessions", (s, c) => s.BuildCardlessDetailsNoPromptItemsAsync(now, c));
+        var inbound = reads.Read("unconsumed inbound", (s, c) => s.BuildInboundUnconsumedItemsAsync(since, c));
+        var bootReplies = reads.Read("boot replies", async (s, c) =>
+        {
+            var attached = new HashSet<Guid>();
+            return (Items: await s.BuildBootReplyMissingItemsAsync(now, since, attached, c), Attached: attached);
+        });
+        // CARD-1156: after the boot replies, so a current standing boot episode's Error
         // receipt that the projection read is struck off it rather than reported a second time
         // under another name (a failed optional receipt read attaches none).
-        items.AddRange(await BuildBootReplyMissingItemsAsync(now, since, attachedIncidents, ct));
-        items.AddRange(await BuildRecentIncidentItemsAsync(since, attachedIncidents, ct));
+        var recentIncidents = reads.Read("recent incidents", (s, c) => s.BuildRecentIncidentItemsAsync(
+            since, [.. openItemsRead.Result.Attached, .. bootReplies.Result.Attached], c), openItemsRead, bootReplies);
+        var forceRetired = reads.Read("retired runners", (s, c) => s._store.ListRunnerForceRetiredIncidentsAsync(since, c));
+        var investigations = reads.Read("orchestrator investigations", (s, c) => s.BuildOrchestratorInvestigationItemsAsync(since, c));
+        var orchestratorWorkspaces = reads.Read("orchestrator workspaces", (s, c) => s.BuildOrchestratorWorkspaceItemsAsync(since, c));
+        var modals = reads.Read("remote control modals", (s, c) => s.BuildRemoteControlModalItemsAsync(c));
+        var queuedInput = reads.Read("queued input", (s, c) => s.BuildQueuedInputStuckItemsAsync(since, c));
+        var silentPrompts = reads.Read("silent prompts", (s, c) => s._store.QueuedInput.ListSilentPromptsAsync(
+            now - QueuedInputWatchdogService.AnswerWait, true, null, c));
+        var standingRecovery = reads.Read("standing recovery", (s, c) => s.BuildStandingRecoveryItemsAsync(c));
+        var outbound = reads.Read("outbound deliveries", (s, c) => s.BuildChannelOutboundDeliveryItemsAsync(c));
+        var outlivedAgents = reads.Read("outlived agents", (s, c) => s.BuildAgentOutlivedTaskItemsAsync(now, c));
+        var seatReleases = reads.Read("seat releases", (s, c) => s.BuildRunnerSeatReleaseItemsAsync(since, c));
+        var syncDebts = reads.Read("sync debts", (s, c) => s.BuildSettlementSyncDebtItemsAsync(now, c));
+        var unboundReviews = reads.Read("unbound reviews", (s, c) => s._store.ListUnboundReviewsAsync(since, c));
+        // One local List for both stop evidence and disagreement. Remote liveness is the
+        // CARD-0679 cached live/unknown inventory, never an RPC to an unavailable runner.
+        var runnerRead = reads.Read("runner sessions", (s, c) => s.TryListRunnerSessionsAsync(c));
+        var sessionLeaks = reads.Read("session leaks", (s, c) => s.BuildSessionLeakItemsAsync(now, runnerRead.Result,
+            (_runnerDirectory?.LiveRemoteSessionIds() ?? []).ToHashSet(),
+            (_runnerDirectory?.UnknownRemoteSessionIds() ?? []).ToHashSet(), c), runnerRead);
+        var zombies = reads.Read("zombie census", (s, c) => s.BuildZombieCensusItemsAsync(c));
+        var slotReleases = _delegation.WorkspaceSlotsEnabled
+            ? reads.Read("slot releases", (s, c) => s._store.ListAmbiguousSlotReleasesAsync(c)) : null;
+        var slotPools = reads.Read("slot pools", (s, c) => s.BuildWorkspaceSlotPoolItemsAsync(c));
+        var supervisionRead = reads.Read("supervision", (s, c) => s.BuildSupervisionVisibilityItemsAsync(now, occupancy, c));
+        var modelHolds = reads.Read("model holds", (s, c) => s.BuildModelAvailabilityHoldItemsAsync(now, c));
+        var exhaustedCapacity = reads.Read("exhausted capacity", (s, c) => s.BuildCapacityRecoveryExhaustedItemsAsync(now, c));
+        var compactions = reads.Read("compactions", (s, c) => s.BuildCompactionContinuationItemsAsync(c));
+        var specialists = reads.Read("specialist health", (s, c) => s.BuildStandingSpecialistHealthItemsAsync(c));
+        var misfires = reads.Read("schedule misfires", (s, c) => s.BuildScheduleMisfireItemsAsync(now, c));
+        var capabilities = reads.Read("delegation capabilities", (s, c) => s.BuildDelegationCapabilityItemsAsync(since, c));
+        // Asked unconditionally, because RunnerConsulted is a claim about whether anybody asked and a
+        // flag that is hard-coded false is not a claim at all. ONE call: the diff below consumes this
+        // same list rather than asking the runner a second question about the same moment.
+        var disagreements = reads.Read("session disagreements", (s, c) =>
+        {
+            if (runnerRead.Result is not { } live) return Task.FromResult(new List<AttentionItemDto>());
+            // The sessions the task pass has just pronounced dead. A disagreement row about one of
+            // them is not a second opinion, it is the reason those rows are wrong — so it says so.
+            var deadSessions = openItemsRead.Result.Items
+                .Where(i => i.Kind == AttentionKind.DeadSession && i.SessionId is not null)
+                .Select(i => i.SessionId!.Value)
+                .ToHashSet();
+            return s.BuildSessionDisagreementItemsAsync(live, deadSessions, c);
+        }, runnerRead, openItemsRead);
+
+        await reads.AllAsync();
+        LogSlowFeed(now, reads.Timings);
+
+        var costs = costsRead.Result;
+        var checkDigests = digestsRead.Result;
+        var runnerSessions = runnerRead.Result;
+        var parkedPage = parkedRead.Result;
+        var items = new List<AttentionItemDto>();
+        items.AddRange(blockedItems.Result);
+        items.AddRange(needsDecision.Result);
+        items.AddRange(publications.Result.Select(PublicationWarning));
+        items.AddRange(importedIssues.Result);
+        items.AddRange(refusedPushes.Result);
+        items.AddRange(stalledCards.Result);
+        items.AddRange(openItemsRead.Result.Items);
+        items.AddRange(taskInputs.Result);
+        items.AddRange(parkedPage.Items);
+        items.AddRange(callerNotes.Result);
+        items.AddRange(unreadReports.Result);
+        items.AddRange(supervisionNotices.Result);
+        items.AddRange(agedNotes.Result);
+        items.AddRange(lands.Result);
+        items.AddRange(heldDispatches.Result);
+        items.AddRange(cardless.Result);
+        items.AddRange(inbound.Result);
+        items.AddRange(bootReplies.Result.Items);
+        items.AddRange(recentIncidents.Result);
         // CARD-2436 D-3: RunnerForceRetired is Warning, below the recent-incident floor; one reset row per incident.
-        items.AddRange(RunnerRetireService.ResetAttention(
-            await _store.ListRunnerForceRetiredIncidentsAsync(since, ct), since));
-        items.AddRange(BuildFailureUnacknowledgedItems(unacknowledged, costs, checkDigests));
-        items.AddRange(await BuildOrchestratorInvestigationItemsAsync(since, ct));
-        items.AddRange(await BuildOrchestratorWorkspaceItemsAsync(since, ct));
-        items.AddRange(await BuildRemoteControlModalItemsAsync(ct));
-        items.AddRange(await BuildQueuedInputStuckItemsAsync(since, ct));
-        foreach (var prompt in await _store.QueuedInput.ListSilentPromptsAsync(
-            now - QueuedInputWatchdogService.AnswerWait, true, null, ct))
+        items.AddRange(RunnerRetireService.ResetAttention(forceRetired.Result, since));
+        items.AddRange(BuildFailureUnacknowledgedItems(unacknowledgedRead.Result, costs, checkDigests));
+        items.AddRange(investigations.Result);
+        items.AddRange(orchestratorWorkspaces.Result);
+        items.AddRange(modals.Result);
+        items.AddRange(queuedInput.Result);
+        foreach (var prompt in silentPrompts.Result)
         {
             items.Add(new AttentionItemDto(AttentionKind.LivenessProbeFailed, AlertSeverity.Warning,
                 null, prompt.SessionId, prompt.AgentId, null, $"Session {DelegationReportFormatter.Short(prompt.SessionId)}",
@@ -314,31 +403,26 @@ public sealed partial class AttentionService
                     : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer],
                 ConditionKey: $"silent-prompt:{prompt.Id:N}"));
         }
-        items.AddRange(await BuildStandingRecoveryItemsAsync(ct));
-        items.AddRange(await BuildChannelOutboundDeliveryItemsAsync(ct));
-        items.AddRange(await BuildAgentOutlivedTaskItemsAsync(now, ct));
-        items.AddRange(await BuildRunnerSeatReleaseItemsAsync(since, ct));
-        items.AddRange(await BuildSettlementSyncDebtItemsAsync(now, ct));
-        items.AddRange((await _store.ListUnboundReviewsAsync(since, ct)).Select(UnboundReviewItem));
-        // One local List for both stop evidence and disagreement. Remote liveness is the
-        // CARD-0679 cached live/unknown inventory, never an RPC to an unavailable runner.
-        var runnerSessions = await TryListRunnerSessionsAsync(ct);
-        var remoteLive = (_runnerDirectory?.LiveRemoteSessionIds() ?? []).ToHashSet();
-        var remoteUnknown = (_runnerDirectory?.UnknownRemoteSessionIds() ?? []).ToHashSet();
-        items.AddRange(await BuildSessionLeakItemsAsync(now, runnerSessions, remoteLive, remoteUnknown, ct));
-        items.AddRange(await BuildZombieCensusItemsAsync(ct));
+        items.AddRange(standingRecovery.Result);
+        items.AddRange(outbound.Result);
+        items.AddRange(outlivedAgents.Result);
+        items.AddRange(seatReleases.Result);
+        items.AddRange(syncDebts.Result);
+        items.AddRange(unboundReviews.Result.Select(UnboundReviewItem));
+        items.AddRange(sessionLeaks.Result);
+        items.AddRange(zombies.Result);
         var alarmSnapshot = _alarms?.Current;
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
         items.AddRange(BuildWorkspaceSlotTransitionItems());
-        if (_delegation.WorkspaceSlotsEnabled)
-            items.AddRange((await _store.ListAmbiguousSlotReleasesAsync(ct)).Select(slot => new AttentionItemDto(
+        if (slotReleases is not null)
+            items.AddRange(slotReleases.Result.Select(slot => new AttentionItemDto(
                 AttentionKind.WorkspaceSlotTransitionStuck, AlertSeverity.Warning, slot.TaskId, null, null, null,
                 $"Workspace slot release held on {slot.RunnerId}",
                 $"Cannot identify the successful preparation for slot {slot.SlotId} generation {slot.Generation}.",
                 $"Task {slot.TaskId}, attempt {slot.Attempt}. Preserve the worktree and verify runner store ownership.",
                 null, null, [], ConditionKey: $"workspace-slot-ambiguous:{slot.TaskId:N}:{slot.Attempt}:{slot.RunnerId}:{slot.SlotId}:{slot.Generation}")));
         items.AddRange(BuildJournalStaleItems(alarmSnapshot));
-        items.AddRange(await BuildWorkspaceSlotPoolItemsAsync(ct));
+        items.AddRange(slotPools.Result);
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));
         items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));
         items.AddRange(_gitMaintenance?.Attention() ?? []);
@@ -349,7 +433,7 @@ public sealed partial class AttentionService
             items.AddRange(BuildOccupancyDivergenceItems(occupancy, now));
             items.AddRange(BuildSlotOrphanItems(occupancy, now));
         }
-        var supervision = await BuildSupervisionVisibilityItemsAsync(now, occupancy, ct);
+        var supervision = supervisionRead.Result;
         // CARD-0691 already folds a Stopping session's Failed task into the one SessionStopStuck
         // feed row. A second FailedTaskSessionHeld row would split that contract.
         var stopStuckSessions = items
@@ -373,27 +457,14 @@ public sealed partial class AttentionService
                 && heldSessions.Contains(sid)
                 && item.Kind is AttentionKind.SeatIdle or AttentionKind.SlotOrphan);
         }
-        items.AddRange(await BuildModelAvailabilityHoldItemsAsync(now, ct));
-        items.AddRange(await BuildCapacityRecoveryExhaustedItemsAsync(now, ct));
-        items.AddRange(await BuildCompactionContinuationItemsAsync(ct));
-        items.AddRange(await BuildStandingSpecialistHealthItemsAsync(ct));
-        items.AddRange(await BuildScheduleMisfireItemsAsync(now, ct));
-        items.AddRange(await BuildDelegationCapabilityItemsAsync(since, ct));
-        items.AddRange(BuildRecentFailureItems(failed, costs, checkDigests));
-
-        // Asked unconditionally, because RunnerConsulted is a claim about whether anybody asked and a
-        // flag that is hard-coded false is not a claim at all. ONE call: the diff below consumes this
-        // same list rather than asking the runner a second question about the same moment.
-        if (runnerSessions is not null)
-        {
-            // The sessions the task pass has just pronounced dead. A disagreement row about one of
-            // them is not a second opinion, it is the reason those rows are wrong — so it says so.
-            var deadSessions = openItems
-                .Where(i => i.Kind == AttentionKind.DeadSession && i.SessionId is not null)
-                .Select(i => i.SessionId!.Value)
-                .ToHashSet();
-            items.AddRange(await BuildSessionDisagreementItemsAsync(runnerSessions, deadSessions, ct));
-        }
+        items.AddRange(modelHolds.Result);
+        items.AddRange(exhaustedCapacity.Result);
+        items.AddRange(compactions.Result);
+        items.AddRange(specialists.Result);
+        items.AddRange(misfires.Result);
+        items.AddRange(capabilities.Result);
+        items.AddRange(BuildRecentFailureItems(failedRead.Result, costs, checkDigests));
+        items.AddRange(disagreements.Result);
 
         // Keep Critical first. Surface current recovery decisions ahead of older Error history.
         var ordered = items
@@ -421,6 +492,15 @@ public sealed partial class AttentionService
 
         return new AttentionDto(now, runnerSessions is not null, visible, kindCounts,
             parkedPage.Truncated, parkedPage.NextSkip);
+    }
+
+    /// <summary>Names the slowest reads of a slow feed, so the next fix starts from a measurement.</summary>
+    private void LogSlowFeed(DateTime started, IReadOnlyList<(string Name, TimeSpan Took)> timings)
+    {
+        var took = _timeProvider.GetUtcNow().UtcDateTime - started;
+        if (took >= SlowFeed)
+            _logger.LogInformation("Attention feed took {ElapsedMs:F0} ms; slowest reads: {SlowestReads}", took.TotalMilliseconds,
+                string.Join(", ", timings.Take(5).Select(t => $"{t.Name} {t.Took.TotalMilliseconds:F0} ms")));
     }
 
     /// <summary>

@@ -1,4 +1,7 @@
+import { useQueries } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
+import { agentKeys, type AgentDetailDto } from '../../../api/agents'
+import { apiGet } from '../../../api/client'
 import type { Job } from './cockpitModel'
 import type { CockpitWork } from './useCockpitWork'
 
@@ -13,7 +16,17 @@ export function useChosen(work: CockpitWork) {
     return after
   })
   const job = work.every.find((j) => j.key === params.get('job')) ?? null
-  const agent = job ? job.agent : (work.allAgents.find((a) => a.id === params.get('agent')) ?? null)
+  const agentId = job ? job.agentId : params.get('agent')
+  const listed = work.allAgents.find((a) => a.id === agentId) ?? null
+  // The list can leave out a finished job's agent, which still has its files and transcript.
+  const missing = agentId && !listed && work.agentsKnown ? agentId : null
+  const [single] = useQueries({
+    queries: (missing ? [missing] : []).map((id) => ({
+      queryKey: agentKeys.detail(id), queryFn: () => apiGet<AgentDetailDto>(`/agents/${id}`),
+      staleTime: 30_000, retry: false,
+    })),
+  })
+  const agent = listed ?? single?.data ?? null
   return {
     job, agent,
     onJob: (picked: Job) => choose({ job: picked.key }),

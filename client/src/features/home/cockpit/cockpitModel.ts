@@ -17,6 +17,8 @@ export interface Job {
   taskId: string | null
   task: AgentTaskSummaryDto | null
   agent: AgentSummaryDto | null
+  /** Also set when the list of agents does not hold it. */
+  agentId: string | null
   kind: AgentKind | null
   level: AgentModelLevel | null
   model: string | null
@@ -100,7 +102,7 @@ export function toJob(item: HomeTaskItemDto, { tasks, agents, attention, pipelin
   const seen = task?.observedPlatform ?? worker?.observedPlatform ?? item.observedPlatform
   const row = pipelineRowFor(item, pipeline)
   return {
-    key: item.key, item, taskId, task, kind, level,
+    key: item.key, item, taskId, task, agentId, kind, level,
     agent: agents.find((a) => a.id === agentId) ?? null,
     model: level ? tierAlias(level, kind ?? 'ClaudeCode', task?.effectiveModelId) : null,
     role: task?.role ?? worker?.role ?? item.role,
