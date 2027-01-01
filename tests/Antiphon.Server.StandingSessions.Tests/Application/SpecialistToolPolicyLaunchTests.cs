@@ -114,7 +114,7 @@ public class SpecialistToolPolicyLaunchTests
             .WaitForIdleAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
 
         File.ReadAllText(Path.Combine(cwd, ".claude", "settings.json"))
-            .ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson);
+            .ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson(cwd));
         var adapter = factory.Created.ShouldHaveSingleItem();
         adapter.StartedArgs.ShouldContain("--append-system-prompt");
         adapter.StartedArgs.ShouldContain(a => a.Contains(CheckInterpretation.Contract));

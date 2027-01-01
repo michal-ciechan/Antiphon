@@ -66,7 +66,7 @@ public class CheckInterpreterProvisionerTests
         var hookPath = Path.Combine(scratch.Path, ".claude", "settings.json");
         File.Exists(hookPath).ShouldBeTrue();
         var content = await File.ReadAllTextAsync(hookPath);
-        content.ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson);
+        content.ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson(scratch.Path));
         content.ShouldContain("\"PreToolUse\"");
         content.ShouldContain(
             "\"matcher\": \"*\"",

@@ -56,7 +56,7 @@ public class OutputDistillerProvisionerTests
         var hookPath = Path.Combine(scratch.Path, ".claude", "settings.json");
         File.Exists(hookPath).ShouldBeTrue();
         var content = await File.ReadAllTextAsync(hookPath);
-        content.ShouldBe(OutputDistillation.DenyAllToolsSettingsJson);
+        content.ShouldBe(OutputDistillation.DenyAllToolsSettingsJson(scratch.Path));
         content.ShouldContain("\"PreToolUse\"");
         content.ShouldContain(
             "\"matcher\": \"*\"",

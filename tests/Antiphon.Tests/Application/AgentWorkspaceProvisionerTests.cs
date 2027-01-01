@@ -372,7 +372,7 @@ public class AgentWorkspaceProvisionerTests
             "USE NO TOOLS. You have none, and a tool call is refused before it runs.");
         content.ShouldContain("Facts arrive inline in each Check task. Do not read workspace files or run tools.");
         File.ReadAllText(Path.Combine(scratch.Path, CheckInterpretation.DenyHookRelativePath))
-            .ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson,
+            .ShouldBe(CheckInterpretation.DenyAllToolsSettingsJson(scratch.Path),
                 "PrepareWorkspace must still arm the deny-all hook before rendering the floor");
     }
 
@@ -455,7 +455,7 @@ public class AgentWorkspaceProvisionerTests
             var hookPath = System.IO.Path.Combine(
                 Path, CheckInterpretation.DenyHookRelativePath.Replace('/', System.IO.Path.DirectorySeparatorChar));
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(hookPath)!);
-            File.WriteAllText(hookPath, CheckInterpretation.DenyAllToolsSettingsJson);
+            File.WriteAllText(hookPath, CheckInterpretation.DenyAllToolsSettingsJson(Path));
         }
 
         public void Dispose()

@@ -64,17 +64,11 @@ public static class CheckInterpretation
         "This session is the Antiphon check interpreter: it reads a fact bundle and answers in prose. It has no tools. Answer from the bundle alone.";
 
     /// <summary>
-    /// A deny-all <c>PreToolUse</c> hook — the hard half of "use no tools". Same mechanism as
-    /// <c>DelegationWorktreeService.ArmDenyHookAsync</c>, matcher widened from the edit tools to
-    /// everything, and written to <c>.claude/settings.json</c> in a scratch directory this
-    /// provisioner owns outright rather than to a shared repo.
-    ///
-    /// <para>powershell.exe (5.1) on purpose, as in the worktree hook: always present on Windows and
-    /// invocable identically from cmd or sh, whichever shell runs the hook. Exit code 2 is what
-    /// makes Claude Code feed the stderr line back to the model instead of silently dropping it.</para>
+    /// The seat's deny-all <c>PreToolUse</c> hook sends the reason to stderr and exits 2.
+    /// The launch also disables tools in Claude itself, independently of hook execution.
     /// </summary>
-    public static string DenyAllToolsSettingsJson =>
-        SpecialistSpec.BuildDenyAllToolsSettingsJson(DenyHookStderr);
+    public static string DenyAllToolsSettingsJson(string workingDirectory) =>
+        SpecialistSpec.BuildDenyAllToolsSettingsJson(DenyHookStderr, workingDirectory);
 
     /// <summary>Where the hook file goes, relative to the specialist's working directory.</summary>
     public const string DenyHookRelativePath = SpecialistSpec.DenyHookRelativePath;

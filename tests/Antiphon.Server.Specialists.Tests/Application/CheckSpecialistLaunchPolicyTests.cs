@@ -126,9 +126,9 @@ public class CheckSpecialistLaunchPolicyTests
         CheckSpecialistLaunchPolicy.IsArmed(scratch.Path).ShouldBeTrue();
 
         // The deny-all hook document is the policy fingerprint input; it gains no key.
-        SpecialistSpec.BuildDenyAllToolsSettingsJson(CheckInterpretation.DenyHookStderr)
+        SpecialistSpec.BuildDenyAllToolsSettingsJson(CheckInterpretation.DenyHookStderr, scratch.Path)
             .ShouldNotContain("skipDangerousModePermissionPrompt");
-        CheckInterpretation.DenyAllToolsSettingsJson.ShouldNotContain("skipDangerousModePermissionPrompt");
+        CheckInterpretation.DenyAllToolsSettingsJson(scratch.Path).ShouldNotContain("skipDangerousModePermissionPrompt");
         spec.DenyAllToolsSettingsJson.ShouldNotContain("skipDangerousModePermissionPrompt");
     }
 
