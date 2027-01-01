@@ -10,7 +10,8 @@ namespace Antiphon.Tests.Invariants;
 /// <summary>
 /// CARD-0621. The roster is read from the tests, not a hand-kept list: each row is a phrase a test
 /// requires in a <c>server/Bundles/**/*.md</c> file, and the class that requires it. Running this
-/// class prints the rows. Bundle prose is not a source of the list.
+/// class prints the rows, and prints an asserted phrase that stands in a bundle but could not be
+/// traced as possibly pinned. Bundle prose is not a source of the list.
 /// </summary>
 [Category("RepositoryInvariant")]
 [Category("Unit")]
@@ -417,55 +418,65 @@ public sealed class BundlePinnedPhraseRosterTests
                 && !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
                 && !string.Equals(Path.GetFullPath(path), self, StringComparison.Ordinal))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
-            .Where(source => source.Item2.Contains("ShouldContain", StringComparison.Ordinal))
+            .Where(source => source.Item2.Contains("ShouldContain", StringComparison.Ordinal)
+                && BundlePinnedPhraseScanner.MentionsBundleInstruction(source.Item2))
             .ToArray();
         sources.Length.ShouldBeGreaterThan(10, "test sources that contain a phrase assertion");
 
+        var bundleFiles = Directory.EnumerateFiles(
+                Path.Combine(root, "server", "Bundles"), "*.md", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .ToArray();
         var pins = BundlePinnedPhraseScanner.Scan(sources, path =>
         {
             var absolute = Path.Combine(root, path.Replace('/', separator));
             return File.Exists(absolute) ? File.ReadAllText(absolute) : null;
-        });
+        }, bundleFiles);
 
-        foreach (var pin in pins)
-            Console.WriteLine($"BUNDLE-PIN\t{pin.File}\t{pin.ClassName}\t{pin.Phrase}");
-
-        pins.Count.ShouldBeGreaterThan(0, "the roster is empty");
+        Console.WriteLine("POSSIBLY-PINNED-LIMITS\t" + BundlePinnedPhraseScanner.PossiblePinLimits);
         foreach (var pin in pins)
         {
-            var text = File.ReadAllText(Path.Combine(root, pin.File.Replace('/', separator)));
-            ContainsCollapsed(text, pin.Phrase).ShouldBeTrue($"{pin.ClassName} {pin.File} {pin.Phrase}");
+            if (pin.File == BundlePinnedPhraseScanner.PossibleFile)
+                Console.WriteLine($"POSSIBLY-PINNED\t{pin.ClassName}\t{pin.Phrase}");
+            else
+                Console.WriteLine($"BUNDLE-PIN\t{pin.File}\t{pin.ClassName}\t{pin.Phrase}");
         }
 
+        pins.Count(pin => pin.File != BundlePinnedPhraseScanner.PossibleFile).ShouldBeGreaterThan(
+            369, "the forms the review named are traced, on top of the previous roster");
+
+        Has(pins, "server/Bundles/stage-code.md", "InstructionBundleTests", "actual tested SHA")
+            .ShouldBeTrue("foreach over bundle texts must keep the stage-code source of \"actual tested SHA\"");
+        Has(pins, "server/Bundles/orchestrator.md", "ChannelOutboundContractTests", "Source Markdown is the default deliverable")
+            .ShouldBeTrue("InstructionBundles.All[key] must pin orchestrator.md");
+        Has(pins, "server/Bundles/diagnose.md", "InstructionBundleTests", "the request is the whole input.")
+            .ShouldBeTrue("Diagnosis.Contract must follow TextOf to diagnose.md");
+        Has(pins, "server/Bundles/output-distiller.md", "InstructionBundleTests", "NEVER invent, round, rename or paraphrase")
+            .ShouldBeTrue("OutputDistillation.Contract must follow TextOf to output-distiller.md");
+        Has(pins, "server/Bundles/orchestrator.md", "InstructionBundleTests", "Delegate everything else")
+            .ShouldBeTrue("OrchestratorContract must follow TextOf to orchestrator.md");
+        Has(pins, "server/Bundles/stage-code.md", "TaskPlatformGuidanceTests", "Omit --platform unless OS needed")
+            .ShouldBeTrue("a filename loop must pin stage-code.md");
+        Has(pins, "server/Bundles/stage-plan.md", "TaskPlatformGuidanceTests", "Omit --platform unless OS needed")
+            .ShouldBeTrue("a filename loop must pin stage-plan.md");
+        Has(pins, "server/Bundles/stage-mutation.md", "TaskPlatformGuidanceTests", "Omit --platform unless OS needed")
+            .ShouldBeTrue("a filename loop must pin stage-mutation.md");
+
         Has(pins, "server/Bundles/stage-code.md", "CheckpointManifestDocumentationTests", "slot=")
-            .ShouldBeTrue("stage-code slot= pin");
+            .ShouldBeTrue("CheckpointManifestDocumentationTests was renamed or split, or \"slot=\" in server/Bundles/stage-code.md was reworded: update this anchor.");
         Has(pins, "server/Bundles/orchestrator.md", "StandingPipelinePolicyDocumentationTests", "never exceed the lower effective cap")
-            .ShouldBeTrue("orchestrator cap pin");
+            .ShouldBeTrue("StandingPipelinePolicyDocumentationTests was renamed or split, or \"never exceed the lower effective cap\" in server/Bundles/orchestrator.md was reworded: update this anchor.");
         Has(pins, "server/Bundles/stage-code.md", "ScopedVerificationInstructionTests",
                 "Closed rows plus the named affected integration classes; the Unit lane is nightly/rc.")
-            .ShouldBeTrue("composed stage-code pin");
+            .ShouldBeTrue("ScopedVerificationInstructionTests was renamed or split, or the composed stage-code phrase was reworded: update this anchor.");
         Has(pins, "server/Bundles/delegate-basics.md", "PostLandMutationContractTests", "SOURCELANDING MUTATION EXCEPTION")
-            .ShouldBeTrue("composed delegate-basics pin");
+            .ShouldBeTrue("PostLandMutationContractTests was renamed or split, or \"SOURCELANDING MUTATION EXCEPTION\" in server/Bundles/delegate-basics.md was reworded: update this anchor.");
     }
 
     private static bool Has(
         IReadOnlyList<BundlePinnedPhraseScanner.Pin> pins, string file, string className, string phrase) =>
         pins.Any(pin => pin.File == file && pin.ClassName == className
             && pin.Phrase.Contains(phrase, StringComparison.Ordinal));
-
-    private static bool ContainsCollapsed(string text, string phrase)
-    {
-        var collapsed = Collapse(text);
-        var needle = Collapse(phrase);
-        return collapsed.Contains(needle, StringComparison.Ordinal)
-            || collapsed.Contains(needle, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string Collapse(string text)
-    {
-        var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(' ', parts);
-    }
 
     private static BundlePinnedPhraseScanner.Pin Pin(string file, string phrase) => new(file, "Sample", phrase);
 
@@ -479,6 +490,9 @@ public sealed class BundlePinnedPhraseRosterTests
 /// <c>server/Bundles/**/*.md</c> file. Composition follows <c>InstructionBundles.ForDelegate</c>:
 /// an orchestrator carries orchestrator plus delegate-basics, a stage worker carries that stage
 /// plus delegate-basics, and a composed bundle pulls in the fragment its <c>{{NAME}}</c> names.
+/// A phrase asserted in a bundle file that this trace cannot place is returned as
+/// <see cref="PossibleFile"/>. The trace stops at a helper or constant in another class, the other
+/// part of a partial class, <c>IndexOf</c>, and <c>ReadAllTextAsync</c>.
 /// </summary>
 internal static class BundlePinnedPhraseScanner
 {
@@ -508,14 +522,26 @@ internal static class BundlePinnedPhraseScanner
 
     static readonly HashSet<string> Specialists = new(StringComparer.Ordinal) { "Check", "Distill", "Diagnose" };
 
-    internal static bool MentionsBundleInstruction(string source) => true;
+    internal static bool MentionsBundleInstruction(string source) =>
+        source.Contains("Bundles", StringComparison.Ordinal)
+        || source.Contains("InstructionBundle", StringComparison.Ordinal);
 
     internal static IReadOnlyList<Pin> Scan(
         IEnumerable<(string RelativePath, string Source)> sources,
         Func<string, string?>? readBundle = null,
         IEnumerable<string>? bundleFiles = null)
     {
-        _ = bundleFiles;
+        var bundleTexts = new List<string>();
+        if (readBundle != null && bundleFiles != null)
+        {
+            foreach (var file in bundleFiles)
+            {
+                var text = readBundle(file);
+                if (!string.IsNullOrEmpty(text))
+                    bundleTexts.Add(Collapse(text));
+            }
+        }
+
         var pins = new HashSet<Pin>();
         var options = new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.None);
         foreach (var (path, source) in sources)
@@ -525,7 +551,7 @@ internal static class BundlePinnedPhraseScanner
             var root = CSharpSyntaxTree.ParseText(source, options, path).GetRoot();
             foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                foreach (var pin in new Walker(type, readBundle).Collect())
+                foreach (var pin in new Walker(type, readBundle, bundleTexts).Collect())
                     pins.Add(pin);
             }
         }
@@ -683,14 +709,19 @@ internal static class BundlePinnedPhraseScanner
         readonly Dictionary<string, Sym> _locals = new(StringComparer.Ordinal);
         readonly Dictionary<string, Summary> _localFunctions = new(StringComparer.Ordinal);
         readonly Dictionary<int, Sym> _overrides = new();
+        readonly Dictionary<string, Sym> _forwards = new(StringComparer.Ordinal);
         readonly HashSet<string> _analyzing = new(StringComparer.Ordinal);
+        readonly HashSet<string> _traced = new(StringComparer.Ordinal);
+        readonly HashSet<string> _untraced = new(StringComparer.Ordinal);
+        readonly List<string> _bundleTexts;
         List<PinSite> _sites = [];
         Sym _return = new();
 
-        public Walker(ClassDeclarationSyntax type, Func<string, string?>? readBundle)
+        public Walker(ClassDeclarationSyntax type, Func<string, string?>? readBundle, List<string> bundleTexts)
         {
             _type = type;
             _readBundle = readBundle;
+            _bundleTexts = bundleTexts;
         }
 
         public IEnumerable<Pin> Collect()
@@ -726,6 +757,17 @@ internal static class BundlePinnedPhraseScanner
                     : summary.ArgumentRows;
                 foreach (var row in rows)
                     Emit(summary.Sites, row, pins);
+            }
+
+            _untraced.ExceptWith(_traced);
+            if (_bundleTexts.Count > 0)
+            {
+                foreach (var phrase in _untraced)
+                {
+                    if (_bundleTexts.Any(text => text.Contains(phrase, StringComparison.Ordinal)
+                        || text.Contains(phrase, StringComparison.OrdinalIgnoreCase)))
+                        pins.Add(new Pin(PossibleFile, _type.Identifier.Text, phrase));
+                }
             }
 
             return pins;
@@ -828,11 +870,19 @@ internal static class BundlePinnedPhraseScanner
             {
                 var receiver = Substitute(site.Receiver, arguments);
                 var phrase = Finish(Substitute(site.Phrase, arguments), arguments);
+                var resolved = receiver.RawFiles.Count > 0 || receiver.ComposedFiles.Count > 0;
                 foreach (var text in phrase.Phrases)
                 {
                     var collapsed = Collapse(text);
                     if (collapsed.Length < MinPhraseLength)
                         continue;
+                    if (!resolved)
+                    {
+                        _untraced.Add(collapsed);
+                        continue;
+                    }
+
+                    _traced.Add(collapsed);
                     foreach (var file in receiver.RawFiles)
                         Accept(file, composed: false, collapsed, pins);
                     foreach (var file in receiver.ComposedFiles)
@@ -1216,7 +1266,7 @@ internal static class BundlePinnedPhraseScanner
                 case InitializerExpressionSyntax initializer:
                     return FromInitializer(initializer);
                 case ElementAccessExpressionSyntax access:
-                    return AsText(Eval(access.Expression));
+                    return EvalElement(access);
                 case InterpolatedStringExpressionSyntax:
                     return new Sym();
                 case SimpleLambdaExpressionSyntax lambda:
@@ -1311,6 +1361,8 @@ internal static class BundlePinnedPhraseScanner
 
             if (type == "InstructionBundles")
             {
+                if (name == "All")
+                    return new Sym();
                 var key = new Sym();
                 var kebab = Kebab(name);
                 if (kebab.Length > 0)
@@ -1320,7 +1372,42 @@ internal static class BundlePinnedPhraseScanner
 
             if (name == "Text")
                 return Eval(member.Expression);
+            if (_forwards.TryGetValue(ForwardKey(member), out var forwarded))
+                return forwarded;
             return new Sym();
+        }
+
+        Sym EvalElement(ElementAccessExpressionSyntax access)
+        {
+            if (access.Expression is MemberAccessExpressionSyntax member
+                && TypeName(member.Expression) == "InstructionBundles"
+                && member.Name.Identifier.Text == "All")
+            {
+                var result = new Sym();
+                if (access.ArgumentList.Arguments.Count > 0)
+                    AddCatalogKey(result, Eval(access.ArgumentList.Arguments[0].Expression));
+                return result;
+            }
+
+            return AsText(Eval(access.Expression));
+        }
+
+        static void AddCatalogKey(Sym result, Sym key)
+        {
+            foreach (var phrase in key.Phrases)
+                AddBundleKey(result, phrase);
+            foreach (var bundleKey in key.Keys)
+                AddBundleKey(result, bundleKey);
+            if (key.ParamIndex is int index)
+                result.PathBackedTextParams.Add(index);
+        }
+
+        static void AddBundleKey(Sym result, string phrase)
+        {
+            if (ExtractBundle(phrase, out var file))
+                result.RawFiles.Add(file);
+            else if (KeyPattern.IsMatch(phrase))
+                result.RawFiles.Add("server/Bundles/" + phrase + ".md");
         }
 
         Sym EvalInvocation(InvocationExpressionSyntax invocation)
@@ -1331,6 +1418,12 @@ internal static class BundlePinnedPhraseScanner
             if (name == "ShouldContain")
             {
                 PinShouldContain(Receiver(invocation), invocation.ArgumentList);
+                return new Sym();
+            }
+
+            if (name == "ShouldBe")
+            {
+                RememberForward(invocation);
                 return new Sym();
             }
 
@@ -1362,6 +1455,48 @@ internal static class BundlePinnedPhraseScanner
             return Propagate(invocation);
         }
 
+        void RememberForward(InvocationExpressionSyntax invocation)
+        {
+            if (Receiver(invocation) is not MemberAccessExpressionSyntax receiver)
+                return;
+            if (invocation.ArgumentList.Arguments.Count == 0)
+                return;
+            var argument = invocation.ArgumentList.Arguments[0].Expression;
+            if (!IsForwardSource(argument))
+                return;
+            var target = Eval(argument);
+            if (target.RawFiles.Count == 0 && target.ComposedFiles.Count == 0)
+                return;
+            var key = ForwardKey(receiver);
+            if (!_forwards.TryGetValue(key, out var existing))
+            {
+                existing = new Sym();
+                _forwards[key] = existing;
+            }
+
+            existing.RawFiles.UnionWith(target.RawFiles);
+            existing.ComposedFiles.UnionWith(target.ComposedFiles);
+        }
+
+        static bool IsForwardSource(ExpressionSyntax expression)
+        {
+            if (expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Text" } member)
+                expression = member.Expression;
+            if (expression is InvocationExpressionSyntax invocation && MethodName(invocation) == "TextOf")
+            {
+                return invocation.Expression is MemberAccessExpressionSyntax access
+                    && TypeName(access.Expression) == "InstructionBundles";
+            }
+
+            return expression is ElementAccessExpressionSyntax accessExpression
+                && accessExpression.Expression is MemberAccessExpressionSyntax all
+                && TypeName(all.Expression) == "InstructionBundles"
+                && all.Name.Identifier.Text == "All";
+        }
+
+        static string ForwardKey(ExpressionSyntax expression) =>
+            string.Concat(expression.ToString().Where(ch => !char.IsWhiteSpace(ch)));
+
         Sym Propagate(InvocationExpressionSyntax invocation)
         {
             var result = new Sym();
@@ -1383,48 +1518,87 @@ internal static class BundlePinnedPhraseScanner
         Sym Read(InvocationExpressionSyntax invocation)
         {
             var result = new Sym();
-            var parts = new List<string>();
+            var segments = new List<List<string>>();
             var parameters = new HashSet<int>();
             foreach (var argument in invocation.ArgumentList.Arguments)
-                CollectPath(argument.Expression, parts, parameters);
-            var joined = string.Join('/', parts.Where(part => part.Length > 0));
-            if (ExtractBundle(joined, out var file))
-                result.RawFiles.Add(file);
+                CollectPath(argument.Expression, segments, parameters);
+            foreach (var joined in ExpandPaths(segments))
+            {
+                if (ExtractBundle(joined, out var file))
+                    result.RawFiles.Add(file);
+            }
+
             foreach (var index in parameters)
                 result.PathBackedTextParams.Add(index);
             return result;
         }
 
-        void CollectPath(ExpressionSyntax expression, List<string> parts, HashSet<int> parameters)
+        void CollectPath(ExpressionSyntax expression, List<List<string>> segments, HashSet<int> parameters)
         {
             switch (expression)
             {
                 case ParenthesizedExpressionSyntax parenthesized:
-                    CollectPath(parenthesized.Expression, parts, parameters);
+                    CollectPath(parenthesized.Expression, segments, parameters);
                     break;
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.Value is string text:
-                    parts.Add(text.Replace('\\', '/'));
+                    segments.Add([text.Replace('\\', '/')]);
                     break;
                 case InvocationExpressionSyntax invocation when MethodName(invocation) == "Combine":
                     foreach (var argument in invocation.ArgumentList.Arguments)
-                        CollectPath(argument.Expression, parts, parameters);
+                        CollectPath(argument.Expression, segments, parameters);
                     break;
                 case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } addition:
-                    CollectPath(addition.Left, parts, parameters);
-                    CollectPath(addition.Right, parts, parameters);
+                    CollectPath(addition.Left, segments, parameters);
+                    CollectPath(addition.Right, segments, parameters);
                     break;
                 case IdentifierNameSyntax identifier:
                     var sym = Lookup(identifier.Identifier.Text);
                     if (sym.ParamIndex is int index)
                         parameters.Add(index);
+                    var alternatives = new List<string>();
                     foreach (var phrase in sym.Phrases)
-                        parts.Add(phrase);
+                        alternatives.Add(phrase.Replace('\\', '/'));
                     foreach (var key in sym.Keys)
-                        parts.Add(key);
+                        alternatives.Add(key);
+                    if (alternatives.Count > 0)
+                        segments.Add(alternatives);
                     break;
                 case InterpolatedStringExpressionSyntax:
                     break;
             }
+        }
+
+        static IEnumerable<string> ExpandPaths(List<List<string>> segments)
+        {
+            if (segments.Count == 0)
+                yield break;
+            var current = new List<string> { "" };
+            foreach (var segment in segments)
+            {
+                var next = new List<string>();
+                foreach (var prefix in current)
+                {
+                    foreach (var alternative in segment)
+                    {
+                        var piece = alternative.Trim('/');
+                        if (piece.Length == 0)
+                            continue;
+                        next.Add(prefix.Length == 0 ? piece : prefix + "/" + piece);
+                        if (next.Count >= 32)
+                            break;
+                    }
+
+                    if (next.Count >= 32)
+                        break;
+                }
+
+                if (next.Count == 0)
+                    yield break;
+                current = next;
+            }
+
+            foreach (var path in current)
+                yield return path;
         }
 
         Sym ForDelegate(InvocationExpressionSyntax invocation)
@@ -1609,18 +1783,40 @@ internal static class BundlePinnedPhraseScanner
         static Sym Elements(Sym collection)
         {
             if (collection.WhenPath != null)
-                return new Sym { WhenPath = collection.WhenPath };
+            {
+                var conditional = new Sym { WhenPath = collection.WhenPath };
+                CopySources(conditional, collection);
+                return conditional;
+            }
+
             var element = new Sym();
             element.Phrases.UnionWith(collection.Phrases);
             element.PhraseParams.UnionWith(collection.PhraseParams);
+            CopySources(element, collection);
             return element;
+        }
+
+        static void CopySources(Sym target, Sym source)
+        {
+            target.RawFiles.UnionWith(source.RawFiles);
+            target.ComposedFiles.UnionWith(source.ComposedFiles);
+            target.DirectTextParams.UnionWith(source.DirectTextParams);
+            target.PathBackedTextParams.UnionWith(source.PathBackedTextParams);
+            target.Keys.UnionWith(source.Keys);
+        }
+
+        static void MergeCollected(Sym target, Sym source)
+        {
+            MergeText(target, source);
+            MergePhrases(target, source);
+            target.Keys.UnionWith(source.Keys);
         }
 
         Sym FromInitializer(InitializerExpressionSyntax initializer)
         {
             var sym = new Sym();
             foreach (var expression in initializer.Expressions)
-                MergePhrases(sym, Eval(expression));
+                MergeCollected(sym, Eval(expression));
             return sym;
         }
 
@@ -1630,9 +1826,9 @@ internal static class BundlePinnedPhraseScanner
             foreach (var element in collection.Elements)
             {
                 if (element is ExpressionElementSyntax expression)
-                    MergePhrases(sym, Eval(expression.Expression));
+                    MergeCollected(sym, Eval(expression.Expression));
                 else if (element is SpreadElementSyntax spread)
-                    MergePhrases(sym, Eval(spread.Expression));
+                    MergeCollected(sym, Eval(spread.Expression));
             }
 
             return sym;

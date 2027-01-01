@@ -51222,6 +51222,12 @@
       ]
     },
     {
+      "path": "server/Bundles/diagnose.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
+      ]
+    },
+    {
       "path": "server/Bundles/orchestrator.md",
       "classes": [
         "BundlePinnedPhraseRosterTests",
@@ -51230,6 +51236,12 @@
         "PerTaskFinalUnitLaneWitnessTests",
         "StableBuildOutputDocumentationTests",
         "StandingPipelinePolicyDocumentationTests"
+      ]
+    },
+    {
+      "path": "server/Bundles/output-distiller.md",
+      "classes": [
+        "BundlePinnedPhraseRosterTests"
       ]
     },
     {
