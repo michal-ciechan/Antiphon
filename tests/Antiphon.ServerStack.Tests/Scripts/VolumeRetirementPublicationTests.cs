@@ -752,16 +752,14 @@ public sealed class VolumeRetirementPublicationTests
         await f.Publish(f.U);
         await f.Protect(f.U, "refs/heads/recovery");
         var proof = await f.WriteProof(); proof.Exit.ShouldBe(0, proof.Output);
-        // Delay the real final binding observation after it has read the URL.
-        // The production gate and monotonic clock remain unchanged.
+        // Age both final observations after reading the URL. A fresh advertisement
+        // cannot rescue an expired replacement binding.
         var delayedBindings = """
             eval "$(declare -f c1609_recheck_origin_bindings | sed '1s/c1609_recheck_origin_bindings/c1901_original_origin_binding_check/')"
-            C1901_BINDING_CHECKS=0
             c1609_recheck_origin_bindings() {
-                C1901_BINDING_CHECKS=$((C1901_BINDING_CHECKS+1))
                 c1901_original_origin_binding_check "$@" || return 1
-                if [ "$C1901_BINDING_CHECKS" = 2 ]; then
-                    sleep 12
+                if [ "${1:-}" = effect ]; then
+                    C1609_CONTROL_STARTED=$((C1609_CONTROL_STARTED-12000))
                     printf 'C1901_FINAL_BINDING_DELAYED\n'
                 fi
             }
@@ -774,7 +772,7 @@ public sealed class VolumeRetirementPublicationTests
             VolumeRetirementPublicationFixture.Q(delayedModule) + "\n");
         refused.Output.ShouldContain("C1901_FINAL_BINDING_DELAYED");
         f.RenewalRequests.ShouldBeGreaterThanOrEqualTo(1);
-        f.ControlRequests.ShouldBe(1, "the fresh advertisement succeeds; the effect-window bound must refuse the stale binding observation");
+        f.ControlRequests.ShouldBe(2, "one replacement only, with a new binding observation");
         (await File.ReadAllTextAsync(Path.Combine(f.Root, "coordinator.log"))).ShouldContain("C1609_CONTROL_REQUEST ",
             customMessage: "the final real advertisement and bound response succeeded before the window verdict");
         Refused(refused, "RecycleGitAuditUnknown");

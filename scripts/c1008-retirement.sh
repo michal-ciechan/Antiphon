@@ -3,11 +3,12 @@
 # proof.md is rendered from the audit rows and is never parsed to authorize a delete.
 
 # Host freshness fence: the final binding observation, control exchange, custody
-# writes and each effect must fit this many monotonic milliseconds. PROVISIONAL
+# writes and each effect must fit this many monotonic milliseconds. An expired
+# successful observation can be replaced once per gate (CARD-2927). PROVISIONAL
 # (operator decision 2026-11-16, CARD-1955): the native one-repository control
 # measured 5,070 and 5,050 ms against the former 5,000 ms; twice the worst sample,
-# rounded up, is 11,000 ms. The desktop 5-second control/Git budget, the 10-second
-# response read and the 900-second proof lifetime are unchanged. Revisit: if a
+# rounded up, is 11,000 ms. The desktop control/Git budget, the 10-second
+# response read and the 900-second proof lifetime are independent. Revisit: if a
 # measured exchange exceeds 8 s, or after the first 5 native applies, re-measure
 # and tighten. See docs/investigations/2026-11-16-retire-temp-fence-11s.md.
 C1609_EFFECT_WINDOW_MS=11000
@@ -576,8 +577,8 @@ c1609_window_step() {
 
 c1609_publication_gate() {
     C1609_WINDOW_REFUSAL=
-    local purpose="${1:-apply}" source directory objects before nonce marker reply returned_proof returned_objects returned_purpose extra attempt
-    local root pending now
+    C1609_REFRESH_PURPOSE=
+    local purpose="${1:-apply}" source directory objects before attempt
     if [ "${C1609_EXCHANGE:-0}" != 1 ]; then
         # A sealed proof is an offline observation, never a live-origin grant.
         # Empty/no-Git inventories need no origin; supplied proofs need the host.
@@ -619,10 +620,17 @@ c1609_publication_gate() {
         if c1609_publication_fresh; then break; fi
         [ "$attempt" != 2 ] || return 1
     done
-    nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || return 1
     # Prepare inputs and render/flush the complete evidence before the final
     # observation. Only a fixed number of payload writes/renames remain afterward.
     if [ "$purpose" = ready ]; then c1609_prepare_ready_receipt || return 1; fi
+    c1609_live_control "$purpose" "$objects" || return 1
+    C1609_REFRESH_PURPOSE="$purpose"
+    c1609_effect_publication_fresh control
+}
+
+c1609_live_control() {
+    local purpose="$1" objects="$2" nonce marker reply returned_proof returned_objects returned_purpose extra root pending now
+    nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || return 1
     # Stage only private bytes. The nonce-bound reply authorizes the canonical rename.
     root="$(c1609_retirement_root)"
     c1609_custody "$root" dir || return 1
@@ -650,7 +658,6 @@ c1609_publication_gate() {
         now="$(date -u +%s)" || return 1
         (( now >= C1609_VALID_FROM && now <= C1609_VALID_THROUGH )) || return 1
     fi
-    c1609_effect_publication_fresh control
 }
 
 # Persist only fixed fields, never the control stream, URLs or raw stderr. The
@@ -670,25 +677,30 @@ c1609_publication_diagnostic() {
     printf '%s\n' "$record" | c1609_persist "$CASE_DIR/c1609-publication-diagnostic.json"
 }
 
-# Final host advertisement/response, local custody and the effect share the
-# C1609_EFFECT_WINDOW_MS window. A later remote ref move is intrinsically
-# unobservable; the next effect always repeats the live writer and this check
-# instead of reusing Ready.
+# FD8 excludes supported content writers, but the origin can withdraw a ref.
+# Replace an expired success once with a new binding observation and nonce-bound
+# advertisement for the same proof and objects. Never replay a receipt or intent.
 c1609_effect_publication_fresh() {
     [ -n "${C1008_HOST_PROOF:-}" ] || return 0
-    local now elapsed stage="${1:-effect}" load ignored
+    local now elapsed stage="${1:-effect}" load ignored purpose
     [[ "${C1609_CONTROL_STARTED:-}" =~ ^[0-9]+$ ]] || return 1
     [[ "${C1609_EFFECT_WINDOW_MS:-}" =~ ^[1-9][0-9]{0,5}$ ]] || return 1
-    c1609_window_step "$stage" || return 1
-    now="$(c1609_monotonic_ms)" || return 1
-    elapsed=$((now-C1609_CONTROL_STARTED))
-    if [ "$elapsed" -lt 0 ] || [ "$elapsed" -gt "$C1609_EFFECT_WINDOW_MS" ]; then
-        read -r load ignored < /proc/loadavg || load=unknown
-        C1609_WINDOW_REFUSAL="RecycleGitAuditUnknown reason=proof-stale took $elapsed of $C1609_EFFECT_WINDOW_MS ms, load $load"
-        printf 'C1609_EFFECT_WINDOW stage=%s elapsed_ms=%s limit_ms=%s\n' "$stage" "$elapsed" "$C1609_EFFECT_WINDOW_MS" >&2
-        c1609_publication_diagnostic "$stage" "$elapsed" || return 1
-        return 1
-    fi
+    while :; do
+        c1609_window_step "$stage" || return 1
+        now="$(c1609_monotonic_ms)" || return 1
+        elapsed=$((now-C1609_CONTROL_STARTED))
+        if (( elapsed >= 0 && elapsed <= C1609_EFFECT_WINDOW_MS )); then return 0; fi
+        [ "$elapsed" -gt "$C1609_EFFECT_WINDOW_MS" ] && [ -n "${C1609_REFRESH_PURPOSE:-}" ] || break
+        purpose="$C1609_REFRESH_PURPOSE"
+        C1609_REFRESH_PURPOSE=
+        c1609_live_control "$purpose" "$C1609_BOUND_OBJECT_DIGEST" || return 1
+        if [ "$stage" = effect ]; then c1609_recheck_target "$purpose" || return 1; fi
+    done
+    read -r load ignored < /proc/loadavg || load=unknown
+    C1609_WINDOW_REFUSAL="RecycleGitAuditUnknown reason=proof-stale took $elapsed of $C1609_EFFECT_WINDOW_MS ms, load $load"
+    printf 'C1609_EFFECT_WINDOW stage=%s elapsed_ms=%s limit_ms=%s\n' "$stage" "$elapsed" "$C1609_EFFECT_WINDOW_MS" >&2
+    c1609_publication_diagnostic "$stage" "$elapsed" || return 1
+    return 1
 }
 
 c1609_recheck_target() {
