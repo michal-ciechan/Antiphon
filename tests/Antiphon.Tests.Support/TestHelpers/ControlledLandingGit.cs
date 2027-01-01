@@ -1052,10 +1052,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         var spec = args.Last(a => a != "rev-parse" && a != "--verify" && !a.StartsWith("--", StringComparison.Ordinal));
         if (spec.EndsWith("^{commit}", StringComparison.Ordinal)) spec = spec[..^9];
         if (spec is "HEAD") return new(0, HeadOf(repository) + "\n", "");
-        // The remote has its own branches; the local ones have the same names.
-        if (IsRemote(repository) && spec == TargetRef && !RemoteTargetMissing) return new(0, _remoteTarget + "\n", "");
-        if (IsRemote(repository) && spec == SourceRef && !RemoteSourceMissing) return new(0, _remoteSource + "\n", "");
-        if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))
+        // The remote has its own branches; the local ones have the same names and never answer for it.
+        if (IsRemote(repository))
+        {
+            if (spec == TargetRef && !RemoteTargetMissing) return new(0, _remoteTarget + "\n", "");
+            if (spec == SourceRef && !RemoteSourceMissing) return new(0, _remoteSource + "\n", "");
+        }
+        else if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))
             return new(0, sha + "\n", "");
         if (_objects.ContainsKey(spec)) return new(0, spec + "\n", "");
         return args.Contains("--quiet") ? new(1, "", "git_exit_1") : new(128, "", "git_exit_128");
