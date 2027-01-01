@@ -240,6 +240,13 @@ public sealed partial class SessionMessageQueueStore
             $"""UPDATE "SessionQueuedMessages" SET "Body" = {body}, "HoldUntil" = NULL WHERE "Id" = {messageId} AND clock_timestamp() < {deadline}""",
             ct);
 
+    internal static Task<DateTime?> NextCompletionHoldAsync(AppDbContext db, Guid session, DateTime now, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == session && m.Status == QueuedMessageStatus.Pending
+                && m.DeliveryAttempts == 0 && m.SourceTaskId != null && m.ContentDigest != null
+                && m.HoldUntil > now)
+            .MinAsync(m => m.HoldUntil, ct);
+
     public Task<bool> IsProfiledCompletionObligationAsync(Guid notificationId, CancellationToken ct) =>
         db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(n => n.Id == notificationId
             && n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null, ct);
