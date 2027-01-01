@@ -18,6 +18,31 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
     private static readonly DateTime At = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
+    public async Task Activity_is_grouped_once_for_requested_sessions_and_includes_resumes_without_transcripts()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var commands = new List<string>();
+        var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+            .LogTo(commands.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options;
+        await using var db = new AppDbContext(options);
+        var active = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At);
+        var resumed = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At);
+        resumed.LaunchResumedAt = At.AddHours(1);
+        db.AddRange(active, resumed, Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At));
+        db.TranscriptEntries.AddRange(
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 1, Kind = TranscriptKinds.UserPrompt, CreatedAt = At.AddMinutes(5) },
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 2, Kind = TranscriptKinds.TurnEnd, CreatedAt = At.AddMinutes(2) });
+        await db.SaveChangesAsync();
+        commands.Clear();
+
+        var rows = await new OrchestratorInstructionsStore(db).ListSessionsAsync([active.Id, resumed.Id, active.Id], default);
+        rows.Count.ShouldBe(2);
+        rows.Single(row => row.Id == active.Id).LastActiveAt.ShouldBe(At.AddMinutes(5));
+        rows.Single(row => row.Id == resumed.Id).LastActiveAt.ShouldBe(resumed.LaunchResumedAt);
+        commands.ShouldHaveSingleItem().ShouldContain("GROUP BY");
+    }
+
+    [Test]
     public async Task Fleet_row_population_and_notice_reads_keep_their_tracking_and_filters()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
