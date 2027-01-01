@@ -20,6 +20,9 @@ public sealed class Phase9DelegationOpenGateStoreTests
         var closed = Phase9Rows.Task(now, role: AgentTaskRole.Code, status: AgentTaskStatus.Succeeded);
         var specialist = Phase9Rows.Task(now, role: AgentTaskRole.Check, status: AgentTaskStatus.Working);
         db.AgentTasks.AddRange(queued, closed, specialist);
+        var finished = new[] { AgentTaskStatus.Blocked, AgentTaskStatus.Failed, AgentTaskStatus.Canceled }
+            .Select(status => Phase9Rows.Task(now, role: AgentTaskRole.Code, status: status));
+        db.AgentTasks.AddRange(finished);
         db.WorktreeHealthFindings.AddRange(
             new WorktreeHealthFinding { Id = Guid.NewGuid(), TaskId = queued.Id, Detail = "open", FirstSeenAt = now, LastSeenAt = now },
             new WorktreeHealthFinding { Id = Guid.NewGuid(), TaskId = closed.Id, Detail = "cleared", FirstSeenAt = now, LastSeenAt = now, ClearedAt = now });
@@ -28,7 +31,9 @@ public sealed class Phase9DelegationOpenGateStoreTests
         var store = new DelegationOpenGateStore(db);
         (await store.ReadOpenAsync(null, default)).ShouldHaveSingleItem().Id.ShouldBe(queued.Id);
         (await store.ReadOpenAsync(Guid.NewGuid(), default)).ShouldBeEmpty();
-        (await store.ReadPopulationAsync(default)).Select(row => row.Id).ShouldBe([queued.Id, closed.Id, specialist.Id], ignoreOrder: true);
+        var settings = new DispatchConcurrencySettingsStore(db);
+        (await settings.ReadOpenAsync(null, default)).ShouldHaveSingleItem().Id.ShouldBe(queued.Id);
+        (await settings.ReadOpenAsync(Guid.NewGuid(), default)).ShouldBeEmpty();
         (await store.ReadFindingsAsync([queued.Id, closed.Id], default)).ShouldHaveSingleItem().Detail.ShouldBe("open");
     }
 }

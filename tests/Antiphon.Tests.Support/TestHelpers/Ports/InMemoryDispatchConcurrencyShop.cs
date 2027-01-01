@@ -78,7 +78,7 @@ internal sealed class InMemoryDispatchConcurrencyShop
                 && (beforeRevision is null || row.Revision < beforeRevision))
                 .OrderByDescending(row => row.Revision).Take(take).ToList());
 
-        public Task<List<TaskPopulationRow>> ReadPopulationAsync(Guid? projectId, CancellationToken ct) => Task.FromResult(new List<TaskPopulationRow>());
+        public Task<List<TaskPopulationRow>> ReadOpenAsync(Guid? projectId, CancellationToken ct) => Task.FromResult(new List<TaskPopulationRow>());
 
         public Task<bool> ProjectExistsAsync(Guid projectId, CancellationToken ct) =>
             Task.FromResult(projectId == _shop.ProjectP || projectId == _shop.ProjectQ);

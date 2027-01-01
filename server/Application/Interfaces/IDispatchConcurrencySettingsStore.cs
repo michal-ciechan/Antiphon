@@ -9,7 +9,8 @@ public interface IDispatchConcurrencySettingsStore
     Task<List<DispatchConcurrencySettings>> ReadScopesAsync(string[] scopes, CancellationToken ct);
     Task<Guid?> FindSettingsIdAsync(string scope, CancellationToken ct);
     Task<List<DispatchConcurrencyRevision>> ListRevisionsAsync(Guid settingsId, long? beforeRevision, int take, CancellationToken ct);
-    Task<List<TaskPopulationRow>> ReadPopulationAsync(Guid? projectId, CancellationToken ct);
+    /// <summary>The project's queued, dispatched and working tasks, without specialists. Null is its own bucket.</summary>
+    Task<List<TaskPopulationRow>> ReadOpenAsync(Guid? projectId, CancellationToken ct);
     Task<bool> ProjectExistsAsync(Guid projectId, CancellationToken ct);
     Task<(long Global, long Project)> CurrentRevisionsAsync(Guid? projectId, CancellationToken ct);
     void AddSettings(DispatchConcurrencySettings row);

@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -27,8 +28,11 @@ public sealed class DispatchConcurrencySettingsStore(AppDbContext db) : IDispatc
         return query.OrderByDescending(row => row.Revision).Take(take).ToListAsync(ct);
     }
 
-    public Task<List<TaskPopulationRow>> ReadPopulationAsync(Guid? projectId, CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking().Where(task => task.ProjectId == projectId)
+    public Task<List<TaskPopulationRow>> ReadOpenAsync(Guid? projectId, CancellationToken ct) =>
+        db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
+            .Where(task => task.ProjectId == projectId
+                && (task.Status == AgentTaskStatus.Queued || task.Status == AgentTaskStatus.Dispatched
+                    || task.Status == AgentTaskStatus.Working))
             .Select(task => new TaskPopulationRow(task.Id, task.ProjectId, task.Role, task.Status,
                 task.CreatedAt, task.CapacityWaitRetained, task.Title, null)).ToListAsync(ct);
 

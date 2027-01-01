@@ -89,7 +89,7 @@ public sealed class HostLoadDerivedService(AppDbContext db, HostLoadTaskWindowOb
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Never erase raw input whose rollup/window update has not committed.
         var raw = await db.HostLoadSamples.Where(r => r.SampledAt < now.AddDays(-settings.Value.RawRetentionDays)
-            && r.DerivedAt != null).OrderBy(r => r.Id).Take(batch).ToListAsync(ct);
+            && r.DerivedAt != null).OrderBy(r => r.SampledAt).ThenBy(r => r.Id).Take(batch).ToListAsync(ct);
         db.HostLoadSamples.RemoveRange(raw);
         var hours = await db.HostLoadHourlyRollups.Where(r => r.HourUtc < now.AddDays(-settings.Value.AggregateRetentionDays))
             .OrderBy(r => r.Id).Take(batch).ToListAsync(ct);

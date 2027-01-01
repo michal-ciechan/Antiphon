@@ -447,7 +447,7 @@ public sealed class DispatchConcurrencySettingsService
     private async Task<DispatchConcurrencyOccupancyDto> OccupancyAsync(
         Guid? projectId, EffectivePolicy policy, CancellationToken ct)
     {
-        var rows = await _store.ReadPopulationAsync(projectId, ct);
+        var rows = await _store.ReadOpenAsync(projectId, ct);
         return ToOccupancy(policy, DispatchConcurrencyPolicy.Count(rows, projectId));
     }
 

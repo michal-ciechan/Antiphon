@@ -87,7 +87,7 @@ public sealed class DelegationOpenGate
             throw new ConcurrencyLimitException(ToProblem(snapshot));
         }
 
-        var population = DispatchConcurrencyPolicy.Count(await LoadPopulationAsync(ct), projectId);
+        var population = DispatchConcurrencyPolicy.Count(await LoadPopulationAsync(projectId, ct), projectId);
         var policy = await _concurrency.ReadEffectiveAsync(projectId, ct);
         var decision = DispatchConcurrencyPolicy.DecideCreate(policy, population, role, ignoreConcurrencyLimit);
         var open = population.OpenRows
@@ -189,9 +189,10 @@ public sealed class DelegationOpenGate
         return text.Trim().TrimStart(';').Trim();
     }
 
-    private async Task<List<TaskPopulationRow>> LoadPopulationAsync(CancellationToken ct)
+    private async Task<List<TaskPopulationRow>> LoadPopulationAsync(Guid? projectId, CancellationToken ct)
     {
-        var rows = await _store.ReadPopulationAsync(ct);
+        // The policy counts open tasks only, and create holds the admission lock while it reads them.
+        var rows = await _store.ReadOpenAsync(projectId, ct);
         var stuck = await LoadStuckLabelsAsync(rows.Select(row => row.Id).ToList(), ct);
         return rows.Select(row => row with { Stuck = stuck.GetValueOrDefault(row.Id) }).ToList();
     }

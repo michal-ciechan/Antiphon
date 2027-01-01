@@ -20,11 +20,6 @@ public sealed class DelegationOpenGateStore(AppDbContext db) : IDelegationOpenGa
             .Where(AgentTaskRoles.NotSpecialist)
             .Where(t => OpenStatuses.Contains(t.Status))
             .Where(t => t.ProjectId == projectId)
-            .Select(t => new TaskPopulationRow(t.Id, t.ProjectId, t.Role, t.Status, t.CreatedAt, false, t.Title, null))
-            .ToListAsync(ct);
-
-    public Task<List<TaskPopulationRow>> ReadPopulationAsync(CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking()
             .Select(t => new TaskPopulationRow(
                 t.Id, t.ProjectId, t.Role, t.Status, t.CreatedAt, t.CapacityWaitRetained, t.Title, null))
             .ToListAsync(ct);
