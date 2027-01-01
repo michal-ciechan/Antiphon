@@ -965,7 +965,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 465,
+      "classes": 466,
       "reason": "allowlist"
     },
     {
@@ -12176,14 +12176,14 @@
       "reason": "cap",
       "owed": 123,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "WorktreeDefaultCallerTests",
         "WorktreeManagerFilterChildTests",
         "WorktreeResidueRecoveryTests",
-        "WorktreeRetirementRaceTests",
-        "AdvisoryChangePolicyTests"
+        "WorktreeRetirementRaceTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -12241,11 +12241,11 @@
         "DispatchBaseInspectionDiagnosticsTests",
         "DispatchHoldAttributionTests",
         "DispatchHoldVisibilityTests",
+        "DispatchPreparationTests",
         "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DispatcherSweepLifetimeTests",
         "EfCompiledQueryCacheTests",
-        "FileSystemEvidenceRetentionTests",
         "GhostSeatReleaseTests",
         "GitHubMonitorServiceUnitTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -12993,9 +12993,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "Phase9ChannelBridgeStoreTests",
         "Phase9ChannelReplyStoreTests",
@@ -13071,6 +13071,7 @@
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
+        "SpecialistTaskRunnerDecisionTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootWatchdogTests",
         "StandingRestartEscalationTests",
@@ -13084,9 +13085,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 390,
+      "classes": 391,
       "reason": "cap",
-      "owed": 365,
+      "owed": 366,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ServerOutageRecoveryUnitTests",
@@ -13420,6 +13421,7 @@
         "SmokeTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistQualificationTests",
+        "SpecialistTaskRunnerDecisionTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingAgentHoldCreateTests",
         "StandingBootAttentionProjectionUnitTests",
@@ -13497,9 +13499,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 616,
+      "classes": 617,
       "reason": "cap",
-      "owed": 591,
+      "owed": 592,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -14022,6 +14024,7 @@
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
+        "SpecialistTaskRunnerDecisionTests",
         "SpecialistToolPolicyTests",
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
@@ -29643,14 +29646,14 @@
       "reason": "cap",
       "owed": 59,
       "first": [
+        "RemoteWorkspaceReadinessUnitTests",
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
         "SessionReconciliationPolicyTests",
         "SettlementSyncRecoveryUnitTests",
         "StandingSpecialistHealthServiceUnitTests",
         "TranscriptBindingIncidentServiceUnitTests",
-        "VerificationExecutionUnitTests",
-        "WorkspaceSlotReleaseEligibilityTests"
+        "VerificationExecutionUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -29689,6 +29692,7 @@
         "OutputDistillationRequestUnitTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
+        "RemoteWorkspaceReadinessUnitTests",
         "RetirementLeaseTests",
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewLayerReviewerCountTests",
@@ -29701,7 +29705,6 @@
         "SessionReconciliationPolicyTests",
         "SessionRuntimeActionDiscoveryTests",
         "SettlementSyncRecoveryUnitTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StageOutcomeSummaryUnitTests",
         "StandingContinuityStateUnitTests",
         "StandingSpecialistHealthServiceUnitTests",
@@ -34739,6 +34742,12 @@
         "ReviewBotRoundLimitGateHoldTests",
         "ScheduleEventTriggerTests",
         "ScheduleTriggerAccessTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/CapacityRecoveryGrantOrder.cs",
+      "classes": [
+        "CapacityRecoveryPolicyTests"
       ]
     },
     {
@@ -44601,6 +44610,7 @@
         "CapacityObsoleteStandingTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryPersistenceTests",
+        "CapacityRecoveryPolicyTests",
         "CapacityRecoveryQueueTests",
         "CapacityRecoveryRefusalTests",
         "CapacityRecoveryServiceUnitTests",
@@ -50316,8 +50326,8 @@
         "DelegationWorktreeTests",
         "DesktopLegacyReleasePolicyUnitTests",
         "DispatchBaseNotificationTests",
-        "DispatchPreparationTests",
         "DispatchSiblingInspectionTests",
+        "FileSystemEvidenceRetentionTests",
         "GitWorkspaceServiceIndexLockTests",
         "LinuxOwnedGitProcessTests",
         "PostLandMutationDeliveryTests",
@@ -55325,6 +55335,7 @@
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CapacityRecoveryPersistenceTests",
+        "CapacityRecoveryPolicyTests",
         "CapacityRecoveryRefusalTests",
         "CapacityRecoveryTaskTests",
         "CapacityRecoveryTranscriptTests",
@@ -73904,8 +73915,8 @@
         "InMemoryTransactionsTests",
         "PipelineHandoffObservationTests",
         "RemoteWorkspacePreparationUnitTests",
-        "RemoteWorkspaceReadinessUnitTests",
         "SeatOccupancySamplerTests",
+        "SpecialistTaskRunnerDecisionTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
         "TerminalRunnerSeatReservationPolicyTests",
