@@ -712,6 +712,10 @@ public sealed class RunnerWorktreeRetentionService
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "unregistered", null, root + "/" + name.Prefix,
                 "temp:unregistered;count=" + name.Count + ";bytes=" + name.Bytes + (name.BytesComplete ? "" : "+"), runnerId)
                 .OperationId = request.RequestId;
+        foreach (var family in response.Families ?? [])
+            Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "family_total", null, root,
+                "temp:" + family.Family + ";count=" + family.Count + ";bytes=" + family.Bytes, runnerId)
+                .OperationId = request.RequestId;
         if (!response.Complete)
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, response.Reason ?? "temp_scan_incomplete",
                 null, root, null, runnerId).OperationId = request.RequestId;

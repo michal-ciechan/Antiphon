@@ -15,6 +15,7 @@ internal sealed class RunnerEvidenceRetention(
     internal const string Receipts = "task-evidence";
     internal const string Heavy = "task-evidence-heavy";
     internal const string Diagnostics = "dotnet-ipc";
+    private Func<int, long, CancellationToken, Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool AuthorityLost, bool Truncated)>>? _drainDeferred;
     private const string SlotReceipts = "retained";
     private static readonly string[] Roots = ["evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence", SlotReceipts];
     private static readonly Regex EvidenceName = new(@"^task-(?<id>[0-9a-f]{8}|[0-9a-f]{32})\z", RegexOptions.CultureInvariant);
@@ -31,12 +32,13 @@ internal sealed class RunnerEvidenceRetention(
 
     private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null);
 
-    public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost)> SweepAsync(
+    public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost, Dictionary<string, (int Count, long Bytes)> Families, int Deferred)> SweepAsync(
         PhoneHomeTempSweepRequest request, IReadOnlyList<string> tempNames, int entryBudget, long byteBudget,
         Func<string, HolderScan> inspectHolders,
         Func<Guid?, string, CancellationToken, Task>? authorize, RunnerTempSweepDispositionJournal? dispositions,
         CancellationToken ct)
     {
+        _drainDeferred = null;
         var settings = request.Evidence!;
         var rows = new List<TempSweepCandidate>();
         var count = 0;
@@ -45,24 +47,30 @@ internal sealed class RunnerEvidenceRetention(
         var started = Stopwatch.GetTimestamp();
         var now = clock.GetUtcNow().UtcDateTime;
         var execute = request.Mode == TempSweepModes.Execute;
+        var families = new Dictionary<string, (int Count, long Bytes)>(StringComparer.Ordinal);
+        var deferred = new List<Candidate>();
+        var draining = false;
         var owners = settings.Owners.Where(id => id != Guid.Empty).Distinct().ToLookup(id => id.ToString("N")[..8], StringComparer.Ordinal);
         var fullIds = settings.Owners.ToHashSet();
         var exemptions = settings.Exemptions.ToHashSet(StringComparer.Ordinal);
         foreach (var candidate in Inventory())
         {
             ct.ThrowIfCancellationRequested();
-            if (count >= entryBudget || Stopwatch.GetElapsedTime(started) > TimeSpan.FromMinutes(5))
+            // The entry cap stops removals, not the census. A later family still gets its count and bytes.
+            if (Stopwatch.GetElapsedTime(started) > TimeSpan.FromMinutes(5))
             {
                 truncated = true;
                 break;
             }
 
-            TempSweepCandidate row;
+            TempSweepCandidate? row;
             try { row = await EvaluateAsync(candidate); }
             catch (RetentionAuthorityUnavailableException)
             {
-                return (rows, count, bytes, truncated, true);
+                return (rows, count, bytes, truncated, true, families, deferred.Count);
             }
+            if (row is null)
+                continue;
             if (row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
             {
                 count++;
@@ -74,7 +82,70 @@ internal sealed class RunnerEvidenceRetention(
                 truncated = true;
         }
 
-        return (rows, count, bytes, truncated, false);
+        _drainDeferred = DrainCapturedAsync;
+        return (rows, count, bytes, truncated, false, families, deferred.Count);
+
+        void Note(string family, long size)
+        {
+            var current = families.TryGetValue(family, out var value) ? value : (0, 0L);
+            families[family] = (current.Item1 + 1, current.Item2 + size);
+        }
+
+        async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool AuthorityLost, bool Truncated)> DrainCapturedAsync(
+            int slots, long room, CancellationToken token)
+        {
+            draining = true;
+            var savedCount = count;
+            var savedBytes = bytes;
+            var savedEntries = entryBudget;
+            var savedRoom = byteBudget;
+            count = 0;
+            bytes = 0;
+            entryBudget = slots;
+            byteBudget = room;
+            var drainRows = new List<TempSweepCandidate>();
+            var drainTruncated = false;
+            var lost = false;
+            try
+            {
+                foreach (var candidate in deferred)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (count >= entryBudget)
+                    {
+                        drainTruncated = true;
+                        break;
+                    }
+                    TempSweepCandidate? row;
+                    try { row = await EvaluateAsync(candidate); }
+                    catch (RetentionAuthorityUnavailableException)
+                    {
+                        lost = true;
+                        break;
+                    }
+                    if (row is null)
+                        continue;
+                    if (row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
+                    {
+                        count++;
+                        bytes += row.Bytes;
+                    }
+                    if (drainRows.Count < 500 || row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
+                        drainRows.Add(row);
+                    else
+                        drainTruncated = true;
+                }
+                return (drainRows, count, bytes, lost, drainTruncated);
+            }
+            finally
+            {
+                draining = false;
+                count = savedCount;
+                bytes = savedBytes;
+                entryBudget = savedEntries;
+                byteBudget = savedRoom;
+            }
+        }
 
         IEnumerable<Candidate> Inventory()
         {
@@ -104,7 +175,7 @@ internal sealed class RunnerEvidenceRetention(
             }
         }
 
-        async Task<TempSweepCandidate> EvaluateAsync(Candidate candidate)
+        async Task<TempSweepCandidate?> EvaluateAsync(Candidate candidate)
         {
             TempSweepCandidate Keep(string reason, long size = 0, DateTime? newest = null) =>
                 new(candidate.Name, candidate.Family, TempSweepCodes.Kept, reason, size, newest, Root: candidate.Root);
@@ -152,7 +223,11 @@ internal sealed class RunnerEvidenceRetention(
                 if (newest > now - minimumAge)
                     return Keep(TempSweepCodes.TooYoung, size, newest);
                 if (size > byteBudget - bytes)
+                {
+                    if (!draining)
+                        Note(candidate.Family, size);
                     return Keep(TempSweepCodes.TickBound, size, newest);
+                }
 
                 void RequireNoHolder(HolderScan scan)
                 {
@@ -171,6 +246,22 @@ internal sealed class RunnerEvidenceRetention(
                 }
 
                 RequireNoHolder(inspectHolders(candidate.Path));
+                // CARD-2915. A zero-byte entry is counted here and removed only after families that have bytes.
+                if (!draining && size == 0)
+                {
+                    Note(candidate.Family, size);
+                    deferred.Add(candidate);
+                    return null;
+                }
+                if (count >= entryBudget)
+                {
+                    if (!draining)
+                    {
+                        Note(candidate.Family, size);
+                        truncated = true;
+                    }
+                    return Keep(TempSweepCodes.TickBound, size, newest);
+                }
                 if (execute)
                 {
                     if (ReadLinuxLeaf(candidate.Path) != leaf)
@@ -200,6 +291,8 @@ internal sealed class RunnerEvidenceRetention(
                 }
                 else
                     await ConfirmDispositionAsync(ct);
+                if (!draining)
+                    Note(candidate.Family, size);
                 return new(candidate.Name, candidate.Family, execute ? TempSweepCodes.Removed : TempSweepCodes.WouldRemove,
                     Bytes: size, NewestWriteUtc: newest, Root: candidate.Root);
             }
@@ -213,6 +306,11 @@ internal sealed class RunnerEvidenceRetention(
             }
         }
     }
+
+    internal Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool AuthorityLost, bool Truncated)> DrainDeferredAsync(
+        int slots, long room, CancellationToken ct) =>
+        _drainDeferred?.Invoke(Math.Max(slots, 0), Math.Max(room, 0), ct)
+        ?? Task.FromResult((new List<TempSweepCandidate>(), 0, 0L, false, false));
 
     private static IEnumerable<Candidate> EvidenceCandidates(string root, string leaf, string path, Guid? owner, bool emergency)
     {

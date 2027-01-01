@@ -321,13 +321,15 @@ public sealed class RunnerTempSweep
 
         var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
         var evidenceResult = evidence is null
-            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
+            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false,
+                Families: new Dictionary<string, (int Count, long Bytes)>(), Deferred: 0)
             : await _evidenceRetention.SweepAsync(request, names, maxEntries, maxBytes, path => holderSnapshot.Value(path),
                 CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct);
         if (evidenceResult.AuthorityLost)
             return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
                 Removed: evidenceResult.Count, RemovedBytes: evidenceResult.Bytes,
-                Reason: "retention_authority_unavailable", Root: _tempRoot);
+                Reason: "retention_authority_unavailable", Root: _tempRoot,
+                Families: FamilyTotals(evidenceResult.Families, null));
         maxEntries -= evidenceResult.Count;
         maxBytes -= evidenceResult.Bytes;
         var kept = new List<TempSweepCandidate>();
@@ -515,10 +517,13 @@ public sealed class RunnerTempSweep
         // Each family gets one turn per round. Large entries lead each round and each
         // family's queue; age/name break ties deterministically. Refusals never spend a slot.
         var removedBytes = 0L;
+        var familyTotals = new Dictionary<string, (int Count, long Bytes)>(StringComparer.Ordinal);
+        // CARD-2915. Entries with bytes take the shared tick. Zero-byte entries use only what remains.
         var ordered = eligible.GroupBy(f => f.Family.Id, StringComparer.Ordinal)
             .SelectMany(group => group.OrderByDescending(f => f.Bytes).ThenBy(f => f.Newest)
                 .ThenBy(f => f.Name, StringComparer.Ordinal).Select((facts, round) => (facts, round)))
-            .OrderBy(item => item.round).ThenByDescending(item => item.facts.Bytes)
+            .OrderBy(item => item.facts.Bytes == 0 ? 1 : 0)
+            .ThenBy(item => item.round).ThenByDescending(item => item.facts.Bytes)
             .ThenBy(item => item.facts.Newest).ThenBy(item => item.facts.Name, StringComparer.Ordinal);
         var authorityLost = false;
         foreach (var (facts, _) in ordered)
@@ -534,11 +539,6 @@ public sealed class RunnerTempSweep
             if (Stopwatch.GetElapsedTime(started) > _limits.TimeBudget)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBudget));
-                continue;
-            }
-            if (acted.Count >= maxEntries || facts.Bytes > maxBytes - removedBytes)
-            {
-                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBound));
                 continue;
             }
 
@@ -566,6 +566,14 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
+            var noted = familyTotals.TryGetValue(facts.Family.Id, out var tally) ? tally : (0, 0L);
+            familyTotals[facts.Family.Id] = (noted.Item1 + 1, noted.Item2 + facts.Bytes);
+            if (acted.Count >= maxEntries || facts.Bytes > maxBytes - removedBytes)
+            {
+                Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.TickBound));
+                continue;
+            }
+
             if (!execute)
             {
                 acted.Add(Candidate(facts, TempSweepCodes.WouldRemove, null));
@@ -588,17 +596,52 @@ public sealed class RunnerTempSweep
             removedBytes += facts.Bytes;
         }
 
+        var drainedRows = new List<TempSweepCandidate>();
+        var drainedCount = 0;
+        var drainedBytes = 0L;
+        var drainTruncated = false;
+        if (evidence is not null && !authorityLost && evidenceResult.Deferred > 0)
+        {
+            var drain = await _evidenceRetention.DrainDeferredAsync(
+                Math.Max(0, maxEntries - acted.Count), Math.Max(0, maxBytes - removedBytes), ct);
+            drainedRows = drain.Rows;
+            drainedCount = drain.Count;
+            drainedBytes = drain.Bytes;
+            drainTruncated = drain.Truncated;
+            if (drain.AuthorityLost)
+                authorityLost = true;
+        }
+
         return new PhoneHomeTempSweepResponse(
             request.Mode,
-            [.. evidenceResult.Rows, .. acted, .. kept],
+            [.. evidenceResult.Rows, .. acted, .. drainedRows, .. kept],
             unregistered.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => new TempSweepUnregistered(pair.Key, pair.Value.Count, pair.Value.Bytes, pair.Value.Complete)).ToList(),
             Complete: !authorityLost,
-            Truncated: evidenceResult.Truncated || keptCount > kept.Count,
-            Removed: evidenceResult.Count + acted.Count,
-            RemovedBytes: evidenceResult.Bytes + removedBytes,
+            Truncated: evidenceResult.Truncated || drainTruncated || keptCount > kept.Count,
+            Removed: evidenceResult.Count + acted.Count + drainedCount,
+            RemovedBytes: evidenceResult.Bytes + removedBytes + drainedBytes,
             Reason: authorityLost ? "retention_authority_unavailable" : null,
-            Root: _tempRoot);
+            Root: _tempRoot,
+            Families: FamilyTotals(evidenceResult.Families, familyTotals));
+    }
+
+    private static List<TempSweepFamilyTotal> FamilyTotals(
+        Dictionary<string, (int Count, long Bytes)>? evidence, Dictionary<string, (int Count, long Bytes)>? families)
+    {
+        var merged = new Dictionary<string, (int Count, long Bytes)>(StringComparer.Ordinal);
+        foreach (var source in new[] { evidence, families })
+        {
+            if (source is null)
+                continue;
+            foreach (var pair in source)
+            {
+                var current = merged.TryGetValue(pair.Key, out var value) ? value : (0, 0L);
+                merged[pair.Key] = (current.Item1 + pair.Value.Count, current.Item2 + pair.Value.Bytes);
+            }
+        }
+        return merged.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new TempSweepFamilyTotal(pair.Key, pair.Value.Count, pair.Value.Bytes)).ToList();
     }
 
     public static bool ValidExemption(string? path) =>
