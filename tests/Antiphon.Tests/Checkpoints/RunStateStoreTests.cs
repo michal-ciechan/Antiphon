@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -9,6 +12,113 @@ public sealed class RunStateStoreTests : CheckpointTestBase
 {
     private const int Writes = 100;
     private const int MarkerStep = 60;
+
+    [Test]
+    public void sixty_rows_keep_every_transition_inside_the_evidence_budget()
+    {
+        // Use real appends here. VirtualCheckpointIo copies its entire file on every append.
+        var root = Directory.CreateDirectory(Path.Combine(TempDir(), "run")).FullName;
+        var path = Path.Combine(root, "state.json");
+        var history = Path.Combine(root, "state.history.jsonl");
+        var store = new RunStateStore();
+        var state = new RunState { RunId = "cut", StartedAt = DateTimeOffset.UnixEpoch };
+        void Publish() => store.Write(path, state).ShouldBeNull();
+        Publish();
+        state.Rows = Enumerable.Range(1, 60).Select(i => new RowProgress { Id = $"CP-{i}" }).ToList();
+        state.Builds = state.Rows.Select(row => new BuildProgress { Id = "bin-" + row.Id }).ToList();
+        Publish();
+        var initial = new FileInfo(history).Length;
+        var previous = initial;
+        var sizes = new List<long>();
+        var observation = CheckpointFixtures.CleanSource();
+        foreach (var (row, build) in state.Rows.Zip(state.Builds))
+        {
+            build.State = "building";
+            Publish();
+            build.Slot = "acquiring";
+            Publish();
+            build.Slot = "granted";
+            Publish();
+            build.State = "ok";
+            build.Source = new() { Start = observation, End = observation, State = "clean", BuildSource = "verified" };
+            Publish();
+            row.State = "running";
+            row.Slot = "acquiring";
+            Publish();
+            row.Slot = "granted";
+            Publish();
+            row.State = "green";
+            row.Line = $"CHECKPOINT {row.Id} source={observation.Commit} dirty=0 sourceState=clean buildSource=verified executed=1 passed=1 failed=0 skipped=0";
+            row.Timings = new PhaseTimings { ProducingBuild = build.Id, TestsWallSeconds = 1 };
+            Publish();
+            var length = new FileInfo(history).Length;
+            sizes.Add(length - previous);
+            previous = length;
+        }
+        state.Phase = "done";
+        Publish();
+        var bytes = new FileInfo(history).Length;
+        var measurements = $"bytes={bytes} setup={initial} row1={sizes[0]} row30={sizes[29]} row60={sizes[59]} mean={sizes.Average():F0}";
+        Console.WriteLine(measurements);
+        bytes.ShouldBeLessThan(1L << 20, measurements);
+        EvidenceContentPolicy.RequirePack(root, CheckpointCleanupDefaults.Context.Io, _ => null, CancellationToken.None);
+        var events = File.ReadLines(history).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToList();
+        events.Count.ShouldBe(423);
+        events[^1].GetProperty("phase").GetString().ShouldBe("done");
+        var completed = events.Where(e => e.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Object)
+            .SelectMany(e => e.GetProperty("rows").EnumerateObject()).Select(p => p.Value)
+            .Where(row => row.GetProperty("state").GetString() == "green");
+        completed.Select(row => row.GetProperty("line").GetString()).ShouldBe(state.Rows.Select(row => row.Line));
+        store.TryRead(path)!.Rows.Select(row => row.Line).ShouldBe(state.Rows.Select(row => row.Line));
+    }
+
+    [Test]
+    public void history_changes_follow_the_last_successful_append_and_restart_with_a_snapshot()
+    {
+        var f = new HostCleanupReceiptFixture(seed: false);
+        var history = Path.Combine(f.Run, "state.history.jsonl");
+        var store = new RunStateStore(f.Context);
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.Io.Before = (operation, _) => { if (operation == "append") throw new IOException("history unavailable"); };
+        f.State.Builds[0].Source.BuildSource = "unknown";
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.Io.Before = null;
+        f.State.Rows[0].Slot = "released";
+        f.State.ExitCode = null;
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        new RunStateStore(f.Context).Write(f.StatePath, f.State).ShouldBeNull();
+
+        var lines = f.Io.Text(history).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Length.ShouldBe(3);
+        var delta = JsonSerializer.Deserialize<JsonElement>(lines[1]);
+        delta.GetProperty("delta").GetBoolean().ShouldBeTrue();
+        delta.TryGetProperty("source", out _).ShouldBeFalse();
+        delta.GetProperty("builds").GetProperty("0").GetProperty("source").GetProperty("buildSource").GetString().ShouldBe("unknown");
+        delta.GetProperty("rows").GetProperty("0").GetProperty("slot").GetString().ShouldBe("released");
+        delta.GetProperty("exitCode").ValueKind.ShouldBe(JsonValueKind.Null);
+        JsonSerializer.Deserialize<RunState>(lines[2], RunStateStore.Json)!.Rows.Single().Slot.ShouldBe("released");
+    }
+
+    [Test]
+    public void a_new_writer_respects_the_bytes_already_in_a_legacy_history()
+    {
+        var f = new HostCleanupReceiptFixture(seed: false);
+        f.Io.Environment[EvidenceContentPolicy.FileLimitVariable] = "1";
+        var history = Path.Combine(f.Run, "state.history.jsonl");
+        var legacy = JsonSerializer.Serialize(f.State, new JsonSerializerOptions(RunStateStore.Json) { WriteIndented = false });
+        var prefix = legacy.PadRight((1 << 20) - 101) + "\n";
+        f.Io.Put(history, prefix);
+        var store = new RunStateStore(f.Context);
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        f.State.Nonce++;
+        store.Write(f.StatePath, f.State).ShouldBeNull();
+        store.TryRead(f.StatePath)!.Nonce.ShouldBe(1);
+        f.Io.Length(history).ShouldBeLessThan(1L << 20);
+        var lines = f.Io.Text(history).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Length.ShouldBe(2);
+        lines[0].ShouldBe(prefix.TrimEnd('\n'));
+        JsonSerializer.Deserialize<JsonElement>(lines[1]).GetProperty("historyLimitReached").GetBoolean().ShouldBeTrue();
+    }
 
     [Test]
     public async Task readers_never_see_a_partial_file()
