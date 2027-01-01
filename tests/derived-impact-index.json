@@ -7065,20 +7065,21 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
+        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyProducerLifecycleTests",
-        "CheckpointSourceApprovalTests",
-        "DispatchHeldAttentionTests"
+        "CheckpointSourceApprovalTests"
       ],
       "owedClasses": [
+        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
@@ -43506,7 +43507,6 @@
         "AdvisoryChangePolicyTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandApprovalRequestTests",
-        "AgentTaskLandContractEndpointTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandRequestTests",
@@ -43521,6 +43521,7 @@
         "LandMergeWriterTests",
         "LandRequestWriteDiagnosticTests",
         "LandVerificationBuildSlotTests",
+        "LandVerificationFailureTests",
         "LandVerificationLeaseWindowTests",
         "LandVerifyFolderReleaseTests",
         "PostLandMutationWorktreeTests",
