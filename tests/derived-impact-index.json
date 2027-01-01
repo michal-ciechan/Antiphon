@@ -8120,24 +8120,23 @@
     },
     {
       "path": "server/Application/Services/CardService.cs",
-      "classes": 45,
+      "classes": 44,
       "reason": "cap",
-      "owed": 20,
+      "owed": 19,
       "first": [
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "BoardCardOrderApiTests",
-        "BoardSummaryTerminalCapTests",
         "CardCommentApiTests",
         "CardDoneWorktreeCleanupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
-        "CardPlatformTests"
+        "CardPlatformTests",
+        "CardReviewServiceIntegrationTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "BoardCardOrderApiTests",
-        "BoardSummaryTerminalCapTests",
         "CardCommentApiTests",
         "CardDoneWorktreeCleanupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
@@ -14629,9 +14628,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 164,
+      "classes": 165,
       "reason": "cap",
-      "owed": 139,
+      "owed": 140,
       "first": [
         "CardTaskSettlementUnitTests",
         "HomeTaskServiceIntegrationTests",
@@ -14661,6 +14660,7 @@
         "BoardProjectArchiveTests",
         "BoardServiceDefaultsTests",
         "BoardServiceNeedsHumanReviewTests",
+        "BoardSummaryTerminalCapTests",
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyLandingTests",
         "C2526ReviewSubjectTests",
