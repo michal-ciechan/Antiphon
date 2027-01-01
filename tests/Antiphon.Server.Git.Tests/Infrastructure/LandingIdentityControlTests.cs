@@ -27,6 +27,9 @@ public sealed class LandingIdentityControlTests
     [Arguments("status-error")]
     [Arguments("ignored-error")]
     [Arguments("second-reading")]
+    [Arguments("second-detached")]
+    [Arguments("second-branch")]
+    [Arguments("second-locked")]
     public async Task C448_V03_IndependentIdentityDecisionsRefuse(string change)
     {
         using var fixture = new InspectionFixture();
@@ -108,10 +111,12 @@ public sealed class LandingIdentityControlTests
             else if (args.Contains("--git-common-dir")) result = Ok(Change == "common" && repository == fixture.Source ? Path.Combine(fixture.Root, "foreign") : fixture.Root);
             else if (args[0] == "worktree" && args[1] == "list")
             {
-                var row = $"worktree {(Change == "registration-path" ? Path.Combine(fixture.Root, "foreign") : fixture.Source)}\0HEAD {(Change == "registration-head" ? Other : Sha)}\0branch {(Change == "registration-branch" ? "refs/heads/other" : fixture.Coordinates.SourceFullRef)}\0{(Change is "locked" or "prunable" ? Change + "\0" : "")}\0";
+                var row = $"worktree {(Change == "registration-path" ? Path.Combine(fixture.Root, "foreign") : fixture.Source)}\0HEAD {(Change == "registration-head" ? Other : Sha)}\0branch {(Change == "registration-branch" ? "refs/heads/other" : fixture.Coordinates.SourceFullRef)}\0{(Change is "locked" or "prunable" ? Change + "\0" : Change == "second-locked" && StatusRead ? "locked\0" : "")}\0";
                 result = new(Change == "registration-error" ? 128 : 0, Change == "ambiguous" ? row + row : row, "");
             }
-            else if (args[0] == "symbolic-ref") result = Ok(Change == "symbolic-branch" ? "refs/heads/other" : fixture.Coordinates.SourceFullRef);
+            // The commit stays the same when somebody detaches or switches between the two readings.
+            else if (args[0] == "symbolic-ref" && Change == "second-detached" && StatusRead) result = new(1, "", "");
+            else if (args[0] == "symbolic-ref") result = Ok(Change == "symbolic-branch" || Change == "second-branch" && StatusRead ? "refs/heads/other" : fixture.Coordinates.SourceFullRef);
             else if (args[0] == "show-ref" && args.Contains("--exists")) result = Change == "ref-error" ? new(1, "", "ref error") : Ok();
             else if (args[0] == "show-ref") result = Ok(Change == "ref-result-head" ? Other : Sha);
             else if (args.Contains("--absolute-git-dir")) result = Ok(fixture.Admin);
