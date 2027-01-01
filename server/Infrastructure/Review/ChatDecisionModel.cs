@@ -44,6 +44,7 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
         {
             throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode)
             {
+                CostUsd = ex.CostUsd,
                 PublicDiagnostic = ex.PublicDiagnostic,
                 ErrorReason = ex.ErrorReason,
             };

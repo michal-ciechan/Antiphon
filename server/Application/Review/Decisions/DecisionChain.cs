@@ -489,7 +489,7 @@ public sealed class DecisionChain(
             {
                 var outcome = Outcome(ex.Kind);
                 var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual",
+                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, ex.CostUsd, "actual",
                     Stopwatch.GetElapsedTime(started))
                 {
                     PublicDiagnostic = ex.PublicDiagnostic,
