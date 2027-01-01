@@ -119,6 +119,24 @@ public sealed class DaemonSupervisorTests
     public void Every_relaunch_builds_and_gets_a_fresh_attempt() => Exercise(false, 2, true);
 
     [Test]
+    public void Running_supervisor_restores_its_missing_launcher_pid_on_relaunch()
+    {
+        using var w = new World();
+        var pid = w.Fixture.PathOf("session-runner.supervisor.pid");
+        File.WriteAllText(pid, Supervisor.ToString());
+        w.Service = (_, index) =>
+        {
+            if (index == 1) File.Delete(pid);
+            else File.WriteAllText(w.State, "stopped");
+            return 0;
+        };
+        w.Run("session-runner", true).ShouldBe(0);
+        w.Starts.Count.ShouldBe(2);
+        File.Exists(pid).ShouldBeTrue("the supervisor must republish ownership after a PID file is lost");
+        File.ReadAllText(pid).Trim().ShouldBe(Supervisor.ToString());
+    }
+
+    [Test]
     public void Nonrunner_without_build_keeps_its_launch_behavior() => Exercise(false, 1, false);
 
     private static void Exercise(bool failFirst, int runs, bool build)
