@@ -14,7 +14,6 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(60_000)] // CARD-1722 Git floor, as for C2627AbandonedSlotScanTests.
-[NativeLinuxOnly("Linux slot cleaning uses no-follow statx and native unlink; off Linux the clean is git clean")]
 public sealed class SlotResetHolderScanTests
 {
     private const int Many = 40;
@@ -23,6 +22,7 @@ public sealed class SlotResetHolderScanTests
     private static readonly HolderScan Incomplete = new(false, []);
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: needs the right to create a symbolic link, which a Windows test user may lack")]
     public async Task An_unreadable_live_process_keeps_the_slot_leased(CancellationToken ct)
     {
         using var scratch = Create();
@@ -55,6 +55,7 @@ public sealed class SlotResetHolderScanTests
     [Arguments("cold lease", 1, 1)]
     [Arguments("release", 2, 2)]
     [Arguments("trim", 1, 1)]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task Scan_count_does_not_depend_on_the_number_of_folders(string route, int before, int after, CancellationToken ct)
     {
         foreach (var folders in new[] { 1, Many })
@@ -83,6 +84,7 @@ public sealed class SlotResetHolderScanTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_holder_at_the_first_scan_deletes_nothing(CancellationToken ct)
     {
         using var slot = await Slot.CreateAsync(Many, ct);
@@ -98,6 +100,7 @@ public sealed class SlotResetHolderScanTests
 
     // Only the clean's last scan sees this process. It is gone before the free check that follows a good clean.
     [Test]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_holder_at_the_last_scan_quarantines_the_slot(CancellationToken ct)
     {
         using var slot = await Slot.CreateAsync(Many, ct);
@@ -114,6 +117,7 @@ public sealed class SlotResetHolderScanTests
     [Test]
     [Arguments("first", Many)]
     [Arguments("last", 0)]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task An_incomplete_scan_quarantines_a_cold_reset(string point, int remaining, CancellationToken ct)
     {
         using var slot = await Slot.CreateAsync(Many, ct);
@@ -133,6 +137,7 @@ public sealed class SlotResetHolderScanTests
     [Arguments("last", 2, "released")]
     [Arguments("first", 3, "quarantined")]
     [Arguments("last", 3, "quarantined")]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_release_retries_an_incomplete_scan_twice(string point, int misses, string outcome, CancellationToken ct)
     {
         using var slot = await Slot.CreateAsync(Many, ct, leased: true);
@@ -157,6 +162,7 @@ public sealed class SlotResetHolderScanTests
     // runner" is the row as runners before this one wrote it, without the lease generation.
     [Test]
     [MatrixDataSource]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_holder_during_the_reset_never_drops_the_branch_check(
         [Matrix("before the clean", "first", "last", "last, incomplete", "last, older runner", "direct")] string point,
         [Matrix(true, false)] bool published, CancellationToken ct)
@@ -207,6 +213,7 @@ public sealed class SlotResetHolderScanTests
     // The operator's release reads the same row, so an older runner's row must not hide the task branch from it either.
     [Test]
     [MatrixDataSource]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task An_operator_release_of_an_older_runners_row_checks_the_task_branch(
         [Matrix("Pushed", "Removed")] string disposition, [Matrix(true, false)] bool published, CancellationToken ct)
     {
@@ -231,6 +238,7 @@ public sealed class SlotResetHolderScanTests
     // moment proves nothing, so that attempt removes nothing and the next one decides.
     [Test]
     [MatrixDataSource]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task An_older_runners_row_waits_when_its_owner_cannot_be_read(
         [Matrix("automatic", "Pushed", "Removed")] string release, [Matrix(true, false)] bool published, CancellationToken ct)
     {
@@ -274,6 +282,7 @@ public sealed class SlotResetHolderScanTests
     [Arguments("other task, no generation", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER"}""", false)]
     [Arguments("other task", """{"slotId":"ID","directoryGeneration":DIR,"taskId":"OTHER","leaseGeneration":1}""", true)]
     [Arguments("never leased", """{"slotId":"ID","directoryGeneration":DIR,"taskId":null,"leaseGeneration":0}""", true)]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task Only_a_proven_other_owner_makes_an_older_runners_row_unsettled(string shape, string stamp, bool unsettled,
         CancellationToken ct)
     {
@@ -297,6 +306,7 @@ public sealed class SlotResetHolderScanTests
     [Test]
     [Arguments("waits")]
     [Arguments("elsewhere")]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_lease_during_the_clean_does_not_get_the_slot(string result, CancellationToken ct)
     {
         using var slot = await Slot.CreateAsync(Many, ct);
@@ -333,6 +343,7 @@ public sealed class SlotResetHolderScanTests
 
     // Do not remove these scans: POST /sessions on a direct runner checks neither the slot state nor its lock.
     [Test]
+    [NativeLinuxOnly("CARD-2943: the checked clean of a slot does not run on Windows yet")]
     public async Task A_direct_runner_scans_before_every_folder(CancellationToken ct)
     {
         const int folders = 6;

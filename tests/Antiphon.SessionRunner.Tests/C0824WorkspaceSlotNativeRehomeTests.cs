@@ -15,7 +15,7 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotNativeRehomeTests
 {
     [Test]
-    [NativeLinuxOnly("CARD-2126 requires Linux mode-bit denial for a non-root runner")]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C2126_Release_preserves_unreadable_ignored_file(CancellationToken ct)
     {
         TempSweepNative.EffectiveUid().ShouldBeGreaterThan(0);
@@ -45,7 +45,7 @@ public sealed class C0824WorkspaceSlotNativeRehomeTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-0824 Linux-only by construction: Unix 0555 directory mode")]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C0824_Real0555DirectoryRehomes(CancellationToken ct)
     {
         // V-36. git clean exits 1 on the 0555 directory; the slot re-homes and the old directory keeps the file.

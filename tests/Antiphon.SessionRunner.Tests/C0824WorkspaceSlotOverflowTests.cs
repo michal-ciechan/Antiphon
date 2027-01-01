@@ -13,7 +13,6 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(60_000)]
-[NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only")]
 public sealed class C0824WorkspaceSlotOverflowTests
 {
     [Test]
@@ -123,6 +122,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2126_Idle_retirement_keeps_nested_repository_in_warm_output(CancellationToken ct)
     {
         using var scratch = Create();
@@ -149,6 +149,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2126_Idle_retirement_preserves_repository_created_after_inventory(CancellationToken ct)
     {
         using var scratch = Create();
@@ -179,6 +180,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C0824_IdleOverflowRetiredGuarded(CancellationToken ct)
     {
         // V-33a. Free overflow slots idle past IdleRetireHours are disposed highest first.
@@ -208,6 +210,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C0824_LeasedRecentOrQuarantinedNeverRetired(CancellationToken ct)
     {
         // V-33b. A leased slot, a slot idle 71 h, the base pool at target and a quarantined directory survive.
@@ -238,6 +241,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     [Arguments("untracked")]
     [Arguments("unpushed-head")]
     [Arguments("reflog-only")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C0824_IdleOverflowWithLateWorkQuarantinedNotRemoved(string shape, CancellationToken ct)
     {
         // CARD-0824 S1 mutation survivor X37. A Free overflow slot that gained work after its release (V-6b late
@@ -288,6 +292,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C0824_SlotNumberNeverReusedWhileDirectoryExists(CancellationToken ct)
     {
         // V-50. After retiring ws-05 and ws-06 while ws-05's quarantined directory remains, the next overflow is ws-07.

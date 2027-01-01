@@ -15,7 +15,6 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(60_000)]
-[NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only and the git fault seam runs /bin/sh")]
 public sealed class C0824WorkspaceSlotRehomeTests
 {
     private const string Eacces = "warning: failed to remove src/a: Permission denied";
@@ -172,6 +171,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, true)]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2126_Settled_quarantine_requires_execution_and_preserves_nested_repository(
         bool execute, bool hasNestedRepository, CancellationToken ct)
     {
@@ -209,6 +209,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2505_SettledQuarantineWithBuildGitNamesAutoReleases(CancellationToken ct)
     {
         // CARD-2505 D-1: disposal of a settled quarantine no longer refuses build output named refs or *.Git.
@@ -245,6 +246,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2440_ColdResetCleanRefusalQuarantineAutoReleases(CancellationToken ct)
     {
         // CARD-2440 (b): a cold reset's own clean-refusal quarantine no longer holds the pool once the cause is gone.
@@ -290,6 +292,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2440_ColdResetQuarantineHoldsLaterWork(CancellationToken ct)
     {
         // CARD-2440 (b) guard: the automatic recheck re-proves custody; a cold-reset row carries no authority of its own.
@@ -317,6 +320,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2440_SettledReleaseCleanRefusalAutoReleases(CancellationToken ct)
     {
         // CARD-2440: the ordinary settled releases of 2026-12-13 (filesystem/reset `clean: ...`) recheck too.
@@ -347,6 +351,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2126_Quarantine_restart_only_removes_the_original_registration(bool replaceRegistration, CancellationToken ct)
     {
         var settings = Settings(settings =>
@@ -457,6 +462,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean(CancellationToken ct)
     {
         using var scratch = Create();
@@ -547,6 +553,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     [Test]
     [Arguments("--assume-unchanged", "--no-assume-unchanged")]
     [Arguments("--skip-worktree", "--no-skip-worktree")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2061_HiddenTrackedEditsHoldQuarantine(string hide, string reveal, CancellationToken ct)
     {
         using var scratch = Create();
@@ -579,6 +586,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2061_HiddenSubmoduleEditHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
@@ -610,6 +618,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2061_UnreadableTaskBranchHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
@@ -653,6 +662,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     [Arguments(true, true, true)]
     [Arguments(true, false, true)]
     [Arguments(true, false, false)]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2061_QuarantineRecoveryClosesOneDurableRecord(
         bool legacyReleasing, bool holderAtRestart, bool settledAuthorization, CancellationToken ct)
     {
@@ -852,6 +862,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
     [Arguments("primary")]
     [Arguments("sibling")]
     [Arguments("symlink")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C0824_ReleaseProvesOwnershipBeforeAnyDestructiveGit(string pointer, CancellationToken ct)
     {
         // D-1 (review 3a354688). A released slot whose .git names the PRIMARY .git or a SIBLING slot's registration,

@@ -14,10 +14,10 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(60_000)]
-[NativeLinuxOnly("Linux phone-home slot cleaning uses no-follow statx and native unlink")]
 public sealed class C2682WarmRetentionTests
 {
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public void C2843_The_native_table_reports_an_existing_mount_without_touching_it()
     {
         Directory.Exists("/proc/self").ShouldBeTrue();
@@ -29,6 +29,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2843_Terminal_recovery_reads_once_after_reservation(CancellationToken ct)
     {
         using var world = new World();
@@ -62,6 +63,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2843_Idle_retirement_keeps_the_mounted_generation(CancellationToken ct)
     {
         using var world = new World(capacity: 1);
@@ -84,6 +86,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2843_Late_mount_on_a_candidate_stops_the_clean_before_the_first_unlink(CancellationToken ct)
     {
         using var world = new World();
@@ -106,6 +109,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine(CancellationToken ct)
     {
         using var world = new World();
@@ -292,6 +296,7 @@ public sealed class C2682WarmRetentionTests
     [Test]
     [Arguments(19_239_604_224L, 17_170_489_344L)]
     [Arguments(22L * FakeDisk.GiB, 21L * FakeDisk.GiB)]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2908_Over_estimate_under_pool_share_trims_only_test_output(long total, long output, CancellationToken ct)
     {
         using var w = new World(capacity: 1);
@@ -321,6 +326,7 @@ public sealed class C2682WarmRetentionTests
     [Test]
     [Arguments(0, "warm")]
     [Arguments(1, "trim")]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2908_Test_trim_uses_the_configured_estimate(int extra, string kind, CancellationToken ct)
     {
         using var w = new World(capacity: 1);
@@ -337,6 +343,7 @@ public sealed class C2682WarmRetentionTests
     [Arguments("dirty")]
     [Arguments("unpushed")]
     [Arguments("nested_unpushed")]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task C2908_Test_trim_keeps_unpublished_work(string reason, CancellationToken ct)
     {
         using var w = new World(capacity: 1);
@@ -364,6 +371,7 @@ public sealed class C2682WarmRetentionTests
     [Arguments(TestObj, "removed")]
     [Arguments("nested/bin/only-copy", "unproven_content")]
     [Arguments("only-copy", "dirty_or_status_unknown")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task C2908_Quarantine_exempts_only_exact_ignored_output(string file, string expected, CancellationToken ct)
     {
         using var w = new World();
@@ -397,6 +405,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Allowance(CancellationToken ct)
     {
         foreach (var (quarantine, population, allowance) in new (long?, int, long)[]
@@ -471,6 +480,7 @@ public sealed class C2682WarmRetentionTests
     private static PhoneHomeWorkspaceSlotColdResetRequest Cold() => new(Guid.NewGuid(), ["ws-01"], false, "operator", "explicit");
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task SettledClean(CancellationToken ct)
     {
         foreach (var linked in new[] { true, false })
@@ -554,6 +564,7 @@ public sealed class C2682WarmRetentionTests
     [Arguments("link")]
     [Arguments("before")]
     [Arguments("outside")]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task HardLinkedColdReset(string change, CancellationToken ct)
     {
         const string later = "src/P/obj/esbuild";
@@ -630,6 +641,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Fence(CancellationToken ct)
     {
         using var clear = new World();
@@ -684,6 +696,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task CatchUp(CancellationToken ct)
     {
         using var w = new World();
@@ -756,6 +769,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Reservation(CancellationToken ct)
     {
         await ProveClean(ct);
@@ -848,6 +862,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Reconnect(CancellationToken ct)
     {
         using var w = new World();
@@ -877,6 +892,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task InterruptedOutput(CancellationToken ct)
     {
         foreach (var maintenance in new[] { true, false })
@@ -916,6 +932,7 @@ public sealed class C2682WarmRetentionTests
     private static extern int Rename(byte[] source, byte[] target);
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task AmbiguousName(CancellationToken ct)
     {
         using var w = new World(1);
@@ -938,6 +955,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Custody(CancellationToken ct)
     {
         await ProveClean(ct);
@@ -1042,6 +1060,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task Partial(CancellationToken ct)
     {
         var handles = 0;
@@ -1175,6 +1194,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows does not trim build output or retire an idle slot yet")]
     public async Task CountOnce(CancellationToken ct)
     {
         using var release = new World();

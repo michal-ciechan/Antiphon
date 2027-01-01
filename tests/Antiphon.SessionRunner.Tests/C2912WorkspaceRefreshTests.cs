@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -86,9 +87,9 @@ public sealed class C2912WorkspaceRefreshTests
     [Arguments("duplicate")]
     [Arguments("wrong name")]
     [Arguments("short id")]
+    [NativeLinuxOnly("CARD-2943: the narrow refresh of one task branch runs only on Linux")]
     public async Task C2923_Refs_incomplete_proof_defers_instead_of_discarding_or_condemning_work(string cause, CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return;
         using var scratch = Create();
         using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -145,9 +146,9 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: the narrow refresh of one task branch runs only on Linux")]
     public async Task C2923_Refs_recheck_needs_a_fresh_answer_and_one_complete_walk(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return;
         using var scratch = Create();
         using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
         await QuarantineAsync(scratch, pool, ct);
@@ -176,9 +177,9 @@ public sealed class C2912WorkspaceRefreshTests
     [Arguments("saved")]
     [Arguments("lookup timeout")]
     [Arguments("cancel")]
+    [NativeLinuxOnly("CARD-2943: the narrow refresh of one task branch runs only on Linux")]
     public async Task C2923_Refs_fetch_timeout_leaves_time_for_one_lookup(string result, CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return;
         using var scratch = Create();
         var service = scratch.Service();
         using var pool = scratch.Pool(service: service);
@@ -714,9 +715,9 @@ public sealed class C2912WorkspaceRefreshTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: signals helpers by their /proc identity")]
     public async Task Unrelated_git_survives_helper_cleanup_and_holds_off_lock_recovery(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return;
         using var scratch = Create();
         var probe = new ProcWorkspaceSlotProcessProbe();
         var observer = new Observer

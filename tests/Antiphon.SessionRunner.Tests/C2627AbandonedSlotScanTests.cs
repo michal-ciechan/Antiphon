@@ -41,7 +41,7 @@ public sealed class C2627AbandonedSlotScanTests
     }
 
     [Test]
-    [NativeLinuxOnly("Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task Abandoned_incomplete_scan_row_is_rechecked_while_owner_is_live(CancellationToken ct)
     {
         using var scratch = Create();
@@ -65,7 +65,7 @@ public sealed class C2627AbandonedSlotScanTests
     }
 
     [Test]
-    [NativeLinuxOnly("Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.")]
+    [NativeLinuxOnly("CARD-2943: Windows does not recheck or remove a quarantined folder yet")]
     public async Task Abandoned_row_with_dirt_stays_open(CancellationToken ct)
     {
         using var scratch = Create();

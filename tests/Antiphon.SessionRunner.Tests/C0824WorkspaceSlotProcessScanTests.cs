@@ -16,7 +16,7 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotProcessScanTests
 {
     [Test]
-    [NativeLinuxOnly("CARD-0824 Linux-only by construction: /proc process scan")]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C0824_CwdHolderDefersThenQuarantines(CancellationToken ct)
     {
         // V-5a. A process with its cwd in the slot defers three times, then the directory is quarantined.
@@ -56,7 +56,7 @@ public sealed class C0824WorkspaceSlotProcessScanTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-0824 Linux-only by construction: /proc process scan")]
+    [NativeLinuxOnly("Linux-only by construction: uses Unix file modes, /proc, libc or a shell")]
     public async Task C0824_HolderExitsBeforeRetryReleasesNormally(CancellationToken ct)
     {
         // V-5c. A holder that exits before the next attempt: the release completes with no quarantine.
