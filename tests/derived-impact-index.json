@@ -68263,6 +68263,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeLateReplyTests.cs",
+      "classes": [
+        "CheckpointTempLifecycleTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeMirrorJoinTests.cs",
       "classes": [
         "C0824BranchRefsDeliveryTests"
