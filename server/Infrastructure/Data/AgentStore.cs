@@ -34,11 +34,12 @@ public sealed class AgentStore : IAgentStore
 
     public IProviderEndpointSettingsStore Endpoints { get; }
 
-    public Task<List<Agent>> ListSummariesAsync(CancellationToken ct) => ListSummariesAsync(hideStoppedWorkers: false, ct);
+    public Task<List<Agent>> ListSummariesAsync(CancellationToken ct) => ListSummariesAsync(hideStoppedWorkers: false, includeArchived: false, ct);
 
-    public Task<List<Agent>> ListSummariesAsync(bool hideStoppedWorkers, CancellationToken ct) =>
+    public Task<List<Agent>> ListSummariesAsync(bool hideStoppedWorkers, bool includeArchived, CancellationToken ct) =>
         db.Agents
             .AsNoTracking()
+            .Where(a => includeArchived || a.WorkerArchivedAt == null)
             .Where(a => !hideStoppedWorkers || !(a.IsPoolDelegate && a.Status == AgentStatus.Stopped))
             .Include(a => a.DefaultWorkflowTemplate)
             .Include(a => a.Board)
@@ -46,6 +47,12 @@ public sealed class AgentStore : IAgentStore
             .Include(a => a.TuiProfile)!.ThenInclude(p => p!.ActiveRevision)
             .OrderBy(a => a.Name)
             .ToListAsync(ct);
+
+    public async Task<bool> RestoreWorkerAsync(Guid id, DateTime now, CancellationToken ct) =>
+        await db.Agents.Where(a => a.Id == id && (a.WorkerArchivedAt != null || a.WorkerArchiveMarkedAt != null))
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.WorkerArchivedAt, (DateTime?)null)
+                .SetProperty(a => a.WorkerArchiveMarkedAt, (DateTime?)null)
+                .SetProperty(a => a.UpdatedAt, now), ct) == 1;
 
     public Task<Agent?> FindUntrackedAsync(Guid id, CancellationToken ct) =>
         db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);

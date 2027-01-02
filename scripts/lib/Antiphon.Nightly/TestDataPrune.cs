@@ -6,7 +6,7 @@
 //
 // (scripts/antiphon prune-test-data on sh, scripts\antiphon.cmd prune-test-data on Windows).
 //
-// The default is a dry run: four GETs (/api/projects?includeArchived=true, /api/boards?includeArchived=true, /api/agents,
+// The default is a dry run: four GETs (/api/projects?includeArchived=true, /api/boards?includeArchived=true, /api/agents?includeArchived=true,
 // /api/agent-tasks, the last read as its { scope, items, excluded } envelope, CARD-0515) and one GET /api/cards/{id} per card
 // of an open task; nothing is written. --execute is opt-in and archives, never deletes: POST /api/boards/{id}/archive for each
 // qualifying board, then POST /api/projects/{id}/archive for each qualifying project, with { reason, archivedBy:
@@ -178,7 +178,7 @@ namespace Antiphon.Nightly
             {
                 projects = List(http, options.Api, headers, "/api/projects?includeArchived=true");
                 boards = List(http, options.Api, headers, "/api/boards?includeArchived=true");
-                agents = List(http, options.Api, headers, "/api/agents");
+                agents = List(http, options.Api, headers, "/api/agents?includeArchived=true");
                 tasks = List(http, options.Api, headers, "/api/agent-tasks");
 
                 foreach (var board in boards)

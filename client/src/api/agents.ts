@@ -132,6 +132,7 @@ export type AgentStatus = 'Idle' | 'Ready' | 'Running' | 'WaitingForHumanReview'
 export type CardWorkflowRunStatus = 'Queued' | 'Running' | 'WaitingForHumanReview' | 'Completed' | 'Failed' | 'Canceled'
 
 export interface AgentSummaryDto {
+  workerArchivedAt?: string | null
   id: string
   name: string
   slug: string
@@ -600,7 +601,7 @@ export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) 
         controller.abort(new DOMException('Agent list request timed out', 'TimeoutError'))
       }, AGENT_LIST_TIMEOUT_MS)
       try {
-        return await apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents' : '/agents?hideStoppedWorkers=true', controller.signal)
+        return await apiGet<AgentSummaryDto[]>(includeStoppedWorkers ? '/agents?includeArchived=true' : '/agents?hideStoppedWorkers=true', controller.signal)
       } finally {
         clearTimeout(timeout)
         signal.removeEventListener('abort', abort)

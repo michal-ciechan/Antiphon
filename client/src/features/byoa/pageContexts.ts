@@ -634,7 +634,7 @@ export function agentsContribution(agents: AgentSummaryDto[], selected: AgentSum
     })),
     links: [{ label: 'Agents', href: '/agents' }],
     apiRoutes: [
-      { method: 'GET', path: '/api/agents', description: 'every agent', scope: 'agents.read' },
+      { method: 'GET', path: '/api/agents?includeArchived=true', description: 'every agent including archived workers', scope: 'agents.read' },
       ...(selected
         ? [
             { method: 'GET' as const, path: `/api/agents/${selected.id}`, description: 'the selected agent', scope: 'agents.read' },

@@ -108,16 +108,25 @@ public sealed class AgentService
     }
 
     public Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(CancellationToken ct) =>
-        GetAllAsync(hideStoppedWorkers: false, ct);
+        GetAllAsync(hideStoppedWorkers: false, includeArchived: false, ct);
+
+    public async Task<bool> RestoreWorkerAsync(Guid id, bool execute, CancellationToken ct)
+    {
+        if (execute && await _store.RestoreWorkerAsync(id, UtcNow(), ct))
+            return true;
+
+        var agent = await _store.FindUntrackedAsync(id, ct) ?? throw new NotFoundException(nameof(Agent), id);
+        return !execute && (agent.WorkerArchiveMarkedAt != null || agent.WorkerArchivedAt != null);
+    }
 
     /// <summary>
-    /// CARD-2932: every agent, or without the stopped task workers (stopped pool delegates) the list pages leave behind a
+    /// CARD-2932: exclude archives by default. List pages also leave stopped task workers behind a
     /// click. In January 2027 the desktop held 3,148 agents, 3,115 of them stopped task workers: about 1 MB and 1.7 s a read,
     /// and every list page polls it every five seconds.
     /// </summary>
-    public async Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(bool hideStoppedWorkers, CancellationToken ct)
+    public async Task<IReadOnlyList<AgentSummaryDto>> GetAllAsync(bool hideStoppedWorkers, bool includeArchived, CancellationToken ct)
     {
-        var agents = await _store.ListSummariesAsync(hideStoppedWorkers, ct);
+        var agents = await _store.ListSummariesAsync(hideStoppedWorkers, includeArchived, ct);
 
         var liveSessions = await LoadLiveSessionsAsync(agents.Select(a => a.PersistentSessionId), ct);
         var supervision = await LoadSupervisionAsync(agents.Select(a => a.Id), ct);
@@ -1353,7 +1362,8 @@ public sealed class AgentService
             agent.HerdrWorkspaceLabel,
             agent.HerdrTabLabel,
             agent.StandingSpecialistOwnerId,
-            StandingRecovery.Current(agent, supervision, _supervision)?.Guidance);
+            StandingRecovery.Current(agent, supervision, _supervision)?.Guidance,
+            agent.WorkerArchivedAt);
     }
 
     private async Task<Dictionary<Guid, DateTime>> LoadLastRefreshedAtAsync(
