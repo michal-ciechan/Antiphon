@@ -16323,9 +16323,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1028,
+      "classes": 1029,
       "reason": "cap",
-      "owed": 1003,
+      "owed": 1004,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17308,6 +17308,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -17482,9 +17483,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18465,6 +18466,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -18513,9 +18515,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19496,6 +19498,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -20009,9 +20012,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1028,
+      "classes": 1029,
       "reason": "cap",
-      "owed": 1003,
+      "owed": 1004,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20994,6 +20997,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -21081,9 +21085,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1027,
+      "classes": 1028,
       "reason": "cap",
-      "owed": 1002,
+      "owed": 1003,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22065,6 +22069,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -22101,9 +22106,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23084,6 +23089,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -23554,9 +23560,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -24537,6 +24543,7 @@
         "TrackerSyncEndpointTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
         "TranscriptUsageReaderTests",
@@ -31267,9 +31274,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 889,
+      "classes": 890,
       "reason": "cap",
-      "owed": 864,
+      "owed": 865,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -32117,6 +32124,7 @@
         "TrackerCardStatePushServiceTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
+        "TranscriptEffectiveTimeIndexMigrationTests",
         "TranscriptEnvironmentTests",
         "TranscriptPromptSpanTests",
         "TranscriptRowIdTests",
