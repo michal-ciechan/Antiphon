@@ -1,0 +1,147 @@
+# CARD-2940: what an open page asks for while nobody touches it
+
+2027-01-02, Laptop-Antiphon. This is the first census: what each page requests while it is only open, and the three largest
+wastes. The script is `client/scripts/page-census.mjs`, so the same table can be taken again on the live instance after the
+release (see "Repeat it live").
+
+## How it was measured
+
+- **Server.** An isolated server from master 4e9aec64ff minus its last two commits (the task totals; they change no client
+  request). It ran with its own Postgres in Docker, with every background job off, and every outbound address (runner, API,
+  messaging) pointed at a closed local port.
+- **Data.** One project, one board with 40 cards, and the built-in agents. **Bytes are therefore small-instance numbers.**
+  Request counts depend on the client, not on the data, so they carry over to live. Kilobytes scale with the lists.
+- **Client.** The built bundle (`vite build`, then `vite preview`), in headless Chromium. Each page got its own browser
+  context: desktop 1600x1000, and the phone home at 390x844.
+- **Procedure.** 30 s to settle. Then the state was set, and 120 s were counted. Only `/api` and `/hubs` traffic was
+  counted, with response headers and body. Hub frames are counted apart, as received bytes.
+- **States.**
+  - **Hidden tab:** the page was loaded visible, then `document.visibilityState` became `hidden` with a `visibilitychange`
+    event. This is what the query library and the app read.
+  - **Connection lost:** the hub WebSocket was closed and every later `/hubs` request was refused. `/api` kept working. This
+    is a dropped hub, not a server that is down.
+
+## The table (requests per minute, KB per minute)
+
+| Page | Visible, connected | Visible, connection lost | Hidden, connected | Hidden, connection lost |
+| --- | --- | --- | --- | --- |
+| Phone home (`/`) | 17 / 6.8 | 26 / 6.8 | 0 / 0 | 9 / 0 |
+| Cockpit (`/cockpit`) | 35 / 77 | 44 / 77 | 0 / 0 | 9 / 0 |
+| Board (`/boards/{id}`) | 6 / 1.9 | 15 / 1.9 | 0 / 0 | 9 / 0 |
+| Agents (`/agents`) | 34.5 / 63.1 | 44 / 64.8 | 0 / 0 | 9 / 0 |
+| Attention (`/attention`) | 11.5 / 6.6 | 20.5 / 6.6 | 0 / 0 | 9 / 0 |
+| Channels (`/channels`) | 6 / 1.9 | 15 / 1.9 | 0 / 0 | 9 / 0 |
+| Schedules (`/schedules`) | 12 / 21.3 | 21 / 21.2 | 0 / 0 | 9 / 0 |
+| Review (`/reviews`) | 13 / 4.6 | 22 / 4.6 | 0 / 0 | 9 / 0 |
+| Settings (`/settings`) | 6 / 1.9 | 15 / 1.9 | 0 / 0 | 9 / 0 |
+
+With the hub connected, every page also receives 5.5 hub frames a minute (pings, 0.4 KB). No events arrived: nothing
+changed during the census.
+
+How to read it:
+
+- **Every page's floor is 6 requests a minute.** These are the layout's task summary (`/api/agent-tasks/summary`, every
+  15 s) and the personal count (`/api/needs-me/count`, every 30 s).
+- **A lost connection adds 9 requests a minute on every page.** These are hub `negotiate` attempts. No poll speeds up or slows
+  down: each page's own polls stay as they were.
+- **A hidden tab with the hub up asks for nothing.** The app's query client keeps the library default, so no poll runs in
+  the background. **A hidden tab with the hub lost keeps trying it, 9 times a minute, without end.**
+
+What the busy pages ask for, visible and connected:
+
+| Page | Route | Every | Per minute | KB per minute | An event already refreshes it |
+| --- | --- | --- | --- | --- | --- |
+| Cockpit | `/api/home/tasks` | 15 s | 4 | 38.9 | yes: 7 events |
+| Cockpit, agents, schedules | `/api/agents?hideStoppedWorkers=true` | 10 s | 6 | 19.3 | partly: chosen in CARD-2933 because some paths send none |
+| Cockpit | `/api/agent-tasks/pipeline` | 15 s | 3.5 | 8.9 | yes |
+| Cockpit, attention | `/api/attention` | 15 s | 3.5 | 2.9 | yes |
+| Cockpit, phone home | `/api/agent-tasks?since=` | 15 s | 4 | 1.3 | yes |
+| Cockpit | `/api/hosts` | 15 s | 4 | 1.9 | no |
+| Agents | `/api/agents/{id}` (the open agent) | 5 s | 11.5 | 37.9 | yes, except the working spinner |
+| Agents | `/api/agents/{id}/review/threads` | 10 s | 6 | 1.6 | no |
+| Agents | `/api/agents/{id}/files?since=checkpoint` | 15 s | 4 | 2.2 | no |
+
+No two identical requests went out together (none within 300 ms of each other): the query cache already folds the same key.
+
+## The three largest wastes
+
+### 1. Asked although an event reports it: the open agent every 5 s, and the cockpit's task lists every 15 s
+
+- **The agents page** reads the open agent every 5 s (`useAgent`, `client/src/api/agents.ts`). That is 11.5 requests and
+  38 KB a minute at 3 KB an answer.
+  - `AgentChanged`, `AgentQueueChanged` and `SessionFinished` already refresh `['agents', 'detail', id]`.
+  - The poll stays for the working spinner in the header, because `SessionWorkingChanged` refreshes only the lists.
+  - **Fix:** let `SessionWorkingChanged` refresh the open agent too. Then poll it like the light list (10 s), or every
+    60 s while connected.
+- **The cockpit** polls five lists every 10 to 15 s that events already refresh: `/api/home/tasks`, the task pipeline,
+  attention, the light task list and the agent list.
+  - Together they are 21 of its 35 requests a minute, and 71 of its 77 KB.
+  - `useHomeTasks`' own comment says the interval "only covers a dropped connection", yet it polls at 15 s while connected.
+  - **Fix:** 60 s while connected and 15 s while disconnected, as the full agent list did before CARD-2933. Keep the light
+    agent list at 10 s: the janitor and the reconciliation send no agent event.
+- At live sizes, `/api/home/tasks` was the largest answer in the cost table after the board and the plans (9.7 KB at 40
+  cards). It grows with the board.
+
+### 2. Asked twice by two components: the count beside the list, and the task set four ways on the cockpit
+
+- **The count beside the list.** On the phone home and attention, `/api/needs-me?lens=me` already carries `count`; the
+  page's badge has read it since CARD-2933. The header still asks `/api/needs-me/count` on its own, every 30 s. The server
+  work is the same query twice.
+  - **Fix:** the header takes the count from the cached list when one is fresh, and asks for the count alone only when the
+    page has no list.
+- **The task set four ways.** The cockpit reads the same tasks as `/api/home/tasks`, `/api/agent-tasks?since=`,
+  `/api/agent-tasks/pipeline` and `/api/agent-tasks/summary`. That is 15.5 requests and 50 KB a minute.
+  - This census does not prove that one answer could serve them all. It is the first place to check whether two of the
+    four can merge.
+- **Related big answer (CARD-2940).** The phone home downloads the whole plan catalog (`GET /api/plans`: 1,752 plans,
+  191 KB, 7.9 s mean, 21.6 s cold here) every time it opens.
+  - It also downloads it again on every return after 30 s (`staleTime` 30 s with refetch on focus).
+  - All this is only to find the plans changed since the last visit (`computeAwayDelta`).
+  - **Fix:** a `since` parameter, or the same cut on the server.
+
+### 3. Asked in a hidden tab: the hub's retry loop
+
+- Query polls stop in a hidden tab. What keeps running is `useSignalR` (`client/src/hooks/useSignalR.ts`).
+  - After the automatic reconnects (0, 2, 10 and 30 s) run out, it retries every 5 s, for ever, hidden or not.
+  - That measured 9 `negotiate` requests a minute per tab, in both connection-lost columns.
+  - A desktop with ten forgotten tabs asks 90 times a minute while the server restarts, and keeps that up after the
+    laptop's screen closes.
+- **Fix:** while hidden, stop the timer, and try again at once on `visibilitychange` to visible and on `online`. While
+  visible, back off to 30 to 60 s after the automatic attempts.
+- The other hidden-tab cost is the return: refetch on focus re-reads every stale query at once. This census did not
+  measure that burst.
+
+## Seen on the way (isolation, worth a look on live)
+
+- `/api/attention` and `/api/agent-tasks/pipeline` took 2.0 s each here: they wait for the runner. Its address was a closed
+  port, which fails after 2 s on Windows (`LIVE_SLOW_CALL ... outcome=failed-or-canceled` in the server log).
+  - On live this cost appears whenever a runner is unreachable. Every attention and pipeline poll then holds a request for
+    2 s.
+
+## Repeat it live
+
+The script only opens pages and counts their traffic. It writes a JSON file, one row per page and state, with `byRoute`
+counts and request times, and prints the table.
+
+```
+cd client
+CENSUS_BASE=https://<the live client> CENSUS_BOARD=<a board id> node scripts/page-census.mjs census.json
+```
+
+- **Chromium:** set `CENSUS_CHROME` to a Chromium executable if `playwright-core` has none installed. This census used
+  Playwright's Chromium 1228.
+- **Shorter runs:** `CENSUS_MEASURE_S` and `CENSUS_STATES` (names separated by `|`) shorten a run. The default is 4 states
+  of 2.5 minutes each, with all pages at once.
+- **Server side:** `scripts/antiphon request-costs --last hour --sort max-bytes` gives the same interval: counts, total
+  bytes and the largest answer per route (docs/logs.md). Take it after a 15-minute window has ended. Here the isolated
+  server's own log gave, in the window with the census:
+
+| Route | Count | Bytes | Largest | Mean ms |
+| --- | --- | --- | --- | --- |
+| `GET /api/plans/` | 5 | 766,589 | 191,605 | 7,943 |
+| `GET /api/boards/{id}` | 6 | 137,466 | 64,636 | 122 |
+| `GET /api/home/tasks` | 29 | 271,247 | 9,682 | 16 |
+| `GET /api/agents/` | 134 | 407,557 | 5,365 | 14 |
+| `GET /api/agents/{id}` | 78 | 241,878 | 3,101 | 19 |
+| `GET /api/agent-tasks/pipeline` | 24 | 53,852 | 2,341 | 1,998 |
+| `GET /api/attention/` | 49 | 28,700 | 983 | 2,056 |
