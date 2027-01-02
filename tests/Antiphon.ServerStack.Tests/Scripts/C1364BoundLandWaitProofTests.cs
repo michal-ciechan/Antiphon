@@ -9,6 +9,7 @@ using Antiphon.TestSupport;
 namespace Antiphon.Tests.Scripts;
 
 [Category("Unit")]
+[ParallelLimiter<ScriptModelSpawnLimit>]
 public sealed class C1364BoundLandWaitProofTests
 {
     private const string ProjectId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1";
@@ -16,7 +17,7 @@ public sealed class C1364BoundLandWaitProofTests
     private const string Operation = "c100800000000000000000000000000000001";
     private static string LandPath => C1008WrapperFixture.C1087ListPath(ProjectId, "land");
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Wrapper_redeploy_reports_waited()
     {
         foreach (var mode in new[] { "ordinary", "resume", "preview" })
@@ -25,7 +26,7 @@ public sealed class C1364BoundLandWaitProofTests
                 nextCase: "deploy-parent");
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Wrapper_cleanup_reports_waited()
     {
         foreach (var entry in new[] { "drain-temp", "retire-temp", "preview" })
@@ -35,7 +36,7 @@ public sealed class C1364BoundLandWaitProofTests
                 nextCase: "retire-temp-containers");
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Wrapper_retire_volumes_reports_waited()
     {
         foreach (var mode in new[] { "ordinary", "resume", "preview" })
@@ -115,7 +116,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_recycle_admission_reports_waited()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -133,7 +134,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_recycle_post_removal_reports_waited()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -143,7 +144,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_recycle_post_removal_reports_waited_resume()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -152,7 +153,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_recycle_post_removal_reports_waited_main_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -161,7 +162,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_recycle_post_removal_reports_waited_temp_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -171,7 +172,7 @@ public sealed class C1364BoundLandWaitProofTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1364_Host_cleanup_reports_waited()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -210,7 +211,7 @@ public sealed class C1364BoundLandWaitProofTests
     private static async Task RecycleVector(string label, bool main, int proof, bool preview = false,
         string? resumePhase = null, bool lateLand = false)
     {
-        using var fixture = new C1008HostFixture(main);
+        using var fixture = new C1008HostFixture(main) { FastDockerReads = true };
         var hostCase = main ? "deploy-parent" : "retire-temp-runner";
         var runner = main ? "server2" : "server2-temp";
         if (!main && resumePhase is not null)
