@@ -1402,9 +1402,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 417,
+      "classes": 418,
       "reason": "cap",
-      "owed": 392,
+      "owed": 393,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1754,6 +1754,7 @@
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
+        "SilentRunnerPageTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistFailurePolicyTests",
         "SpecialistHealthAttentionTests",
@@ -11904,9 +11905,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 417,
+      "classes": 418,
       "reason": "cap",
-      "owed": 392,
+      "owed": 393,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -12257,6 +12258,7 @@
         "SettingOverridesApiTests",
         "SettlementSyncDebtAttentionTests",
         "SettlementSyncRecoveryUnitTests",
+        "SilentRunnerPageTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistFailurePolicyTests",
         "SpecialistHealthAttentionTests",
@@ -12456,18 +12458,18 @@
     },
     {
       "path": "server/Application/Settings/PhoneHomeRunnerSettings.cs",
-      "classes": 82,
+      "classes": 83,
       "reason": "cap",
-      "owed": 57,
+      "owed": 58,
       "first": [
+        "HerdrRunnerObservationTests",
         "NativeWindowsRunnerProjectionTests",
         "PhoneHomePendingInventoryTests",
         "PhoneHomeTaskCreateTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PolicyRefreshServiceTests",
         "RunnerCodexCliEvidenceTests",
-        "RunnerStateAlarmExclusionTests",
-        "BlockedTaskParkReclaimTests"
+        "RunnerStateAlarmExclusionTests"
       ],
       "owedClasses": [
         "AgentProtocolAdapterFactoryTests",
@@ -12491,6 +12493,7 @@
         "ExpectationHoldReleaseEndpointTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "HerdrRunnerObservationTests",
         "HostIoWaitAttentionTests",
         "MultiRunnerProjectionTests",
         "NativeWindowsRunnerProjectionTests",
@@ -15917,10 +15920,11 @@
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "RunnerEligibilityObserverTests",
         "AgentTaskInputFallbackTests",
         "DelegateBranchDeliveryTests",
         "EffectiveSettingsPipelineTests",
@@ -15936,7 +15940,8 @@
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
         "ImpactedClassesSelectorTests",
-        "PhoneHomeServerHeartbeatDeadlineTests"
+        "PhoneHomeServerHeartbeatDeadlineTests",
+        "RunnerEligibilityObserverTests"
       ]
     },
     {
@@ -16316,9 +16321,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17243,6 +17248,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -17473,9 +17479,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18398,6 +18404,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -18502,9 +18509,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19427,6 +19434,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -19996,9 +20004,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1026,
+      "classes": 1027,
       "reason": "cap",
-      "owed": 1001,
+      "owed": 1002,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20923,6 +20931,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -21066,9 +21075,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1025,
+      "classes": 1026,
       "reason": "cap",
-      "owed": 1000,
+      "owed": 1001,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21992,6 +22001,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -22084,9 +22094,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23009,6 +23019,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -23535,9 +23546,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -24460,6 +24471,7 @@
         "SettlementLockOrderTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SmokeTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -25625,13 +25637,14 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RunnerPlatformWire.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
         "RunnerDefaultPlacementTests",
         "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
+        "SilentRunnerPageTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
       ],
@@ -25639,6 +25652,7 @@
         "RunnerDefaultPlacementTests",
         "RunnerSeatOrphanSweepTests",
         "SessionRunnerCatalogueUnitTests",
+        "SilentRunnerPageTests",
         "TaskPlatformPlacementTests",
         "WindowsGrokRoutingPolicyTests"
       ]
@@ -25821,9 +25835,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 613,
+      "classes": 614,
       "reason": "cap",
-      "owed": 588,
+      "owed": 589,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -26352,6 +26366,7 @@
         "SessionStateSnapshotCompactionTests",
         "SessionTranscriptTraceServiceUnitTests",
         "SiblingToolReportBoundaryTests",
+        "SilentRunnerPageTests",
         "SourceLandingAdmissionTests",
         "SpecialistAttemptEvidenceTests",
         "SpecialistExecutionIdentityTests",
@@ -28758,9 +28773,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 893,
+      "classes": 894,
       "reason": "cap",
-      "owed": 868,
+      "owed": 869,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -29564,6 +29579,7 @@
         "SessionStateWarmupTests",
         "SessionTerminationSourcePersistenceTests",
         "SettlementSyncRecoveryUnitTests",
+        "SilentRunnerPageTests",
         "SourceBundleManifestTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistHealthAttentionTests",
@@ -29718,9 +29734,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 279,
+      "classes": 280,
       "reason": "cap",
-      "owed": 254,
+      "owed": 255,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -29964,6 +29980,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
+        "SilentRunnerPageTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingAgentHoldCreateTests",
         "StandingBootWatchdogTests",
@@ -29990,18 +30007,18 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/PhoneHomeTestHost.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
+        "C2546WorkspaceSlotObservationTests",
         "DefaultRunnerEligibilityTests",
         "PhoneHomeDirectoryTests",
         "RemoteWorkspacePreparationUnitTests",
         "RunnerEligibilityObserverTests",
         "SessionMessageQueuePhoneHomeDropTests",
         "C1960QuarantineReleaseRouteTests",
-        "C1964RecoveryPumpStallTests",
-        "C2140DesktopWorkspaceSlotRouteTests"
+        "C1964RecoveryPumpStallTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -30019,6 +30036,7 @@
         "C1964RecoveryPumpStallTests",
         "C2074IncidentCapIntentTests",
         "C2140DesktopWorkspaceSlotRouteTests",
+        "C2546WorkspaceSlotObservationTests",
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
         "ClaudeDialogDeliveryTests",
@@ -31230,9 +31248,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 887,
+      "classes": 888,
       "reason": "cap",
-      "owed": 862,
+      "owed": 863,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -32032,6 +32050,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SettlementLockOrderTests",
         "SettlementSyncDebtSchemaTests",
+        "SilentRunnerPageTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistHealthAttentionTests",
         "SpecialistPublicationTests",
@@ -44093,6 +44112,7 @@
         "RemoteWorkspaceReadinessTests",
         "RoutingExhaustedPlacementTests",
         "RunnerBranchContractDocumentationTests",
+        "SilentRunnerPageTests",
         "TaskCeilingHoldTests"
       ]
     },
@@ -44467,6 +44487,7 @@
         "ScopeDriftTests",
         "ScopeResolverAreaTests",
         "SharedWriterLeaseProjectionTests",
+        "SilentRunnerPageTests",
         "TaskCeilingHoldTests"
       ]
     },
@@ -46997,6 +47018,7 @@
         "HostStatsEndpointTests",
         "HostStatsPollCancellationTests",
         "HostStatsPollServiceTests",
+        "SilentRunnerPageTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47012,6 +47034,7 @@
         "HostStatsPollCancellationTests",
         "HostStatsPollServiceTests",
         "ReviewOnlyStartupCompositionTests",
+        "SilentRunnerPageTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -51000,7 +51023,6 @@
         "ExpectationObservationAdapterTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
-        "HerdrRunnerObservationTests",
         "MultiRunnerDirectoryTests",
         "MultiRunnerRecoveryTests",
         "PhoneHomeBackpressureTests",
@@ -51013,7 +51035,8 @@
         "RemoteExecutableLaunchTests",
         "ResumeAfterRunnerMoveTests",
         "RunnerRetireServiceUnitTests",
-        "RunnerSlotRulesTests"
+        "RunnerSlotRulesTests",
+        "SilentRunnerPageTests"
       ]
     },
     {
@@ -54754,7 +54777,8 @@
       "classes": [
         "DesktopCapabilitiesSnapshotTests",
         "DesktopLaunchMemoryAdmissionTests",
-        "SessionRunnerHttpClientHostStatsTests"
+        "SessionRunnerHttpClientHostStatsTests",
+        "SilentRunnerPageTests"
       ]
     },
     {
@@ -54887,8 +54911,8 @@
         "PtyConditionalReadClientTests",
         "RunnerAlarmWiringTests",
         "RunnerCapacityEndpointTests",
-        "RunnerEligibilityObserverTests",
-        "SeatOccupancySamplerTests"
+        "SeatOccupancySamplerTests",
+        "SilentRunnerPageTests"
       ]
     },
     {
@@ -54915,6 +54939,7 @@
         "ResumeAfterRunnerMoveTests",
         "RoutingBindingCacheTests",
         "RoutingSessionRunnerClientForwardingTests",
+        "SilentRunnerPageTests",
         "TaskParkRunnerIdentityTests",
         "TerminalRunnerSeatReleaseTests"
       ]
@@ -55573,6 +55598,7 @@
         "Phase9AgentTaskPipelineStatusStoreTests",
         "RemoteWorkspaceReadinessTests",
         "RoutingExhaustedPlacementTests",
+        "SilentRunnerPageTests",
         "TaskCeilingHoldTests"
       ]
     },
@@ -74714,7 +74740,6 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "C2440WorkspacePoolVisibilityTests",
-        "C2546WorkspaceSlotObservationTests",
         "EffectiveSettingsPipelineTests",
         "MultiRunnerDirectoryTests",
         "MultiRunnerProjectionTests",
@@ -74736,6 +74761,7 @@
         "RunnerCodexCliEvidenceTests",
         "RunnerSlotEndpointTests",
         "RunnerStateAlarmExclusionTests",
+        "SilentRunnerPageTests",
         "TaskPlatformDispatchTests"
       ]
     },
