@@ -18,9 +18,19 @@ public static class SessionRunnerCatalogue
         DelegationSettings delegation,
         RemoteWorkspacePreparer? prep,
         CancellationToken ct)
+        => await ListAsync(directory, store, delegation, prep, await directory.DescribeAsync(null, ct), ct);
+
+    // The explicit catalogue is also used to verify a rollout. The pipeline supplies the last
+    // observation here, so even an empty cache never starts a probe on behalf of a page.
+    internal static async Task<IReadOnlyList<SessionRunnerCatalogueEntryDto>> ListAsync(
+        IPhoneHomeRunnerDirectory directory,
+        ISessionRunnerCatalogueStore? store,
+        DelegationSettings delegation,
+        RemoteWorkspacePreparer? prep,
+        RunnerDescriptor? desktop,
+        CancellationToken ct)
     {
         var rows = new List<SessionRunnerCatalogueEntryDto>();
-        var desktop = await directory.DescribeAsync(null, ct);
         rows.Add(ProjectCli(await DesktopAsync(desktop, store, delegation, ct), desktop?.Capabilities,
             directory.CodexCliEvidenceNow));
         foreach (var id in directory.KnownRunnerIds.Where(id => !RunnerRequestIntent.IsDesktopAlias(id)))
@@ -69,8 +79,9 @@ public static class SessionRunnerCatalogue
         if (store is not null)
             occupied = await store.CountDesktopOccupiedAsync(ct);
 
-        return Row(described, RunnerPlatformWire.DesktopId, "Desktop", "delegatedTasks",
-            delegation.MaxConcurrentTasks, occupied, described is not null, draining: false, retired: false);
+        var row = Row(described, RunnerPlatformWire.DesktopId, "Desktop", "delegatedTasks",
+            delegation.MaxConcurrentTasks, occupied, true, draining: false, retired: false);
+        return row.Available ? row : row with { UnavailableReason = "unreachable", Stale = true };
     }
 
     private static async Task<SessionRunnerCatalogueEntryDto> RemoteAsync(

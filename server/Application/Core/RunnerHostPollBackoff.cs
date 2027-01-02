@@ -1,10 +1,9 @@
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>A single periodic read's outage streak. Explicit reads and dispatch do not consult it.</summary>
-internal sealed class RunnerHostPollBackoff(TimeProvider time)
+internal sealed class RunnerHostPollBackoff(TimeProvider time, int maxDelaySeconds = 30)
 {
     private const int FirstDelaySeconds = 10;
-    private const int MaxDelaySeconds = 30;
     private int _delaySeconds;
     private long _lastProbe;
     private long? _connectionEpoch;
@@ -15,7 +14,7 @@ internal sealed class RunnerHostPollBackoff(TimeProvider time)
     public void Observe(bool unavailable, long started)
     {
         _lastProbe = started;
-        _delaySeconds = unavailable ? Math.Clamp(_delaySeconds * 2, FirstDelaySeconds, MaxDelaySeconds) : 0;
+        _delaySeconds = unavailable ? Math.Clamp(_delaySeconds * 2, FirstDelaySeconds, maxDelaySeconds) : 0;
     }
 
     public void Reset() => _delaySeconds = 0;

@@ -150,6 +150,9 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
     Task<string?> GetSessionBackendCapabilityMismatchAsync(CancellationToken ct) =>
         Task.FromResult<string?>(null);
 
+    /// <summary>Read-only page evidence supplied by the routing client. Never initiates a list.</summary>
+    DesktopSessionObservation? ObservedSessions => null;
+
     Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct);
     /// <summary>Reads runner session status and its recorded task conversation history, when available.</summary>
     Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct);

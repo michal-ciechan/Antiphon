@@ -82,6 +82,13 @@ export function PipelineStagesPanel({ doneCards }: { doneCards?: DoneCards } = {
       {totals && <TotalsLine totals={pipelineTotals(data, doneCards)} />}
       <Text size="sm" c="dimmed" px={4} data-testid="pipeline-strip">
         {fleetStrip(data)}
+        {data.runners?.filter(r => r.unavailableReason === 'unreachable').map(r => (
+          <Text component="span" key={r.runnerId} c="warning" inherit>
+            {' · '}{r.displayName} unreachable · {r.platformObservedAt
+              ? `last seen ${Math.max(0, Math.floor((Date.parse(data.asOf) - Date.parse(r.platformObservedAt)) / 1000))}s ago`
+              : 'no observation yet'}
+          </Text>
+        ))}
       </Text>
       {data.runners?.map(({ runnerId, workspaceSlotPool: pool }) => {
         if (!pool) return null

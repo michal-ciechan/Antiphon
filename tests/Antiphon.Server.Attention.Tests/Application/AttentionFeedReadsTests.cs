@@ -221,7 +221,6 @@ public sealed class AttentionFeedReadsTests
 
     [Test]
     [Arguments(false)]
-    // In turn, a runner that is not told to wait is always asked before the open tasks' sessions are read.
     [Arguments(true)]
     public async Task A_session_that_ends_after_the_runner_answered_is_not_also_reported_as_dead(bool inTurn)
     {
@@ -242,11 +241,12 @@ public sealed class AttentionFeedReadsTests
         var runner = new FakeRunnerClient
         {
             Sessions = [new SessionRunnerSessionDto(session, 100, Now.AddHours(-1), "Running", null, default, 0, HostPid: 99)],
-            Listed = async () =>
+            ObservedAt = Now,
+            OnObserved = () =>
             {
                 asked++;
-                await db.AgentSessions.Where(s => s.Id == session).ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.Status, SessionStatus.Stopped).SetProperty(x => x.EndedAt, Now));
+                db.AgentSessions.Where(s => s.Id == session).ExecuteUpdate(s => s
+                    .SetProperty(x => x.Status, SessionStatus.Stopped).SetProperty(x => x.EndedAt, Now.AddSeconds(1)));
             },
         };
         await using var services = Services(schema.ConnectionString, runner: runner);
@@ -256,8 +256,9 @@ public sealed class AttentionFeedReadsTests
 
         asked.ShouldBe(1);
         feed.Items.ShouldNotContain(i => i.Kind == AttentionKind.DeadSession);
-        // The session did end between the runner's answer and the next look at the database, and the feed says only that.
-        feed.Items.Single(i => i.Kind == AttentionKind.SessionDisagreement).Evidence!.ShouldNotContain("DeadSession");
+        // The stop is newer than the inventory, so there is no contradiction and no offer to kill.
+        feed.Items.ShouldNotContain(i => i.Kind == AttentionKind.SessionDisagreement);
+        feed.Items.ShouldNotContain(i => i.Actions.Contains(AttentionAction.KillSession));
     }
 
     private static bool IsDisposed(AppDbContext db)

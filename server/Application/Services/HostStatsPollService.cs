@@ -59,11 +59,14 @@ public sealed class HostStatsPollService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await TickOnceAsync(stoppingToken);
-        if (!_settings.Enabled)
-            return;
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_settings.PollIntervalMs), _time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
-            await TickOnceAsync(stoppingToken);
+        {
+            if (_settings.Enabled)
+                await TickOnceAsync(stoppingToken);
+            else
+                await DescribeAsync(RunnerPlatformWire.DesktopId, stoppingToken);
+        }
     }
 
     public async Task TickOnceAsync(CancellationToken ct = default)
@@ -335,12 +338,18 @@ public sealed class HostStatsPollService : BackgroundService
     private async Task<SessionRunnerCatalogueEntryDto> DescribeAsync(string id, CancellationToken ct)
     {
         RunnerDescriptor? descriptor = null;
-        try { descriptor = await _directory.DescribeForPollingAsync(id, ct); }
+        var desktop = id == RunnerPlatformWire.DesktopId;
+        try
+        {
+            var read = _directory.DescribeForPollingAsync(id, ct);
+            if (desktop)
+                await Task.WhenAll(read, _directory.PollDesktopSessionsAsync(ct));
+            descriptor = await read;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Host stats descriptor poll fault for {HostId}", id);
         }
-        var desktop = id == RunnerPlatformWire.DesktopId;
         var eligible = desktop || descriptor?.DispatchEligible == true;
         // CARD-1663: an ineligible runner reads the directory state, so a retired runner is not stale.
         var state = eligible ? null : _directory.DrainState(id);

@@ -571,7 +571,7 @@ public sealed record AttentionItemDto(
     DateTime? HostCleanupHoldExpiryUtc = null);
 
 /// <param name="RunnerConsulted">
-/// Whether the session runner answered this sweep. False means the runner-derived condition
+/// Whether this sweep used a fresh session list from the background poll. False means the runner-derived condition
 /// (<see cref="AttentionKind.SessionDisagreement"/>) is ABSENT rather than empty — the difference
 /// between "nothing disagrees" and "nobody asked", which the client must not collapse.
 /// </param>

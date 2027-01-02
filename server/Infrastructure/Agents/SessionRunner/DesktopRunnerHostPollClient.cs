@@ -22,6 +22,9 @@ public sealed class DesktopRunnerHostPollClient : IRunnerHostPollClient, IDispos
     public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
         ReadAsync<RunnerHostStatsDto>("host-stats", maxBodyBytes: null, ct);
 
+    internal Task<RunnerHostPollResult<RunnerSessionDto[]>> ReadSessionsAsync(CancellationToken ct) =>
+        ReadAsync<RunnerSessionDto[]>("sessions", maxBodyBytes: null, ct);
+
     internal Task<RunnerHostPollResult<RunnerCapabilitiesDto>> ReadCapabilitiesAsync(CancellationToken ct) =>
         ReadAsync<RunnerCapabilitiesDto>("capabilities", maxBodyBytes: null, ct);
 

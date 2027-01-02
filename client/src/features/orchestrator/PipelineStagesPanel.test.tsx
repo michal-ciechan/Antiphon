@@ -274,6 +274,24 @@ describe('PipelineStagesPanel', () => {
     window.history.pushState({}, '', '/')
   })
 
+  it('shows a silent runner and the age of the last answer in the pipeline strip', async () => {
+    const offline = { available: false, dispatchEligible: false, stale: true, unavailableReason: 'unreachable' }
+    servePipeline({
+      ...emptyDto(),
+      runners: [
+        { ...runner('Desktop'), ...offline, platformObservedAt: '2026-02-03T09:13:43Z' },
+        { ...runner('cold'), ...offline },
+        runner('healthy'),
+      ],
+    })
+    const { queryClient } = renderWithProviders(<PipelineStagesPanel />)
+    await settleQueries(queryClient)
+    const strip = screen.getByTestId('pipeline-strip')
+    expect(strip).toHaveTextContent('Desktop unreachable · last seen 17s ago')
+    expect(strip).toHaveTextContent('cold unreachable · no observation yet')
+    expect(strip).not.toHaveTextContent('healthy')
+  })
+
   it('C2440 shows pool counts and warns only for the degraded runner', async () => {
     const dto = {
       ...liveDto(),
