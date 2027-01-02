@@ -42,6 +42,8 @@ public sealed partial class RunnerProcessProbe : IRunnerProcessProbe
     private readonly Func<string, CancellationToken, Task<RunnerPathCheck>> _checkDirectoryAsync;
     private readonly Func<RunnerProcessStartGuard, CancellationToken, Task<bool>> _startProcessAsync;
     private readonly Action? _startCommitted;
+    private readonly TimeProvider _timeProvider;
+    private readonly Func<TimeSpan, CancellationToken, Task> _stopDelayAsync;
     private readonly Func<string, string?> _inheritedEnvironmentVariable;
 
     public RunnerProcessProbe(IOptions<AgentTuiSettings> settings)
@@ -87,6 +89,8 @@ public sealed partial class RunnerProcessProbe : IRunnerProcessProbe
         _checkDirectoryAsync = seams?.CheckDirectoryAsync ?? DefaultCheckDirectoryAsync;
         _startProcessAsync = seams?.StartProcessAsync ?? DefaultStartProcessAsync;
         _startCommitted = seams?.StartCommitted;
+        _timeProvider = seams?.TimeProvider ?? TimeProvider.System;
+        _stopDelayAsync = seams?.StopDelayAsync ?? Task.Delay;
         _inheritedEnvironmentVariable = seams?.InheritedEnvironmentVariable ?? Environment.GetEnvironmentVariable;
     }
 
@@ -198,7 +202,7 @@ public sealed partial class RunnerProcessProbe : IRunnerProcessProbe
             return Failure(
                 "The runner process probe is unavailable because the host is shutting down.");
         }
-        using var timeout = new CancellationTokenSource(_timeout);
+        using var timeout = new CancellationTokenSource(_timeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token,
             cancellationToken);
@@ -296,7 +300,7 @@ public sealed partial class RunnerProcessProbe : IRunnerProcessProbe
                     var boundedStopAfter = stopAfter <= TimeSpan.Zero || stopAfter > _timeout
                         ? _timeout
                         : stopAfter;
-                    var stopDelay = Task.Delay(boundedStopAfter, linked.Token);
+                    var stopDelay = _stopDelayAsync(boundedStopAfter, linked.Token);
                     var completed = await Task.WhenAny(waitForExit, stopDelay);
                     if (completed == stopDelay && !linked.IsCancellationRequested)
                     {
@@ -396,7 +400,7 @@ public sealed partial class RunnerProcessProbe : IRunnerProcessProbe
         string deadlineMessage,
         CancellationToken cancellationToken)
     {
-        using var timeout = new CancellationTokenSource(_timeout);
+        using var timeout = new CancellationTokenSource(_timeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token,
             cancellationToken);
@@ -1149,5 +1153,9 @@ internal sealed class RunnerProcessProbeSeams
     internal Func<string, CancellationToken, Task<RunnerPathCheck>>? CheckDirectoryAsync { get; init; }
     internal Func<RunnerProcessStartGuard, CancellationToken, Task<bool>>? StartProcessAsync { get; init; }
     internal Action? StartCommitted { get; init; }
+    /// <summary>The clock of the probe's timeout.</summary>
+    internal TimeProvider? TimeProvider { get; init; }
+    /// <summary>Waits until a bounded startup is stopped; gets the time the product would wait.</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? StopDelayAsync { get; init; }
     internal Func<string, string?>? InheritedEnvironmentVariable { get; init; }
 }

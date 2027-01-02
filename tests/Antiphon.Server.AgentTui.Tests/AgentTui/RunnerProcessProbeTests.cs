@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.Tui;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -121,10 +122,10 @@ public sealed class RunnerProcessProbeTests
             var lines = result.StandardOutput.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
             lines.Length.ShouldBe(2);
             var childPath = lines[1];
-            // pwsh prepends its own $PSHOME to its process PATH when the inherited list lacks
-            // it; that entry is the child's doing, not the probe's, so it is discounted here.
+            // pwsh puts its own $PSHOME in front unless PATH already starts with exactly that text, also when it
+            // comes later in the list. That entry is the child's doing, not the probe's, so it is discounted here.
             var psHomePrefix = lines[0] + Path.PathSeparator;
-            if (!expected.Contains(lines[0], comparer) && childPath.StartsWith(psHomePrefix, StringComparison.Ordinal))
+            if (expected[0] != lines[0] && childPath.StartsWith(psHomePrefix, StringComparison.Ordinal))
                 childPath = childPath[psHomePrefix.Length..];
             childPath.Length.ShouldBeLessThanOrEqualTo(ceiling);
             childPath.Split(Path.PathSeparator).ShouldBe(expected);
@@ -411,13 +412,11 @@ public sealed class RunnerProcessProbeTests
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "timeout-pids.txt");
             var reaper = new RunnerProcessReaper();
-            // The timeout must fire only AFTER the helper's tree exists — at 1s it killed pwsh
-            // before the pid file was ever written under full-suite load (CARD-0050, measured).
-            var probe = CreateProbe(reaper, timeoutSeconds: 10);
+            var clock = new FakeTimeProvider();
+            var probe = CreateProbe(reaper, timeoutSeconds: 10,
+                seams: new RunnerProcessProbeSeams { TimeProvider = clock });
 
-            var result = await probe.RunAsync(
-                Request(script, ["tree", pidPath]),
-                CancellationToken.None);
+            var result = await RunUntilTimeoutAsync(probe, Request(script, ["tree", pidPath]), pidPath, clock);
 
             result.TimedOut.ShouldBeTrue();
             result.Cancelled.ShouldBeFalse();
@@ -444,7 +443,7 @@ public sealed class RunnerProcessProbeTests
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "cancel-pids.txt");
             var reaper = new RunnerProcessReaper();
-            var probe = CreateProbe(reaper, timeoutSeconds: 10);
+            var probe = CreateProbe(reaper);
             using var cancellation = new CancellationTokenSource();
             var request = Request(script, ["tree-with-secret", pidPath, secretCanary]) with
             {
@@ -484,6 +483,7 @@ public sealed class RunnerProcessProbeTests
         {
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "reaper-pids.txt");
+            var clock = new FakeTimeProvider();
             var reaper = new RunnerProcessReaper(async (process, cancellationToken) =>
             {
                 reaperEntered.TrySetResult();
@@ -492,15 +492,14 @@ public sealed class RunnerProcessProbeTests
             });
             var probe = CreateProbe(
                 reaper,
-                timeoutSeconds: 10, // must fire after the tree is up — see CARD-0050 note above
+                timeoutSeconds: 10,
                 seams: new RunnerProcessProbeSeams
                 {
+                    TimeProvider = clock,
                     StopTreeAsync = (_, _) => Task.FromResult(false)
                 });
 
-            var result = await probe.RunAsync(
-                Request(script, ["tree", pidPath]),
-                CancellationToken.None);
+            var result = await RunUntilTimeoutAsync(probe, Request(script, ["tree", pidPath]), pidPath, clock);
 
             result.TimedOut.ShouldBeTrue();
             result.CleanupConfirmed.ShouldBeFalse();
@@ -533,6 +532,7 @@ public sealed class RunnerProcessProbeTests
         {
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "host-stop-pids.txt");
+            var clock = new FakeTimeProvider();
             var reaper = new RunnerProcessReaper(async (_, cancellationToken) =>
             {
                 reaperEntered.TrySetResult();
@@ -541,15 +541,14 @@ public sealed class RunnerProcessProbeTests
             });
             var probe = CreateProbe(
                 reaper,
-                timeoutSeconds: 10, // must fire after the tree is up — see CARD-0050 note above
+                timeoutSeconds: 10,
                 seams: new RunnerProcessProbeSeams
                 {
+                    TimeProvider = clock,
                     StopTreeAsync = (_, _) => Task.FromResult(false)
                 });
 
-            var result = await probe.RunAsync(
-                Request(script, ["tree", pidPath]),
-                CancellationToken.None);
+            var result = await RunUntilTimeoutAsync(probe, Request(script, ["tree", pidPath]), pidPath, clock);
             result.CleanupConfirmed.ShouldBeFalse();
             await reaperEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -778,13 +777,10 @@ public sealed class RunnerProcessProbeTests
         {
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "clean-stop-pid.txt");
-            var probe = CreateProbe(timeoutSeconds: 30);
-            // A clean stop needs the child already blocked on ReadLine when stdin closes, and
-            // StopAfter is the only trigger — it cannot be gated on the pid file, so it has to
-            // outlast a cold pwsh start under full-suite load (>6s measured, CARD-0050).
+            var probe = CreateProbe(new RunnerProcessReaper(), seams: StopWhenStarted(pidPath));
             var request = Request(script, ["stdin-close", pidPath]) with
             {
-                StopAfter = TimeSpan.FromSeconds(8)
+                StopAfter = StopAfter
             };
 
             var result = await probe.RunAsync(request, CancellationToken.None);
@@ -934,11 +930,9 @@ public sealed class RunnerProcessProbeTests
         try
         {
             var script = WriteHelper(scratch);
-            var elapsed = Stopwatch.StartNew();
-            var result = await CreateProbe(timeoutSeconds: 10).RunAsync(
+            var result = await CreateProbe().RunAsync(
                 Request(script, ["repeated-raw-value", assignment, repetitionCount.ToString()]),
                 CancellationToken.None);
-            elapsed.Stop();
 
             result.OutputTruncated.ShouldBeFalse();
             result.SensitiveOutputDetected.ShouldBeTrue();
@@ -947,6 +941,14 @@ public sealed class RunnerProcessProbeTests
             result.StandardOutput.ShouldNotContain("token", Case.Insensitive);
             result.StandardOutput.ShouldNotContain("synthetic", Case.Insensitive);
             result.StandardError.ShouldBeEmpty();
+
+            // The budget is for the redaction alone; starting the helper is the host's time.
+            var elapsed = Stopwatch.StartNew();
+            var sanitized = RunnerProcessProbe.Sanitize(
+                string.Concat(Enumerable.Repeat(assignment, repetitionCount)), string.Empty, []);
+            elapsed.Stop();
+            sanitized.SensitiveOutputDetected.ShouldBeTrue();
+            sanitized.StandardOutput.ShouldBe(result.StandardOutput);
             elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
 
             var collectorMethod = typeof(RunnerProcessProbe).GetMethod(
@@ -1240,12 +1242,10 @@ public sealed class RunnerProcessProbeTests
         {
             var script = WriteHelper(scratch);
             var pidPath = Path.Combine(scratch, "forced-stop-pids.txt");
-            var probe = CreateProbe(timeoutSeconds: 30);
-            // Same constraint as the clean-stop test above: the stop must land on an already-built
-            // tree, and the only lever is outlasting the cold pwsh start (CARD-0050).
+            var probe = CreateProbe(new RunnerProcessReaper(), seams: StopWhenStarted(pidPath));
             var request = Request(script, ["tree", pidPath]) with
             {
-                StopAfter = TimeSpan.FromSeconds(8)
+                StopAfter = StopAfter
             };
 
             var result = await probe.RunAsync(request, CancellationToken.None);
@@ -1547,11 +1547,11 @@ public sealed class RunnerProcessProbeTests
             if ($mode -eq 'tree' -or $mode -eq 'tree-with-secret') {
                 $pwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
                 $child = Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 60') -PassThru
-                PublishPidMarker $args[1] ($PID.ToString() + ',' + $child.Id.ToString())
                 if ($mode -eq 'tree-with-secret') {
                     [Console]::Out.WriteLine($args[2])
                     [Console]::Error.WriteLine(('token=' + $args[2]))
                 }
+                PublishPidMarker $args[1] ($PID.ToString() + ',' + $child.Id.ToString())
                 Start-Sleep -Seconds 60
                 exit 0
             }
@@ -1567,6 +1567,31 @@ public sealed class RunnerProcessProbeTests
 
     /// <summary>How long a test waits for something that must happen but is not what it measures, such as a helper's start.</summary>
     private static readonly TimeSpan RequiredSignalTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan StopAfter = TimeSpan.FromSeconds(8);
+
+    /// <summary>The probe's timeout of ten seconds passes once the helper has reported its tree.</summary>
+    private static async Task<RunnerProcessResult> RunUntilTimeoutAsync(
+        RunnerProcessProbe probe, RunnerProcessRequest request, string startedPath, FakeTimeProvider clock)
+    {
+        var operation = probe.RunAsync(request, CancellationToken.None);
+        await WaitForFileAsync(startedPath);
+        clock.Advance(TimeSpan.FromSeconds(9));
+        await Task.Delay(100);
+        operation.IsCompleted.ShouldBeFalse("the probe ended before its timeout");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        return await operation;
+    }
+
+    /// <summary>The time until a bounded startup is stopped is over once the helper has reported that it runs.</summary>
+    private static RunnerProcessProbeSeams StopWhenStarted(string startedPath) => new()
+    {
+        StopDelayAsync = (after, _) =>
+        {
+            after.ShouldBe(StopAfter);
+            return WaitForFileAsync(startedPath);
+        }
+    };
 
     private static async Task WaitForFileAsync(string path)
     {
