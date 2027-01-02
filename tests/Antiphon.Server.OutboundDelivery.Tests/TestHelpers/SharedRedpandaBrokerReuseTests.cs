@@ -146,4 +146,53 @@ public sealed class SharedRedpandaBrokerReuseTests
             }
         }
     }
+
+    // A world that brought its own broker must not claim the shared one. Its teardown can still be running
+    // when the shared broker's last caller leaves, and a failed probe may replace the shared broker then.
+    [Test]
+    public async Task Failed_reuse_probe_replaces_a_broker_a_foreign_teardown_does_not_hold()
+    {
+        var starts = 0;
+        var disposed = new List<RedpandaContainer>();
+        var broker = new SharedRedpandaBroker(
+            () =>
+            {
+                starts++;
+                return Task.FromResult(new RedpandaBuilder(SharedRedpandaBroker.Image).Build());
+            },
+            "reuse-probe",
+            _ => Task.FromResult(false),
+            (container, _) =>
+            {
+                disposed.Add(container);
+                return Task.CompletedTask;
+            });
+
+        var caller = await broker.GetAsync();
+        var held = caller.Container;
+        var foreign = new RedpandaBuilder(SharedRedpandaBroker.Image).Build();
+        var releaseBody = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var teardown = await broker.RetainForTeardownWhenHeldAsync(foreign, _ => releaseBody.Task, CancellationToken.None);
+        SharedRedpandaBroker.SharedBrokerLease? replacement = null;
+        var callerReleased = false;
+        try
+        {
+            await caller.DisposeAsync();
+            callerReleased = true;
+            replacement = await broker.GetAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            disposed.ShouldHaveSingleItem().ShouldBeSameAs(held);
+            starts.ShouldBe(2);
+            replacement.Container.ShouldNotBeSameAs(held);
+            teardown.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            releaseBody.TrySetResult();
+            await teardown;
+            if (!callerReleased)
+                await caller.DisposeAsync();
+            if (replacement is not null)
+                await replacement.DisposeAsync();
+        }
+    }
 }
