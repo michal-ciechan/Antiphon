@@ -42,7 +42,7 @@ function seeded(): QueryClient {
   client.setQueryData(agentTaskKeys.pipeline(), pipelineFixture as AgentTaskPipelineDto)
   client.setQueryData(attentionKeys.all, attentionFixture as unknown as AttentionDto)
   client.setQueryData(boardKeys.cardsFor({ updatedSince: new Date(NOW - 24 * 60 * 60 * 1000).toISOString() }), cardsFixture as unknown as CardListDto)
-  client.setQueryData(planKeys.catalog(null), { root: '', rootResolved: false, generatedAt: new Date(NOW).toISOString(), plans: [] })
+  client.setQueryData(planKeys.catalog(null, new Date(NOW - 24 * 60 * 60 * 1000).toISOString()), { root: '', rootResolved: false, generatedAt: new Date(NOW).toISOString(), plans: [] })
   return client
 }
 

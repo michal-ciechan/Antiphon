@@ -26,10 +26,13 @@ public static class PlanEndpoints
     {
         var plans = app.MapGroup("/api/plans").WithTags("Plans");
 
+        // modifiedSince: only the plans whose file changed after it (CARD-2940). The phone home needs those few for its
+        // "while you were away" band, not the whole list (1,752 plans, 730 KB on this repo).
         plans.MapGet("/", async (
             string? path,
+            DateTime? modifiedSince,
             PlanCatalogService service,
-            CancellationToken ct) => Results.Ok(await service.ListAsync(path, ct)));
+            CancellationToken ct) => Results.Ok(await service.ListAsync(path, modifiedSince, ct)));
 
         plans.MapGet("/content", async (
             string? path,

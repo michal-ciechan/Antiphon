@@ -453,6 +453,27 @@ public class PlanCatalogServiceTests
     }
 
     /// <summary>
+    /// CARD-2940: the phone home asked for all 1,752 plans (730 KB) to show the few that changed while the user was away.
+    /// mutation: ignore modifiedSince. red: the count. mutation: filter the cached list itself. red: the full list after.
+    /// </summary>
+    [Test]
+    public async Task ModifiedSince_returns_only_plans_changed_after_it_and_leaves_the_full_list_intact()
+    {
+        using var repo = new TempRepo();
+        var old = repo.WriteSpec("2026-08-16-card-0035-stuck-work-view.md", "# CARD-0035\n");
+        var recent = repo.WriteSpec("2026-08-17-card-0067-channel-replies.md", "# CARD-0067\n");
+        var since = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(old, since.AddDays(-1));
+        File.SetLastWriteTimeUtc(recent, since.AddMinutes(1));
+
+        var changed = await repo.Service.ListAsync(repo.Root, since.ToLocalTime(), CancellationToken.None);
+
+        changed.RootResolved.ShouldBeTrue();
+        changed.Plans.Select(p => p.FileName).ShouldBe(["2026-08-17-card-0067-channel-replies.md"], "a local time is the same instant");
+        (await repo.ListAsync()).Plans.Count.ShouldBe(2, "the cached full list is not the filtered one");
+    }
+
+    /// <summary>
     /// CARD-2940: every expiry of the catalog read all plan files again (3.8 s). mutation: read the file always. red: the first
     /// title. mutation: compare only the size. red: the second.
     /// </summary>

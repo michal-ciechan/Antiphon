@@ -83,7 +83,23 @@ public sealed class PlanCatalogService : IResettableCache
     /// Every plan under the resolved root, newest first. A root that cannot be resolved comes back
     /// with <see cref="PlanCatalogDto.RootResolved"/> false and an empty list — absent, not empty.
     /// </summary>
-    public async Task<PlanCatalogDto> ListAsync(string? requestedRoot, CancellationToken ct)
+    public Task<PlanCatalogDto> ListAsync(string? requestedRoot, CancellationToken ct) =>
+        ListAsync(requestedRoot, modifiedSince: null, ct);
+
+    /// <summary>
+    /// As <see cref="ListAsync(string?, CancellationToken)"/>, with only the plans whose file changed after
+    /// <paramref name="modifiedSince"/> when it is given. The cache keeps the whole list; the filter is applied to it.
+    /// </summary>
+    public async Task<PlanCatalogDto> ListAsync(string? requestedRoot, DateTime? modifiedSince, CancellationToken ct)
+    {
+        var catalog = await ListAllAsync(requestedRoot, ct);
+        if (modifiedSince is not DateTime since)
+            return catalog;
+        var sinceUtc = since.Kind == DateTimeKind.Utc ? since : since.ToUniversalTime();
+        return catalog with { Plans = [.. catalog.Plans.Where(plan => plan.ModifiedAt > sinceUtc)] };
+    }
+
+    private async Task<PlanCatalogDto> ListAllAsync(string? requestedRoot, CancellationToken ct)
     {
         var root = ResolveRoot(requestedRoot);
         var now = _timeProvider.GetUtcNow().UtcDateTime;

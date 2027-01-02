@@ -64,7 +64,8 @@ export function MobileHomePage({ needsMe, inMotion: withInMotion = true }: { nee
   // "Plans that appeared" (spec §D3) — the delta computation stays pure; the catalog is just one
   // more list the caller already holds, and an unresolved root contributes nothing rather than
   // failing the band.
-  const planCatalog = usePlanCatalog(null)
+  // Only the plans that changed in the window (CARD-2940), not the whole catalog.
+  const planCatalog = usePlanCatalog(null, { modifiedSince: awaySince })
   const plans = useMemo(
     () => (planCatalog.data?.rootResolved ? planCatalog.data.plans : []),
     [planCatalog.data],

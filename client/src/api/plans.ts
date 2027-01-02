@@ -53,7 +53,10 @@ export interface PlanContentDto {
 
 export const planKeys = {
   all: ['plans'] as const,
-  catalog: (path: string | null) => ['plans', 'catalog', path ?? ''] as const,
+  catalog: (path: string | null, modifiedSince: string | null = null) =>
+    modifiedSince === null
+      ? (['plans', 'catalog', path ?? ''] as const)
+      : (['plans', 'catalog', path ?? '', { modifiedSince }] as const),
   content: (path: string | null, file: string, ref: string | null) =>
     ['plans', 'content', path ?? '', file, ref ?? ''] as const,
 }
@@ -62,12 +65,18 @@ export const planKeys = {
  * `path` is the repo root to look under, resolved server-side by walking UP — a worktree
  * subdirectory works. Null means "the server's own checkout", the common case. The 30s staleTime
  * matches the server's own catalog cache window; no interval — plans change at git speed.
+ *
+ * `modifiedSince` (CARD-2940) asks only for the plans whose file changed after it: the phone home shows those few, and the
+ * whole list was 1,752 plans (730 KB) on this repo.
  */
-export function usePlanCatalog(path: string | null) {
+export function usePlanCatalog(path: string | null, { modifiedSince = null }: { modifiedSince?: string | null } = {}) {
   return useQuery({
-    queryKey: planKeys.catalog(path),
+    queryKey: planKeys.catalog(path, modifiedSince),
     queryFn: () => {
-      const query = path === null ? '' : `?path=${encodeURIComponent(path)}`
+      const params = new URLSearchParams()
+      if (path !== null) params.set('path', path)
+      if (modifiedSince !== null) params.set('modifiedSince', modifiedSince)
+      const query = params.size === 0 ? '' : `?${params.toString()}`
       return apiGet<PlanCatalogDto>(`/plans${query}`)
     },
     staleTime: 30_000,

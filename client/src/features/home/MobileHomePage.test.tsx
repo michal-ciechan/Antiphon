@@ -255,6 +255,24 @@ describe('MobileHomePage', () => {
     expect(row.closest('a')).toHaveAttribute('href', '/boards/b1')
   })
 
+  it('asks only for the plans changed since the window began (CARD-2940)', async () => {
+    const lastSeen = new Date(Date.now() - 90 * 60_000).toISOString()
+    window.localStorage.setItem(AWAY_LAST_SEEN_KEY, lastSeen)
+    const asked: (string | null)[] = []
+    seed()
+    server.use(
+      http.get('/api/plans', ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('modifiedSince'))
+        return HttpResponse.json({ root: 'C:/src/Antiphon', rootResolved: true, generatedAt: lastSeen, plans: [] })
+      }),
+    )
+
+    renderWithProviders(<MobileHomePage needsMe={<p>What needs you</p>} />)
+
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0))
+    expect(asked).toEqual([lastSeen])
+  })
+
   it('a plan that changed in the window appears in the band, linking to the reader', async () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
     window.localStorage.setItem(AWAY_LAST_SEEN_KEY, minutesAgo(90))
