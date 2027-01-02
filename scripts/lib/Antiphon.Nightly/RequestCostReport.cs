@@ -11,10 +11,13 @@ public static class RequestCostReport
 {
     private const string Marker = "Request cost data v1 ";
     private sealed record Window(DateTimeOffset End, Dictionary<string, Sample> Routes, Dictionary<string, Sample> Queries);
-    private sealed record Sample(double Milliseconds, double Max, long Bytes, Dictionary<int, long> Buckets);
+    private sealed record Sample(double Milliseconds, double Max, long Bytes, Dictionary<int, long> Buckets, long? MaxBytes);
 
-    public static int Print(IEnumerable<string> lines, string last, DateTimeOffset until, TextWriter output)
+    public static int Print(IEnumerable<string> lines, string last, DateTimeOffset until, TextWriter output,
+        string sort = "total-ms")
     {
+        if (sort is not ("total-ms" or "max-bytes"))
+            throw new NightlyUsageException("--sort requires total-ms or max-bytes");
         var since = until - (last switch
         {
             "hour" => TimeSpan.FromHours(1),
@@ -38,8 +41,8 @@ public static class RequestCostReport
         }
         output.WriteLine(FormattableString.Invariant($"Windows={windows} ends in ({since:u}, {until:u}]"));
         if (windows == 0) return 1;
-        Table("Routes", routes, output);
-        Table("Queries", queries, output);
+        Table("Routes", routes, output, routes: true, sortBySize: sort == "max-bytes");
+        Table("Queries", queries, output, routes: false);
         return 0;
     }
 
@@ -55,20 +58,22 @@ public static class RequestCostReport
             foreach (var (ms, count) in sample.Buckets)
                 previous.Buckets[ms] = previous.Buckets.GetValueOrDefault(ms) + count;
             into[key] = new Sample(previous.Milliseconds + sample.Milliseconds, Math.Max(previous.Max, sample.Max),
-                previous.Bytes + sample.Bytes, previous.Buckets);
+                previous.Bytes + sample.Bytes, previous.Buckets,
+                previous.MaxBytes is long a && sample.MaxBytes is long b ? Math.Max(a, b) : null);
         }
     }
 
-    private static void Table(string title, Dictionary<string, Sample> rows, TextWriter output)
+    private static void Table(string title, Dictionary<string, Sample> rows, TextWriter output, bool routes, bool sortBySize = false)
     {
-        output.WriteLine($"{title}\tcount\ttotalMs\tmeanMs\tp95Ms\tmaxMs\tbytes");
-        foreach (var (key, row) in rows.OrderByDescending(r => r.Value.Milliseconds)
-            .ThenBy(r => r.Key, StringComparer.Ordinal).Take(15))
+        output.WriteLine($"{title}\tcount\ttotalMs\tmeanMs\tp95Ms\tmaxMs\tbytes" + (routes ? "\tmaxBytes" : ""));
+        var ranked = sortBySize ? rows.OrderByDescending(r => r.Value.MaxBytes) : rows.OrderByDescending(r => r.Value.Milliseconds);
+        foreach (var (key, row) in ranked.ThenBy(r => r.Key, StringComparer.Ordinal).Take(15))
         {
             var count = row.Buckets.Values.Sum();
             var remaining = count - count / 20;
             var p95 = row.Buckets.OrderBy(b => b.Key).First(b => (remaining -= b.Value) <= 0).Key;
-            output.WriteLine(FormattableString.Invariant($"{key}\t{count}\t{row.Milliseconds:0.##}\t{row.Milliseconds / count:0.##}\t{Math.Min(p95, row.Max):0.##}\t{row.Max:0.##}\t{row.Bytes}"));
+            var largest = routes ? "\t" + (row.MaxBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "n/a") : "";
+            output.WriteLine(FormattableString.Invariant($"{key}\t{count}\t{row.Milliseconds:0.##}\t{row.Milliseconds / count:0.##}\t{Math.Min(p95, row.Max):0.##}\t{row.Max:0.##}\t{row.Bytes}{largest}"));
         }
     }
 }

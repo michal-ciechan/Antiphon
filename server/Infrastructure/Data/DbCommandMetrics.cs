@@ -3,6 +3,9 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -10,10 +13,10 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>
 /// CARD-1403 S0: counts every executing EF command (reader, scalar and non-query, sync and async)
 /// by call site, keyed by the command's leading <c>-- &lt;tag&gt;</c> line when that tag carries an
-/// allowlisted prefix; everything else is <c>untagged</c>. Never retains SQL or parameters: only an
-/// allowlisted tag string becomes a key, and the key set is capped.
+/// allowlisted prefix. Only allowlisted tags enter the diagnostic snapshot. The separate cost
+/// series names untagged commands by shape and never exports SQL or parameter values.
 /// </summary>
-public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
+public sealed partial class DbCommandMetrics : DbCommandInterceptor, IDisposable
 {
     internal const int MaxTagLength = 64;
     private const int MaxTags = 128;
@@ -111,11 +114,57 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
         return ValueTask.FromResult(result);
     }
 
-    // Unlike the internal diagnostic counter, exported series admit only exact code-owned query names.
-    // The fallback's suffix is a caller, not another query.
-    private static string QueryName(string sql)
+    // CommandText still has EF's parameter placeholders. Never read the bound values.
+    private readonly ConcurrentDictionary<string, string> _queryNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _admittedNames = new(StringComparer.Ordinal);
+
+    private string QueryName(string sql)
     {
-        if (!sql.StartsWith("-- ", StringComparison.Ordinal)) return "untagged";
+        var tag = KnownTag(sql);
+        var key = tag ?? sql;
+        if (_queryNames.TryGetValue(key, out var cached)) return cached;
+        var name = tag ?? Shape(sql);
+        lock (_admittedNames)
+        {
+            if (_admittedNames.Count >= OperationCosts.MaxNames && !_admittedNames.Contains(name))
+                return "other";
+            _admittedNames.Add(name);
+            // Different comments or inline constants can describe the same shape.
+            if (_queryNames.Count < OperationCosts.MaxNames) _queryNames.TryAdd(key, name);
+            return name;
+        }
+    }
+
+    // Match only simple identifiers after removing comments and literal values, so e.g.
+    // SELECT 'FROM ...' cannot supply a table name. Keep the projection in the fingerprint.
+    [GeneratedRegex("""--[^\r\n]*|/\*.*?\*/|\$\w*\$.*?\$\w*\$|'(?:''|[^'])*'|\b[0-9]+(?:\.[0-9]+)?\b""",
+        RegexOptions.Singleline | RegexOptions.NonBacktracking)]
+    private static partial Regex Literals();
+
+    [GeneratedRegex(@"^(select|insert|update|delete|merge|with)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StatementKind();
+
+    [GeneratedRegex("""\b(?:from|into|update|join)\s+(?:"?[a-z_][a-z_0-9]*"?\.)?"?([a-z_][a-z_0-9]{0,62})\b""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FirstTable();
+
+    private static string Shape(string sql)
+    {
+        var shape = Literals().Replace(sql, "?").TrimStart('?', ' ', '\t', '\r', '\n');
+        var kind = StatementKind().Match(shape);
+        var table = FirstTable().Match(shape);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(shape));
+        var operation = kind.Success ? kind.Value.ToLowerInvariant() : "sql";
+        var relation = table.Success ? table.Groups[1].Value : "unknown";
+        return $"{operation} {relation} #{Convert.ToHexStringLower(hash.AsSpan(0, 5))}";
+    }
+
+    // Only exact code-owned tags can replace a shape.
+    // The fallback's suffix is a caller, not another query.
+    private static string? KnownTag(string sql)
+    {
+        if (!sql.StartsWith("-- ", StringComparison.Ordinal)) return null;
         var line = sql.AsSpan(3);
         var end = line.IndexOfAny('\r', '\n');
         if (end >= 0) line = line[..end];
@@ -130,7 +179,7 @@ public sealed class DbCommandMetrics : DbCommandInterceptor, IDisposable
                 or "CommitRecoveryObligations.LoadAbandonedForSavedFailure" or "CommitRecoveryObligations.LoadUnresolved"
                 or "Context fullness diagnostic" or "TaskDeadline.BlockedIntervals" or "stale-working.discovery"
                 or "stale-working.reconcile" or "land-reconcile-compiled" or "ReviewRoundGuard" => line.ToString(),
-            _ => "untagged"
+            _ => null
         };
     }
 
