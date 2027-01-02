@@ -177,9 +177,12 @@ so a mostly emptied heap after retention cannot pass based on its row count.
 The migration checks the catalog and physical size again under a lock that
 blocks writes and competing builds before it counts or creates. The session
 setting `antiphon.transcript_index_inline_rows` can lower the row limit.
-The migration sets a 2-second lock timeout and a 5-second statement timeout
-before inspecting the table. A refusal leaves the index and EF history
-untouched.
+The migration sets a 2-second lock timeout before it reads the catalog. It sets
+a 5-second statement timeout only around the inline size check, the bounded row
+count, and `CREATE INDEX`. Adopting an index that already matches does not use
+that statement timeout: the read can stall on a busy host, and this migration
+shares the EF transaction with every later migration. A refusal leaves the index
+and EF history untouched.
 
 1. Keep the previous server serving. Verify the published server SHA, the
    database, the application schema and table owner. Require the applied EF
