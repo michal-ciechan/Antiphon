@@ -31,12 +31,18 @@ namespace Antiphon.Tests.TestHelpers;
 /// (more than the longest holder) and then does its own bounded work. A test's own scenario deadline starts after it
 /// has the broker.
 /// </summary>
-internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, string label)
+internal sealed class SharedRedpandaBroker(
+    Func<Task<RedpandaContainer>> start,
+    string label,
+    Func<RedpandaContainer, Task<bool>>? probe = null,
+    Func<RedpandaContainer, string, Task>? dispose = null)
 {
     public const string Image = "docker.redpanda.com/redpandadata/redpanda:v25.3.4";
     private const string C519Label = "C1934_BROKER_PHASE";
     public static readonly TimeSpan GateWait = TimeSpan.FromSeconds(480);
     private static readonly TimeSpan FailFastWindow = TimeSpan.FromMinutes(10);
+    private readonly Func<RedpandaContainer, Task<bool>> _probe = probe ?? AnswersAsync;
+    private readonly Func<RedpandaContainer, string, Task> _dispose = dispose ?? DisposeAsync;
 
     /// <summary>The broker of the C519 transport and crash classes, started with the CARD-1934 phase timing.</summary>
     public static SharedRedpandaBroker C519 { get; } = new(StartTimedAsync, C519Label);
@@ -44,12 +50,14 @@ internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, 
     private static readonly string[] C519Classes = ["ChannelOutboundUnifiedTransportTests", "ChannelOutboundUnifiedCrashTests"];
     private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private TaskCompletionSource _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RedpandaContainer? _broker;
+    private int _users;
     private int _startFailures;
     private Exception? _startFailure;
     private DateTimeOffset _lastStartFailure;
 
-    public async Task<RedpandaContainer> GetAsync()
+    public async Task<SharedBrokerLease> GetAsync()
     {
         if (!await _gate.WaitAsync(GateWait))
             throw new TimeoutException("the shared Redpanda broker (C519 classes) was held by another test past every bound");
@@ -59,15 +67,16 @@ internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, 
             {
                 bool answers;
                 using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "shared-broker-probe"))
-                    answers = await AnswersAsync(current) || await AnswersAsync(current);
+                    answers = await _probe(current) || await _probe(current);
                 if (answers)
                 {
                     Console.WriteLine(label + " shared=true");
-                    return current;
+                    return Checkout(current);
                 }
+                // A failed probe still drops the broker while other callers hold the lease.
                 Console.WriteLine(label + " shared=replaced");
                 _broker = null;
-                await DisposeAsync(current, label);
+                await _dispose(current, label);
             }
             if (_startFailures >= 2 && DateTimeOffset.UtcNow - _lastStartFailure < FailFastWindow)
                 throw new InvalidOperationException(
@@ -76,7 +85,11 @@ internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, 
             try
             {
                 // The start bounds itself (StartTimedAsync): it finishes, or fails, before the gate is released.
-                _broker = await start();
+                var started = await start();
+                _broker = started;
+                _startFailures = 0;
+                _startFailure = null;
+                return Checkout(started);
             }
             catch (Exception ex)
             {
@@ -85,13 +98,58 @@ internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, 
                 _lastStartFailure = DateTimeOffset.UtcNow;
                 throw;
             }
-            _startFailures = 0;
-            _startFailure = null;
-            return _broker;
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    private SharedBrokerLease Checkout(RedpandaContainer container)
+    {
+        _users++;
+        return new SharedBrokerLease(this, container);
+    }
+
+    private async Task ReleaseAsync()
+    {
+        if (!await _gate.WaitAsync(GateWait))
+            throw new TimeoutException("the shared Redpanda broker lease was not released; the gate stayed busy");
+        try
+        {
+            if (_users <= 0)
+                throw new InvalidOperationException("the shared Redpanda broker lease was released twice");
+            _users--;
+            if (_users == 0)
+            {
+                var idle = _idle;
+                _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                idle.TrySetResult();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>One caller's hold on the broker. Disposing it is the only way the user count drops.</summary>
+    internal sealed class SharedBrokerLease : IAsyncDisposable
+    {
+        private SharedRedpandaBroker? _owner;
+        internal SharedBrokerLease(SharedRedpandaBroker owner, RedpandaContainer container)
+        {
+            _owner = owner;
+            Container = container;
+        }
+
+        public RedpandaContainer Container { get; }
+
+        public async ValueTask DisposeAsync()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            if (owner is not null)
+                await owner.ReleaseAsync();
         }
     }
 

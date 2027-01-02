@@ -4,7 +4,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
-using Testcontainers.Redpanda;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
@@ -54,7 +53,8 @@ public sealed class ChannelOutboundUnifiedCrashTests
 
     private static async Task PreparationAsync(string kind, string cut)
     {
-        var broker = await SharedBroker.GetAsync();
+        await using var brokerLease = await SharedBroker.GetAsync();
+        var broker = brokerLease.Container;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         // Probe children: the death's, then the main kind's first recovery (FirstRecoveryAsync).
         await using var w = await UnifiedOutboundTransport.CreateAsync(broker, warmProbes: kind == "main" ? 2 : 1);
@@ -95,7 +95,8 @@ public sealed class ChannelOutboundUnifiedCrashTests
     [Test]
     public async Task C519_Stalled_cut_probe_fails_with_its_own_evidence()
     {
-        var broker = await SharedBroker.GetAsync();
+        await using var brokerLease = await SharedBroker.GetAsync();
+        var broker = brokerLease.Container;
         await using var w = await UnifiedOutboundTransport.CreateAsync(broker);
         await w.SeedCrashSourceAsync("trailing");
         await using var child = await w.StartProbeAsync("capture-committed", stallPoint: "capture-committed");
@@ -122,7 +123,8 @@ public sealed class ChannelOutboundUnifiedCrashTests
     {
         foreach (var cut in cuts)
         {
-            var broker = await SharedBroker.GetAsync();
+            await using var brokerLease = await SharedBroker.GetAsync();
+            var broker = brokerLease.Container;
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             // Probe children: the death's, then the first restart's and the retry republish's where they are fresh
             // children (FirstRecoveryAsync; a published cut has no retry).
