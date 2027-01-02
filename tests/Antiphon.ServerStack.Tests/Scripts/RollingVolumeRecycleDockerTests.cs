@@ -12,7 +12,9 @@ namespace Antiphon.Tests.Scripts;
 [ClassDataSource<RecycleDockerEnvironment>(Shared = SharedType.PerTestSession)]
 public sealed class RollingVolumeRecycleDockerTests(RecycleDockerEnvironment environment)
 {
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    // This shard drives up to five real Docker worlds at once. Keep the
+    // unrelated shell models out of its 90-second host steps.
+    [Test, NotInParallel, ParallelLimiter<ProcessSpawnLimit>]
     public Task C1008_Real_docker_comparison() =>
         RunShard(1, TestContext.Current!.Execution.CancellationToken);
 
