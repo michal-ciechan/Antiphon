@@ -111,6 +111,32 @@ No two identical requests went out together (none within 300 ms of each other): 
 - The other hidden-tab cost is the return: refetch on focus re-reads every stale query at once. This census did not
   measure that burst.
 
+## After the fixes
+
+Each fix landed on its own. The same census was then taken again, on the same isolated setup, for the pages and states
+it changes. Requests per minute, with before and after; kilobytes did not change unless given.
+
+### A. The hub's retry (growing pauses, none while hidden)
+
+`useSignalR` now waits 0, 2, 5, 10 and then 30 s between attempts, for as long as it takes. The 30 s cap keeps a
+visible page's reconnect within about 30 s of the server's return. A hidden tab, or a machine without network, does not
+try at all. Becoming visible, or the network returning, tries at once, also in the middle of a long pause.
+
+| Page | Visible, connection lost | Hidden, connection lost |
+| --- | --- | --- |
+| Phone home | 26 -> 20 | 9 -> 0 |
+| Cockpit | 44 -> 38 | 9 -> 0 |
+| Board | 15 -> 9 | 9 -> 0 |
+| Agents | 44 -> 38 | 9 -> 0 |
+| Attention | 20.5 -> 14.5 | 9 -> 0 |
+| Channels | 15 -> 9 | 9 -> 0 |
+| Schedules | 21 -> 15 | 9 -> 0 |
+| Review | 22 -> 16 | 9 -> 0 |
+| Settings | 15 -> 9 | 9 -> 0 |
+
+The hub's own share of a lost connection fell from 9 to 3 attempts a minute in the measured two minutes (attempts at 2,
+7, 17, 47, 77 and 107 s after the loss). Once the pauses reach 30 s, it is 2 a minute.
+
 ## Seen on the way (isolation, worth a look on live)
 
 - `/api/attention` and `/api/agent-tasks/pipeline` took 2.0 s each here: they wait for the runner. Its address was a closed
