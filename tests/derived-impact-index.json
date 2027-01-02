@@ -54099,6 +54099,7 @@
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "GhostSeatReleaseTests",
         "LateFailedReportForwarderUnitTests",
         "Phase9LateFailedReportStoreTests",
