@@ -593,7 +593,7 @@ public sealed partial class ImpactedClassesSelectorTests
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(DataRetentionServiceTests*)/*"),
-            ("tests/Antiphon.Server.DispatchBase.Tests", "/*/*/(AgentTaskDispatchBaseGuardTests*)|(DispatchBaseNotificationTests*)/*"),
+            ("tests/Antiphon.Server.DispatchBase.Tests", "/*/*/(DispatchBaseNotificationTests*)/*"),
             ("tests/Antiphon.Server.DispatchPipeline.Tests", "/*/*/(PreDispatchFailureDeliveryTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
@@ -604,7 +604,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.RunnerSettlement.Tests",
                 "/*/*/(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)|(PendingSettlementDeliveryTests*)|(RunnerTaskSettlementTests*)/*"),
             ("tests/Antiphon.Server.SessionQueue.Tests",
-                "/*/*/(C2878PruneTests*)|(CompletionNoteDurableSweepTests*)|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)/*"),
+                "/*/*/(C2878PruneTests*)|(CompletionNoteDurableSweepTests*)|(DeliveryFailurePageTests*)|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)/*"),
             ("tests/Antiphon.Server.Sessions.Tests", "/*/*/(SessionRuntimeActionRoutingTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.TaskReply.Tests", "/*/*/(AgentTaskReplyIntegrationTests*)/*"),
