@@ -66,12 +66,13 @@ public class DeliveryFailurePageTests
             var id = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
             var task = await db.AgentTasks.SingleAsync(t => t.Id == id);
             task.ParentSessionId = h.SessionId;
+            task.AgentSessionId = null;
             task.ReplyTo = AgentTaskReplyTo.Session;
             task.Status = AgentTaskStatus.Succeeded;
             task.CompletedAt = h.Now;
             task.Result = "The work is complete.";
             var end = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = id,
-                Type = AgentTaskEventType.Completed, At = h.Now };
+                Type = AgentTaskEventType.Completed, At = task.CompletedAt.Value };
             var settings = new DelegationSettings();
             note = TaskCompletionNotification.Create(task, end, task.Result,
                 DelegationReportFormatter.BuildCompletionNote(task, settings, task.Result),
@@ -96,7 +97,7 @@ public class DeliveryFailurePageTests
         await h.MarkWorkingAsync();
         await using var db = h.CreateObserverContext();
         var parent = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
-        var source = new AgentSession { Id = Guid.NewGuid(), StartedAt = parent.StartedAt, Status = SessionStatus.Stopped };
+        var source = new AgentSession { Id = Guid.NewGuid(), StartedAt = parent.StartedAt, Status = SessionStatus.Stopped, Cwd = h.TempRoot };
         var failure = await LandReceiptFixture.SeedDeliveryFailureAsync(db, h.SessionId);
         var task = db.AgentTasks.Local.Single(t => t.Id == failure.TaskId);
         task.AgentSessionId = source.Id;
@@ -133,6 +134,33 @@ public class DeliveryFailurePageTests
         (await db.Alerts.SingleAsync(a => a.SessionId == h.SessionId)).DedupKey.ShouldBe($"supervisor:DeliveryLost:{row.Id:D}");
         (await RowAsync(h, row.Id)).Status.ShouldBe(QueuedMessageStatus.Pending);
         h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2949_Late_confirmation_save_failure_does_not_block_another_session()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var fault = new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<SessionQueuedMessage>()
+            .Any(e => e.Entity.DeliveryVerdict == DeliveryVerdict.LateConfirmed));
+        await using var first = await SessionMessageQueueBootWedgeTests.CreateBootWedgeHarnessAsync(
+            options => options.AddInterceptors(fault), schema.ConnectionString);
+        await using var second = await SessionMessageQueueBootWedgeTests.CreateBootWedgeHarnessAsync(
+            connectionString: schema.ConnectionString);
+        await using var db = first.CreateObserverContext();
+        foreach (var h in new[] { first, second })
+        {
+            var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+            var body = $"An opening brief for {taskId}";
+            var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, baselineSequence: 0,
+                origin: QueuedMessageOrigin.Delegation, deliveryVerdict: DeliveryVerdict.NoComposerEvidence);
+            await db.SessionQueuedMessages.Where(m => m.Id == id).ExecuteUpdateAsync(u => u.SetProperty(m => m.ExecutionTaskId, taskId));
+            await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body, timestamp: h.Now);
+        }
+
+        await first.Queue.PageLostDeliveriesAsync(null, default);
+        (await db.SessionQueuedMessages.CountAsync(m => m.DeliveryVerdict == DeliveryVerdict.LateConfirmed)).ShouldBe(1);
+        await first.Queue.PageLostDeliveriesAsync(null, default);
+        (await db.SessionQueuedMessages.CountAsync(m => m.DeliveryVerdict == DeliveryVerdict.LateConfirmed)).ShouldBe(2);
     }
 
     [Test]
