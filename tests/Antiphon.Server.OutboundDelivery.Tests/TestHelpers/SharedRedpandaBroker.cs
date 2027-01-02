@@ -157,6 +157,18 @@ internal sealed class SharedRedpandaBroker(
         }
     }
 
+    // Schedules body and returns once it is running. The caller still holds its own lease here; this
+    // hold is taken before that lease ends. Today the body keeps no hold of its own.
+    internal Task<Task> RetainForTeardownAsync(
+        RedpandaContainer container,
+        Func<CancellationToken, Task> body,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(body);
+        return Task.FromResult(Task.Run(() => body(cancellationToken)));
+    }
+
     /// <summary>One caller's hold on the broker. Disposing it is the only way the user count drops.</summary>
     internal sealed class SharedBrokerLease : IAsyncDisposable
     {
