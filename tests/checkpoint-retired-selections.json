@@ -221,6 +221,8 @@
     "docs/superpowers/plans/2026-12-20-card-2645-strict-source-output-reads-plan.md": {"CP-1": ["CheckpointConfinementLedgerTests"], "CP-2": ["CheckpointConfinementLedgerTests"]},
     "docs/superpowers/plans/2026-12-20-card-2647-checkpoint-slot-refusal-reporting-plan.md": {"CP-1": ["CheckpointConfinementLedgerTests*", "CheckpointWarmBuildTests*"], "CP-2": ["CheckpointConfinementLedgerTests*", "CheckpointWarmBuildTests*"]},
     "docs/superpowers/plans/2026-12-21-card-2290-disk-alert-ledger-plan.md": {"CP-5": ["CodexBoundaryGuardTests*", "HerdrBoundaryGuardTests*"], "CP-3": ["RestrictCapabilityScopeDeleteMigrationTests*", "AddReviewRunExecutorClaimMigrationTests*"]},
-    "docs/superpowers/plans/2026-12-23-card-2682-workspace-pool-bounds-and-release-plan.md": {"CP-6": ["C2682OverflowDecisionTests"], "CP-9": ["C2682OverflowDecisionTests"]}
+    "docs/superpowers/plans/2026-12-23-card-2682-workspace-pool-bounds-and-release-plan.md": {"CP-6": ["C2682OverflowDecisionTests"], "CP-9": ["C2682OverflowDecisionTests"]},
+    "docs/superpowers/plans/2026-12-29-evidence-and-capacity-lock-order.md": {"CP-11": ["HostLoadPendingEventsMigrationTests*"]},
+    "docs/superpowers/plans/2026-12-30-card-2860-dependency-verification.md": {"CP-6": ["HostLoadPendingEventsMigrationTests*"]}
   }
 }
