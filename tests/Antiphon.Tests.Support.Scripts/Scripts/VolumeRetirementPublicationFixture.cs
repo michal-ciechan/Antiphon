@@ -42,7 +42,7 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         Bare = Path.Combine(root, "origin.git"); Backup = Path.Combine(root, "backup.git");
     }
 
-    internal static async Task<VolumeRetirementPublicationFixture> Create(bool preview = false)
+    internal static async Task<VolumeRetirementPublicationFixture> Create(bool preview = false, bool fastDockerReads = false)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "shape-git");
         var basePath = FixtureRootBase();
@@ -57,7 +57,7 @@ internal sealed class VolumeRetirementPublicationFixture : IDisposable
         {
             File.WriteAllText(Path.Combine(root, ".c1901-owner"), token);
             f.markerWritten = true;
-            C1008HostFixture? host = preview ? new C1008HostFixture(main: false, root) : null;
+            C1008HostFixture? host = preview ? new C1008HostFixture(main: false, root) { FastDockerReads = fastDockerReads } : null;
             f.Host = host;
             if (host is not null) f.Work.ShouldBe(VolumeRetirementFixture.WorkMount(host));
             Directory.CreateDirectory(f.Work);
