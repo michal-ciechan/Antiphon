@@ -151,7 +151,7 @@ public sealed partial class AttentionService
 
     // CARD-1729 Phase 9: every read, including the feed, goes through the scoped store.
     private readonly IAttentionStore _store;
-    private readonly ISessionRunnerClient _runnerClient;
+    private readonly IDesktopSessionObservations? _observations;
     private readonly SupervisionSettings _supervision;
     private readonly DelegationSettings _delegation;
     private readonly LandingSettings _landing;
@@ -238,7 +238,7 @@ public sealed partial class AttentionService
         _configuration = configuration;
         _providerWait = providerWait;
         _store = store;
-        _runnerClient = runnerClient;
+        _observations = runnerClient as IDesktopSessionObservations ?? runnerDirectory;
         _supervision = supervision.Value;
         _delegation = delegation.Value;
         _timeProvider = timeProvider;
@@ -332,7 +332,7 @@ public sealed partial class AttentionService
         var unboundReviews = reads.Read("unbound reviews", (s, c) => s._store.ListUnboundReviewsAsync(since, c));
         // Use one observation for stop evidence and disagreement, after reading the tasks' session rows.
         var runnerRead = reads.Read("runner sessions", (_, _) =>
-            Task.FromResult(_hostMode.ReviewOnly ? null : _runnerClient.ObservedSessions), openItemsRead);
+            Task.FromResult(_hostMode.ReviewOnly ? null : _observations?.ObservedSessions), openItemsRead);
         var sessionLeaks = reads.Read("session leaks", (s, c) => s.BuildSessionLeakItemsAsync(now, runnerRead.Result?.Sessions,
             (_runnerDirectory?.LiveRemoteSessionIds() ?? []).ToHashSet(),
             (_runnerDirectory?.UnknownRemoteSessionIds() ?? []).ToHashSet(), c), runnerRead);

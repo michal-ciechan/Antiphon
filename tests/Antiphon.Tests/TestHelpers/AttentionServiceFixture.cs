@@ -42,7 +42,7 @@ internal static class AttentionServiceFixture
                 scopes: scopes);
     }
 
-    internal sealed class FakeRunnerClient : ISessionRunnerClient
+    internal sealed class FakeRunnerClient : ISessionRunnerClient, IDesktopSessionObservations
     {
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; init; } = [];
         public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.UtcNow;
