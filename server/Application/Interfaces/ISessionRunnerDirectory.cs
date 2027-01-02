@@ -56,13 +56,18 @@ public abstract record SessionRunnerBinding
     public sealed record Remote(SessionRunnerOwner Owner) : SessionRunnerBinding;
 }
 
-public interface ISessionRunnerDirectory
+/// <summary>Local page evidence is not a runner RPC. A client without an observer supplies no evidence.</summary>
+public interface IDesktopSessionObservations
+{
+    DesktopSessionObservation? ObservedSessions => null;
+}
+
+public interface ISessionRunnerDirectory : IDesktopSessionObservations
 {
     ISessionRunnerClient Local { get; }
 
     /// <summary>Page reads never call the runner. Commands and admission use the direct methods below.</summary>
     RunnerDescriptor? ObservedDesktop => null;
-    DesktopSessionObservation? ObservedSessions => null;
     Task PollDesktopSessionsAsync(CancellationToken ct) => Task.CompletedTask;
     ISessionRunnerClient Resolve(string? runnerId);
 

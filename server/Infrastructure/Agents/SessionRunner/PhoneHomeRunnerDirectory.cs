@@ -33,7 +33,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly Dictionary<PhoneHomeLiveConnection, Task> _supersededCleanups = new();
     private bool _stopping;
     private readonly object _desktopGate = new();
-    private readonly DesktopCapabilitiesSnapshot _desktopSnapshot = new();
+    private readonly DesktopSnapshot _desktopSnapshot = new();
     private readonly DesktopRunnerHostPollClient? _desktopHostPoll;
     // Both pages normally refresh every 15 seconds. A silent runner gets probes at 10s then 15s.
     private const int PageRefreshSeconds = 15;
@@ -1344,8 +1344,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         Notify(runnerId);
     }
 
-    /// <summary>CARD-1424 D-1: the desktop's last good capabilities and the current failure streak. Guarded by <c>_desktopGate</c>.</summary>
-    private sealed class DesktopCapabilitiesSnapshot
+    /// <summary>Desktop capability evidence and the last periodic session observation. Guarded by <c>_desktopGate</c>.</summary>
+    private sealed class DesktopSnapshot
     {
         public DesktopSessionObservation Inventory = new(null, null);
         public RunnerCapabilitiesDto? LastGood;

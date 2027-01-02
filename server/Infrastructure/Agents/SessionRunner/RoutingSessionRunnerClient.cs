@@ -8,7 +8,7 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
+public sealed class RoutingSessionRunnerClient : ISessionRunnerClient, IDesktopSessionObservations
 {
     public async Task<WorkspaceRepositoryIdentityResult> ReadWorkspaceRepositoryIdentityAsync(WorkspaceRepositoryIdentityRequest request, CancellationToken ct) =>
         await (await Route(request.SessionId, ct)).ReadWorkspaceRepositoryIdentityAsync(request, ct);
