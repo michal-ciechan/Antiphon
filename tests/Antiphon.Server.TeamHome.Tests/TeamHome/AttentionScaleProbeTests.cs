@@ -235,12 +235,27 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             await measured.Database.OpenConnectionAsync();
             try
             {
-                using var plan = JsonDocument.Parse((string)(await _unread.ExecuteScalarAsync())!);
-                var visits = TaskRows(plan.RootElement[0].GetProperty("Plan"));
-                Console.WriteLine($"CARD-2833 unread task rows={visits}");
-                visits.ShouldBeInRange(1L, taskCount + 1L, "scan ended tasks at most once across both callers");
+                // CARD-2940: the bound must hold whatever join the planner picks. The plan follows the statistics, so a
+                // query that rescans per caller under one join passed or failed by when AgentSessions was last analyzed.
+                foreach (var joins in new[] { "", "enable_hashjoin = off; SET enable_mergejoin = off", "enable_nestloop = off" })
+                {
+                    await SetAsync("RESET ALL" + (joins.Length > 0 ? "; SET " + joins : ""));
+                    using var plan = JsonDocument.Parse((string)(await _unread.ExecuteScalarAsync())!);
+                    var visits = TaskRows(plan.RootElement[0].GetProperty("Plan"));
+                    Console.WriteLine($"CARD-2833 unread task rows={visits} planner='{joins}'");
+                    visits.ShouldBeInRange(1L, taskCount + 1L, $"scan ended tasks at most once across both callers (planner '{joins}')");
+                }
             }
-            finally { await measured.Database.CloseConnectionAsync(); }
+            finally
+            {
+                await SetAsync("RESET ALL");
+                await measured.Database.CloseConnectionAsync();
+            }
+        }
+        private async Task SetAsync(string sql)
+        {
+            using var command = new NpgsqlCommand(sql, (NpgsqlConnection)measured.Database.GetDbConnection());
+            await command.ExecuteNonQueryAsync();
         }
         private static long TaskRows(JsonElement node)
         {
