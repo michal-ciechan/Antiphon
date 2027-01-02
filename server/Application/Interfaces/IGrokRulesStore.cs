@@ -31,7 +31,7 @@ public interface IGrokRulesStore
 
     Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct);
 
-    Task<bool> HasDelegationBriefAsync(Guid sessionId, Guid taskId, CancellationToken ct);
+    Task<List<SessionQueuedMessage>> ReadBriefCandidatesAsync(Guid sessionId, Guid taskId, CancellationToken ct);
 
     Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct);
 

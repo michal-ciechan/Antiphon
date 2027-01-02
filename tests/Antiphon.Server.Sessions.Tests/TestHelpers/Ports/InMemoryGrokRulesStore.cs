@@ -101,5 +101,5 @@ internal sealed class InMemoryGrokRulesStore : IGrokRulesStore
 
     public Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<bool> HasDelegationBriefAsync(Guid sessionId, Guid taskId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<List<SessionQueuedMessage>> ReadBriefCandidatesAsync(Guid sessionId, Guid taskId, CancellationToken ct) => throw new NotSupportedException();
 }

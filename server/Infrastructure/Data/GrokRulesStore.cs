@@ -40,9 +40,10 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
         db.AgentTasks.SingleOrDefaultAsync(t => t.AgentSessionId == sessionId
             && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
 
-    public Task<bool> HasDelegationBriefAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
-        db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-            && m.SourceTaskId == taskId && m.Origin == QueuedMessageOrigin.Delegation, ct);
+    public Task<List<SessionQueuedMessage>> ReadBriefCandidatesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == sessionId
+            && m.Origin == QueuedMessageOrigin.Delegation && (m.ExecutionTaskId == taskId || m.SourceTaskId == taskId))
+            .ToListAsync(ct);
 
     public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.SingleOrDefaultAsync(s => s.Id == sessionId, ct);
