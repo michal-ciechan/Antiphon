@@ -57,6 +57,41 @@ public sealed class RequestCostReportTests
     }
 
     [Test]
+    public async Task Max_bytes_ranks_routes_by_one_answer_across_windows_before_truncating(CancellationToken ct)
+    {
+        var clock = new FakeTimeProvider();
+        var log = new Messages();
+        await using var app = await StartAsync(clock, log, true, ct);
+        var costs = app.Services.GetRequiredService<OperationCosts>();
+        void Record(string route, long bytes, int ms) =>
+            costs.EndRequest("GET", route, "2xx", TimeSpan.FromMilliseconds(ms), bytes);
+
+        Record("/list", 29_000_000, 5);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        Record("/list", 100, 3);
+        for (var i = 0; i < 15; i++)
+        {
+            Record($"/bulk-{i}", 20_000_000, 50);
+            Record($"/bulk-{i}", 20_000_000, 50);
+        }
+        costs.Command("session-state.seed", TimeSpan.FromMilliseconds(10), 1);
+        costs.Command("prompt-span.read", TimeSpan.FromMilliseconds(1), 1);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        using var output = new StringWriter();
+        using var input = new StringReader(string.Join('\n', log.Lines));
+        AntiphonLogs.RequestCosts(["--logs", "-", "--until", clock.GetUtcNow().ToString("O"), "--sort", "max-bytes"],
+            "", NightlyHost.Production(output, TextWriter.Null), new System.IO.Abstractions.FileSystem(), input).ShouldBe(0);
+        var lines = output.ToString().Split(Environment.NewLine);
+        lines[1].ShouldEndWith("\tbytes\tmaxBytes");
+        lines[2].ShouldBe("GET /list\t2\t8\t4\t5\t5\t29000100\t29000000");
+        lines[3].ShouldEndWith("\t40000000\t20000000");
+        lines[18].ShouldStartWith("session-state.seed\t");
+        using var byTime = new StringWriter();
+        RequestCostReport.Print(log.Lines, "hour", clock.GetUtcNow(), byTime).ShouldBe(0);
+        byTime.ToString().ShouldNotContain("GET /list");
+    }
+
+    [Test]
     public async Task SignalR_counts_serialized_frames_and_folds_unknown_targets_without_exposing_payloads(CancellationToken ct)
     {
         await using var app = await StartAsync(new(), new(), true, ct);
