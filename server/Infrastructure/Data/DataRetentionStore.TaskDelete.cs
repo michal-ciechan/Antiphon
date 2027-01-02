@@ -131,7 +131,11 @@ public sealed partial class DataRetentionStore
             var trees = going.Count == 0 ? [] : await TaskTreeArchive.ReadAsync(db, steps, going, token);
             if (trees.Count > 0)
             {
-                await TaskTreeArchive.WriteAsync(db, trees, batch.InventoryVersion, batch.Now, token);
+                var archives = await TaskTreeArchive.WriteAsync(db, trees, batch.InventoryVersion, batch.Now, token);
+                await WriteWorkerTaskEndsAsync(trees.SelectMany(t => WorkerEnds(t.RootTaskId, t.Rows)), backfill: false, token);
+                var ids = archives.Values.ToArray();
+                await db.TaskRetentionArchives.Where(a => ids.Contains(a.Id))
+                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.WorkerEndsRecorded, true), token);
                 await DeleteArchivedAsync(steps, trees, going, token);
             }
             await RemoveMarksAsync(token);
