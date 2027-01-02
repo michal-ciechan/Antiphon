@@ -185,6 +185,12 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("WorkerArchiveMarkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("WorkerArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("WorkingDirectory")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -15665,11 +15671,17 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("Rows")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("WorkerEndsRecorded")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ArchivedAt");
 
                     b.HasIndex("RootTaskId");
+
+                    b.HasIndex("ArchivedAt", "Id")
+                        .HasFilter("\"WorkerEndsRecorded\" IS NULL");
 
                     b.ToTable("TaskRetentionArchives", (string)null);
                 });
@@ -16755,6 +16767,36 @@ namespace Antiphon.Server.Migrations
                         .IsUnique();
 
                     b.ToTable("VerificationExecutions");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.WorkerTaskEnd", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PrunedSessionLastActivityAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("WorkCleared")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("TaskId");
+
+                    b.HasIndex("AgentId");
+
+                    b.HasIndex("SessionId");
+
+                    b.ToTable("WorkerTaskEnds");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Workflow", b =>
