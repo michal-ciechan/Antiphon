@@ -9,6 +9,10 @@ public sealed record GrokRulesWait(Guid? TaskId, bool Working, bool QuestionOpen
     public const string IncidentReason = "grok_rules_refresh_waiting";
 }
 
+/// <summary>A transcript row as the rules read is judged: prompts, answers, turn ends, compactions and provider errors.</summary>
+public sealed record GrokRulesTurnRow(
+    Guid Id, long Sequence, string Kind, string? Text, string? StopReason, bool? IsApiError, DateTime CreatedAt);
+
 public interface IGrokRulesStore
 {
     Task<List<Guid>> ReadRecoverableSessionIdsAsync(CancellationToken ct);
@@ -33,7 +37,16 @@ public interface IGrokRulesStore
 
     Task<List<SessionQueuedMessage>> ReadRefreshRowsAsync(Guid sessionId, CancellationToken ct);
 
-    Task<List<TranscriptEntry>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct);
+    Task<List<GrokRulesTurnRow>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct);
+
+    /// <summary>
+    /// The launch has its read, every read of the session is acknowledged, and every compaction after the floor has
+    /// one. A ready session in this state has nothing to reconcile.
+    /// </summary>
+    Task<bool> IsSettledAsync(Guid sessionId, string launchKey, long floor, CancellationToken ct);
+
+    /// <summary>The session has an active task whose brief is not in the queue. Asked again under the brief's lock.</summary>
+    Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct);
 
     Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct);
 

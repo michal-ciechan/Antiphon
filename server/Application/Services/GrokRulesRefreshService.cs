@@ -184,6 +184,7 @@ public sealed class GrokRulesRefreshService(
 
     internal async Task QueueLaunchBriefAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
     {
+        if (!await store.LacksLaunchBriefAsync(session.Id, ct)) return;
         await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // Enqueue uses its own context; an advisory lock serializes the durable existence check
         // across initialization and recovery without locking the queue's foreign-key parent.
@@ -241,6 +242,14 @@ public sealed class GrokRulesRefreshService(
         var rowLocks = scope.ServiceProvider.GetRequiredService<IRowLocks>();
         var session = await store.FindSessionAsync(sessionId, ct);
         if (session?.AgentKind != AgentKind.Grok || session.GrokRulesGeneration is null) return;
+        // The recovery loop comes here every few seconds for every running session, nearly always after all reads are
+        // done. A change that commits after this question is found by its own trigger or the next pass, as before.
+        if (session is { GrokRulesState: GrokRulesState.Ready, GrokRulesReadyAt: not null } && Receipt(session) is { } known)
+        {
+            ValidateExpectedReceipt(session, known);
+            if (await store.IsSettledAsync(sessionId, $"launch:{known.Generation:N}", session.GrokRulesLaunchTranscriptFloor ?? 0, ct))
+                return;
+        }
         await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // Serialize live/sync/startup writers across server processes, not just this singleton.
         await rowLocks.LockAsync<AgentSession>(sessionId, ct);
@@ -380,7 +389,7 @@ public sealed class GrokRulesRefreshService(
         + $"On a complete matching read, reply with this standalone line: ANTIPHON_RULES_ACK id={id:N} generation={receipt.Generation:N} sha256={receipt.Sha256}\n"
         + $"Otherwise reply: ANTIPHON_RULES_FAILED id={id:N} generation={receipt.Generation:N} reason=unreadable (or incomplete or revision_mismatch).";
 
-    private void Judge(SessionQueuedMessage row, List<TranscriptEntry> transcript, AgentSession session)
+    private void Judge(SessionQueuedMessage row, List<GrokRulesTurnRow> transcript, AgentSession session)
     {
         // An explicit cancellation is terminal even if this attempt later appears in
         // the transcript. Keep its key in rows so no replacement request is created.
