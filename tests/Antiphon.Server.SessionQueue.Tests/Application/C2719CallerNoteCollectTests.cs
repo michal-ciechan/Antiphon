@@ -7,6 +7,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,6 +25,37 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("MessageQueue")]
 public class C2719CallerNoteCollectTests
 {
+    [Test]
+    public async Task C2944_receipt_failure_keeps_the_whole_ack_retryable(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(
+            new BridgeQueueHarness.HarnessOptions { ConnectionString = schema.ConnectionString });
+        var taskId = await SeedCompletionAsync(harness, "Plan written.", ct);
+        var page = await harness.Queue.CollectCallerNotesAsync(harness.SessionId, 1, ct);
+        var id = page.Notes.ShouldHaveSingleItem().Id;
+        var lease = page.LeaseUntil.ShouldNotBeNull();
+        Task<CallerNoteAckDto> AckAsync() =>
+            harness.Queue.AcknowledgeCallerNotesAsync(harness.SessionId, [id], lease, ct);
+
+        // Interrupt the receipt write after the queue update has run.
+        await using var db = harness.CreateObserverContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "AgentTasks" ADD CONSTRAINT reject_receipt CHECK ("ReceivedReportCompletedAt" IS NULL)
+            """, ct);
+        var error = await Should.ThrowAsync<PostgresException>(() => AckAsync());
+        error.ConstraintName.ShouldBe("reject_receipt");
+        (await OwedAsync(harness, taskId, ct)).ShouldBeTrue();
+        var pending = await ReloadAsync(harness, id, ct);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.HoldUntil.ShouldBe(lease);
+
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentTasks" DROP CONSTRAINT reject_receipt""", ct);
+        (await AckAsync()).Received.ShouldBe([id]);
+        (await OwedAsync(harness, taskId, ct)).ShouldBeFalse();
+        (await AckAsync()).NotTaken.ShouldBe([id]);
+    }
+
     [Test]
     [Timeout(40_000)] // R11: about 2x the 17.5 s loaded run (10.7 s unloaded)
     public async Task C2719_AdoptedCallerCollectsHeldNotesWithoutTyping(CancellationToken ct)
