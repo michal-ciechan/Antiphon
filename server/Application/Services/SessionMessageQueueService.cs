@@ -686,13 +686,44 @@ public sealed partial class SessionMessageQueueService
         // still held when it expires, nothing is written and SessionQueueBusyException is thrown.
         TimeSpan? lockWait = null,
         // CARD-2694: the interrupted prompt a relaunch continue resumes (SessionQueuedMessage.ResumesPromptSequence).
-        long? resumesPromptSequence = null)
+        long? resumesPromptSequence = null,
+        // CARD-2932: a message from a job; queued or typed only while this session is the task's current live one.
+        JobMessageTarget? jobTarget = null)
         => EnqueueCoreAsync(sessionId, body, mode, origin, conversationKey, sourceTaskId,
             contentDigest, noteHeader, sourceScheduleId, onCreated, deliverIfIdle, holdUntil,
             executionDeadlineAt, executionTaskId, capacityRecoveryActionKey, capacityWaitId,
             sourceLandNotificationId, afterLandQueueInsert, sourceChannelInboundId: sourceChannelInboundId,
             channelMemberInboundIds: channelMemberInboundIds, reviewThreadId: reviewThreadId,
-            runtimeActionKey: runtimeActionKey, lockWait: lockWait, resumesPromptSequence: resumesPromptSequence, ct: ct);
+            runtimeActionKey: runtimeActionKey, lockWait: lockWait, resumesPromptSequence: resumesPromptSequence,
+            jobTarget: jobTarget, ct: ct);
+
+    /// <summary>
+    /// CARD-2932: refuses (409 job_worker_changed) unless <paramref name="sessionId"/> is the task's current session, for the
+    /// attempt the page shows, the task is not settled and the session has not stopped. A queued message checks it again
+    /// with the task row locked in the insert's transaction; a typed message (send now, interrupt) checks it here, just
+    /// before typing.
+    /// </summary>
+    public async Task RequireJobWorkerAsync(Guid sessionId, JobMessageTarget target, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        RequireJobWorker(sessionId, target, await store.ReadJobWorkerAsync(target.TaskId, forUpdate: false, ct));
+    }
+
+    internal static void RequireJobWorker(Guid sessionId, JobMessageTarget target, JobWorkerFacts? facts)
+    {
+        if (facts is null)
+            throw new NotFoundException(nameof(AgentTask), target.TaskId);
+        var current = facts.AgentSessionId == sessionId
+            && (target.Attempt is not { } attempt || attempt == facts.Attempt)
+            && !AgentTaskService.IsSettled(facts.Status)
+            && facts.SessionStatus is not (null or SessionStatus.Stopping or SessionStatus.Stopped or SessionStatus.Failed)
+            && facts.SessionEndedAt is null;
+        if (!current)
+            throw new ConflictException(
+                "This job has a new worker, or its worker stopped, so nothing was sent. Read the job again.",
+                "job_worker_changed");
+    }
 
     /// <summary>
     /// The Reply producer holds the recipient gate. Save its task state and event in the
@@ -744,6 +775,7 @@ public sealed partial class SessionMessageQueueService
         TimeSpan? lockWait = null,
         ISessionMessageQueueStore? blockedReplyContext = null,
         long? resumesPromptSequence = null,
+        JobMessageTarget? jobTarget = null,
         CancellationToken ct = default)
     {
         var trimmed = (body ?? string.Empty).Trim();
@@ -809,6 +841,8 @@ public sealed partial class SessionMessageQueueService
                 if (!await CanWriteResumeInputAsync(sessionId, ct))
                     throw new ConflictException("Transcript receipt readiness is pending; input was deferred.");
                 await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
+                if (jobTarget is { } typedTarget)
+                    await RequireJobWorkerAsync(sessionId, typedTarget, ct);
                 await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
                 await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
                 var answersQuestion = false;
@@ -1131,9 +1165,13 @@ public sealed partial class SessionMessageQueueService
             }
             var stampCompletion = CompletionNoteStamp.IsCallerCompletionNote(
                 origin, sourceLandNotificationId, sourceTaskId, conversationKey);
-            await using var completionTx = stampCompletion || sourceChannelInboundId is not null
+            await using var completionTx = stampCompletion || sourceChannelInboundId is not null || jobTarget is not null
                 ? await store.BeginAsync(ct)
                 : null;
+            // CARD-2932: the task row stays locked until this insert commits, so a retry that clears or replaces the
+            // session either committed first (and this refuses) or waits until the message is queued.
+            if (jobTarget is { } queuedTarget)
+                RequireJobWorker(sessionId, queuedTarget, await store.ReadJobWorkerAsync(queuedTarget.TaskId, forUpdate: true, ct));
             if (sourceChannelInboundId is Guid ownerInboundId)
             {
                 if (origin != QueuedMessageOrigin.Channel || channelMemberInboundIds is not { Count: > 0 }

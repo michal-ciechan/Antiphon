@@ -28,6 +28,22 @@ public sealed partial class SessionMessageQueueStore
     public Task<AgentTask?> FindTaskUntrackedAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
 
+    public async Task<JobWorkerFacts?> ReadJobWorkerAsync(Guid taskId, bool forUpdate, CancellationToken ct)
+    {
+        if (forUpdate)
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""SELECT "Id" FROM "AgentTasks" WHERE "Id" = {taskId} FOR UPDATE""", ct);
+        var task = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
+            .Select(t => new { t.AgentSessionId, t.Attempt, t.Status }).SingleOrDefaultAsync(ct);
+        if (task is null)
+            return null;
+        var session = task.AgentSessionId is { } sessionId
+            ? await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
+                .Select(s => new { s.Status, s.EndedAt }).SingleOrDefaultAsync(ct)
+            : null;
+        return new JobWorkerFacts(task.AgentSessionId, task.Attempt, task.Status, session?.Status, session?.EndedAt);
+    }
+
     public Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.FirstOrDefaultAsync(t => t.Id == id, ct);
 

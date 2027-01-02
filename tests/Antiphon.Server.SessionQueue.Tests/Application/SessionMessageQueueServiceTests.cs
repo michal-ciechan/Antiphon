@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -753,6 +754,159 @@ public class SessionMessageQueueServiceTests
             CreatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
+    }
+
+    // CARD-2932: a message from a job names the task and attempt the page shows; the server queues or types it only while
+    // this session is that task's current live session.
+    [Test]
+    [Arguments(MessageSendMode.WhenIdle)]
+    [Arguments(MessageSendMode.Now)]
+    public async Task CARD2932_a_job_message_goes_to_the_session_that_is_the_tasks_current_live_one(MessageSendMode mode)
+    {
+        var h = await CreateHarnessAsync();
+        var task = await SeedJobTaskAsync(h.SessionId, attempt: 2, AgentTaskStatus.Working, h.SessionId);
+        try
+        {
+            if (mode == MessageSendMode.WhenIdle)
+                await MarkWorkingAsync(h);
+
+            var dto = await h.Queue.EnqueueAsync(h.SessionId, "for the job", mode, CancellationToken.None,
+                jobTarget: new JobMessageTarget(task, 2));
+
+            if (mode == MessageSendMode.WhenIdle)
+                dto.Messages.ShouldHaveSingleItem().Body.ShouldBe("for the job");
+            else
+                h.Adapter.SentInput.ShouldContain("for the job");
+        }
+        finally
+        {
+            await DeleteJobAsync(task, null);
+            await h.DisposeAsync();
+        }
+    }
+
+    // The three ways review round 3 found a page still aiming at the old session: a stale read or an older request
+    // (older attempt), a retry that explicitly emptied the session (routing wall) or started a new one (replaced start),
+    // and a worker that stopped (settled task, ended session).
+    [Test]
+    [Arguments("older-attempt", MessageSendMode.WhenIdle)]
+    [Arguments("older-attempt", MessageSendMode.Now)]
+    [Arguments("emptied-session", MessageSendMode.WhenIdle)]
+    [Arguments("emptied-session", MessageSendMode.Now)]
+    [Arguments("replaced-session", MessageSendMode.WhenIdle)]
+    [Arguments("replaced-session", MessageSendMode.Now)]
+    [Arguments("settled-task", MessageSendMode.WhenIdle)]
+    [Arguments("settled-task", MessageSendMode.Now)]
+    [Arguments("stopped-session", MessageSendMode.WhenIdle)]
+    public async Task CARD2932_a_job_message_for_a_session_that_is_no_longer_the_tasks_live_one_is_refused_and_nothing_is_sent(
+        string change, MessageSendMode mode)
+    {
+        var h = await CreateHarnessAsync();
+        Guid? replacement = change == "replaced-session" ? await SeedSessionAsync() : null;
+        var task = await SeedJobTaskAsync(
+            change switch { "emptied-session" => null, "replaced-session" => replacement, _ => h.SessionId },
+            attempt: 2, change == "settled-task" ? AgentTaskStatus.Succeeded : AgentTaskStatus.Working, h.SessionId);
+        try
+        {
+            if (mode == MessageSendMode.WhenIdle)
+                await MarkWorkingAsync(h);
+            if (change == "stopped-session")
+            {
+                await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+                await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, DateTime.UtcNow));
+            }
+
+            var refused = await Should.ThrowAsync<ConflictException>(() => h.Queue.EnqueueAsync(h.SessionId, "for the old worker",
+                mode, CancellationToken.None, jobTarget: new JobMessageTarget(task, change == "older-attempt" ? 1 : 2)));
+
+            refused.Code.ShouldBe("job_worker_changed");
+            (await h.Queue.GetQueueAsync(h.SessionId, CancellationToken.None)).Messages.ShouldBeEmpty();
+            h.Adapter.SentInput.ShouldBeEmpty();
+        }
+        finally
+        {
+            await DeleteJobAsync(task, replacement);
+            await h.DisposeAsync();
+        }
+    }
+
+    // The check and the insert are one transaction with the task row locked: a retry committing while the message waits
+    // for the row is seen, and nothing is queued. Without the lock the insert reads the old row and queues at once.
+    [Test]
+    public async Task CARD2932_a_retry_that_commits_while_the_message_waits_for_the_task_row_is_seen_and_nothing_is_queued()
+    {
+        var h = await CreateHarnessAsync();
+        var task = await SeedJobTaskAsync(h.SessionId, attempt: 1, AgentTaskStatus.Working, h.SessionId);
+        try
+        {
+            await MarkWorkingAsync(h);
+            await using var retry = new Npgsql.NpgsqlConnection(TestDbFixture.ConnectionString);
+            await retry.OpenAsync();
+            await using var tx = await retry.BeginTransactionAsync();
+            await using (var hold = new Npgsql.NpgsqlCommand("""SELECT 1 FROM "AgentTasks" WHERE "Id" = @id FOR UPDATE""", retry, tx))
+            {
+                hold.Parameters.AddWithValue("id", task);
+                await hold.ExecuteNonQueryAsync();
+            }
+
+            var send = h.Queue.EnqueueAsync(h.SessionId, "sent during the retry", MessageSendMode.WhenIdle, CancellationToken.None,
+                jobTarget: new JobMessageTarget(task, 1));
+            await Task.WhenAny(send, Task.Delay(TimeSpan.FromSeconds(1)));
+            send.IsCompleted.ShouldBeFalse("the insert waits for the task row the retry holds");
+            await using (var clear = new Npgsql.NpgsqlCommand(
+                """UPDATE "AgentTasks" SET "AgentSessionId" = NULL, "Attempt" = 2 WHERE "Id" = @id""", retry, tx))
+            {
+                clear.Parameters.AddWithValue("id", task);
+                await clear.ExecuteNonQueryAsync();
+            }
+            await tx.CommitAsync();
+
+            (await Should.ThrowAsync<ConflictException>(() => send)).Code.ShouldBe("job_worker_changed");
+            (await h.Queue.GetQueueAsync(h.SessionId, CancellationToken.None)).Messages.ShouldBeEmpty();
+        }
+        finally
+        {
+            await DeleteJobAsync(task, null);
+            await h.DisposeAsync();
+        }
+    }
+
+    private static async Task<Guid> SeedJobTaskAsync(Guid? session, int attempt, AgentTaskStatus status, Guid parent)
+    {
+        var id = Guid.NewGuid();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = id, Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Plan, Title = "job", Goal = "g",
+            WorkingDirectory = Path.GetTempPath(), Status = status, ReplyTo = AgentTaskReplyTo.Session, AgentSessionId = session,
+            ParentSessionId = parent, Attempt = attempt, CreatedAt = DateTime.UtcNow,
+            CompletedAt = status == AgentTaskStatus.Succeeded ? DateTime.UtcNow : null,
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private static async Task<Guid> SeedSessionAsync()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = id, DefinitionName = "fake", AgentKind = AgentKind.ClaudeCode, Status = SessionStatus.Running,
+            Cwd = Path.GetTempPath(), Cols = 120, Rows = 30, CreatedAt = now, StartedAt = now, LastSeenAt = now,
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private static async Task DeleteJobAsync(Guid task, Guid? session)
+    {
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        await db.AgentTasks.Where(t => t.Id == task).ExecuteDeleteAsync();
+        if (session is { } extra)
+            await db.AgentSessions.Where(s => s.Id == extra).ExecuteDeleteAsync();
     }
 
     // Insert an assistant-text transcript entry with no following turn-end so the session reads as "working".

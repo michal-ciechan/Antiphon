@@ -31,6 +31,13 @@ public partial interface ISessionMessageQueueStore
 
     Task<AgentTask?> FindTaskUntrackedAsync(Guid id, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2932: the task's current session and attempt, with that session's state. <paramref name="forUpdate"/> locks the
+    /// task row until the open transaction ends, so a retry or restart of the task waits for the message's insert or is
+    /// seen by it.
+    /// </summary>
+    Task<JobWorkerFacts?> ReadJobWorkerAsync(Guid taskId, bool forUpdate, CancellationToken ct);
+
     Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct);
 
     Task<bool> EventExistsAsync(Guid id, CancellationToken ct);

@@ -130,10 +130,18 @@ public static class SessionEndpoints
             AgentTaskReplyService replies,
             CancellationToken cancellationToken) =>
         {
+            // CARD-2932: a message from a job names its task and attempt; the server checks the session is still its worker.
+            if (request.Attempt is not null && request.TaskId is null)
+                throw new ValidationException(nameof(request.Attempt), "An attempt needs the task it belongs to.");
+            var jobTarget = request.TaskId is { } taskId ? new JobMessageTarget(taskId, request.Attempt) : null;
             if (request.InterruptCurrentTurn)
+            {
+                if (jobTarget is not null)
+                    await queue.RequireJobWorkerAsync(id, jobTarget, cancellationToken);
                 return Results.Ok(await replies.InterruptStandingAsync(id, request, cancellationToken));
+            }
 
-            Task<SessionQueueDto> Enqueue() => queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken);
+            Task<SessionQueueDto> Enqueue() => queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken, jobTarget: jobTarget);
             return Results.Ok(await (request.Mode == MessageSendMode.Now
                 ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
                     async () => ImmediateDeliveryAnswer.RequireTyped(await Enqueue())) : Enqueue()));

@@ -524,6 +524,14 @@ POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 
                                              interruptWritten, interruptedPromptSequence when work may be
                                              lost, and refinementDelivered. Combining with Now returns 422.
                                              An ineligible target returns 409 before enqueue.
+                                             CARD-2932: a message from a job sends taskId (and attempt, the
+                                             one the page shows). It is queued or typed only while this
+                                             session is that task's current session for that attempt, the
+                                             task is not settled and the session has not stopped; otherwise
+                                             409 job_worker_changed and nothing is queued or typed. A queued
+                                             message checks it with the task row locked in the insert's
+                                             transaction. attempt without taskId is a 422. Without taskId
+                                             nothing changes.
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/prune     cancel a session's stale notes in one call (CARD-2878); without `confirm` it only
                                              counts: { olderThanHours?: 24, include?: [Ui|Channel|Mention|Scheduled|

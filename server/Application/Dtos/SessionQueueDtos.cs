@@ -10,9 +10,24 @@ public enum MessageSendMode
     WhenIdle = 1,
 }
 
+/// <param name="TaskId">
+/// CARD-2932: a message sent from a job names the task (and <paramref name="Attempt"/>) the page shows. The server queues
+/// or types it only while this session is that task's current live session (409 job_worker_changed otherwise, nothing
+/// queued). A message without a task id is unchanged.
+/// </param>
+/// <param name="Attempt">The attempt the page shows; only with <paramref name="TaskId"/>.</param>
 public sealed record EnqueueMessageRequest(
     string Body, MessageSendMode Mode = MessageSendMode.WhenIdle,
-    bool InterruptCurrentTurn = false, Guid? RequestId = null);
+    bool InterruptCurrentTurn = false, Guid? RequestId = null,
+    Guid? TaskId = null, int? Attempt = null);
+
+/// <summary>CARD-2932: the job a message is sent from: the task and the attempt the page shows.</summary>
+public sealed record JobMessageTarget(Guid TaskId, int? Attempt);
+
+/// <summary>CARD-2932: what decides whether a session is a task's current live one, read in one place.</summary>
+public sealed record JobWorkerFacts(
+    Guid? AgentSessionId, int Attempt, Antiphon.Server.Domain.Enums.AgentTaskStatus Status,
+    Antiphon.Server.Domain.Enums.SessionStatus? SessionStatus, DateTime? SessionEndedAt);
 
 /// <summary>CARD-0650: the operator's reason for releasing an expectation-watchdog composer hold. Required.</summary>
 public sealed record ReleaseExpectationHoldRequest(string? Reason);
