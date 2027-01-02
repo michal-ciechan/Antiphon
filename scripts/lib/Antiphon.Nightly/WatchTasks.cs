@@ -7,8 +7,10 @@
 //
 // Read-only polling of GET /api/agent-tasks?projectId=<guid> (or boardId), 20 s per request, with X-Antiphon-Task-Token when
 // ANTIPHON_TASK_TOKEN is set (the CLI passes it and ANTIPHON_API in; --api overrides the API). It writes only the
-// caller-owned state file, {"scope":"projectId=<guid>","lastStatus":{"<task id>":"<status>",...}}, after every successful
-// poll, and reuses it on re-arm. The first successful poll of a new state baselines the tasks it finds; later polls print
+// caller-owned state file, {"scope":"projectId=<guid>","polledAt":"<UTC>","lastStatus":{"<task id>":"<status>",...}}, after
+// every successful poll, and reuses it on re-arm. A poll asks only for open tasks and those that settled since an hour before
+// the last poll (CARD-2940: the whole list of a project is tens of MB). When a task last seen open is not in that answer, or the
+// state names no poll time, it reads the whole list once. The first successful poll of a new state baselines the tasks it finds; later polls print
 // "TASK-<STATUS> <id> <role> <title>" when a task's status changes to Succeeded, Failed, Blocked or Canceled (ids and
 // statuses compared ignoring case, as the script's hashtable did), so a re-Blocked or re-Failed after Working is reported
 // and an unchanged repeat is not. A state of the legacy shape {"scope":...,"seen":[...]} prints
@@ -20,6 +22,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -92,6 +95,11 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Reported = { "Succeeded", "Failed", "Blocked", "Canceled" };
 
+        private static readonly string[] Settled = { "Succeeded", "Failed", "Canceled" };
+
+        // The server stamps the end of a task and this machine the time of a poll.
+        private static readonly TimeSpan Overlap = TimeSpan.FromHours(1);
+
         /// <summary>Polls on host.Out until the window ends or --once; 0, or 1 after one host.Error line for an unusable state file.</summary>
         public static int Run(WatchTasksOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http)
         {
@@ -101,6 +109,7 @@ namespace Antiphon.Nightly
             if (http == null) throw new ArgumentNullException(nameof(http));
             var lastStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var first = true;
+            DateTimeOffset? polledAt = null;
             if (files.File.Exists(options.StateFile))
             {
                 // A damaged or mismatched state is refused rather than silently losing transitions.
@@ -122,6 +131,7 @@ namespace Antiphon.Nightly
                     if (map is JsonObject entries)
                         foreach (var entry in entries) lastStatus[entry.Key] = BoardCli.Text(entry.Value);
                     first = false;
+                    if (DateTimeOffset.TryParse(BoardCli.Text(BoardCli.Get(saved, "polledAt")), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)) polledAt = at;
                 }
                 else if (saved.ContainsKey("seen"))
                 {
@@ -134,8 +144,13 @@ namespace Antiphon.Nightly
             var deadline = host.UtcNow.AddMinutes(options.MaxMinutes);
             do
             {
-                var error = Poll(options, host, files, http, headers, lastStatus, first);
-                if (error == null) first = false;
+                var started = new DateTimeOffset(DateTime.SpecifyKind(host.UtcNow, DateTimeKind.Utc));
+                var error = Poll(options, host, files, http, headers, lastStatus, first, first ? started : polledAt, started);
+                if (error == null)
+                {
+                    first = false;
+                    polledAt = started;
+                }
                 else host.Out.WriteLine("TASK-WATCH-ERROR " + error);
                 if (options.Once || host.UtcNow >= deadline) break;
                 var remaining = Math.Max(0.0, Math.Floor((deadline - host.UtcNow).TotalMilliseconds));
@@ -148,12 +163,51 @@ namespace Antiphon.Nightly
 
         // One poll: the transitions printed and the state written; null, or the reason it failed (the state then unchanged).
         private static string Poll(WatchTasksOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers,
-            Dictionary<string, string> lastStatus, bool first)
+            Dictionary<string, string> lastStatus, bool first, DateTimeOffset? since, DateTimeOffset started)
         {
+            var error = Read(options, http, headers, since - Overlap, out var tasks);
+            if (error != null) return error;
+            if (since != null && MissingOpen(lastStatus, tasks).Count > 0)
+            {
+                // Some settlements keep an older end time, so the window does not show them.
+                error = Read(options, http, headers, null, out tasks);
+                if (error != null) return error;
+                foreach (var gone in MissingOpen(lastStatus, tasks)) lastStatus.Remove(gone);
+            }
+            foreach (var task in tasks)
+            {
+                var id = BoardCli.Text(BoardCli.Get(task, "id"));
+                var status = BoardCli.Text(BoardCli.Get(task, "status"));
+                if (id.Length == 0 || status.Length == 0) continue;
+                if (lastStatus.TryGetValue(id, out var last) && string.Equals(last, status, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!first && Reported.Contains(status, StringComparer.OrdinalIgnoreCase))
+                    host.Out.WriteLine("TASK-" + status.ToUpperInvariant() + " " + id + " " + BoardCli.Text(BoardCli.Get(task, "role")) + " " + BoardCli.Text(BoardCli.Get(task, "title")));
+                lastStatus[id] = status;
+            }
+            var map = new JsonObject();
+            foreach (var entry in lastStatus) map[entry.Key] = entry.Value;
+            var state = new JsonObject { ["scope"] = options.Scope, ["polledAt"] = started.ToString("O", CultureInfo.InvariantCulture), ["lastStatus"] = map };
+            try
+            {
+                // Default escaping keeps the file ASCII (the script wrote it with -Encoding ASCII).
+                files.File.WriteAllText(options.StateFile, state.ToJsonString() + Environment.NewLine, new UTF8Encoding(false));
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return e.Message;
+            }
+            return null;
+        }
+
+        // The tasks of the scope: all of them, or the open ones and those settled since the given time. Null, or the failure.
+        private static string Read(WatchTasksOptions options, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers, DateTimeOffset? since, out List<JsonNode> tasks)
+        {
+            tasks = new List<JsonNode>();
             NightlyReportHttpResponse response;
             try
             {
-                response = http("GET", options.Api + "/api/agent-tasks?" + options.Scope, headers, null);
+                var window = since is DateTimeOffset from ? "&since=" + from.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) : "";
+                response = http("GET", options.Api + "/api/agent-tasks?" + options.Scope + window, headers, null);
             }
             catch (Exception e) when (e is System.Net.Http.HttpRequestException || e is TaskCanceledException || e is InvalidOperationException || e is IOException)
             {
@@ -170,29 +224,14 @@ namespace Antiphon.Nightly
                 return "Task list answer is not JSON: " + e.Message;
             }
             if (!(reply is JsonObject envelope) || !envelope.ContainsKey("items")) return "Task list envelope has no items.";
-            foreach (var task in BoardCli.Items(envelope["items"]))
-            {
-                var id = BoardCli.Text(BoardCli.Get(task, "id"));
-                var status = BoardCli.Text(BoardCli.Get(task, "status"));
-                if (id.Length == 0 || status.Length == 0) continue;
-                if (lastStatus.TryGetValue(id, out var last) && string.Equals(last, status, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!first && Reported.Contains(status, StringComparer.OrdinalIgnoreCase))
-                    host.Out.WriteLine("TASK-" + status.ToUpperInvariant() + " " + id + " " + BoardCli.Text(BoardCli.Get(task, "role")) + " " + BoardCli.Text(BoardCli.Get(task, "title")));
-                lastStatus[id] = status;
-            }
-            var map = new JsonObject();
-            foreach (var entry in lastStatus) map[entry.Key] = entry.Value;
-            var state = new JsonObject { ["scope"] = options.Scope, ["lastStatus"] = map };
-            try
-            {
-                // Default escaping keeps the file ASCII (the script wrote it with -Encoding ASCII).
-                files.File.WriteAllText(options.StateFile, state.ToJsonString() + Environment.NewLine, new UTF8Encoding(false));
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return e.Message;
-            }
+            tasks.AddRange(BoardCli.Items(envelope["items"]));
             return null;
+        }
+
+        private static List<string> MissingOpen(Dictionary<string, string> lastStatus, List<JsonNode> tasks)
+        {
+            var listed = new HashSet<string>(tasks.Select(task => BoardCli.Text(BoardCli.Get(task, "id"))), StringComparer.OrdinalIgnoreCase);
+            return lastStatus.Where(entry => !Settled.Contains(entry.Value, StringComparer.OrdinalIgnoreCase) && !listed.Contains(entry.Key)).Select(entry => entry.Key).ToList();
         }
 
         private static int Refuse(NightlyHost host, string message)

@@ -163,6 +163,24 @@ describe('MobileHomePage', () => {
     expect(screen.queryByText(/In motion/)).not.toBeInTheDocument()
   })
 
+  // Without the window the server sends every task there ever was (CARD-2940: 29 MB, every 15 seconds).
+  it('asks for running tasks and for what settled since the last visit, not for the whole history', async () => {
+    const lastSeen = new Date(Date.now() - 90 * 60_000).toISOString()
+    window.localStorage.setItem(AWAY_LAST_SEEN_KEY, lastSeen)
+    const asked: (string | null)[] = []
+    seed()
+    server.use(
+      http.get('/api/agent-tasks', ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('since'))
+        return HttpResponse.json(agentTaskEnvelope([]))
+      }),
+    )
+    renderWithProviders(<MobileHomePage needsMe={<p>What needs you</p>} />)
+
+    await screen.findByText(/^While you were away/)
+    expect(asked).toEqual([lastSeen])
+  })
+
   it('the away band leads with what finished, quoting the report’s own first line', async () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
     const lastSeen = minutesAgo(90)

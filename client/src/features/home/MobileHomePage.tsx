@@ -24,6 +24,7 @@ import { displayIdentifier } from '../../shared/cardIdentifier'
 import { InlineSkeleton } from '../../shared/SkeletonLayouts'
 import { formatCost } from '../delegations/taskVisuals'
 import {
+  AWAY_FALLBACK_HOURS,
   computeAwayDelta,
   firstSentence,
   readLastSeen,
@@ -39,12 +40,6 @@ import { citationHead, formatClockTime, workLineTarget } from './workLineFormat'
  * shows all three; the cockpit (`/cockpit`) lists its jobs in the first band, so it leaves the second out.
  */
 export function MobileHomePage({ needsMe, inMotion: withInMotion = true }: { needsMe: ReactNode; inMotion?: boolean }) {
-  const tasks = useAgentTasks()
-  const inMotion = useMemo(
-    () => (tasks.data?.items ?? []).filter(isActiveTask).sort(byWatchOrder),
-    [tasks.data],
-  )
-
   // The away window (M6, CARD-0036's pull half): the previous visit and this visit's clock are
   // both read ONCE per mount, so the delta is stable for the whole stay — a task that settles
   // while the screen is open belongs to the live bands, not to "while you were away". The stamp
@@ -54,10 +49,16 @@ export function MobileHomePage({ needsMe, inMotion: withInMotion = true }: { nee
   useEffect(() => {
     stampLastSeen(window.localStorage, new Date(nowMs).toISOString())
   }, [nowMs])
+  const awaySince = lastSeen ?? new Date(nowMs - AWAY_FALLBACK_HOURS * 60 * 60 * 1000).toISOString()
 
-  const cardList = useCards({
-    updatedSince: lastSeen ?? new Date(nowMs - 24 * 60 * 60 * 1000).toISOString(),
-  })
+  // Running tasks come back whatever their age; `since` only leaves out what settled before the last visit.
+  const tasks = useAgentTasks(false, { since: awaySince })
+  const inMotion = useMemo(
+    () => (tasks.data?.items ?? []).filter(isActiveTask).sort(byWatchOrder),
+    [tasks.data],
+  )
+
+  const cardList = useCards({ updatedSince: awaySince })
   const cards = useMemo(() => cardList.data?.cards ?? [], [cardList.data])
 
   // "Plans that appeared" (spec §D3) — the delta computation stays pure; the catalog is just one

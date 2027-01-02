@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.IO.Abstractions.TestingHelpers;
 using System.Xml;
 using Antiphon.Nightly;
@@ -195,7 +196,7 @@ public sealed class OrchestrationWatcherTests
     // The task list as the stub answers it: one task, the status the test sets.
     private static RecordingOperatorHttp TaskList(Func<string> body) => new(call =>
     {
-        call.Uri.ShouldBe(StubApi + "/api/agent-tasks?projectId=" + ScopeId, "a scoped request only");
+        call.Uri.ShouldStartWith(StubApi + "/api/agent-tasks?projectId=" + ScopeId, customMessage: "a scoped request only");
         return new NightlyReportHttpResponse(200, body());
     });
 
@@ -224,13 +225,65 @@ public sealed class OrchestrationWatcherTests
         baseline.Output.ShouldNotContain("TASK-BLOCKED");
         baseline.Output.ShouldNotContain("TASK-WATCH-ERROR");
         baseline.Output.ShouldContain("watch-tasks window ended; re-arm");
-        files.File.ReadAllText(P(files, "scratch", "tasks.json")).Trim().ShouldBe("""{"scope":"projectId=11111111-1111-1111-1111-111111111111","lastStatus":{"synthetic-task":"Blocked"}}""");
+        files.File.ReadAllText(P(files, "scratch", "tasks.json")).Trim().ShouldBe(
+            """{"scope":"projectId=11111111-1111-1111-1111-111111111111","polledAt":"POLLED","lastStatus":{"synthetic-task":"Blocked"}}""".Replace("POLLED", JsonEncodedText.Encode(Start.ToUniversalTime().ToString("O")).ToString()));
 
         // RCQUAL task rearm emits new failed transition; RCQUAL task rearm suppresses duplicate transition.
         status = "Failed";
         WatchTasksOnce(files, http).Output.ShouldContain("TASK-FAILED synthetic-task Debug fixture");
         WatchTasksOnce(files, http).Output.ShouldNotContain("TASK-FAILED");
         http.Calls.Count.ShouldBe(3);
+    }
+
+    /// <summary>
+    /// CARD-2940. mutation: ask without a window. red: the first assertion on the address. mutation: trust the window alone.
+    /// red: the task that settled with an old end time is never reported.
+    /// </summary>
+    [Test]
+    public void Task_polls_ask_for_a_window_and_for_everything_only_when_an_open_task_is_missing_from_it()
+    {
+        var files = new MockFileSystem();
+        files.AddDirectory(P(files, "scratch"));
+        var window = "&since=" + Start.AddHours(-1).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        var inWindow = OneTask("Blocked");
+        var http = new RecordingOperatorHttp(call => new NightlyReportHttpResponse(200,
+            call.Uri.EndsWith(window, StringComparison.Ordinal) ? inWindow : OneTask("Succeeded")));
+
+        WatchTasksOnce(files, http);
+        WatchTasksOnce(files, http).Output.ShouldNotContain("TASK-SUCCEEDED");
+        http.Calls.Select(call => call.Uri).ShouldAllBe(uri => uri.EndsWith(window));
+
+        inWindow = """{"items":[]}""";
+        WatchTasksOnce(files, http).Output.ShouldContain("TASK-SUCCEEDED synthetic-task Debug fixture");
+        http.Calls.Count(call => !call.Uri.Contains("since=")).ShouldBe(1);
+        WatchTasksOnce(files, http).Output.ShouldNotContain("TASK-SUCCEEDED");
+        http.Calls.Count.ShouldBe(5, "a settled task may be missing");
+    }
+
+    [Test]
+    public void Task_poll_forgets_an_open_task_that_the_whole_list_does_not_have()
+    {
+        var files = new MockFileSystem();
+        files.AddDirectory(P(files, "scratch"));
+        var body = OneTask("Working");
+        var http = TaskList(() => body);
+        WatchTasksOnce(files, http);
+        body = """{"items":[]}""";
+        WatchTasksOnce(files, http);
+        WatchTasksOnce(files, http);
+        http.Calls.Count.ShouldBe(4, "the whole list is read once, not with every poll");
+    }
+
+    [Test]
+    public void Task_poll_reads_everything_once_for_a_state_without_a_poll_time()
+    {
+        var files = new MockFileSystem();
+        files.AddFile(P(files, "scratch", "tasks.json"), new MockFileData(
+            """{"scope":"projectId=SCOPE","lastStatus":{"synthetic-task":"Failed"}}""".Replace("SCOPE", ScopeId)));
+        var http = TaskList(() => OneTask("Succeeded"));
+        WatchTasksOnce(files, http).Output.ShouldContain("TASK-SUCCEEDED");
+        WatchTasksOnce(files, http);
+        http.Calls.Select(call => call.Uri.Contains("since=")).ShouldBe([false, true]);
     }
 
     [Test]
