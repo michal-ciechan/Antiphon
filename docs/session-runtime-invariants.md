@@ -1480,6 +1480,20 @@ isolates each item and reports errors after processing the remaining batch.
   true and that session row exists; otherwise it is the note's ParentSessionId (CARD-1157).
   A row typed as its own spill pointer is followed only when it carries the note's id and digest (CARD-2880).
 
+  If Fresh moved a committed Outcome before its notification link was saved, the next due
+  reconcile recovers the keyed row only for the same standing agent's current successor
+  with the original digest (CARD-2944). The parent stays fixed. The restored link puts
+  the outcome back under seven-day expiry before wakeup. Confirmation still requires the
+  ordinary matching transcript evidence on the selected destination.
+
+  Caller inbox collection and acknowledgement require a Running session under the queue
+  and session locks. A standing token binds the request to its authenticated generation.
+  On a never-typed row, `HoldUntil` and `LastDeliveryGeneration` identify the leased page
+  and its reader. An old or unstamped page stays pending for collection after the lease
+  expires. Acknowledgement commits the page and eligible settled report receipts together.
+  On failure the page can be retried. Collection alone grants no receipt, and inbox
+  acknowledgement never confirms a land outcome.
+
   Startup warms active sessions and sessions referenced by open tasks, queues or notes before
   hosted consumers start. A land note in `NotRequired`, `Canceled` or `LegacyUnverified` pins
   nothing. Warmup loads each cold session with its own statement under only its own gate, live sessions
