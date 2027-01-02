@@ -269,6 +269,7 @@ public static partial class TaskReferenceInventory
         Tolerates("ReviewOutboxEvents", "Data", "A transcript event's taskId is delivered as recorded."),
         Goes("TaskRetentionMarks", "RootTaskId", "The retention mark of the tree itself (CARD-2896 S2); it goes with the tree."),
         Tolerates("TaskRetentionArchives", "RootTaskId", "The copy of a deleted tree (CARD-2896 S3) names it; only a restore reads it."),
+        Tolerates("WorkerTaskEnds", TaskId, "Worker history records the task's deletion and outlives its archive."),
     ];
 
     /// <summary>string.Trim in SQL: every leading and trailing whitespace character, tabs and line breaks included.</summary>

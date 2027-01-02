@@ -27,6 +27,9 @@ public sealed class TaskRetentionArchive
 
     public byte[] Payload { get; set; } = [];
 
+    /// <summary>Null for legacy archives awaiting backfill, false if verification failed.</summary>
+    public bool? WorkerEndsRecorded { get; set; }
+
     /// <summary>
     /// CARD-2896 S4. When the tree was put back from this archive; null while it has not been. The archive stays after a restore,
     /// and the mark pass leaves the tree alone for one whole <c>TaskRetentionDays</c> counted from this time.
