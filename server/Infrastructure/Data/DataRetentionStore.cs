@@ -4,12 +4,13 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDataRetentionStore
+public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work, ILogger<DataRetentionStore>? logger = null) : IDataRetentionStore
 {
     public Task<List<RetentionInboundCandidate>> ReadInboundPageAsync(long cursor, int pageSize, CancellationToken ct)
     {
@@ -100,7 +101,7 @@ public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work
             """).SingleOrDefaultAsync(ct);
         var deleted = await EligibleSessions(cutoff, protectedIds).Where(s => s.Id == sessionId).ExecuteDeleteAsync(ct);
         if (deleted != 0)
-            await db.WorkerTaskEnds.Where(e => e.SessionId == sessionId)
+            await db.WorkerTaskEnds.Where(e => e.SessionId == sessionId && !db.AgentTasks.Any(t => t.Id == e.TaskId))
                 .ExecuteUpdateAsync(u => u.SetProperty(e => e.PrunedSessionLastActivityAt, activity), ct);
         await tx.CommitAsync(ct);
         return deleted;

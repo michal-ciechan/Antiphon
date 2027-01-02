@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -88,16 +89,18 @@ public sealed partial class DataRetentionStore
                 try
                 {
                     var ends = WorkerEnds(archive.RootTaskId, rows).ToList();
-                    valid = ends.Any(e => e.TaskId == archive.RootTaskId);
+                    valid = ends.Any(e => e.TaskId == archive.RootTaskId) && ends.Select(e => e.TaskId).Distinct().Count() == ends.Count;
                     if (valid && archive.RestoredAt == null)
                         await WriteWorkerTaskEndsAsync(ends, backfill: true, ct);
                 }
-                catch (JsonException)
+                catch (Exception e) when (e is JsonException or ArgumentNullException)
                 {
                     // A matching manifest alone does not prove a usable task identity.
                     valid = false;
                 }
             }
+            if (!valid)
+                logger?.LogWarning("Worker task evidence skipped unreadable archive {ArchiveId} for tree {RootTaskId}", id, archive.RootTaskId);
             await db.TaskRetentionArchives.Where(a => a.Id == id)
                 .ExecuteUpdateAsync(u => u.SetProperty(a => a.WorkerEndsRecorded, valid), ct);
         }

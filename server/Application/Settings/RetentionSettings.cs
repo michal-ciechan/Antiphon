@@ -172,6 +172,10 @@ public sealed class RetentionSettingsValidator : Microsoft.Extensions.Options.IV
 {
     public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, RetentionSettings options)
     {
+        if (!Enum.IsDefined(options.WorkerArchiveMode))
+            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail("Retention:WorkerArchiveMode must be Off, DryRun or Execute.");
+        if (options.WorkerArchiveBatchSize <= 0)
+            return Microsoft.Extensions.Options.ValidateOptionsResult.Fail("Retention:WorkerArchiveBatchSize must be positive.");
         if (!Enum.IsDefined(options.TaskRetentionMode))
             return Microsoft.Extensions.Options.ValidateOptionsResult.Fail(
                 $"Retention:TaskRetentionMode={(int)options.TaskRetentionMode} is not a mode. Use Off, DryRun, Mark or Delete.");
