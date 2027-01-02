@@ -1174,6 +1174,13 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         }
         if (!OperatingSystem.IsLinux())
         {
+            // CARD-2943: checkout --force and git clean delete an ignored repository without a word.
+            if (await RefuseOffLinuxAsync(path, mode, target[^1], ct) is { } nested)
+            {
+                // The branch must be free for a replacement slot, as after a refused clean on Linux.
+                if (target is ["--detach", _]) await DetachReleaseHeadAsync(slot, owned, ct);
+                return nested;
+            }
             await AbortSequencersAsync(owned, ct);
             var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
             return forced.ExitCode == 0 ? await CleanAsync() : "checkout: " + Bound(forced.Stderr);
@@ -1537,11 +1544,43 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
 
+    /// <summary>
+    /// CARD-2943. Judges what this reset may delete or overwrite off Linux. A warm one leaves ignored keep-list output
+    /// (bin/, obj/, node_modules/) alone, so what lies in there is no reason to refuse, unless <paramref name="checkout"/>
+    /// has a file there. A slot whose content Git cannot list is refused, as on Linux.
+    /// </summary>
+    private async Task<string?> RefuseOffLinuxAsync(string path, ResetMode mode, string? checkout, CancellationToken ct)
+    {
+        var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!mode.Cold)
+        {
+            var status = await SlotGitAsync(path, ct, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
+            if (status.ExitCode != 0) return "clean: " + Bound(status.Stderr);
+            kept.UnionWith(StatusEntries(status.Stdout)
+                .Where(entry => entry.Code == "!!" && entry.Path.EndsWith('/') && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path))
+                .Select(entry => entry.Path.TrimEnd('/')));
+            if (checkout is not null && kept.Count > 0)
+            {
+                // A file at a kept folder, inside it or in the place of one of its parents makes the checkout touch it.
+                var tree = await SlotGitAsync(path, ct, "ls-tree", "-r", "-z", "--name-only", checkout);
+                var files = tree.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                kept.RemoveWhere(folder => tree.ExitCode != 0 || files.Any(file => Covers(file, folder) || Covers(folder, file)));
+            }
+        }
+        return await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, kept, ct);
+
+        static bool Covers(string outer, string inner) => inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase)
+            && (inner.Length == outer.Length || inner[outer.Length] == '/');
+    }
+
     private async Task<string?> CleanSlotAsync(string path, ResetMode mode, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
         if (!OperatingSystem.IsLinux())
         {
+            // Also here: a cold reset comes without the checkout above, and a file may have arrived since.
+            if (await RefuseOffLinuxAsync(path, mode, checkout: null, ct) is { } nested)
+                return nested;
             var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(mode.Cold)]);
             return clean.ExitCode == 0 ? null : "clean: " + Bound(clean.Stderr);
         }
