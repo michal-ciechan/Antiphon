@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using System.Reflection;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -358,7 +360,33 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
                     && t.Status != AgentTaskStatus.Canceled));
         }
 
-        return await query.OrderBy(t => t.CreatedAt).ToListAsync(ct);
+        return await query.OrderBy(t => t.CreatedAt).Select(ListRow()).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// The long texts of a task, which no list shows: a week of tasks has 35 MB of them, and every listing read them all
+    /// (CARD-2940).
+    /// </summary>
+    internal static readonly IReadOnlyList<string> NotListed =
+    [
+        nameof(AgentTask.Goal), nameof(AgentTask.Result), nameof(AgentTask.CheckFactsSnapshotJson),
+        nameof(AgentTask.WorktreeBasePreviewJson), nameof(AgentTask.ProgressBaselineJson), nameof(AgentTask.NextHandoff),
+    ];
+
+    private static Expression<Func<AgentTask, AgentTask>>? s_listRow;
+
+    /// <summary>t => new AgentTask { ... } with every mapped column except <see cref="NotListed"/>.</summary>
+    private Expression<Func<AgentTask, AgentTask>> ListRow()
+    {
+        if (s_listRow is { } built)
+            return built;
+        var task = Expression.Parameter(typeof(AgentTask), "t");
+        var columns = db.Model.FindEntityType(typeof(AgentTask))!.GetProperties()
+            .Select(column => column.PropertyInfo).OfType<PropertyInfo>()
+            .Where(property => !NotListed.Contains(property.Name))
+            .Select(property => Expression.Bind(property, Expression.Property(task, property)));
+        return s_listRow = Expression.Lambda<Func<AgentTask, AgentTask>>(
+            Expression.MemberInit(Expression.New(typeof(AgentTask)), columns), task);
     }
 
     public async Task<Guid> ResolveTaskIdAsync(string idOrShortId, TaskLookupScope scope, CancellationToken ct)

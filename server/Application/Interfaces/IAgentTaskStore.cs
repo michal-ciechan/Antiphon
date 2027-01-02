@@ -230,6 +230,10 @@ public interface IAgentTaskStore
 
     Task<List<AgentTaskScopeCandidateRow>> ListNonSpecialistScopeRowsAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Tasks for a list, oldest first, without their long texts: Goal, Result, NextHandoff and the check, base and progress
+    /// snapshots are empty in these rows. Do not change and save them.
+    /// </summary>
     Task<List<AgentTask>> LoadListCandidatesAsync(
         Guid? rootId, IReadOnlyCollection<AgentTaskStatus>? statuses, bool includeChecks, DateTime? since,
         bool landPending, CancellationToken ct);

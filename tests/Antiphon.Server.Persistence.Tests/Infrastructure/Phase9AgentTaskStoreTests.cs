@@ -72,5 +72,50 @@ public sealed class Phase9AgentTaskStoreTests
         row.ReceivedReportCompletedAt.ShouldBe(task.CompletedAt);
     }
 
+    /// <summary>
+    /// CARD-2940. mutation: read the whole row. red: Goal is there. mutation: leave one more column out. red: that column.
+    /// </summary>
+    [Test]
+    public async Task Listed_rows_have_every_column_except_the_long_texts()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var task = Phase9Rows.Task(At, null);
+        await using var db = new AppDbContext(options);
+        var columns = db.Model.FindEntityType(typeof(AgentTask))!.GetProperties().ToList();
+        columns.ShouldAllBe(column => column.PropertyInfo != null, "a column without a property would be missing from the list");
+        foreach (var column in columns.Where(column => !column.IsKey() && !column.IsForeignKey()))
+        {
+            var property = column.PropertyInfo!;
+            object? value = (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) switch
+            {
+                var type when type == typeof(string) => column.GetColumnType() == "jsonb" ? "{}" : "x",
+                var type when type == typeof(DateTime) => At.AddMinutes(columns.IndexOf(column)),
+                var type when type == typeof(int) => columns.IndexOf(column) + 1,
+                var type when type == typeof(long) => columns.IndexOf(column) + 1L,
+                var type when type == typeof(decimal) => columns.IndexOf(column) + 1m,
+                var type when type == typeof(Guid) => Guid.NewGuid(),
+                var type when type == typeof(bool) => true,
+                _ => null,
+            };
+            if (value != null)
+                property.SetValue(task, value);
+        }
+        db.AgentTasks.Add(task);
+        await db.SaveChangesAsync();
+
+        var listed = (await new AgentTaskStore(db).LoadListCandidatesAsync(null, null, true, null, false, CancellationToken.None))
+            .ShouldHaveSingleItem();
+
+        var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
+        foreach (var property in columns.Select(column => column.PropertyInfo!))
+        {
+            if (AgentTaskStore.NotListed.Contains(property.Name))
+                (property.GetValue(listed) as string).ShouldBeNullOrEmpty(property.Name);
+            else
+                property.GetValue(listed).ShouldBe(property.GetValue(stored), property.Name);
+        }
+    }
+
     private static readonly DateTime At = new(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
 }
