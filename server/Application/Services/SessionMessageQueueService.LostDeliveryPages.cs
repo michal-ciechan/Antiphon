@@ -24,17 +24,33 @@ public sealed partial class SessionMessageQueueService
     internal async Task<int> PageLostDeliveriesAsync(Guid? sessionId, CancellationToken ct)
     {
         var paged = 0;
+        var now = UtcNow();
+        var missed = DeliveryFailurePage.Missed(now - DeliveryFailurePage.Window, now - InterruptedAttemptAge);
+        List<Guid> sessionIds;
         try
         {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var alertStore = scope.ServiceProvider.GetService<IAlertStore>();
-            var alerts = scope.ServiceProvider.GetService<IAlertService>();
-            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-            var now = UtcNow();
-            var missed = DeliveryFailurePage.Missed(now - DeliveryFailurePage.Window, now - InterruptedAttemptAge);
-            var sessionIds = sessionId is Guid one ? [one] : await store.ListDistinctSessionIdsAsync(missed, ct);
-            foreach (var sid in sessionIds)
+            if (sessionId is Guid one) sessionIds = [one];
+            else
             {
+                await using var lookup = _scopeFactory.CreateAsyncScope();
+                sessionIds = await lookup.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>()
+                    .ListDistinctSessionIdsAsync(missed, ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Lost-delivery page pass failed (session {SessionId})", sessionId);
+            return 0;
+        }
+
+        foreach (var sid in sessionIds)
+        {
+            try
+            {
+                // Discard a failed save's tracked changes before moving to another session.
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                var cache = scope.ServiceProvider.GetService<IMemoryCache>();
                 // Failure handlers already hold this lock. A sweep leaves a busy queue for its next tick.
                 var gate = sessionId is null ? GetLock(sid) : null;
                 if (gate is not null && !await gate.WaitAsync(0, ct)) continue;
@@ -46,15 +62,16 @@ public sealed partial class SessionMessageQueueService
                     if (rows.Count == 0) continue;
                     session = await store.FindSessionUntrackedAsync(sid, ct);
                     if (session is not null)
-                        await ReconcileMissedMessagesAsync(store, session, rows, now, ct);
+                        await ReconcileMissedMessagesAsync(store, session, rows, now, cache, ct);
                 }
                 finally
                 {
                     gate?.Release();
                 }
-                if (alertStore is null || alerts is null) continue;
+                if (scope.ServiceProvider.GetService<IAlertStore>() is not { } alertStore
+                    || scope.ServiceProvider.GetService<IAlertService>() is not { } alerts) continue;
                 rows.RemoveAll(m => m.LastDeliveryStartedAt is null || m.LastDeliveryStartedAt < now - DeliveryFailurePage.Window);
-                await ExcludeSettledTaskMessagesAsync(store, session, rows, scope.ServiceProvider.GetService<IMemoryCache>(), ct);
+                await ExcludeSettledTaskMessagesAsync(store, session, rows, cache, ct);
                 // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
                 foreach (var row in rows.Where(WasForgotten).ToList())
                     if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
@@ -87,21 +104,21 @@ public sealed partial class SessionMessageQueueService
                     paged++;
                 }
             }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Lost-delivery reconciliation failed for session {SessionId}", sid);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Lost-delivery page pass failed (session {SessionId})", sessionId);
-        }
-
         return paged;
     }
 
     // CARD-2949: a prompt can arrive after the composer deadline and keep the delegate busy until exit.
     // Only the stored UserPrompt counts. No input, retry charge or change to an incomplete attempt.
     private async Task ReconcileMissedMessagesAsync(ISessionMessageQueueStore store, AgentSession session,
-        List<SessionQueuedMessage> rows, DateTime now, CancellationToken ct)
+        List<SessionQueuedMessage> rows, DateTime now, IMemoryCache? cache, CancellationToken ct)
     {
         var changed = false;
+        long? frontier = null;
         foreach (var row in rows)
         {
             if (row.SourceTaskSupervisionNoticeId is { } id && DeliveryFailurePage.SessionEnded(session))
@@ -122,9 +139,21 @@ public sealed partial class SessionMessageQueueService
                 || row.LastDeliveryStartedAt is not { } started || row.LastDeliveryGeneration is not { } generation
                 || !SessionGeneration.Equal(generation, session.StartedAt)
                 || IsCompactCommand(session.AgentKind, row.Body) || !PromptSubmissionMatch.RequiresTextMatch(row.Body)) continue;
+            // Avoid rereading entire prompts for an unchanged transcript. A later entry or a
+            // different attempt immediately reopens the search, including after settlement.
+            var key = ("missed-brief", row.Id, generation, started, row.LastDeliveryBaselineSequence);
+            if (cache is not null)
+            {
+                frontier ??= await store.MaxTranscriptSequenceAsync(session.Id, ct) ?? 0;
+                if (cache.TryGetValue(key, out long scanned) && scanned == frontier) continue;
+            }
             var receipt = await ReadBriefReceiptAsync(store, session.Id, row.Body, generation, started,
                 row.LastDeliveryBaselineSequence, row.SpecialistInputPolicyJson is not null, ct);
-            if (!receipt.Complete) continue;
+            if (!receipt.Complete)
+            {
+                cache?.Set(key, frontier, TimeSpan.FromMinutes(5));
+                continue;
+            }
 
             row.Status = QueuedMessageStatus.Sent;
             row.SentAt = now;
