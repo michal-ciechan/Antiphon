@@ -15566,9 +15566,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 189,
+      "classes": 190,
       "reason": "cap",
-      "owed": 164,
+      "owed": 165,
       "first": [
         "CheckCompactionReceiptTests",
         "ContextCompactionSweepTests",
@@ -15652,6 +15652,7 @@
         "OutputDistillationApplyCanaryTests",
         "PermissionWaitTests",
         "Phase9AgentFilesStoreTests",
+        "Phase9AgentSessionStoreTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9AgentTaskPipelineStatusStoreTests",
         "Phase9AttentionStoreTests",
@@ -25606,9 +25607,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 611,
+      "classes": 612,
       "reason": "cap",
-      "owed": 586,
+      "owed": 587,
       "first": [
         "PhoneHomeTranscriptIncidentTests",
         "HerdrNamedTabPlacementTests",
@@ -25942,6 +25943,7 @@
         "PendingSettlementDeliveryTests",
         "PermissionWaitTests",
         "Phase9AgentFilesStoreTests",
+        "Phase9AgentSessionStoreTests",
         "Phase9AttentionStoreTests",
         "Phase9BootReplyStoreTests",
         "Phase9BootReplyWatchdogStoreTests",
