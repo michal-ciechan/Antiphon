@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -28,6 +29,75 @@ namespace Antiphon.Tests.Application;
 public sealed class C0747LandReceiptReplayTests
 {
     private const long Floor = LandReceiptScanHarness.Floor;
+
+    [Test]
+    [Arguments("pending")]
+    [Arguments("sent")]
+    [Arguments("parent-only")]
+    [Arguments("aged")]
+    [Arguments("foreign")]
+    [Arguments("wrong-digest")]
+    public async Task C2944_carried_outcome_recovers_the_lost_link_before_receipt_or_expiry(
+        string arm, CancellationToken ct)
+    {
+        var cut = new EnqueueCut("queue-inserted");
+        await using var h = await LandReceiptScanHarness.CreateAsync(new() { Boundary = cut });
+        await using var db = h.Fixture();
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId, detail: "Land refused.");
+        await h.Service.ReconcileAsync(note.Id, ct);
+        var lost = await h.NoteAsync(note.Id);
+        lost.State.ShouldBe(LandNotificationState.RetryPending);
+        lost.QueueMessageId.ShouldBeNull();
+        var id = cut.InsertedQueueId.ShouldNotBeNull();
+
+        // Fresh carried the unattempted row while the notification was backing off.
+        var next = await h.AddSessionAsync(SessionStatus.Running);
+        await db.AgentSessions.Where(s => s.Id == h.SessionId || s.Id == next)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, h.Bridge.AgentId), ct);
+        await h.SetStatusAsync(h.SessionId, SessionStatus.Stopped);
+        await db.Agents.Where(a => a.Id == h.Bridge.AgentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PersistentSessionId, next.ToString()), ct);
+        var target = arm == "foreign" ? await h.AddStoppedSessionAsync() : next;
+        await h.UpdateRowAsync(id, row => row.AgentSessionId = target);
+        long? receipt = null;
+        if (arm is not ("pending" or "aged"))
+        {
+            lost.QueueMessageId = id; // only the fixture needs the id to simulate typing
+            await h.MarkSentAsync(lost, row =>
+            {
+                if (arm == "wrong-digest") row.ContentDigest = DelegationNoteDigest.Compute("other");
+            });
+            var observer = arm == "parent-only" ? h.SessionId : target;
+            receipt = (await h.IngestEventsAsync(observer,
+                [h.Event(observer, Floor + 1, TranscriptKinds.UserPrompt, note.Body)])).Single();
+        }
+
+        var clock = new FakeTimeProvider(lost.NextAttemptAt);
+        if (arm == "aged") clock.Advance(TimeSpan.FromDays(8));
+        await using var restart = h.Fixture();
+        var service = new AgentTaskLandNotificationService(new LandNotificationStore(restart),
+            new EfUnitOfWork(restart), h.Bridge.Queue, new CompletionNoteFlushQueue(), h.Runtime, clock);
+        await service.ReconcileAsync(note.Id, ct);
+        var saved = await h.NoteAsync(note.Id);
+        saved.ParentSessionId.ShouldBe(h.SessionId);
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == note.Id, ct);
+        row.Id.ShouldBe(id);
+        if (arm is "foreign" or "wrong-digest")
+        {
+            saved.QueueMessageId.ShouldBeNull();
+            saved.ConfirmedAt.ShouldBeNull();
+            return;
+        }
+        saved.QueueMessageId.ShouldBe(id);
+        saved.State.ShouldBe(arm switch
+        {
+            "sent" => LandNotificationState.Confirmed,
+            "aged" => LandNotificationState.LegacyUnverified,
+            _ => LandNotificationState.AwaitingReceipt,
+        });
+        saved.ConfirmingPromptSequence.ShouldBe(arm == "sent" ? receipt : null);
+        if (arm == "aged") row.Status.ShouldBe(QueuedMessageStatus.Canceled);
+    }
 
     /// <summary>
     /// case: a TaskCompletion's keyed row was carried by a standing agent's fresh restart to the
