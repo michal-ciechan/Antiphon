@@ -167,9 +167,13 @@ public class SessionWorkingPublisherHubTests(AntiphonWebAppFactory factory)
     [Test]
     public async Task A_queued_hint_reaches_a_hub_subscriber_as_SessionWorkingChanged()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // The first use of the shared host starts it; on a busy machine that took the whole of a 30 s deadline before the
+        // handshake was read (CARD-2940). Readiness is awaited by events below, the handshake and a completed hub call; the
+        // token is only a guard against hanging forever.
+        var server = factory.Server;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var ct = deadline.Token;
-        using var socket = await factory.Server.CreateWebSocketClient().ConnectAsync(new Uri("ws://localhost/hubs/antiphon"), ct);
+        using var socket = await server.CreateWebSocketClient().ConnectAsync(new Uri("ws://localhost/hubs/antiphon"), ct);
         var frames = new Queue<JsonElement>();
         var buffer = new byte[8192];
         async Task<JsonElement> ReceiveAsync()
