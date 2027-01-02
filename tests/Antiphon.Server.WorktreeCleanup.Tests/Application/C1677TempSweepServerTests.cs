@@ -530,6 +530,34 @@ public sealed class C1677TempSweepServerTests
     }
 
     [Test]
+    public async Task C2941_a_kept_entry_is_written_again_only_when_its_reason_changed()
+    {
+        await using var w = await World.StartAsync();
+        w.Settings.TempSweep.Enabled = true;
+        var entry = "c1514-" + new string('b', 32);
+        PhoneHomeTempSweepResponse Kept(string reason) => new(TempSweepModes.DryRun,
+            [new TempSweepCandidate(entry, "c1514", TempSweepCodes.Kept, reason, Bytes: 10)],
+            [new TempSweepUnregistered("g104-<hex>", 3, 300, true)], Root: "/tmp");
+        async Task<string[]> CodesAsync() =>
+            (await w.TempRowsAsync()).Select(r => r.ReasonCode).Order(StringComparer.Ordinal).ToArray();
+
+        w.Reply = Kept(TempSweepCodes.TooYoung);
+        await w.TickAsync();
+        await w.TickAsync();
+        (await CodesAsync()).ShouldBe([TempSweepCodes.TooYoung, "unregistered"], "the second tick kept the same two entries");
+
+        w.Reply = Kept("live_owner");
+        await w.TickAsync();
+        (await CodesAsync()).ShouldBe(["live_owner", TempSweepCodes.TooYoung, "unregistered"]);
+
+        await w.TickAsync(w.Rig.RunnerId);
+        (await w.TempRowsAsync()).Count.ShouldBe(5, "the preview shows every row");
+        await using var db = w.Rig.NewDb();
+        (await db.WorktreeResidueRuns.AsNoTracking().OrderBy(r => r.StartedAt).Select(r => r.Held).ToListAsync())
+            .Distinct().ShouldHaveSingleItem("the counters count every kept entry");
+    }
+
+    [Test]
     public async Task Dry_run_names_each_family_with_count_and_bytes()
     {
         await using var w = await World.StartAsync();

@@ -297,6 +297,37 @@ public sealed class FlowApiTests(FlowApiTests.Factory factory)
         }
     }
 
+    [Test]
+    public async Task C2941_the_sweep_writes_a_change_only_when_it_moved()
+    {
+        var repo = Repo();
+        var review = await PrAsync(repo, 23731, "Add a lease feature", "th237.alice", ["src/Lease.cs"]);
+        async Task<ChangeFlow> RowAsync()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<ChangeFlow>().AsNoTracking()
+                .SingleAsync(f => f.Repo == repo && f.PrNumber == 23731);
+        }
+
+        await SweepAsync();
+        await SweepAsync();
+        var settled = await RowAsync();
+        await SweepAsync();
+        (await RowAsync()).UpdatedAt.ShouldBe(settled.UpdatedAt, "nothing moved, so nothing was written");
+
+        await ExpireChecksAsync(repo);
+        await SweepAsync();
+        var reread = await RowAsync();
+        reread.CheckedAt.ShouldNotBeNull().ShouldBeGreaterThan(DateTime.UtcNow.AddMinutes(-1), "the time of the new read is kept");
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.Where(r => r.Id == review.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Merged));
+        await SweepAsync();
+        var merged = await RowAsync();
+        (merged.Active, merged.UpdatedAt > reread.UpdatedAt).ShouldBe((false, true), "the merge is written at the next pass");
+    }
+
     private static string Repo() => $"acme/th237-{Guid.NewGuid().ToString("N")[..8]}";
 
     private static FlowStageDto Stage(FlowStripDto strip, string id) => strip.Stages.Single(s => s.Id == id);

@@ -34,6 +34,9 @@ public sealed class RunnerWorktreeRetentionService
     public const string LaneMirror = "RunnerMirror";
     public const string LaneInventory = "RunnerInventory";
     public const string LaneTemp = "RunnerTemp";
+
+    /// <summary>CARD-2941. An entry the temp sweep keeps for the same reason is written again after this time.</summary>
+    internal static readonly TimeSpan KeptTempRowPeriod = TimeSpan.FromDays(1);
     public const string EventPrefix = "runner_mirror_retained";
     private const int LiveOwnerCap = 1000;
 
@@ -582,7 +585,8 @@ public sealed class RunnerWorktreeRetentionService
     /// CARD-1677 S2 (plan §3.5). One bounded temp sweep per runner per tick, under its own switch
     /// (<c>TempSweep:Enabled</c>, re-read right before the send, as are the kill switch and the tick budget) and in
     /// DryRun unless <c>TempSweep:Execute</c> (the preview route always sends DryRun). The runner decides what is a
-    /// registered, old, unheld entry; every candidate and every unregistered prefix is a Lane RunnerTemp row.
+    /// registered, old, unheld entry; every candidate and every unregistered prefix is a Lane RunnerTemp row,
+    /// a kept one only when it is new, its reason changed or a day has passed (CARD-2941).
     /// </summary>
     private async Task SweepTempAsync(WorktreeResidueRun run, IPhoneHomeRunnerClient client, string runnerId, bool preview,
         DateTime tickStarted, CancellationToken ct, bool saveRows = true)
@@ -691,6 +695,18 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var root = (response.Root ?? "/tmp").TrimEnd('/');
+        // CARD-2941: nearly every kept entry is the one of the tick before. Such a row is written when it is new, when its
+        // reason changed and once a day; the preview route still gets every row.
+        var now = Now();
+        var known = preview ? null : _ticks.KeptTempEntries(runnerId);
+        var kept = new Dictionary<string, RunnerWorktreeRetentionTicks.KeptTempEntry>(StringComparer.Ordinal);
+        bool AlreadyWritten(string path, string reason)
+        {
+            var written = known?.GetValueOrDefault(path) is { } before && before.Reason == reason && now - before.WrittenAt < KeptTempRowPeriod
+                ? before.WrittenAt : (DateTime?)null;
+            kept[path] = new(reason, written ?? now);
+            return written is not null;
+        }
         foreach (var candidate in response.Candidates)
         {
             var (outcome, reason) = candidate.Verdict switch
@@ -701,14 +717,19 @@ public sealed class RunnerWorktreeRetentionService
                 _ => (WorktreeResidueCandidateOutcome.Deferred, "unknown"),
             };
             run.Candidates++;
+            var path = (candidate.Root ?? root).TrimEnd('/') + "/" + candidate.Name;
             if (outcome == WorktreeResidueCandidateOutcome.Held)
+            {
                 run.Held++;
-            var row = Row(run, LaneTemp, outcome, reason, null, (candidate.Root ?? root).TrimEnd('/') + "/" + candidate.Name,
+                if (AlreadyWritten(path, reason))
+                    continue;
+            }
+            var row = Row(run, LaneTemp, outcome, reason, null, path,
                 "temp:" + candidate.Family + ";bytes=" + candidate.Bytes, runnerId);
             row.OperationId = request.RequestId;
             row.DirectoryRemoved = outcome == WorktreeResidueCandidateOutcome.Removed ? true : null;
         }
-        foreach (var name in response.Unregistered)
+        foreach (var name in response.Unregistered.Where(n => !AlreadyWritten(root + "/" + n.Prefix, "unregistered")))
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "unregistered", null, root + "/" + name.Prefix,
                 "temp:unregistered;count=" + name.Count + ";bytes=" + name.Bytes + (name.BytesComplete ? "" : "+"), runnerId)
                 .OperationId = request.RequestId;
@@ -725,6 +746,8 @@ public sealed class RunnerWorktreeRetentionService
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId)
                 .OperationId = request.RequestId;
         await SaveRowsAsync();
+        if (!preview)
+            _ticks.RememberKeptTempEntries(runnerId, kept);
         _logger.LogInformation(
             "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
             runnerId, request.Mode, emergency, response.Candidates.Count, sweepExecute ? response.Removed : 0,

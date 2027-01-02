@@ -80,6 +80,19 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
 
     internal void CloseTempBatch(Guid batch) => _tempBatches.TryRemove(batch, out _);
 
+    /// <summary>
+    /// CARD-2941. What the last temp sweep of a runner kept, by path, and when that was last written as a row. In memory:
+    /// after a restart the next sweep writes every row once.
+    /// </summary>
+    internal sealed record KeptTempEntry(string Reason, DateTime WrittenAt);
+
+    private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, KeptTempEntry>> _keptTempEntries = new(StringComparer.Ordinal);
+
+    internal IReadOnlyDictionary<string, KeptTempEntry>? KeptTempEntries(string runnerId) => _keptTempEntries.GetValueOrDefault(runnerId);
+
+    internal void RememberKeptTempEntries(string runnerId, IReadOnlyDictionary<string, KeptTempEntry> entries) =>
+        _keptTempEntries[runnerId] = entries;
+
     internal static ConflictException TickInProgress() =>
         new("A runner worktree retention tick is already running; read its run, or retry once it has finished.", TickInProgressCode);
 

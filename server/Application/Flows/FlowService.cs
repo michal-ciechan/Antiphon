@@ -872,10 +872,13 @@ public sealed partial class FlowService(
         {
             touched += await GuardAsync(async () =>
             {
-                if (row.PrNumber is not null && (row.CheckedAt is null || Now - row.CheckedAt >= recheck))
+                var reread = row.PrNumber is not null && (row.CheckedAt is null || Now - row.CheckedAt >= recheck);
+                if (reread)
                     await RecheckAsync(row, ct);
                 await RecordAgentReviewsAsync(row, ct);
-                return await StripAsync(row, true, ct);
+                // CARD-2941: the pass runs every minute and hardly any change has moved. Only a PR just read again or a
+                // strip that differs is written.
+                return reread ? await StripAsync(row, true, ct) : await FreshStripAsync(row, ct);
             }, row.PrNumber is int pr ? $"{row.Repo}#{pr}" : $"card {row.CardId}");
         }
 

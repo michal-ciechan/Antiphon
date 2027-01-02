@@ -1788,6 +1788,8 @@ names and decimal process IDs aggregate into stable prefix rows; this changes re
 Rows: Lane `RunnerTemp` in the tick's residue run (`Scope=runner-retention:server2`): one per family entry
 (`would_remove`, `removed` or a kept reason, `Branch=temp:<family>;bytes=<n>`) and one per unregistered prefix
 (`Branch=temp:unregistered;count=<n>;bytes=<n>`, a trailing `+` when the byte count hit its bound).
+A scheduled tick writes the row of a kept entry or an unregistered prefix when it is new, when its reason changed, once a
+day and after a server restart (CARD-2941); the run's counters count every one, and the preview writes every row.
 
 Enabling (dry run first): set `TempSweep:Enabled=true`, read one tick's or the preview's `RunnerTemp` rows
 against the plan's census (docs/superpowers/plans/2026-11-03-card-1677-runner-worktree-retention-plan.md §1),
