@@ -21,18 +21,106 @@ namespace Antiphon.Server.Migrations
 
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // One EF transaction applies every later migration. The 5s budget bounds the inline
+            // build only. Adopting a valid index stays outside it, so a stall on the catalog read
+            // does not cancel the transaction.
             migrationBuilder.Sql(LockTimeout);
-            migrationBuilder.Sql(StatementTimeout);
-            migrationBuilder.Sql($$"""
-                DO $index$
-                DECLARE
-                    target_table regclass;
-                    table_namespace oid;
-                    candidate record;
-                    total_bytes bigint;
-                    inline_rows integer;
+            migrationBuilder.Sql(AdoptSql);
+            migrationBuilder.Sql("""
+                DO $arm$
                 BEGIN
-                    LOCK TABLE "TranscriptEntries" IN ACCESS SHARE MODE;
+                    IF current_setting('antiphon.transcript_index_adopted', true) IS DISTINCT FROM '1' THEN
+                        PERFORM set_config('statement_timeout', '5s', true);
+                    END IF;
+                END
+                $arm$;
+                """);
+            migrationBuilder.Sql(BuildSql);
+            // Later migrations in the EF transaction use the connection defaults.
+            migrationBuilder.Sql(ResetTimeouts);
+        }
+
+        private const string AdoptSql = $$"""
+            DO $adopt$
+            DECLARE
+                target_table regclass;
+                table_namespace oid;
+                candidate record;
+            BEGIN
+                LOCK TABLE "TranscriptEntries" IN ACCESS SHARE MODE;
+                target_table := '"TranscriptEntries"'::regclass;
+                SELECT relnamespace INTO table_namespace FROM pg_class WHERE oid = target_table;
+
+                WITH index_identity AS (
+                    SELECT c.oid, c.relname, n.nspname, c.relkind, c.relowner, i.indrelid,
+                        i.indisvalid, i.indisready, i.indislive, i.indisunique, i.indisexclusion,
+                        (c.relkind = 'i' AND c.relowner = t.relowner AND i.indrelid = t.oid
+                            AND a.amname = 'btree' AND NOT i.indisunique AND NOT i.indisexclusion
+                            AND i.indnatts = 2 AND i.indnkeyatts = 2 AND i.indpred IS NULL
+                            AND i.indoption::text = '0 0' AND i.indcollation::text = '0 0'
+                            AND session_opc.opcnamespace = 'pg_catalog'::regnamespace
+                            AND session_opc.opcname = 'uuid_ops'
+                            AND timestamp_opc.opcnamespace = 'pg_catalog'::regnamespace
+                            AND timestamp_opc.opcname = 'timestamptz_ops'
+                            AND pg_get_indexdef(c.oid, 1, false) = '"AgentSessionId"'
+                            AND pg_get_indexdef(c.oid, 2, false) = 'COALESCE("Timestamp", "CreatedAt")'
+                            AND pg_get_expr(i.indexprs, i.indrelid) = 'COALESCE("Timestamp", "CreatedAt")')
+                            IS TRUE AS matches
+                    FROM pg_class t
+                    JOIN pg_namespace n ON n.oid = t.relnamespace
+                    JOIN pg_class c ON c.relnamespace = t.relnamespace
+                        AND (c.oid IN (SELECT indexrelid FROM pg_index WHERE indrelid = t.oid)
+                            OR c.relname = '{{IndexName}}')
+                    LEFT JOIN pg_index i ON i.indexrelid = c.oid
+                    LEFT JOIN pg_am a ON a.oid = c.relam
+                    LEFT JOIN pg_opclass session_opc ON session_opc.oid = i.indclass[0]
+                    LEFT JOIN pg_opclass timestamp_opc ON timestamp_opc.oid = i.indclass[1]
+                    WHERE t.oid = target_table AND (i.indrelid = t.oid OR c.relname = '{{IndexName}}')
+                )
+                SELECT * INTO candidate FROM index_identity
+                WHERE matches OR relname = '{{IndexName}}'
+                ORDER BY (relname = '{{IndexName}}') DESC,
+                    (indisvalid AND indisready AND indislive) DESC NULLS LAST, oid
+                LIMIT 1;
+
+                IF FOUND THEN
+                    IF NOT candidate.matches THEN
+                        RAISE EXCEPTION 'Transcript effective-time index % does not match the expected identity (oid=%, kind=%, table=%, owner=%, indisunique=%, indisexclusion=%). See {{Procedure}}.',
+                            candidate.relname, candidate.oid, candidate.relkind, candidate.indrelid, candidate.relowner,
+                            candidate.indisunique, candidate.indisexclusion
+                            USING DETAIL = format('definition=%s', pg_get_indexdef(candidate.oid));
+                    END IF;
+                    IF NOT (candidate.indisvalid AND candidate.indisready AND candidate.indislive) THEN
+                        RAISE EXCEPTION 'Transcript effective-time index % is unusable (oid=%, indisvalid=%, indisready=%, indislive=%). See {{Procedure}}.',
+                            candidate.relname, candidate.oid, candidate.indisvalid, candidate.indisready, candidate.indislive;
+                    END IF;
+                    PERFORM set_config('antiphon.transcript_index_adopted', '1', true);
+                    RAISE LOG 'Adopted transcript effective-time index %.% (oid=%).',
+                        candidate.nspname, candidate.relname, candidate.oid;
+                    RETURN;
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM pg_class WHERE relnamespace = table_namespace AND relname = '{{CleanupName}}'
+                ) THEN
+                    RAISE EXCEPTION 'Legacy transcript index name {{CleanupName}} is occupied. See {{Procedure}}.';
+                END IF;
+            END
+            $adopt$;
+            """;
+
+        private static readonly string BuildSql = $$"""
+            DO $index$
+            DECLARE
+                target_table regclass;
+                table_namespace oid;
+                candidate record;
+                total_bytes bigint;
+                inline_rows integer;
+            BEGIN
+                IF current_setting('antiphon.transcript_index_adopted', true) = '1' THEN
+                    RETURN;
+                END IF;
+                LOCK TABLE "TranscriptEntries" IN ACCESS SHARE MODE;
                     target_table := '"TranscriptEntries"'::regclass;
                     SELECT relnamespace INTO table_namespace FROM pg_class WHERE oid = target_table;
 
@@ -111,10 +199,7 @@ namespace Antiphon.Server.Migrations
                     ON "TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));
                 END;
                 $index$;
-                """);
-            // Later migrations in the EF transaction use the connection defaults.
-            migrationBuilder.Sql(ResetTimeouts);
-        }
+            """;
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
