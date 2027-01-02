@@ -71022,6 +71022,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/C1609PublicationRaceTests.cs",
+      "classes": [
+        "VolumeRetirementContentTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.ServerStack.Tests/Scripts/ComposeFixtureRoot.cs",
       "classes": [
         "RunnerLinuxCompilerPolicyTests",
@@ -72796,7 +72802,8 @@
         "DelegationWorktreeTests",
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
-        "LandMergeBranchWitnessTests"
+        "LandMergeBranchWitnessTests",
+        "VolumeRetirementContentTests"
       ]
     },
     {
