@@ -6185,6 +6185,13 @@ public sealed partial class AgentTaskDispatcher
             }
 
             var pinnedAgent = await _store.Tasks.FindAgentUntrackedAsync(pinnedAgentId, ct);
+            if (pinnedAgent?.WorkerArchivedAt != null)
+            {
+                await FailAsync(claimed, "worker_archived: the pinned worker was archived before dispatch.", ct);
+                await CommitClaimWithoutLaunchAsync(claimed, ct);
+                await ReleaseTaskConsumersAsync(claimed);
+                return DispatchOneResult.NotClaimed;
+            }
             if (pinnedAgent is not null && !string.IsNullOrWhiteSpace(pinnedAgent.WorkingDirectory))
                 claimed.WorkingDirectory = pinnedAgent.WorkingDirectory;
         }
@@ -8219,7 +8226,7 @@ public sealed partial class AgentTaskDispatcher
         if (task.AgentId is Guid pinned)
         {
             var existing = await _store.Tasks.FindAgentTrackedAsync(pinned, ct);
-            if (existing is not null)
+            if (existing is { WorkerArchivedAt: null })
             {
                 // Reaching here means the reuse path declined this pin and a NEW session is about
                 // to be launched on the row — including the one case that lands here on purpose, a
@@ -9241,7 +9248,7 @@ public sealed partial class AgentTaskDispatcher
         {
             var pinned = await _store.Tasks.FindAgentTrackedAsync(pinnedId, ct);
             // Retired between create and dispatch — the spawn path falls back to a fresh delegate.
-            if (pinned is null)
+            if (pinned is null || pinned.WorkerArchivedAt != null)
                 return ReuseOutcome.SpawnFresh;
 
             if (await _store.HasOpenReservationAsync(pinnedId, ct))
@@ -9395,6 +9402,8 @@ public sealed partial class AgentTaskDispatcher
 
         await LockPhysicalAgentAsync(agent.Id, ct);
         await _store.ReloadAsync(agent, ct);
+        if (agent.WorkerArchivedAt != null)
+            return ReuseOutcome.SpawnFresh;
         if (!StillWarm(agent, session))
         {
             // A pin whose session is still live is busy, which is the base wait. A stop ends

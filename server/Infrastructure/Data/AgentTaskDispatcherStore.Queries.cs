@@ -929,6 +929,7 @@ public sealed partial class AgentTaskDispatcherStore
         AgentModelLevel modelLevel, Guid? projectId, AgentKind kind, string? runnerId, CancellationToken ct) =>
         db.Agents
             .Where(a => a.IsPoolDelegate
+                && a.WorkerArchivedAt == null
                 && a.Status == AgentStatus.Idle
                 && a.PoolIdleSince != null
                 && !PoolDelegateReleaseQueries.Reservations(db).Any(p => p.AgentId == a.Id)
@@ -985,7 +986,7 @@ public sealed partial class AgentTaskDispatcherStore
 
     public Task<List<Agent>> ListUnownedPoolCandidatesAsync(CancellationToken ct) =>
         db.Agents
-            .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
+            .Where(a => a.IsPoolDelegate && a.WorkerArchivedAt == null && !a.AlwaysOn && a.BoardId == null
                 && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
                 && a.Status != AgentStatus.Stopped
                 && a.PoolIdleSince == null && a.PersistentSessionId != null)
@@ -1032,7 +1033,7 @@ public sealed partial class AgentTaskDispatcherStore
 
     public Task<List<Agent>> ListRetirablePoolAgentsAsync(CancellationToken ct) =>
         db.Agents
-            .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
+            .Where(a => a.IsPoolDelegate && a.WorkerArchivedAt == null && !a.AlwaysOn && a.BoardId == null
                 && !PoolDelegateReleaseQueries.Reservations(db).Any(p => p.AgentId == a.Id)
                 && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
                 && a.Status != AgentStatus.Stopped)
