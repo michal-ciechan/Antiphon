@@ -47,6 +47,18 @@ namespace Antiphon.Nightly
 
         /// <summary>The source that refused (a receipt's failure-script): C1609HostProof.Site or C1609Coordinator.Site.</summary>
         public string Site { get; }
+
+        // Only the parser supplies these fixed rules. Never pass through Git output or arbitrary exception text.
+        internal string AdvertisementReason { get; private init; }
+
+        internal static C1609Refusal BadAdvertisement(string rule, int number = 0, string line = "")
+        {
+            var reason = FormattableString.Invariant($"advertisement rule={rule} line={number} length={Encoding.UTF8.GetByteCount(line)}");
+            return new C1609Refusal(reason) { AdvertisementReason = reason };
+        }
+
+        internal C1609Refusal AtRepo(string repo) =>
+            new(C1609HostProof.LsRemoteDiagnosis(repo, 2) + " reason=" + AdvertisementReason) { AdvertisementReason = AdvertisementReason };
     }
 
     /// <summary>One bounded child (Invoke-C1609BoundedProcess's parameters).</summary>
@@ -786,7 +798,8 @@ namespace Antiphon.Nightly
         private static readonly Regex AdvertisementLine = new Regex("^[0-9a-f]{40}\trefs/[^\\s]+$");
         private static readonly Regex HeadOrTag = new Regex("^refs/(heads|tags)/[^\\s]+$");
         private static readonly Regex Salvage = new Regex("^refs/antiphon/salvage/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/([0-9a-f]{40})$");
-        private static readonly Regex Credential = new Regex("gh[pousr]_|github_pat_|token|password|secret", RegexOptions.IgnoreCase);
+        // ASCII prefix, case insensitive. Only fine-grained PATs include '_' in the payload alphabet.
+        private static readonly Regex Credential = new Regex("[gG][hH][pousrPOUSR]_[A-Za-z0-9]{20}|[gG][iI][tT][hH][uU][bB]_[pP][aA][tT]_[A-Za-z0-9_]{20}");
 
         internal static IEnumerable<string> RefNames(IEnumerable<string> rows) =>
             rows.Where(row => !row.EndsWith("^{}", StringComparison.Ordinal)).Select(row => row.Substring(41));
@@ -804,7 +817,7 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Read-C1609Advertisement: the ref lines (oid TAB ref), each a head, a tag or a salvage ref naming its own object, no ref twice,
-        /// no credential word, at least one head; sorted ordinally. Anything else throws advertisement.
+        /// no credential-like payload, at least one head; sorted ordinally. Report one-based rows and UTF-8 bytes, zero for no head.
         /// </summary>
         public static string[] ReadAdvertisement(string text) => ReadAdvertisement(text, requireHead: true);
 
@@ -813,23 +826,28 @@ namespace Antiphon.Nightly
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var rows = new List<string>();
+            var hasHead = false;
             var lines = (text ?? "").Split('\n');
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].TrimEnd('\r');
                 if (line.Length == 0 && i == lines.Length - 1) continue;
-                if (!AdvertisementLine.IsMatch(line)) throw new C1609Refusal("advertisement");
+                if (!AdvertisementLine.IsMatch(line)) throw C1609Refusal.BadAdvertisement("format", i + 1, line);
                 var reference = line.Substring(41);
                 if (!HeadOrTag.IsMatch(reference))
                 {
+                    if (!reference.StartsWith("refs/antiphon/salvage/", StringComparison.Ordinal))
+                        throw C1609Refusal.BadAdvertisement("ref-kind", i + 1, line);
                     var match = Salvage.Match(reference);
-                    if (!match.Success || !string.Equals(match.Groups[1].Value, line.Substring(0, 40), StringComparison.Ordinal)) throw new C1609Refusal("advertisement");
+                    if (!match.Success || !string.Equals(match.Groups[1].Value, line.Substring(0, 40), StringComparison.Ordinal))
+                        throw C1609Refusal.BadAdvertisement("salvage-object", i + 1, line);
                 }
-                if (!seen.Add(reference)) throw new C1609Refusal("advertisement");
-                if (Credential.IsMatch(line.ToLowerInvariant())) throw new C1609Refusal("advertisement");
+                if (!seen.Add(reference)) throw C1609Refusal.BadAdvertisement("twice", i + 1, line);
+                if (Credential.IsMatch(reference)) throw C1609Refusal.BadAdvertisement("credential-like", i + 1, line);
+                hasHead |= reference.StartsWith("refs/heads/", StringComparison.Ordinal);
                 rows.Add(line);
             }
-            if (requireHead && !rows.Any(r => r.Contains("\trefs/heads/", StringComparison.Ordinal))) throw new C1609Refusal("advertisement");
+            if (requireHead && !hasHead) throw C1609Refusal.BadAdvertisement("no-head");
             var array = rows.ToArray();
             Array.Sort(array, StringComparer.Ordinal);
             return array;
@@ -1048,7 +1066,7 @@ namespace Antiphon.Nightly
                     {
                         return Attempt(request, remaining, scratch, ref dependencies);
                     }
-                    catch (C1609Refusal)
+                    catch (C1609Refusal refusal)
                     {
                         var reason = HostProofReason ?? "";
                         if (!Token.IsMatch(reason)) reason = "other";
@@ -1056,7 +1074,7 @@ namespace Antiphon.Nightly
                         {
                             try
                             {
-                                _files.File.AppendAllText(request.LogPath, "repo=" + request.RepoRelative + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " reason=" + reason + "\n", Utf8);
+                                _files.File.AppendAllText(request.LogPath, "repo=" + request.RepoRelative + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " reason=" + (refusal.AdvertisementReason ?? reason) + "\n", Utf8);
                             }
                             catch (Exception) { }
                         }
@@ -1215,15 +1233,24 @@ namespace Antiphon.Nightly
             {
                 // No URL, credential or raw Git stderr crosses this boundary. The reason is a fixed token.
                 var reason = e is C1609Refusal ? e.Message : "";
-                HostProofReason = reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
+                HostProofReason = ProofReason(e);
                 // A failed attempt's bundle is never a proof; remove only the file this attempt wrote.
                 if (bundleCreated && bundle.Length > 0 && _files.File.Exists(bundle) && !_files.File.Exists(proofFile))
                 {
                     try { _files.File.Delete(bundle); } catch (Exception) { }
                 }
                 if (string.Equals(reason, "withdrawn-ref", StringComparison.Ordinal)) throw new C1609Refusal(OriginMovedDiagnosis);
+                if (e is C1609Refusal { AdvertisementReason: not null } refusal) throw refusal.AtRepo(r.RepoRelative);
                 throw new C1609Refusal(LsRemoteDiagnosis(r.RepoRelative, 2));
             }
+        }
+
+        private static string ProofReason(Exception e)
+        {
+            if (e is not C1609Refusal refusal) return "other";
+            if (refusal.AdvertisementReason != null) return "advertisement";
+            var reason = refusal.Message;
+            return reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
         }
 
         /// <summary>
@@ -1433,12 +1460,13 @@ namespace Antiphon.Nightly
             catch (Exception e) when (!(e is C590Exit))
             {
                 var reason = e is C1609Refusal ? e.Message : "";
-                LiveProofReason = reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
+                LiveProofReason = ProofReason(e);
                 // A Git child killed at the remaining budget, or the shared remaining-time check, is the control deadline at whichever
                 // step was running.
                 if (timer.ElapsedMilliseconds >= budgetMs && (LiveProofReason == "git" || LiveProofReason == "deadline")) LiveProofReason = "control-deadline";
                 timing.Reason = LiveProofReason;
                 if (string.Equals(reason, "withdrawn-ref", StringComparison.Ordinal)) throw new C1609Refusal(OriginMovedDiagnosis);
+                if (e is C1609Refusal { AdvertisementReason: not null } refusal) throw refusal.AtRepo(repoRelative);
                 throw new C1609Refusal(LsRemoteDiagnosis(repoRelative, 2));
             }
             finally

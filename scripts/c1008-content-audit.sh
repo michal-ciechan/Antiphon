@@ -6,7 +6,8 @@
 # V2 binds the complete repository/origin request roster and fetched graph.
 c1609_apply_host_proof() {
     local rel url name file bundle line actual wanted created completed started now n=0 ref oid
-    local ref_re=$'^[0-9a-f]{40}\trefs/(heads|tags)/[^[:space:]]+$'
+    local line_re=$'^[0-9a-f]{40}\trefs/[^[:space:]]+$' rule has_head=0
+    local credential_re='gh[pousr]_[a-z0-9]{20}|github_pat_[a-z0-9_]{20}'
     local -a headers=()
     local -A seen=()
     rel="$(proof_repo "$audit_repo")"; c1008_rel_safe "$rel" || fail 128 ' reason=proof-repo'
@@ -46,11 +47,27 @@ c1609_apply_host_proof() {
     while IFS= read -r line || [ -n "$line" ]; do
         n=$((n+1)); [ "$n" -gt 11 ] || continue
         ref="${line#*$'\t'}"; oid="${line%%$'\t'*}"
-        [[ "$line" =~ $ref_re ]] || c1609_is_origin_salvage_ref "$oid" "$ref" || fail 128 ' reason=proof-parse'
-        [ -z "${seen[$ref]+x}" ] || fail 128 ' reason=proof-parse'; seen[$ref]=1
-        case "${line,,}" in *ghp_*|*gho_*|*ghu_*|*ghs_*|*ghr_*|*github_pat_*|*token*|*password*|*secret*) fail 128 ' reason=proof-parse' ;; esac
+        rule=''
+        if ! [[ "$line" =~ $line_re ]]; then rule=format
+        else
+            case "$ref" in
+                refs/heads/?*) has_head=1 ;;
+                refs/tags/?*) ;;
+                refs/antiphon/salvage/*) c1609_is_origin_salvage_ref "$oid" "$ref" || rule=salvage-object ;;
+                *) rule=ref-kind ;;
+            esac
+        fi
+        if [ -z "$rule" ]; then
+            if [ -n "${seen[$ref]+x}" ]; then rule=twice
+            elif [[ "${ref,,}" =~ $credential_re ]]; then rule=credential-like
+            fi
+        fi
+        # LC_ALL=C, so length counts bytes. Row numbers exclude the eleven proof headers.
+        [ -z "$rule" ] || fail 128 " reason=advertisement rule=$rule line=$((n-11)) length=${#line}"
+        seen[$ref]=1
         printf '%s\n' "$line" >> "$scratch/origin" || fail 128 ' reason=proof-parse'
     done < "$file"
+    [ "$has_head" = 1 ] || fail 128 ' reason=advertisement rule=no-head line=0 length=0'
     [ "$((n-11))" = "$actual" ] || fail 128 ' reason=proof-coverage'
     wanted="${headers[8]#advertisement }"; [[ "$wanted" =~ ^[0-9a-f]{64}$ ]] &&
       [ "${headers[8]}" = "advertisement $wanted" ] && [ "$(sha256sum "$scratch/origin" | cut -d' ' -f1)" = "$wanted" ] || fail 128 ' reason=proof-coverage'
