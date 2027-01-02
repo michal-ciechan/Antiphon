@@ -228,6 +228,42 @@ public sealed class ReviewTranscriptTraceApiTests(AntiphonWebAppFactory factory)
         (await client.GetAsync($"/api/sessions/{Guid.NewGuid()}/transcript/trace")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// CARD-2940: ?last= and ?before= read a page, redacted like the whole answer, which itself does not change. mutation: no
+    /// Mask for a page. red: the token. mutation: a page for every request. red: the whole answer.
+    /// </summary>
+    [Test]
+    public async Task Session_transcript_gives_a_page_of_its_newest_lines_on_request()
+    {
+        var start = DateTime.UtcNow.AddMinutes(-10);
+        var session = NewSession(start);
+        var rows = SessionRows(session.Id, start).OrderBy(row => row.Sequence).ToArray();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AgentSessions.Add(session);
+            db.TranscriptEntries.AddRange(rows);
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateClient();
+        var url = $"/api/sessions/{session.Id}/transcript";
+        var all = await client.GetStringAsync(url);
+        all.ShouldNotContain("hasEarlier");
+        var page = await client.GetStringAsync($"{url}?last={rows.Length - 1}");
+        page.ShouldContain("\"hasEarlier\":true");
+        page.ShouldNotContain(Pat);
+        page.ShouldContain("ghp_***");
+        page.ShouldContain($"\"lastSequence\":{rows[^1].Sequence}");
+        var older = await client.GetStringAsync($"{url}?before={rows[1].Sequence}");
+        older.ShouldContain($"\"sequence\":{rows[0].Sequence}");
+        older.ShouldNotContain($"\"sequence\":{rows[1].Sequence}");
+
+        foreach (var wrong in new[] { "?last=0", "?last=5001", "?last=5&since=1" })
+            (await client.GetAsync(url + wrong)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, wrong);
+        (await client.GetAsync($"/api/sessions/{Guid.NewGuid()}/transcript?last=5")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     private static (ReviewRun Run, ReviewNodeExecution Reviewer) OneShotRun(DateTime start)
     {
         var runId = Guid.NewGuid();

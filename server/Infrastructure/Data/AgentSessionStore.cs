@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
@@ -363,12 +364,30 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
         await db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId && t.Sequence > since)
             .OrderBy(t => t.Sequence)
-            .Select(t => new TranscriptEntryDto(
-                t.Sequence, t.Kind, t.Uuid, t.ParentUuid, t.Timestamp, t.Role, t.Text,
-                t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError, t.StopReason,
-                t.ApiCallId, t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
-                t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus, t.Model, t.ApiErrorTimeZoneId))
+            .Select(TranscriptLine)
             .ToListAsync(ct);
+
+    public async Task<(IReadOnlyList<TranscriptEntryDto> Entries, bool HasEarlier)> TranscriptPageAsync(
+        Guid sessionId, long? before, int last, CancellationToken ct)
+    {
+        var lines = db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId);
+        if (before is { } end)
+            lines = lines.Where(t => t.Sequence < end);
+        // One more than asked for tells whether there are older ones.
+        var page = await lines.OrderByDescending(t => t.Sequence).Take(last + 1).Select(TranscriptLine).ToListAsync(ct);
+        page.Reverse();
+        if (page.Count <= last)
+            return (page, false);
+        page.RemoveAt(0);
+        var prompt = page.FindIndex(line => line.Kind == TranscriptKinds.UserPrompt);
+        return (prompt > 0 ? page.GetRange(prompt, page.Count - prompt) : page, true);
+    }
+
+    private static readonly Expression<Func<TranscriptEntry, TranscriptEntryDto>> TranscriptLine = t => new TranscriptEntryDto(
+        t.Sequence, t.Kind, t.Uuid, t.ParentUuid, t.Timestamp, t.Role, t.Text,
+        t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError, t.StopReason,
+        t.ApiCallId, t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
+        t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus, t.Model, t.ApiErrorTimeZoneId);
 
     public Task<bool> HasLandingTaskAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.AgentSessionId == sessionId && t.SourceLandingOperationId != null, ct);

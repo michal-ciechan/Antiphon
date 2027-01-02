@@ -3013,6 +3013,31 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return new SessionTranscriptDto(sessionId, entries.Select(SessionTranscriptRedaction.Mask).ToList(), last);
     }
 
+    /// <summary>The most lines of one page, and how many it has when the caller does not say.</summary>
+    public const int MaxTranscriptPage = 5000;
+    public const int DefaultTranscriptPage = 2000;
+
+    /// <summary>
+    /// The newest lines, or the newest ones before a line. A standing session has 80,000 lines (100 MB), and a reader looks at
+    /// its end first (CARD-2940).
+    /// </summary>
+    public async Task<SessionTranscriptDto> GetTranscriptPageAsync(Guid sessionId, long? before, int? last, CancellationToken ct)
+    {
+        var size = last ?? DefaultTranscriptPage;
+        if (size is < 1 or > MaxTranscriptPage)
+            throw new ValidationException("last", $"Ask for 1 to {MaxTranscriptPage} lines.");
+        if (!await _store.SessionExistsAsync(sessionId, ct))
+            throw new NotFoundException(nameof(AgentSession), sessionId);
+
+        // Older lines are stored already; only the newest page needs the runner's latest.
+        if (before is null)
+            await _runtime.SyncTranscriptAsync(sessionId, ct);
+
+        var (entries, hasEarlier) = await _store.TranscriptPageAsync(sessionId, before, size, ct);
+        return new SessionTranscriptDto(sessionId, entries.Select(SessionTranscriptRedaction.Mask).ToList(),
+            entries.Count > 0 ? entries[^1].Sequence : 0, hasEarlier);
+    }
+
     private async Task<Card> LoadCardAsync(Guid cardId, CancellationToken ct)
     {
         return await _store.LoadCardAsync(cardId, ct)

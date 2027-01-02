@@ -500,7 +500,7 @@ POST   /api/agents/{id}/queue   PATCH /api/agents/{id}/queue   DELETE /api/agent
 
 POST   /api/sessions                         launch an interactive session
 GET    /api/sessions/{id}/buffer             the screen mirror
-GET    /api/sessions/{id}/transcript         normalized transcript entries; keys and passwords of a known shape are hidden here and in the live push (best effort)
+GET    /api/sessions/{id}/transcript         normalized transcript entries; ?since={sequence} the ones after it, or ?last={n}&before={sequence} one page of the newest (1 to 5000, `hasEarlier` when older ones are left; 422 with since); keys and passwords of a known shape are hidden here and in the live push (best effort)
 GET    /api/sessions/{id}/transcript/trace?format=otlp|jsonl&content=true  the same stored entries as one OTLP/JSON (default) or JSONL trace (GitHub #147): trace id = session id, root invoke_agent {definition}, chat / execute_tool spans and compaction, prompt, thinking and turn-end events; text only with content=true (redacted, capped); no-store; 404 unknown session, 422 other format. Span model: features/012-review-engine/api.md "Transcript traces"
 POST   /api/sessions/{id}/input              type into the session. 409 input_delivery_unknown: the keys may
                                              already have reached it, do not send them again. 503

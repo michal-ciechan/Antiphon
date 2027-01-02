@@ -216,6 +216,13 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<IReadOnlyList<TranscriptEntryDto>> TranscriptSinceAsync(Guid sessionId, long since, CancellationToken ct);
 
+    /// <summary>
+    /// At most <paramref name="last"/> lines, the newest ones before <paramref name="before"/> (null: the newest of all), in
+    /// order. When older ones are left, the page starts at its first prompt, so that no turn is cut, unless it has none.
+    /// </summary>
+    Task<(IReadOnlyList<TranscriptEntryDto> Entries, bool HasEarlier)> TranscriptPageAsync(
+        Guid sessionId, long? before, int last, CancellationToken ct);
+
     Task<bool> HasLandingTaskAsync(Guid sessionId, CancellationToken ct);
 
     Task<bool> HasVerificationExecutionAsync(Guid sessionId, CancellationToken ct);

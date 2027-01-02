@@ -60,10 +60,16 @@ public static class SessionEndpoints
         sessions.MapGet("/{id:guid}/transcript", async (
             Guid id,
             long? since,
+            long? before,
+            int? last,
             AgentSessionService service,
             CancellationToken cancellationToken) =>
         {
-            return Results.Ok(await service.GetTranscriptAsync(id, since ?? 0, cancellationToken));
+            if (before is null && last is null)
+                return Results.Ok(await service.GetTranscriptAsync(id, since ?? 0, cancellationToken));
+            if (since is not null)
+                throw new ValidationException("since", "Ask for the lines after one (since) or for a page (last, before), not both.");
+            return Results.Ok(await service.GetTranscriptPageAsync(id, before, last, cancellationToken));
         });
 
         // GitHub #147: the same stored transcript as one OTLP/JSON (default) or JSONL trace; ?content=true adds its text.

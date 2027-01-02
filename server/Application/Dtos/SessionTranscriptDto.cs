@@ -1,10 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace Antiphon.Server.Application.Dtos;
 
 /// <summary>Structured transcript for a session — the lossless counterpart to the raw terminal buffer.</summary>
 public sealed record SessionTranscriptDto(
     Guid SessionId,
     IReadOnlyList<TranscriptEntryDto> Entries,
-    long LastSequence);
+    long LastSequence,
+    // Only a page (?last= or ?before=) can have older lines before it, so the whole answer does not name it.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasEarlier = false);
 
 public sealed record TranscriptEntryDto(
     long Sequence,
