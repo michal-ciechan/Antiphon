@@ -47,6 +47,7 @@ namespace Antiphon.Server.Migrations
                 table_namespace oid;
                 candidate record;
             BEGIN
+                PERFORM set_config('antiphon.transcript_index_adopted', '0', true);
                 LOCK TABLE "TranscriptEntries" IN ACCESS SHARE MODE;
                 target_table := '"TranscriptEntries"'::regclass;
                 SELECT relnamespace INTO table_namespace FROM pg_class WHERE oid = target_table;
