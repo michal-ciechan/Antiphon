@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Antiphon.Resilience;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,9 +23,13 @@ internal static class PipelineContractScenario
                 role is "Code" or "Review" ? "2" : "1";
     }
 
-    internal static void ConfigureServices(IServiceCollection services) =>
+    internal static void ConfigureServices(IServiceCollection services)
+    {
         services.AddHttpClient(ResilienceClientNames.RunnerRead)
             .AddHttpMessageHandler(() => new CapabilitiesHandler());
+        services.AddHttpClient(nameof(SessionRunnerHttpClient))
+            .AddHttpMessageHandler(() => new CapabilitiesHandler());
+    }
 
     private sealed class CapabilitiesHandler : DelegatingHandler
     {
