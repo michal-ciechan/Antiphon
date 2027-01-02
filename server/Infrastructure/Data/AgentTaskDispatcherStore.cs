@@ -343,7 +343,8 @@ public sealed partial class AgentTaskDispatcherStore(
                 && s.RunnerStoreId == runnerStoreId)
             .Select(s => new GhostSeatActivity(
                 s.LastSeenAt, s.CodexTokenCountAt,
-                db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id).Max(t => (DateTime?)t.CreatedAt)))
+                db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id)
+                    .OrderByDescending(t => t.Sequence).Select(t => (DateTime?)t.CreatedAt).FirstOrDefault()))
             .SingleOrDefaultAsync(ct);
 
     public bool IsAdmissionStorageFailure(Exception ex)

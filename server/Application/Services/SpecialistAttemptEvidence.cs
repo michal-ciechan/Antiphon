@@ -10,6 +10,18 @@ public sealed record SpecialistAttemptVerdict(SpecialistAttemptOutcome Outcome, 
 /// <summary>Reads the complete native turn; neither task.Result nor screen text can establish a win.</summary>
 public static class SpecialistAttemptEvidence
 {
+    /// <summary>
+    /// The transcript line after which the input and its answer can stand, or null while there is nothing to read: without
+    /// a message, or while it still waits to be typed. A seat keeps one long conversation, so reading it from the start at
+    /// every look at a waiting message would read all of it for nothing.
+    /// </summary>
+    public static long? ReadAfter(SessionQueuedMessage? message) => message switch
+    {
+        null => null,
+        { Status: QueuedMessageStatus.Pending, DeliveryAttempts: 0, LastDeliveryStartedAt: null, LastDeliveryBaselineSequence: null } => null,
+        _ => message.LastDeliveryBaselineSequence ?? 0,
+    };
+
     public static SpecialistAttemptVerdict? Evaluate(SpecialistAttempt attempt, AgentTask task,
         SessionQueuedMessage? message, IReadOnlyList<TranscriptEntry> entries, DateTime now)
     {

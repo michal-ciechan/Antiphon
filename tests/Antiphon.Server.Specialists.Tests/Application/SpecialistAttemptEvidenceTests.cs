@@ -74,6 +74,28 @@ public class SpecialistAttemptEvidenceTests
         else verdict.Reading.ShouldBeNull();
     }
 
+    /// <summary>
+    /// CARD-2941. case: every look at a message that still waited to be typed read the seat's whole conversation. mutation:
+    /// read from zero. red: "waiting" asks for a read. A claimed, started or typed message is always read.
+    /// </summary>
+    [Test]
+    [Arguments("none", null)]
+    [Arguments("waiting", null)]
+    [Arguments("claimed", 0L)]
+    [Arguments("started", 0L)]
+    [Arguments("sent", 0L)]
+    [Arguments("typed-again", 10L)]
+    public void C2941_a_message_that_waits_to_be_typed_needs_no_transcript(string state, long? after)
+    {
+        var message = new SessionQueuedMessage { Body = "check", Status = QueuedMessageStatus.Pending };
+        if (state == "claimed") message.DeliveryAttempts = 1;
+        if (state == "started") message.LastDeliveryStartedAt = DateTime.UtcNow;
+        if (state == "sent") message.Status = QueuedMessageStatus.Sent;
+        if (state == "typed-again") message.LastDeliveryBaselineSequence = 10;
+
+        SpecialistAttemptEvidence.ReadAfter(state == "none" ? null : message).ShouldBe(after);
+    }
+
     [Test]
     public void Card0415_V07_running_task_cannot_win_from_planted_result_or_old_prompt()
     {

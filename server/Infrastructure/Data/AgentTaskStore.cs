@@ -571,7 +571,15 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
             .Take(2).ToListAsync(ct);
 
     public Task<DateTime?> LatestTranscriptAtAsync(Guid sessionId, CancellationToken ct) =>
-        db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId).MaxAsync(t => (DateTime?)t.CreatedAt, ct);
+        LatestTranscriptAt(db, sessionId).FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// When the session's newest line was stored. Lines are numbered in the order they arrive, so the last number answers
+    /// it from one row; max(CreatedAt) has no index and reads the session's whole history.
+    /// </summary>
+    internal static IQueryable<DateTime?> LatestTranscriptAt(AppDbContext db, Guid sessionId) =>
+        db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId)
+            .OrderByDescending(t => t.Sequence).Select(t => (DateTime?)t.CreatedAt);
 
     public Task<TaskSupervisionNoticeState?> LatestFailureDelegateStateAsync(Guid taskId, int attempt, CancellationToken ct) =>
         db.TaskSupervisionNotices.AsNoTracking().Where(n => n.TaskId == taskId

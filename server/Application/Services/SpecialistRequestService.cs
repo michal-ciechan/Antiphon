@@ -279,7 +279,9 @@ public sealed partial class SpecialistRequestService(ISpecialistRequestStore sto
                 return;
             }
             var message = await store.FindLatestMessageAsync(task.Id, ct);
-            var entries = await store.ReadTranscriptAsync(attempt.SessionId, message == null ? long.MaxValue : message.LastDeliveryBaselineSequence ?? 0, ct);
+            var entries = SpecialistAttemptEvidence.ReadAfter(message) is long after
+                ? await store.ReadTranscriptAsync(attempt.SessionId, after, ct)
+                : [];
             verdict = SpecialistAttemptEvidence.Evaluate(attempt, task, message, entries, time.GetUtcNow().UtcDateTime);
         }
         if (verdict is null) return;

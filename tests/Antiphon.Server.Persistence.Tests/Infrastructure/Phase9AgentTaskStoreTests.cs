@@ -36,6 +36,34 @@ public sealed class Phase9AgentTaskStoreTests
         await rowWait;
     }
 
+    /// <summary>
+    /// CARD-2941. case: the time of a session's newest line was the maximum over its whole history. mutation: return to the
+    /// maximum, or drop the order. red: the statement aggregates, or an older line answers.
+    /// </summary>
+    [Test]
+    public async Task C2941_The_newest_line_answers_from_one_row()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var session = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At);
+        var other = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At);
+        db.AgentSessions.AddRange(session, other);
+        foreach (var (owner, sequence, minute) in new[] { (session, 2, 5), (session, 1, 1), (session, 3, 9), (other, 7, 30) })
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = owner.Id, Sequence = sequence, Kind = "AssistantText",
+                Text = "line", CreatedAt = At.AddMinutes(minute),
+            });
+        await db.SaveChangesAsync();
+        var store = new AgentTaskStore(db);
+
+        (await store.LatestTranscriptAtAsync(session.Id, CancellationToken.None)).ShouldBe(At.AddMinutes(9));
+        (await store.LatestTranscriptAtAsync(Guid.NewGuid(), CancellationToken.None)).ShouldBeNull();
+        var sql = AgentTaskStore.LatestTranscriptAt(db, session.Id).ToQueryString();
+        sql.ShouldContain("ORDER BY t.\"Sequence\" DESC");
+        sql.ShouldNotContain("max(");
+    }
+
     [Test]
     public async Task StampPolledReport_updates_only_the_matching_generation()
     {
