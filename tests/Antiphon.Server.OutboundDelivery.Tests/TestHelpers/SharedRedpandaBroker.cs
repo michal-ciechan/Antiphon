@@ -190,6 +190,34 @@ internal sealed class SharedRedpandaBroker(
         }
     }
 
+    // A world that uses this broker claims it. A world that brought its own broker does not: claiming here would
+    // require the shared broker the caller does not hold. The claim, when taken, is held before this returns.
+    internal async Task<Task> RetainForTeardownWhenHeldAsync(
+        RedpandaContainer container,
+        Func<CancellationToken, Task> body,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(body);
+        if (!await CallerStillHoldsAsync(container))
+            return Task.Run(async () => await body(cancellationToken));
+        return await RetainForTeardownAsync(container, body, cancellationToken);
+    }
+
+    private async Task<bool> CallerStillHoldsAsync(RedpandaContainer container)
+    {
+        if (!await _gate.WaitAsync(GateWait))
+            throw new TimeoutException("the shared Redpanda broker teardown claim was not taken; the gate stayed busy");
+        try
+        {
+            return ReferenceEquals(_broker, container) && _users > 0;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<SharedBrokerLease> ClaimAsync(RedpandaContainer container)
     {
         if (!await _gate.WaitAsync(GateWait))

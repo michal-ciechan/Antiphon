@@ -254,7 +254,6 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
             Bootstrap = broker.GetBootstrapAddress(), Topic = topic, StoreRoot = storeRoot,
             Conversation = conversation, ChannelId = channelId,
         };
-        world._sharedBroker = SharedRedpandaBroker.C519;
         world._sharedContainer = broker;
         await File.WriteAllBytesAsync(world.SourcePath, world.OriginalBytes);
         if (gatewayStarted) await world.StartGatewayAsync();
@@ -448,9 +447,10 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
     // spare, a process, is stopped (and its exit confirmed) before DisposeAsync returns; a spare that cannot be stopped
     // fails the teardown, which still runs. Independent tests run side by side up to OutboundDeliveryProcessLimit.Degree,
     // each with its own probe. Each world keeps its own schema, topic, Slack fake and gateway, so a teardown still
-    // running touches nothing the next one uses. It keeps its own claim on the shared broker from before the
-    // test's claim ends until the gateway stop and topic delete finish, fail or are canceled, so a failed reuse
-    // probe cannot replace that broker in between. A new world waits until at most that many teardowns are in flight
+    // running touches nothing the next one uses. When the world uses the shared broker a caller still holds, teardown
+    // takes its own claim before this returns and releases it only after the gateway stop and topic delete finish,
+    // fail or are canceled, so a failed reuse probe cannot replace that broker in between. A world that brought its
+    // own broker does not take that claim. A new world waits until at most that many teardowns are in flight
     // (AwaitEarlierTeardownsAsync): this test's own failure is raised on a later world of this test, naming the failed
     // world, or else at the test's drain.
     // Every class that builds worlds drains its test's own teardowns after each test (DrainDisposalsAsync in an
@@ -460,7 +460,6 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
     // Timings a world records (reach, recovery) may include one earlier world's teardown running beside them.
     private static readonly object TeardownGate = new();
     private static readonly List<(string Owner, string World, Task Teardown)> Teardowns = [];
-    private SharedRedpandaBroker? _sharedBroker;
     private RedpandaContainer? _sharedContainer;
     private int _disposed;
 
@@ -477,9 +476,8 @@ internal sealed class UnifiedOutboundTransport : IAsyncDisposable
         try { await StopSpareAsync(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { spareFailure = ex; }
         var world = Topic;
-        var owner = _sharedBroker ?? throw new InvalidOperationException("this world has no shared broker for its teardown");
-        var container = _sharedContainer ?? throw new InvalidOperationException("this world has no shared broker for its teardown");
-        var teardown = await owner.RetainForTeardownAsync(container, async _ =>
+        var container = _sharedContainer ?? throw new InvalidOperationException("this world has no broker for its teardown");
+        var teardown = await SharedRedpandaBroker.C519.RetainForTeardownWhenHeldAsync(container, async _ =>
         {
             Exception? teardownFailure = null;
             try { await DisposeNowAsync(); }
