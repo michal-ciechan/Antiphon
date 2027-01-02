@@ -108,6 +108,8 @@ public sealed partial class SessionMessageQueueService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            // The receipt uses a set-based update. A failed stamp must leave the page retryable.
+            await using var tx = await store.BeginAsync(ct);
             var now = UtcNow();
             var marked = await store.ListLeasedNotesAsync(sessionId, distinct, leaseUntil, ct);
             foreach (var row in marked)
@@ -120,6 +122,7 @@ public sealed partial class SessionMessageQueueService
             }
             await store.SaveAsync(ct);
             await store.RecordCollectedReportReceiptsAsync(marked, now, ct);
+            await tx.CommitAsync(ct);
             received.AddRange(distinct.Where(id => marked.Any(m => m.Id == id)));
         }
         finally
