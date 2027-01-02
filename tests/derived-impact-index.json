@@ -54909,6 +54909,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.Queries.cs",
       "classes": [
+        "AgentTaskLandNotificationPersistenceTests",
         "DispatchFailureTextTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "TaskReferenceInventoryGuardTests",
@@ -54920,6 +54921,7 @@
     {
       "path": "server/Infrastructure/Data/AgentTaskDispatcherStore.cs",
       "classes": [
+        "AgentTaskLandNotificationPersistenceTests",
         "DispatchFailureTextTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "TaskReferenceInventoryGuardTests",
