@@ -1355,6 +1355,11 @@ public partial class AgentTaskReplyIntegrationTests
         settled.FailureReason.ShouldBe("Could not apply S1: the helper is missing.");
         settled.Result.ShouldBe(report);
         settled.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
+        var notice = await verify.TaskSupervisionNotices.SingleAsync(n => n.TaskId == task.Id
+            && n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate);
+        notice.State.ShouldBe(TaskSupervisionNoticeState.NotApplicable,
+            "the delegate already returned its final report");
+        (await verify.SessionQueuedMessages.AnyAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id)).ShouldBeFalse();
     }
 
     [Test]
