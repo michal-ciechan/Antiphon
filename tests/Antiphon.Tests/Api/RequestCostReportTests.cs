@@ -129,23 +129,45 @@ public sealed class RequestCostReportTests
     [NotInParallel] // The CPU counter belongs to the test process.
     public async Task Accelerated_in_memory_load_fits_one_percent_of_one_core(CancellationToken ct)
     {
-        // Charge the entire test process, including HTTP client, server, serialization, scrape and GC.
-        var clock = new FakeTimeProvider();
-        await using var app = await StartAsync(clock, new(), true, ct);
-        using var client = app.GetTestClient();
-        await client.GetStringAsync("/batch", ct);
-        (await client.GetStringAsync("/metrics", ct)).ShouldContain("antiphon_signalr_messages_total");
         const int seconds = 100;
         const int requestsPerSecond = 20;
+        var offClock = new FakeTimeProvider();
+        var onClock = new FakeTimeProvider();
+        await using var off = await StartAsync(offClock, new(), false, ct);
+        await using var on = await StartAsync(onClock, new(), true, ct);
+        using var baseline = off.GetTestClient();
+        using var measured = on.GetTestClient();
+        (await measured.GetStringAsync("/batch", ct)).ShouldBe(await baseline.GetStringAsync("/batch", ct));
+        (await baseline.GetStringAsync("/metrics", ct)).ShouldNotContain("antiphon_signalr_messages_total");
+        (await measured.GetStringAsync("/metrics", ct)).ShouldContain("antiphon_signalr_messages_total");
+
         using var process = Process.GetCurrentProcess();
-        var start = process.TotalProcessorTime;
-        for (var i = 0; i < seconds * requestsPerSecond; i++)
-            await client.GetStringAsync("/batch", ct);
-        clock.Advance(TimeSpan.FromMinutes(15));
-        await client.GetStringAsync("/metrics", ct);
-        var cpu = (process.TotalProcessorTime - start).TotalMilliseconds;
-        Console.WriteLine($"CARD-2939 CPU ms={cpu} modeledSeconds={seconds} requests/s={requestsPerSecond} commands/s=240");
-        cpu.ShouldBeLessThan(seconds * 10d);
+        async Task<double> CpuMillisecondsAsync(bool enabled)
+        {
+            var client = enabled ? measured : baseline;
+            var clock = enabled ? onClock : offClock;
+            var start = process.TotalProcessorTime;
+            for (var i = 0; i < seconds * requestsPerSecond; i++)
+                await client.GetStringAsync("/batch", ct);
+            clock.Advance(TimeSpan.FromMinutes(15));
+            await client.GetStringAsync("/metrics", ct);
+            return (process.TotalProcessorTime - start).TotalMilliseconds;
+        }
+
+        // Pair adjacent samples and alternate the order so warm-up and GC don't always charge the same side.
+        var differences = new double[5];
+        for (var i = 0; i < differences.Length; i++)
+        {
+            var onFirst = i % 2 == 0;
+            var first = await CpuMillisecondsAsync(onFirst);
+            var second = await CpuMillisecondsAsync(!onFirst);
+            differences[i] = onFirst ? first - second : second - first;
+        }
+
+        var median = differences.Order().ElementAt(differences.Length / 2);
+        Console.WriteLine($"CARD-2939 CPU on-off ms=[{string.Join(", ", differences)}] median={median} " +
+            $"modeledSeconds={seconds} requests/s={requestsPerSecond} commands/s=240");
+        median.ShouldBeLessThan(TimeSpan.FromSeconds(seconds).TotalMilliseconds * 0.01);
     }
 
     private static async Task<WebApplication> StartAsync(FakeTimeProvider clock, Messages log, bool enabled, CancellationToken ct)
