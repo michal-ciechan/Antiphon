@@ -68301,6 +68301,15 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.OutboundDelivery.Tests/TestHelpers/OutboundDeliveryProcessLimit.cs",
+      "classes": [
+        "ChannelOutboundProbeModelTests",
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedCrashTests",
+        "ChannelOutboundUnifiedTransportTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.OutboundDelivery.Tests/TestHelpers/Ports/InMemoryOutboundDeliveryStore.cs",
       "classes": [
         "ChannelOutboundDeliveryPumpPolicyTests"
