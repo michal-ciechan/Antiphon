@@ -837,6 +837,13 @@ public sealed class C2541QuarantineAutoReleaseTests
         Git(nested, "update-index", flag, "README.md");
         Plant(nested, "README.md", "only copy");
 
+        if (!settled && !OperatingSystem.IsLinux())
+        {
+            // CARD-2943: the release itself sets the slot aside there, so no lease ever meets it.
+            (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
+            File.ReadAllText(Path.Combine(nested, "README.md")).ShouldBe("only copy");
+            return;
+        }
         if (settled)
             await QuarantineSettledAsync(a, pool, scans, ct);
         else

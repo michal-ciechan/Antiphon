@@ -1175,15 +1175,17 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         if (!OperatingSystem.IsLinux())
         {
             // CARD-2943: checkout --force and git clean delete an ignored repository without a word.
-            if (await RefuseOffLinuxAsync(path, mode, target[^1], ct) is { } nested)
+            var refused = await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, ct);
+            if (refused is null)
             {
-                // The branch must be free for a replacement slot, as after a refused clean on Linux.
-                if (target is ["--detach", _]) await DetachReleaseHeadAsync(slot, owned, ct);
-                return nested;
+                // Quit, as on Linux: an abort would check the tree out that the sequencer started from.
+                await QuitSequencersAsync(owned, ct);
+                var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
+                refused = forced.ExitCode == 0 ? await CleanAsync() : "checkout: " + Bound(forced.Stderr);
             }
-            await AbortSequencersAsync(owned, ct);
-            var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
-            return forced.ExitCode == 0 ? await CleanAsync() : "checkout: " + Bound(forced.Stderr);
+            if (refused is null) return null;
+            // The branch must be free for another slot, whether the release or the next lease was refused.
+            return await DetachReleaseHeadAsync(slot, owned, ct) is { } attached ? refused + "; " + attached : refused;
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
@@ -1196,7 +1198,7 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             return blocked;
 
         // Quit sequencers without replaying their saved index or applying an autostash.
-        await AbortSequencersAsync(owned, ct, quitOnly: true);
+        await QuitSequencersAsync(owned, ct);
         if (ProveOwnership(slot).Owned != owned)
             return "checkout: slot identity changed";
         var holders = ScanResetHolders(path, ct, resetScans);
@@ -1262,24 +1264,16 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
     }
 
     /// <summary>
-    /// Quits sequencers with markers in the slot's admin directory. Other markers trigger the full verb
-    /// sweep. Windows retains its abort before quit. A clean slot starts no sequencer commands, and
+    /// Quits sequencers with markers in the slot's admin directory. Other markers trigger the full verb sweep. It never
+    /// aborts: that would check out the tree the sequencer started from. A clean slot starts no sequencer commands, and
     /// VerifyLeaseAsync refuses a slot that keeps a marker.
     /// </summary>
-    private async Task AbortSequencersAsync(Owned owned, CancellationToken ct, bool quitOnly = false)
+    private async Task QuitSequencersAsync(Owned owned, CancellationToken ct)
     {
         foreach (var (verb, markers) in Sequencers)
-        {
-            if (!markers.Any(m => Path.Exists(owned.AdminDir + "/" + m))) continue;
-            if (!quitOnly)
-                await SlotGitAsync(owned.Path, ct, verb, "--abort");
             if (markers.Any(m => Path.Exists(owned.AdminDir + "/" + m)))
                 await SlotGitAsync(owned.Path, ct, verb, "--quit");
-        }
         if (!SweepMarkers.Any(m => Path.Exists(owned.AdminDir + "/" + m))) return;
-        if (!quitOnly)
-            foreach (var verb in SweepVerbs)
-                await SlotGitAsync(owned.Path, ct, verb, "--abort");
         foreach (var verb in SweepVerbs)
             await SlotGitAsync(owned.Path, ct, verb, "--quit");
     }
@@ -1544,42 +1538,13 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
 
-    /// <summary>
-    /// CARD-2943. Judges what this reset may delete or overwrite off Linux. A warm one leaves ignored keep-list output
-    /// (bin/, obj/, node_modules/) alone, so what lies in there is no reason to refuse, unless <paramref name="checkout"/>
-    /// has a file there. A slot whose content Git cannot list is refused, as on Linux.
-    /// </summary>
-    private async Task<string?> RefuseOffLinuxAsync(string path, ResetMode mode, string? checkout, CancellationToken ct)
-    {
-        var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!mode.Cold)
-        {
-            var status = await SlotGitAsync(path, ct, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
-            if (status.ExitCode != 0) return "clean: " + Bound(status.Stderr);
-            kept.UnionWith(StatusEntries(status.Stdout)
-                .Where(entry => entry.Code == "!!" && entry.Path.EndsWith('/') && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path))
-                .Select(entry => entry.Path.TrimEnd('/')));
-            if (checkout is not null && kept.Count > 0)
-            {
-                // A file at a kept folder, inside it or in the place of one of its parents makes the checkout touch it.
-                var tree = await SlotGitAsync(path, ct, "ls-tree", "-r", "-z", "--name-only", checkout);
-                var files = tree.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-                kept.RemoveWhere(folder => tree.ExitCode != 0 || files.Any(file => Covers(file, folder) || Covers(folder, file)));
-            }
-        }
-        return await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, kept, ct);
-
-        static bool Covers(string outer, string inner) => inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase)
-            && (inner.Length == outer.Length || inner[outer.Length] == '/');
-    }
-
     private async Task<string?> CleanSlotAsync(string path, ResetMode mode, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
         if (!OperatingSystem.IsLinux())
         {
-            // Also here: a cold reset comes without the checkout above, and a file may have arrived since.
-            if (await RefuseOffLinuxAsync(path, mode, checkout: null, ct) is { } nested)
+            // Also here: a cold reset comes without the checkout above, and the checkout may have changed what is there.
+            if (await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, ct) is { } nested)
                 return nested;
             var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(mode.Cold)]);
             return clean.ExitCode == 0 ? null : "clean: " + Bound(clean.Stderr);
@@ -2333,6 +2298,9 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         // The earlier read admitted inspection and loss retention. Admit removal before unlocking.
         if (CaptureMounts().Refusal(entry.Path) is { } hit)
             return new(entry.DirId, "refused", hit);
+        // The history and the status say nothing about a repository in ignored output. Only an accepted loss deletes one.
+        if (disposition != "AcceptLoss" && await QuarantineNestedRefusalAsync(entry.Path, ct) is { } nested)
+            return new(entry.DirId, "refused", nested);
         await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
         var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", "--force", entry.Path);
         if (remove.ExitCode != 0 || Directory.Exists(entry.Path))
@@ -2346,6 +2314,23 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         await RepositoryGitAsync(ct, "worktree", "prune");
         await CloseQuarantineAsync(entry, disposition, reason, automatic: false);
         return new(entry.DirId, "removed");
+    }
+
+    private async Task<string?> QuarantineNestedRefusalAsync(string path, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+            return await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, ct);
+        try
+        {
+            var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(path, RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Identity,
+                ct, allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path);
+            return await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, path,
+                WorkspaceSlotNestedRepositories.Signatures(entries, skipRoot: true)
+                    .Select(signature => signature with { Directory = Path.Combine(path, signature.Directory) }), ct);
+        }
+        catch (RunnerWorkspaceNoFollowDelete.Refusal ex) { return ex.Reason; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return WorkspaceSlotNestedRepositories.Unknown + ": " + Bound(ex.Message); }
     }
 
     private void RequireQuarantineOwner(QuarantinedDirectoryRecord entry)
