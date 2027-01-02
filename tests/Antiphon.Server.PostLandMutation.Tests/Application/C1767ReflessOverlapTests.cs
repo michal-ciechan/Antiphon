@@ -87,6 +87,7 @@ public sealed class C1767ReflessOverlapTests
             CancellationToken.None);
         admitted.Accepted.ShouldBeTrue(host.Counter.Roster());
         admitted.Reason.ShouldBeNull();
+        admitted.Snapshot!.Id.Version.ShouldBe(7, "CARD-2941: ids in time order keep the inserts on one index page");
         OwnerReads(host).ShouldBe(0, "empty-row admit owner select: " + host.Counter.Roster());
     }
 

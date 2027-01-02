@@ -85,7 +85,7 @@ public sealed class WorkspaceReservationJournal(
 
         var row = new WorkspaceUseReservation
         {
-            Id = Guid.NewGuid(),
+            Id = Guid.CreateVersion7(), // in time order, like the transcript entries
             Generation = 1,
             CanonicalPath = key.CanonicalPath,
             SourceFullRef = key.SourceFullRef,
@@ -178,7 +178,7 @@ public sealed class WorkspaceReservationJournal(
         var key = command.Key.Normalized();
         var row = new WorkspaceUseReservation
         {
-            Id = Guid.NewGuid(),
+            Id = Guid.CreateVersion7(), // in time order, like the transcript entries
             Generation = 1,
             CanonicalPath = key.CanonicalPath,
             SourceFullRef = key.SourceFullRef,
