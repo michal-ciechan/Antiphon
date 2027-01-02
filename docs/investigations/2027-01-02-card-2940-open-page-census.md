@@ -137,6 +137,27 @@ try at all. Becoming visible, or the network returning, tries at once, also in t
 The hub's own share of a lost connection fell from 9 to 3 attempts a minute in the measured two minutes (attempts at 2,
 7, 17, 47, 77 and 107 s after the loss). Once the pauses reach 30 s, it is 2 a minute.
 
+### The Needs me notice in a hidden tab (found while checking A)
+
+The in-tab notice (`useNeedsMeNotifier`) fires when the Needs me count shows a new entry while the tab is hidden. It had
+never fired there, before A or after it. No hub event refreshes the count, and its 30 s poll stopped in a hidden tab (the
+census above measured 0 requests from hidden tabs, count included). Web Push reaches only browsers that subscribed through
+the push toggle.
+
+- **Background read.** With notices on (`Notification.permission` is `granted`), a hidden tab now keeps reading the count,
+  every 60 s; a visible tab still reads it every 30 s. It is plain HTTP, so it recovers by itself after a server restart,
+  and the hub needs no attempt in a hidden tab for it. Without notices, a hidden tab reads nothing.
+- **One notice per entry.** Several hidden tabs of one browser share the tag `needs-me`: a notice with a tag already shown
+  replaces it without a second alert. A browser subscribed to Web Push gets the entry from the server only, not from the
+  page too.
+- **Quiet baseline.** The first read, and the first read more than 5 minutes after the one before (a sleeping laptop, a
+  long outage), set the baseline without a notice. Unchanged reads keep the baseline fresh.
+
+| Page (every page the same) | Hidden, connected | Hidden, connection lost |
+| --- | --- | --- |
+| Notices on | 0 -> 1 (0.3 KB) | 0 -> 1 (0.3 KB) |
+| Notices off | 0 -> 0 | 0 -> 0 |
+
 ## Seen on the way (isolation, worth a look on live)
 
 - `/api/attention` and `/api/agent-tasks/pipeline` took 2.0 s each here: they wait for the runner. Its address was a closed

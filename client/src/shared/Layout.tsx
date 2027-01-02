@@ -31,7 +31,7 @@ function useMenuCounts(): Counts {
   const viewer = viewerKeyOf(useReviewAuthStatus())
   const needsMe = useNeedsMeCount(viewer)
   const newest = needsMe.data?.newest?.[0]
-  useNeedsMeNotifier(needsMe.data?.ids ?? null, newest?.title ?? null, newest?.link ?? '/', viewer)
+  useNeedsMeNotifier(needsMe.data?.ids ?? null, newest?.title ?? null, newest?.link ?? '/', viewer, needsMe.data ? needsMe.dataUpdatedAt : undefined)
   const tasks = useAgentTaskListSummary()
   const states = tasks.data?.byStatus ?? {}
   const running = (states.Working ?? 0) + (states.Dispatched ?? 0)

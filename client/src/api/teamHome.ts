@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { focusManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AttentionItemDto } from './attention'
 import { apiGet, apiPost, apiPut } from './client'
 
@@ -137,16 +137,28 @@ export function useNeedsMe(lens: NeedsMeLens) {
   })
 }
 
+/** CARD-2940: how often the count is read, in a visible tab and in a hidden one with notices switched on. */
+export const NEEDS_ME_COUNT_POLL_MS = { visible: 30_000, hidden: 60_000 } as const
+
+/** Notices are on when the browser lets this page show them (the push toggle asks for it). */
+export function noticesOn(): boolean {
+  return typeof Notification !== 'undefined' && Notification.permission === 'granted'
+}
+
 /** The header badge and the in-tab push check; polled on every page. */
 /**
  * CARD-2933: the count is kept per viewer (`viewer` from viewerKeyOf), so a count read for the previous viewer never lands on
  * the next one; it waits until the viewer is known.
+ * CARD-2940: with notices on, a hidden tab keeps reading it (every 60 s), so the in-tab notice can fire at all: no hub event
+ * refreshes the count, and the query client's polls otherwise stop in a hidden tab. Plain HTTP, so it recovers by itself after
+ * a server restart. Without notices a hidden tab reads nothing.
  */
 export function useNeedsMeCount(viewer: string | undefined) {
   return useQuery({
     queryKey: [...keys.count, viewer ?? null],
     queryFn: () => apiGet<NeedsMeCountDto>('/needs-me/count'),
-    refetchInterval: 30_000,
+    refetchInterval: () => (focusManager.isFocused() ? NEEDS_ME_COUNT_POLL_MS.visible : NEEDS_ME_COUNT_POLL_MS.hidden),
+    refetchIntervalInBackground: noticesOn(),
     enabled: viewer !== undefined,
   })
 }

@@ -9,6 +9,7 @@
 // CENSUS_WARM_S     seconds a page settles before counting (default 30)
 // CENSUS_MEASURE_S  seconds counted per state (default 120)
 // CENSUS_STATES     some of the state names, separated by | (default all four)
+// CENSUS_NOTICES    1: the pages may show notifications (as after the push toggle), so the Needs me count reads in hidden tabs
 //
 // docs/investigations/2027-01-02-card-2940-open-page-census.md has the first table and how to read it.
 import fs from 'node:fs'
@@ -55,6 +56,7 @@ const HIDE = `(() => {
 async function one(browser, page0, state) {
   const context = await browser.newContext(page0.phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1600, height: 1000 } })
   await context.addInitScript(HIDE)
+  if (process.env.CENSUS_NOTICES === '1') await context.grantPermissions(['notifications'], { origin: BASE })
   const page = await context.newPage()
   const sockets = []
   let cut = false
