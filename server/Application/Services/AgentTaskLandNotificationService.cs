@@ -128,7 +128,12 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                     session = successor;
                 if (existing is not null)
                 {
-                    if (existing.AgentSessionId != session || existing.ContentDigest != note.ContentDigest)
+                    // Fresh can move the keyed outcome before this link commits. Only the
+                    // caller's standing successor qualifies. ReceiptScanTarget still owns proof.
+                    var movedOutcome = note.Kind == LandNotificationKind.Outcome && existing.AgentSessionId != session;
+                    if (existing.ContentDigest != note.ContentDigest
+                        || existing.AgentSessionId != session && (!movedOutcome
+                            || await store.StandingSuccessorAsync(session, ct) != existing.AgentSessionId))
                         throw new ConflictException("Land notification identity has a different destination or payload.");
                     note.QueueMessageId = existing.Id;
                     note.EnqueuedAt = existing.CreatedAt;
@@ -141,8 +146,10 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                     // durable link through the same reuse boundary as keyed EnqueueAsync.
                     if (boundary is not null)
                         await boundary.ReachedAsync("queue-existing-key", note.TaskId, existing.Id, ct);
+                    // RetryPending was outside expiry until the link committed. Never wake an aged outcome.
+                    if (movedOutcome && await ExpireOnReconcileAsync(note, now, busySessions, ct)) return;
                     if (Actionable(existing, MaxAttempts()) && boundary?.DropWakeup("completion", note.Id) != true)
-                        flushes.TryEnqueue(session);
+                        flushes.TryEnqueue(existing.AgentSessionId);
                 }
             }
             if (note.QueueMessageId is null)
