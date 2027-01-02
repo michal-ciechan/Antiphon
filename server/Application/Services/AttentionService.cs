@@ -2752,7 +2752,7 @@ public sealed partial class AttentionService
         var covered = new HashSet<Guid>();
         foreach (var block in blocks.OrderBy(b => b.Since))
         {
-            var noReading = missed && block.Role == AgentTaskRole.Check;
+            var noReading = missed && block.Role == StandingSpecialistSeats.Role;
             if (!noReading && now - block.Since <= TimeSpan.FromMinutes(10)) continue;
             if (!covered.Add(block.OwnerId)) continue;
             items.Add(new(AttentionKind.StandingSpecialistHealth, AlertSeverity.Error,
@@ -2764,9 +2764,9 @@ public sealed partial class AttentionService
                 ConditionKey: $"specialist-blocked:{block.TaskId:N}"));
         }
         if (!checksEnabled) return items;
-        if (missed && !blocks.Any(b => b.Role == AgentTaskRole.Check))
+        if (missed && !blocks.Any(b => b.Role == StandingSpecialistSeats.Role))
         {
-            var occupant = open.Where(t => t.Role == AgentTaskRole.Check).MinBy(t => t.DispatchedAt);
+            var occupant = open.Where(t => t.Role == StandingSpecialistSeats.Role).MinBy(t => t.DispatchedAt);
             var id = occupant?.Id ?? checks[0].AgentTaskId;
             var label = occupant is null ? "Last checked task" : "Interpreter task";
             items.Add(new(AttentionKind.StandingSpecialistHealth, AlertSeverity.Error,
