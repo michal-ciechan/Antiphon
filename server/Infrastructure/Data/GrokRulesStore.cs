@@ -37,7 +37,7 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
 
     public Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentTasks.SingleOrDefaultAsync(t => t.AgentSessionId == sessionId
+        db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentSessionId == sessionId
             && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
 
     public Task<List<SessionQueuedMessage>> ReadBriefCandidatesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
@@ -73,12 +73,6 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
                     && !reads.Any(m => m.RulesRefreshKey == "compact:" + e.Id.ToString().Replace("-", ""))))
             .FirstOrDefaultAsync(ct);
     }
-
-    public Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentTasks.AnyAsync(t => t.AgentSessionId == sessionId
-            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-            && !db.SessionQueuedMessages.Any(m => m.AgentSessionId == sessionId
-                && m.SourceTaskId == t.Id && m.Origin == QueuedMessageOrigin.Delegation), ct);
 
     public async Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct) =>
         await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).MaxAsync(m => (long?)m.Sequence, ct) ?? 0;

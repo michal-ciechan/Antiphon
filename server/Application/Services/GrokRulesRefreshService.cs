@@ -186,22 +186,29 @@ public sealed class GrokRulesRefreshService(
         }
     }
 
-    internal async Task QueueLaunchBriefAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
+    private static async Task<AgentTask?> FindTaskMissingBriefAsync(IGrokRulesStore store, AgentSession session, CancellationToken ct)
     {
-        if (!await store.LacksLaunchBriefAsync(session.Id, ct)) return;
-        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
-        // Enqueue uses its own context; an advisory lock serializes the durable existence check
-        // across initialization and recovery without locking the queue's foreign-key parent.
-        var lockKey = $"grok-rules-brief:{session.Id:N}";
-        await store.LockLaunchBriefAsync(lockKey, ct);
         var task = await store.FindActiveTaskAsync(session.Id, ct);
-        if (task is null) return;
+        if (task is null) return null;
         // Warm dispatch and rules recovery stamp different task columns. Use dispatch's attempt window
         // and marker for both, keeping the whole task history when a legacy dispatch has no timestamp.
         var request = new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id,
             task.DispatchedAt ?? task.CreatedAt, session.StartedAt);
         var candidates = await store.ReadBriefCandidatesAsync(session.Id, task.Id, ct);
-        if (candidates.Any(m => DispatchBriefEvidence.IsCurrentBrief(SessionMessageQueueService.ToBriefEvidence(m), request))) return;
+        return candidates.Any(m => DispatchBriefEvidence.IsCurrentBrief(SessionMessageQueueService.ToBriefEvidence(m), request))
+            ? null : task;
+    }
+
+    internal async Task QueueLaunchBriefAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
+    {
+        if (await FindTaskMissingBriefAsync(store, session, ct) is null) return;
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        // Enqueue uses its own context; an advisory lock serializes the durable existence check
+        // across initialization and recovery without locking the queue's foreign-key parent.
+        var lockKey = $"grok-rules-brief:{session.Id:N}";
+        await store.LockLaunchBriefAsync(lockKey, ct);
+        var task = await FindTaskMissingBriefAsync(store, session, ct);
+        if (task is null) return;
         using var scope = scopes.CreateScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var profile = scope.ServiceProvider.GetService<PtyDeliveryProfile>();

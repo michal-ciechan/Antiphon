@@ -29,6 +29,7 @@ public interface IGrokRulesStore
 
     Task LockLaunchBriefAsync(string lockKey, CancellationToken ct);
 
+    /// <summary>Read without tracking so the lookup under the brief lock sees the latest attempt.</summary>
     Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct);
 
     Task<List<SessionQueuedMessage>> ReadBriefCandidatesAsync(Guid sessionId, Guid taskId, CancellationToken ct);
@@ -44,9 +45,6 @@ public interface IGrokRulesStore
     /// one. A ready session in this state has nothing to reconcile.
     /// </summary>
     Task<bool> IsSettledAsync(Guid sessionId, string launchKey, long floor, CancellationToken ct);
-
-    /// <summary>The session has an active task whose brief is not in the queue. Asked again under the brief's lock.</summary>
-    Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct);
 
     Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct);
 

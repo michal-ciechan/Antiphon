@@ -48,8 +48,6 @@ internal sealed class InMemoryGrokRulesStore : IGrokRulesStore
     /// <summary>Always the full reconciliation here; the question itself is tested on the database.</summary>
     public Task<bool> IsSettledAsync(Guid sessionId, string launchKey, long floor, CancellationToken ct) => Task.FromResult(false);
 
-    public Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-
     public Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct) =>
         Task.FromResult(_rows.Snapshot().Where(m => m.AgentSessionId == sessionId).Select(m => m.Sequence).DefaultIfEmpty().Max());
 
