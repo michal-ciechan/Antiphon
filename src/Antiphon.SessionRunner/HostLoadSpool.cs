@@ -134,6 +134,12 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
                 }
             }
             var pending = _chunks.SelectMany(c => c.Entries).Where(e => e.Ordinal > _ledger.Acknowledged).ToArray();
+            var take = Math.Min(limit, pending.Length);
+            // Small records cannot cross the collector reserve. One byte-sum decides that, so a
+            // full page does not reserialize itself once per record. Near the reserve, the exact
+            // page serialization below is unchanged.
+            if (take > 0 && PageUnderReserve(pending, take))
+                return Page(pending.Take(take).ToList(), Encode(new(RunnerStoreId, _ledger.Acknowledged, pending[take - 1].Ordinal)), take < pending.Length);
             var selected = new List<Entry>();
             var next = (string?)null;
             foreach (var entry in pending.Take(limit))
@@ -149,6 +155,22 @@ public sealed class HostLoadSpool : IHostLoadHistorySource
             return Page(selected, next, selected.Count < pending.Length);
         }
         finally { Monitor.Exit(_gate); }
+    }
+
+    private bool PageUnderReserve(Entry[] pending, int take)
+    {
+        const int cap = 1016 * 1024;
+        // A record this large can cross the reserve. The exact page check owns that path.
+        if (JsonSerializer.SerializeToUtf8Bytes(pending[0].Sample, PhoneHomeFraming.Json).Length > cap / 8)
+            return false;
+        var more = take < pending.Length;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(Page([], new string('A', 1024), more), PhoneHomeFraming.Json).Length;
+        for (var i = 0; i < take; i++)
+        {
+            bytes += JsonSerializer.SerializeToUtf8Bytes(pending[i].Sample, PhoneHomeFraming.Json).Length + 32;
+            if (bytes > cap) return false;
+        }
+        return true;
     }
 
     private HostLoadHistoryPage Page(List<Entry> selected, string? cursor, bool more) =>

@@ -17,8 +17,7 @@ public class C1514HostLoadWireTests(C1514HostLoadFixture fixture)
     public async Task HistoryRoutePreservesCursorAndBounds()
     {
         var settings = C1514HostLoadFixture.Config(fixture.PrivatePath()); var clock = new FakeTimeProvider(C1514HostLoadFixture.T0);
-        var spool = new HostLoadSpool(settings.HistoryPath!, settings, clock);
-        for (var sequence = 1; sequence <= 121; sequence++) spool.Append(C1514HostLoadFixture.Sample(spool, sequence));
+        var spool = Inject(settings, clock, 121);
         await fixture.SetHistoryAsync(spool);
         using var http = new HttpClient { BaseAddress = await fixture.AddressAsync() };
         var direct = (await http.GetFromJsonAsync<HostLoadHistoryPage>("host-stats/history?limit=120", PhoneHomeFraming.Json))!;
@@ -64,6 +63,24 @@ public class C1514HostLoadWireTests(C1514HostLoadFixture fixture)
         (await http.GetAsync("host-stats/history")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         fixture.Settings.HistoryEnabled = true;
     }
+    private static HostLoadSpool Inject(HostStatsSettings settings, TimeProvider clock, int count)
+    {
+        var boot = Guid.NewGuid();
+        var created = new HostLoadSpool(settings.HistoryPath!, settings, clock, boot);
+        var path = Path.Combine(settings.HistoryPath!, "chunk-" + 1.ToString("D20") + ".jsonl");
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        {
+            for (var sequence = 1; sequence <= count; sequence++)
+            {
+                var sample = C1514HostLoadFixture.Sample(created, sequence);
+                stream.Write(JsonSerializer.SerializeToUtf8Bytes(new ChunkLine(sequence, sample), PhoneHomeFraming.Json));
+                stream.WriteByte((byte)'\n');
+            }
+            stream.Flush(true);
+        }
+        return new HostLoadSpool(settings.HistoryPath!, settings, clock, boot);
+    }
+    private sealed record ChunkLine(long Ordinal, HostLoadSample Sample);
     private static PhoneHomeCommandDispatcher Dispatcher(IHostLoadHistorySource? source) => new(
         new PhoneHomeCommandDispatcherTests.RecordingRuntime(), new PhoneHomeSettings(), hostLoad: source);
     private static PhoneHomeFrame Request(PhoneHomeHostLoadHistoryRequest body) => new(PhoneHomeFrameKind.Request, 1,

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Antiphon.SessionRunner.Tests;
 
 /// <summary>One loopback host per test session; each spool and authority route has private state.</summary>
-public sealed class C1514HostLoadFixture : IAsyncDisposable
+public sealed class C1514HostLoadFixture : TUnit.Core.Interfaces.IAsyncInitializer, IAsyncDisposable
 {
     private readonly Lazy<Task<WebApplication>> _app;
     private readonly ConcurrentDictionary<string, Func<HttpContext, Task>> _authorities = new();
@@ -21,6 +21,9 @@ public sealed class C1514HostLoadFixture : IAsyncDisposable
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "c1514-runner-" + Guid.NewGuid().ToString("N"));
     public C1514HostLoadFixture() => _app = new(StartAsync);
     public HostStatsSettings Settings { get; private set; } = null!;
+    // The loopback host is shared for the session. Starting it here keeps that cost out of the
+    // deadlock guard on the first route test (UnavailableReadinessFixture is the same shape).
+    public async Task InitializeAsync() => await AddressAsync();
     public async Task<BuildSlotBroker> BrokerAsync() => (await _app.Value).Services.GetRequiredService<BuildSlotBroker>();
     public async Task<Uri> AddressAsync()
     {
