@@ -39,10 +39,12 @@ internal static class DeliveryFailurePage
     /// <summary>
     /// Tried, still undelivered, and not a supervision compact: a Pending row, or a row typed and
     /// never submitted (Sent, no verdict) whose last try started before <paramref name="interruptedBefore"/>,
-    /// the confirm deadline. A row being typed now is younger than that and is not looked at.
+    /// the confirm deadline. Include pending supervision notices even before their first attempt
+    /// so the queue can close a delegate's own notice at exit. Only attempted rows may page.
     /// </summary>
     internal static Expression<Func<SessionQueuedMessage, bool>> Missed(DateTime triedSince, DateTime interruptedBefore) =>
-        m => (m.Status == QueuedMessageStatus.Pending
+        m => m.Status == QueuedMessageStatus.Pending && m.SourceTaskSupervisionNoticeId != null
+            || (m.Status == QueuedMessageStatus.Pending
                 || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
                     && m.LastDeliveryStartedAt <= interruptedBefore))
             && m.LastDeliveryStartedAt != null

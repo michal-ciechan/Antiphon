@@ -45,13 +45,14 @@ public sealed partial class SessionMessageQueueService
                     if (rows.Count == 0) continue;
                     session = await store.FindSessionUntrackedAsync(sid, ct);
                     if (session is not null)
-                        await ReconcileMissedBriefsAsync(store, session, rows, now, ct);
+                        await ReconcileMissedMessagesAsync(store, session, rows, now, ct);
                 }
                 finally
                 {
                     gate?.Release();
                 }
                 if (alertStore is null || alerts is null) continue;
+                rows.RemoveAll(m => m.LastDeliveryStartedAt is null || m.LastDeliveryStartedAt < now - DeliveryFailurePage.Window);
                 // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
                 foreach (var row in rows.Where(WasForgotten).ToList())
                     if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
@@ -95,12 +96,27 @@ public sealed partial class SessionMessageQueueService
 
     // CARD-2949: a prompt can arrive after the composer deadline and keep the delegate busy until exit.
     // Only the stored UserPrompt counts. No input, retry charge or change to an incomplete attempt.
-    private async Task ReconcileMissedBriefsAsync(ISessionMessageQueueStore store, AgentSession session,
+    private async Task ReconcileMissedMessagesAsync(ISessionMessageQueueStore store, AgentSession session,
         List<SessionQueuedMessage> rows, DateTime now, CancellationToken ct)
     {
         var changed = false;
         foreach (var row in rows)
         {
+            if (row.SourceTaskSupervisionNoticeId is { } id && DeliveryFailurePage.SessionEnded(session))
+            {
+                var notice = await store.FindSupervisionNoticeAsync(id, ct);
+                if (notice is not { Purpose: TaskSupervisionNoticePurpose.FailureDelegate }
+                    || notice.SessionId != session.Id || notice.RecipientSessionId != session.Id) continue;
+                row.Status = QueuedMessageStatus.Canceled;
+                row.CanceledAt = now;
+                if (notice.State == TaskSupervisionNoticeState.Pending)
+                {
+                    notice.State = TaskSupervisionNoticeState.NotApplicable;
+                    notice.ReasonCode = "session_exit_recorded";
+                }
+                changed = true;
+                continue;
+            }
             if (row.Origin != QueuedMessageOrigin.Delegation || row.ExecutionTaskId is null
                 || row.LastDeliveryStartedAt is not { } started || row.LastDeliveryGeneration is not { } generation
                 || !SessionGeneration.Equal(generation, session.StartedAt)) continue;
@@ -117,7 +133,7 @@ public sealed partial class SessionMessageQueueService
         }
         if (!changed) return;
         await store.SaveAsync(ct);
-        rows.RemoveAll(m => m.DeliveryVerdict == DeliveryVerdict.LateConfirmed);
+        rows.RemoveAll(m => m.Status == QueuedMessageStatus.Canceled || m.DeliveryVerdict == DeliveryVerdict.LateConfirmed);
         await PublishQueueChangedAsync(await GetQueueAsync(session.Id, ct), ct);
     }
 

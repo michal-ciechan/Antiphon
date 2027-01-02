@@ -687,12 +687,23 @@ public sealed partial class TaskSupervisionReceiptTests
                 notice = (await db.TaskSupervisionNotices.Where(n => n.TaskId == h.TaskId
                     && n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate).ToListAsync()).ShouldHaveSingleItem(writer);
                 (await db.AgentTaskEvents.AnyAsync(e => e.Id == notice.SourceEventId && e.Type == AgentTaskEventType.Failed)).ShouldBeTrue(writer);
-                notice.State.ShouldBe(TaskSupervisionNoticeState.Pending, "a committed failure is not a prompt receipt");
+                notice.State.ShouldBe(writer == "marked-failed"
+                    ? TaskSupervisionNoticeState.NotApplicable : TaskSupervisionNoticeState.Pending);
                 notice.SessionId.ShouldBe(h.SessionId);
                 notice.Attempt.ShouldBe(1);
                 notice.SessionStartedAt.ShouldNotBeNull();
             }
             await RecoverAsync(recipient, h.Clock);
+            if (writer == "marked-failed")
+            {
+                notice.ReasonCode.ShouldBe("delegate_already_reported");
+                fault.Fired.ShouldBeFalse("a delegate that just reported needs no reminder");
+                await using var db = h.Context();
+                (await db.SessionQueuedMessages.AnyAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id)).ShouldBeFalse();
+                (await db.TaskSupervisionNotices.SingleAsync(n => n.Id == notice.Id)).ToldAt.ShouldBeNull();
+                h.Stopper.Killed.ShouldBeEmpty();
+                return;
+            }
             fault.Fired.ShouldBeTrue("queue insertion fails after the writer's transaction committed");
             await recipient.DisposeAsync();
             recipient = await OpenAsync(h, h.SessionId);
