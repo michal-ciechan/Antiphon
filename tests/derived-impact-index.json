@@ -13607,9 +13607,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 622,
+      "classes": 623,
       "reason": "cap",
-      "owed": 597,
+      "owed": 598,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13952,6 +13952,7 @@
         "MutationDispatchTests",
         "MutationPipelineTests",
         "MutationRoleContractTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownCoordinatorUnitTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorInstructionsRefreshTests",
@@ -38994,6 +38995,7 @@
     {
       "path": "server/Application/Interfaces/ITeamHomeStore.cs",
       "classes": [
+        "PersonDirectoryFailureTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests"
       ]
@@ -47639,6 +47641,7 @@
     {
       "path": "server/Application/Services/PersonDirectory.cs",
       "classes": [
+        "PersonDirectoryFailureTests",
         "TeamHomeApiTests",
         "TeamHomeUnitTests"
       ]
@@ -51619,6 +51622,7 @@
         "AntiphonAppFixtureHostPathTests",
         "FlowApiTests",
         "GuidesApiTests",
+        "PersonDirectoryFailureTests",
         "ProductionRunnerIsolationTests",
         "ScreensApiTests",
         "TeamHomeUnitTests"
@@ -52992,6 +52996,7 @@
         "ChangeApiTests",
         "ChangeSchemaTests",
         "FlowApiTests",
+        "NeedsMeCountFactsTests",
         "RequestedModelAliasAgentIndexTests",
         "ReviewEndToEndApiTests",
         "ScreensApiTests"
@@ -54200,6 +54205,7 @@
       "classes": [
         "FlowSchemaTests",
         "GuidesApiTests",
+        "PersonDirectoryFailureTests",
         "RequestedModelAliasAgentIndexTests",
         "ReviewCostReportStoreTests",
         "ReviewEndToEndApiTests",
@@ -54275,6 +54281,7 @@
       "classes": [
         "AgentTuiDiscoveryTests",
         "AgentTuiProfileServiceTests",
+        "PersonDirectoryFailureTests",
         "RequestedModelAliasAgentIndexTests"
       ]
     },
@@ -56126,7 +56133,8 @@
       "path": "server/Infrastructure/Data/ChangeStore.cs",
       "classes": [
         "ChangeSchemaTests",
-        "ChangeUnitTests"
+        "ChangeUnitTests",
+        "NeedsMeCountFactsTests"
       ]
     },
     {
