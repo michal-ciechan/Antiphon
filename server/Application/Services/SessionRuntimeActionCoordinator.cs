@@ -247,7 +247,10 @@ public sealed class SessionRuntimeActionCoordinator(
             if (action.Phase == ChannelReplyPhase && AgentSessionRuntime.RoutesReplies(action, row))
                 await ExecuteChannelReplyPhaseAsync(runtime, store, action, ct);
             else await runtime.ExecuteActionPhaseAsync(action, row, ct);
-            action.Phase++;
+            // One save per phase that does something. The stored phase is always the next one with work, so a
+            // restart resumes exactly there.
+            do action.Phase++;
+            while (action.Phase < QueuePhase && !AgentSessionRuntime.PhaseHasWork(action, row));
             action.Attempts = 0;
             action.FailureReason = null;
             await unitOfWork.SaveAsync(ct);

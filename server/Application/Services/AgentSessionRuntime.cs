@@ -444,51 +444,82 @@ public sealed partial class AgentSessionRuntime
         await PersistBatchAsync(entry.SessionId, [entry], live: true, ct);
     }
 
+    private enum ActionStep
+    {
+        None, PublishRow, ObserveCapacity, ConfirmRefinements, EndRearmedTurn, RecoverCompaction, ReconcileGrokRules,
+        ReplyToChannel, ReplyToReview, SettleTask,
+    }
+
+    /// <summary>
+    /// Whether the action's current phase does anything for this kind of row. A tool call is only published, for example.
+    /// The coordinator passes over the other phases, so a new step belongs in <see cref="StepOf"/> and nowhere else.
+    /// </summary>
+    internal static bool PhaseHasWork(SessionRuntimeAction action, TranscriptEntry? row) =>
+        StepOf(action, row) != ActionStep.None;
+
+    private static ActionStep StepOf(SessionRuntimeAction action, TranscriptEntry? row)
+    {
+        var kind = row?.Kind;
+        var catchUp = action.TriggerKind == "catchup";
+        return action.Phase switch
+        {
+            0 when row is not null => ActionStep.PublishRow,
+            1 when kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt or TranscriptKinds.TurnEnd
+                => ActionStep.ObserveCapacity,
+            2 when kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt || catchUp
+                => ActionStep.ConfirmRefinements,
+            2 when kind == TranscriptKinds.TurnEnd => ActionStep.EndRearmedTurn,
+            3 when kind == TranscriptKinds.CompactBoundary => ActionStep.RecoverCompaction,
+            3 when catchUp => ActionStep.ReconcileGrokRules,
+            SessionRuntimeActionCoordinator.ChannelReplyPhase when RoutesReplies(action, row) => ActionStep.ReplyToChannel,
+            5 when RoutesReplies(action, row) => ActionStep.ReplyToReview,
+            6 when RoutesReplies(action, row) || catchUp => ActionStep.SettleTask,
+            _ => ActionStep.None,
+        };
+    }
+
     internal async Task ExecuteActionPhaseAsync(SessionRuntimeAction action, TranscriptEntry? row, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var sessionId = action.AgentSessionId;
-        var kind = row?.Kind;
-        var route = RoutesReplies(action, row);
-        switch (action.Phase)
+        switch (StepOf(action, row))
         {
-            case 0 when row is not null:
+            case ActionStep.PublishRow:
                 using (new RuntimePhase(_logger, _timeProvider, sessionId, "transcript.signalr-publish"))
                     await _eventBus.PublishToGroupAsync(AgentSessionGroups.Session(sessionId), "SessionTranscript",
-                        ToTranscriptPayload(SessionRuntimeActionCoordinator.RestoreTranscriptPayload(row, action)), ct);
+                        ToTranscriptPayload(SessionRuntimeActionCoordinator.RestoreTranscriptPayload(row!, action)), ct);
                 break;
-            case 1 when row is not null && (kind == TranscriptKinds.UserPrompt
-                || kind == TranscriptKinds.QueuedUserPrompt || kind == TranscriptKinds.TurnEnd):
+            case ActionStep.ObserveCapacity:
                 if (services.GetService<CapacityRecoveryService>() is { } capacity)
                     await capacity.ObserveTranscriptAsync(
-                        sessionId, kind, row.IsApiError == true, ct, row.Sequence, row.StopReason);
+                        sessionId, row!.Kind, row.IsApiError == true, ct, row.Sequence, row.StopReason);
                 break;
-            case 2 when kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt || action.TriggerKind == "catchup":
-                if (row is not null && kind == TranscriptKinds.UserPrompt)
+            case ActionStep.ConfirmRefinements:
+                if (row?.Kind == TranscriptKinds.UserPrompt)
                     await RearmInterruptedAttemptAsync(services, sessionId, row, ct);
                 if (services.GetService<SessionMessageQueueService>() is { } refinementQueue)
                     await refinementQueue.ConfirmSentRefinementsAsync(sessionId, ct);
                 break;
-            case 2 when kind == TranscriptKinds.TurnEnd && row is not null:
+            case ActionStep.EndRearmedTurn:
                 await EndRearmedTurnAsync(services, sessionId, ct);
                 break;
-            case 3 when kind == TranscriptKinds.CompactBoundary:
+            case ActionStep.RecoverCompaction:
                 if (services.GetService<CompactionRecoveryService>() is { } recovery)
                     await recovery.OnCompactBoundaryAsync(sessionId, action.Sequence, ct);
                 break;
-            case 3 when action.TriggerKind == "catchup":
+            case ActionStep.ReconcileGrokRules:
                 if (services.GetService<GrokRulesRefreshService>() is { } rules)
                     await rules.ReconcileAsync(sessionId, ct);
                 break;
-            case SessionRuntimeActionCoordinator.ChannelReplyPhase when route:
+            case ActionStep.ReplyToChannel:
                 await ExecuteChannelReplyAsync(services, sessionId, action.Sequence, ct);
                 break;
-            case 5 when route:
+            case ActionStep.ReplyToReview:
                 if (services.GetService<ReviewReplyDispatcher>() is { } review)
                     await review.OnTranscriptActionAsync(sessionId, action.Sequence, ct);
                 break;
-            case 6 when route || action.TriggerKind == "catchup":
+            case ActionStep.SettleTask:
                 if (services.GetService<AgentTaskReplyService>() is { } task)
                 {
                     await task.OnTranscriptActionAsync(action, ct);

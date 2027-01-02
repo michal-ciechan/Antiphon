@@ -542,9 +542,11 @@ public class SessionRuntimeActionTests
         var attempts = 0;
         receiver.BeforeReceive = (_, _) =>
         { Interlocked.Increment(ref attempts); throw new IOException("receiver unavailable"); };
-        var phaseFault = new AckFault { Armed = variant == "phase-failure", Phase = 3 };
+        var phaseFault = new AckFault { Armed = variant == "phase-failure", Phase = 2 };
         await using var f = await SessionStateTestFixture.CreateAsync(phaseFault, clock: clock, configure: s => s.AddSingleton<IEventBus>(receiver));
-        await f.Runtime.ObserveTranscriptAsync(f.Event(1, "ToolResult", text: "retained turn"), default);
+        // A prompt has a second phase with work after the UI; a tool result has none.
+        await f.Runtime.ObserveTranscriptAsync(
+            f.Event(1, variant == "phase-failure" ? "UserPrompt" : "ToolResult", text: "retained turn"), default);
         if (variant == "phase-failure")
         {
             await VerifyEveryPhaseEffectFailureAsync();
@@ -724,39 +726,62 @@ public class SessionRuntimeActionTests
         }
     }
 
+    // Every phase that does something for the row's kind has its own acknowledgement save.
     private static async Task VerifyEveryPhaseAcknowledgementAsync()
     {
-        for (var phase = 1; phase <= SessionRuntimeActionCoordinator.QueuePhase; phase++)
+        foreach (var (kind, phases) in new[] {
+            ("ToolResult", new[] { 0 }), ("UserPrompt", [0, 1, 2]), ("CompactBoundary", [0, 3]), ("AssistantText", [0, 4, 5, 6]) })
+        foreach (var phase in phases)
         {
+            var label = kind + " acknowledgement of phase " + phase;
             var clock = DatabaseClock();
             var fault = new AckFault { Armed = true, Phase = phase };
             var receiver = new Receiver();
             await using var f = await SessionStateTestFixture.CreateAsync(fault, clock: clock,
                 configure: s => s.AddSingleton<IEventBus>(receiver));
-            await f.Runtime.ObserveTranscriptAsync(f.Event(1, "ToolResult", text: "ack " + phase), default);
+            await f.Runtime.ObserveTranscriptAsync(f.Event(1, kind, text: "ack " + phase), default);
             await Actions(f).DrainPageAsync(f.SessionId, default);
-            fault.Hits.ShouldBe(1, "real acknowledgement save " + phase);
+            fault.Hits.ShouldBe(1, label);
             await using (var before = f.Db())
             {
                 var retained = await before.SessionRuntimeActions.SingleAsync();
-                retained.Phase.ShouldBe(phase - 1);
-                retained.Attempts.ShouldBe(1);
+                retained.Phase.ShouldBe(phase, label);
+                retained.Attempts.ShouldBe(1, label);
             }
-            receiver.Payloads.Count.ShouldBe(1);
+            receiver.Payloads.Count.ShouldBe(1, label);
             clock.Advance(TimeSpan.FromSeconds(1));
             await Actions(f).DrainPageAsync(f.SessionId, default);
-            receiver.Payloads.Count.ShouldBe(phase == 1 ? 2 : 1,
-                "only an unacknowledged external acceptance may repeat");
+            receiver.Payloads.Count.ShouldBe(phase == 0 ? 2 : 1,
+                label + ": only an unacknowledged external acceptance may repeat");
             await using var verify = f.Db();
-            (await verify.SessionRuntimeActions.CountAsync()).ShouldBe(0);
-            Console.WriteLine("V-10 acknowledgement phase " + phase + ": retained, retried, completed");
+            (await verify.SessionRuntimeActions.CountAsync()).ShouldBe(0, label);
+            Console.WriteLine("V-10 " + label + ": retained, retried, completed");
         }
+    }
+
+    [Test]
+    [Arguments("ToolCall", new[] { 8 })]
+    [Arguments("ToolResult", new[] { 8 })]
+    [Arguments("CompactBoundary", new[] { 3, 8 })]
+    [Arguments("UserPrompt", new[] { 1, 2, 8 })]
+    [Arguments("AssistantText", new[] { 4, 5, 6, 8 })]
+    public async Task The_phase_is_saved_once_for_each_phase_that_has_work(string kind, int[] saved)
+    {
+        var saves = new AckFault();
+        var receiver = new Receiver();
+        await using var f = await SessionStateTestFixture.CreateAsync(saves, configure: s => s.AddSingleton<IEventBus>(receiver));
+        await f.Runtime.ObserveTranscriptAsync(f.Event(1, kind, text: "one row"), default);
+        await Actions(f).DrainPageAsync(f.SessionId, default);
+        saves.Saved.ShouldBe(saved);
+        receiver.Payloads.Count.ShouldBe(1);
+        await using var db = f.Db();
+        (await db.SessionRuntimeActions.CountAsync()).ShouldBe(0);
     }
 
     // CARD-1304 D-3: a downstream effect fails at each injectable phase in turn. A UserPrompt
     // row reaches the capacity effect (phase 1); an AssistantText row routes the UI (0), channel
     // (4), review (5) and task (6) effects. Phases 2, 3 and 7 have no replaceable downstream
-    // for these rows here; their acknowledgement saves are VerifyEveryPhaseAcknowledgementAsync.
+    // for these rows here; the acknowledgement saves are VerifyEveryPhaseAcknowledgementAsync.
     private static async Task VerifyEveryPhaseEffectFailureAsync()
     {
         foreach (var phase in new[] { 0, 1, SessionRuntimeActionCoordinator.ChannelReplyPhase, 5, 6 })
@@ -1005,11 +1030,16 @@ public class SessionRuntimeActionTests
     private sealed class AckFault : SaveChangesInterceptor
     {
         public bool Armed;
-        public int Phase = 1;
+        // The phase whose acknowledgement fails: the stored one, which the save would move on.
+        public int Phase;
         public int Hits;
+        public List<int> Saved { get; } = [];
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            if (Armed && data.Context!.ChangeTracker.Entries<SessionRuntimeAction>().Any(e => e.State == EntityState.Modified && e.Entity.Phase == Phase))
+            var moved = data.Context!.ChangeTracker.Entries<SessionRuntimeAction>()
+                .Where(e => e.State == EntityState.Modified && e.Property(a => a.Phase).IsModified).ToList();
+            Saved.AddRange(moved.Select(e => e.Entity.Phase));
+            if (Armed && moved.Any(e => e.Property(a => a.Phase).OriginalValue == Phase))
             { Armed = false; Hits++; throw new IOException("accepted UI publication, acknowledgement did not commit"); }
             return ValueTask.FromResult(result);
         }
