@@ -1685,7 +1685,8 @@ public sealed class ChannelOutboundRecoveryTests
         var channelId = Guid.NewGuid();
         var now = DateTime.UtcNow;
         var producer = new ScriptedProducer();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        await using var database = await OutboundPumpDatabase.OpenAsync();
+        var db = database.Db;
         db.Projects.Add(new Project { Id = projectId, Name = "retries-" + projectId.ToString("N"),
             CreatedAt = now, UpdatedAt = now });
         db.Boards.Add(new Board { Id = boardId, Name = "retries", ProjectId = projectId,
@@ -1780,7 +1781,8 @@ public sealed class ChannelOutboundRecoveryTests
             Channel = "fake", ConversationId = channelId.ToString("N"), Text = "frozen answer",
         }, CancellationToken.None);
         var producer = new FakeAntiphonMessagingClient();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        await using var database = await OutboundPumpDatabase.OpenAsync();
+        var db = database.Db;
         db.Projects.Add(new Project { Id = projectId, Name = "recovery-" + projectId.ToString("N"),
             CreatedAt = now, UpdatedAt = now });
         db.Boards.Add(new Board { Id = boardId, Name = "recovery", ProjectId = projectId,
