@@ -25,13 +25,12 @@ public partial class CheckNoteDeliveryHandoffTests
         await using var h = await Handoff.CreateAsync(withInterpreter: true,
             configureServices: services => services.AddSingleton<ISessionRunnerClient>(runner),
             inlineCheckNote: true);
-        await h.EnsureInterpreterAsync();
+        var dispatched = SessionGeneration.Normalize(DateTime.UtcNow.AddMinutes(-11));
+        await h.EnsureInterpreterAsync(dispatched.AddMinutes(-1));
         var id = Guid.NewGuid();
         var sessionId = h.InterpreterSessionId;
-        var dispatched = SessionGeneration.Normalize(DateTime.UtcNow.AddMinutes(-11));
         await using var db = h.CreateContext();
         var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
-        session.StartedAt = dispatched.AddMinutes(-1);
         runner.Sessions.Add(new SessionRunnerSessionDto(sessionId, 1, session.StartedAt,
             "Running", null, AgentExitReason.Unknown, 1, AcceptedStartedAt: session.StartedAt));
         // Same seat, title and reply policy for every role, including the ordinary control.

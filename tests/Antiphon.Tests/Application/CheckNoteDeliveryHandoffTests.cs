@@ -190,14 +190,14 @@ public partial class CheckNoteDeliveryHandoffTests
         /// is dropped afterwards for the same reason the recipient drops it: a swallowed first
         /// submit must not kill the session whose recovery is the subject.
         /// </summary>
-        public async Task EnsureInterpreterAsync()
+        public async Task EnsureInterpreterAsync(DateTime? startedAt = null)
         {
             var agent = await Resolve<CheckInterpreterProvisioner>().EnsureAsync(CancellationToken.None);
             agent.ShouldNotBeNull();
             InterpreterAgentId = agent.Id;
             InterpreterSessionId = Guid.NewGuid();
 
-            var now = DateTime.UtcNow;
+            var now = startedAt ?? DateTime.UtcNow;
             await using (var db = CreateContext())
             {
                 db.AgentSessions.Add(new AgentSession
