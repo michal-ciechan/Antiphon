@@ -77,9 +77,20 @@ public sealed class RunStateStore
         if (_historyPath != path)
         {
             var io = _context.Io;
-            _remaining = EvidenceContentPolicy.FileLimit(io.EnvironmentVariable) - (io.FileExists(path) ? io.Length(path) : 0);
+            var length = io.FileExists(path) ? io.Length(path) : 0;
+            _remaining = EvidenceContentPolicy.FileLimit(io.EnvironmentVariable) - length;
             _previous = default;
             _historyPath = path;
+            // A crash can leave the last history line without a line end. Close it before the next snapshot.
+            if (length > 0 && !EndsWithLineEnd(io, path))
+            {
+                if (_remaining < HistoryEnd.Length + 1 || write.Append(path, "\n", ownership) is not null)
+                {
+                    _historyPath = null;
+                    return;
+                }
+                _remaining--;
+            }
         }
         if (_remaining < HistoryEnd.Length)
             return;
@@ -110,7 +121,11 @@ public sealed class RunStateStore
         foreach (var property in current.EnumerateObject())
         {
             var value = property.Value;
-            var before = previous.GetProperty(property.Name);
+            if (!previous.TryGetProperty(property.Name, out var before))
+            {
+                changes[property.Name] = value;
+                continue;
+            }
             if (value.ValueKind == JsonValueKind.Array && before.ValueKind == JsonValueKind.Array
                 && value.GetArrayLength() == before.GetArrayLength())
             {
@@ -129,6 +144,15 @@ public sealed class RunStateStore
                 changes[property.Name] = value;
         }
         return changes;
+    }
+
+    private static bool EndsWithLineEnd(ICheckpointCleanupIo io, string path)
+    {
+        using var stream = io.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (stream.Length == 0)
+            return true;
+        stream.Position = stream.Length - 1;
+        return stream.ReadByte() == '\n';
     }
 
     public RunState? TryRead(string path) => TryRead(path, out _);
