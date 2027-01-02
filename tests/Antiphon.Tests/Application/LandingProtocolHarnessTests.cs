@@ -18,10 +18,16 @@ public sealed class LandingProtocolHarnessTests
     {
         C475LegacyLandTuples.All.Count.ShouldBe(169);
         var expected = C475LegacyLandTuples.All.Where(r => r.Layer == "controlled")
-            .Concat(C475LegacyLandTuples.RealCapstones).ToList();
-        expected.Count.ShouldBe(200);
-        expected.Count(r => r.Layer == "controlled").ShouldBe(140);
-        C475LegacyLandTuples.RealCapstones.Count.ShouldBe(60);
+            .Concat(C475LegacyLandTuples.RealCapstones).Concat(C475LegacyLandTuples.MovedCapstones).ToList();
+        expected.Count(r => r.Layer == "controlled").ShouldBe(140 + 23);
+        // Each of the plan's 60 real capstones has a place; the local merge came from another class.
+        C475LegacyLandTuples.RealCapstones.Count.ShouldBe(9 + 1);
+        C475LegacyLandTuples.MovedCapstones.Count.ShouldBe(23);
+        C475LegacyLandTuples.RetiredCapstones.Count.ShouldBe(28);
+        foreach (var retired in C475LegacyLandTuples.RetiredCapstones)
+            C475LegacyLandTuples.All.ShouldContain(r => r.Layer == "controlled" && r.DestinationClass == retired.DestinationClass
+                && r.DestinationMethod == retired.DestinationMethod && r.Arguments == retired.Arguments,
+                $"{retired.OriginalMethod}({retired.Arguments}) may only be gone while its controlled twin exists");
         C475LegacyLandTuples.All.Select(r => (r.OriginalClass, r.OriginalMethod, r.Arguments)).Distinct().Count().ShouldBe(169);
         foreach (var group in expected.GroupBy(r => r.DestinationClass))
         {
