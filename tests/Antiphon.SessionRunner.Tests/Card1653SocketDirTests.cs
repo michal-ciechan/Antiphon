@@ -206,22 +206,29 @@ public class Card1653SocketDirTests
     /// <summary>
     /// Connect waits inside its budget for an absent socket, so the file it finally reached is
     /// checked again before the hello: a foreign-owned socket that appears during the wait is refused
-    /// even though the peer reader says it is the host.
+    /// even though the peer reader says it is the host. Absence releases the bind, and the server
+    /// releases the close; neither step waits on a clock.
     /// </summary>
     [Test]
-    public async Task Socket_appearing_during_the_connect_wait_is_checked_before_hello()
+    public async Task Socket_appearing_during_the_connect_wait_is_checked_before_hello(CancellationToken cancellationToken)
     {
+        var seenAbsent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseListen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var world = await PtyHostStrangerWorld.StartAsync(recordHostInstance: true, rootPrefix: "c1653-sock",
             peerCheck: PtyHostPeerCheckMode.Enforce, manifestPipeName: (root, _) => Path.Combine(root, "p", "host"),
-            listenDelay: TimeSpan.FromSeconds(1));
+            listenGate: releaseListen.Task);
         world.Answer(world.SessionId, world.HostInstance);
         var real = PtyHostSocketDirectory.DefaultProbe;
-        PtyHostPeerPolicy.FileProbeOverride.Value = new LateForeignSocketProbe(real, world.ManifestPipeName);
+        PtyHostPeerPolicy.FileProbeOverride.Value = new LateForeignSocketProbe(real, world.ManifestPipeName, seenAbsent);
         PtyHostPeerPolicy.PeerReaderOverride.Value = world.ProvenPeer();
 
-        (await world.AdoptAsync()).ShouldBe(0, "the socket that appeared is foreign-owned");
+        var adopted = world.AdoptAsync();
+        await seenAbsent.Task.WaitAsync(cancellationToken);
+        releaseListen.TrySetResult();
 
-        await world.PeerClosedAsync(TimeSpan.FromSeconds(5));
+        (await adopted).ShouldBe(0, "the socket that appeared is foreign-owned");
+
+        await world.PeerClosedAsync(cancellationToken);
         world.Connections.ShouldBe(1, "the socket was absent before connect, so the refusal follows the connect");
         world.Frames.ShouldBeEmpty("the re-check runs before the hello");
         AssertHeld(world, "adoption");
@@ -624,11 +631,16 @@ public class Card1653SocketDirTests
     private static uint DirectoryMode(int permissions) => 0x4000 | (uint)permissions;
 
     /// <summary>Absent while the kernel says so; once the path exists it reads as another uid's socket.</summary>
-    private sealed class LateForeignSocketProbe(IUnixFileProbe real, string path) : IUnixFileProbe
+    private sealed class LateForeignSocketProbe(IUnixFileProbe real, string path, TaskCompletionSource? absent = null) : IUnixFileProbe
     {
-        public UnixFileFacts? Lstat(string candidate) => candidate != path ? real.Lstat(candidate)
-            : real.Lstat(candidate) is null ? null
-            : new UnixFileFacts(UnixFileKind.Socket, real.Euid() + 1, 0xC000 | 0b111_101_101);
+        public UnixFileFacts? Lstat(string candidate)
+        {
+            if (candidate != path) return real.Lstat(candidate);
+            if (real.Lstat(candidate) is not null)
+                return new UnixFileFacts(UnixFileKind.Socket, real.Euid() + 1, 0xC000 | 0b111_101_101);
+            absent?.TrySetResult();
+            return null;
+        }
 
         public uint Euid() => real.Euid();
     }

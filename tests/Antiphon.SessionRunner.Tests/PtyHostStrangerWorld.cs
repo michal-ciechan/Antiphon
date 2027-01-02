@@ -121,7 +121,7 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
         PtyHostPeerCheckMode peerCheck = PtyHostPeerCheckMode.Off,
         PtyHostSocketDirMode socketDirMode = PtyHostSocketDirMode.Legacy,
         Func<string, Guid, string>? manifestPipeName = null, Func<string, Guid, string>? serverPipeName = null,
-        TimeSpan? listenDelay = null, bool listen = true)
+        TimeSpan? listenDelay = null, bool listen = true, Task? listenGate = null)
     {
         // The sweep only reaches the pipe for a live host pid with a matching start. The stand-in
         // is a disposable process of this test; the world kills it on dispose.
@@ -148,8 +148,8 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
             if (!listen) return world;
             if (Path.IsPathRooted(bind)) Directory.CreateDirectory(Path.GetDirectoryName(bind)!);
             var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            world._server = world.ServeAsync(bind, listenDelay ?? TimeSpan.Zero, listening);
-            if (listenDelay is null) await listening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            world._server = world.ServeAsync(bind, listenDelay ?? TimeSpan.Zero, listening, listenGate);
+            if (listenDelay is null && listenGate is null) await listening.Task.WaitAsync(TimeSpan.FromSeconds(5));
             return world;
         }
         catch { await world.DisposeAsync(); throw; }
@@ -186,6 +186,10 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
     /// </summary>
     public Task PeerClosedAsync(TimeSpan timeout) => Volatile.Read(ref _peerClosed).Task.WaitAsync(timeout);
 
+    /// <summary>The same close signal, released by the server rather than by a clock.</summary>
+    public Task PeerClosedAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref _peerClosed).Task.WaitAsync(cancellationToken);
+
     /// <summary>SessionExited events published for <paramref name="sessionId"/> by every runtime of this world.</summary>
     public int ExitedEvents(Guid sessionId)
     {
@@ -210,8 +214,11 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
         return runtime;
     }
 
-    private async Task ServeAsync(string pipeName, TimeSpan listenDelay, TaskCompletionSource listening)
+    private async Task ServeAsync(string pipeName, TimeSpan listenDelay, TaskCompletionSource listening, Task? listenGate = null)
     {
+        if (listenGate is not null)
+            try { await listenGate.WaitAsync(_stop.Token); }
+            catch (OperationCanceledException) { return; }
         if (listenDelay > TimeSpan.Zero)
             try { await Task.Delay(listenDelay, _stop.Token); }
             catch (OperationCanceledException) { return; }
