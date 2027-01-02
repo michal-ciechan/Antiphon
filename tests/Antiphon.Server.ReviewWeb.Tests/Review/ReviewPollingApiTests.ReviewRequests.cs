@@ -384,7 +384,10 @@ public partial class ReviewPollingApiTests
             await rules.WriteRuleAsync(ReviewTriggerScope.Instance, "default", null, "ops", DateTimeOffset.UtcNow, default);
             await rules.WriteRuleAsync(ReviewTriggerScope.Team, TeamName, null, "ops", DateTimeOffset.UtcNow, default);
             await LayerTeamAsync(null);
-            await EnrollAsync(true);
+            // Clear enrolled, enrolled_by and enrolled_at. A leftover enrolled row stays on the
+            // shared poller list, and a leftover enrolled_by still counts as enrollment.
+            await rules.SetEnrollmentAsync(
+                new(ReviewHost.GitHub, DefaultIdentity.Key, Repo, Repo.Split('/')[0], false), default);
             await RepoRuleAsync(null);
             await scope.DisposeAsync();
         }
