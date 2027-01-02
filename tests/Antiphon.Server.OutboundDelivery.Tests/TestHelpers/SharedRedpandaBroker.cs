@@ -21,8 +21,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// lines carry the C1934_BROKER_PHASE label); a later test that reuses it prints `C1934_BROKER_PHASE shared=true`.
 /// Before each reuse the broker must answer a metadata request (Testcontainers' State is cached, not live), allowed
 /// 20 seconds and asked twice because a loaded host can be slow, recorded as a TestTiming FixtureSetup phase: one that
-/// still does not answer prints `shared=replaced` and is disposed (bounded; a failed disposal is logged and left to
-/// the reaper) and replaced. After two failed starts in a row within FailFastWindow the remaining tests fail at once
+/// still does not answer waits until every caller has released it, then prints `shared=replaced` and is disposed
+/// (bounded; a failed disposal is logged and left to the reaper) and replaced. After two failed starts in a row within FailFastWindow the remaining tests fail at once
 /// with the last start's error instead of each spending its own startup budget; a start after that window is tried
 /// again. Every step under the gate bounds itself (two 30-second probes, a 60-second disposal, a start of at most
 /// 120 seconds plus a 60-second wait for a failed start to settle and a 60-second disposal of it), so a gate holder
@@ -61,47 +61,71 @@ internal sealed class SharedRedpandaBroker(
     {
         if (!await _gate.WaitAsync(GateWait))
             throw new TimeoutException("the shared Redpanda broker (C519 classes) was held by another test past every bound");
+        var holdsGate = true;
         try
         {
-            if (_broker is { } current)
+            while (true)
             {
-                bool answers;
-                using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "shared-broker-probe"))
-                    answers = await _probe(current) || await _probe(current);
-                if (answers)
+                if (_broker is { } current)
                 {
-                    Console.WriteLine(label + " shared=true");
-                    return Checkout(current);
+                    bool answers;
+                    using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "shared-broker-probe"))
+                        answers = await _probe(current) || await _probe(current);
+                    if (answers)
+                    {
+                        Console.WriteLine(label + " shared=true");
+                        return Checkout(current);
+                    }
+                    if (_users > 0)
+                    {
+                        var idle = _idle.Task;
+                        _gate.Release();
+                        holdsGate = false;
+                        try
+                        {
+                            await idle.WaitAsync(GateWait);
+                        }
+                        catch (TimeoutException ex)
+                        {
+                            throw new TimeoutException(
+                                "the shared Redpanda broker stayed in use past the gate wait", ex);
+                        }
+                        if (!await _gate.WaitAsync(GateWait))
+                            throw new TimeoutException(
+                                "the shared Redpanda broker (C519 classes) was held by another test past every bound");
+                        holdsGate = true;
+                        continue;
+                    }
+                    Console.WriteLine(label + " shared=replaced");
+                    _broker = null;
+                    await _dispose(current, label);
                 }
-                // A failed probe still drops the broker while other callers hold the lease.
-                Console.WriteLine(label + " shared=replaced");
-                _broker = null;
-                await _dispose(current, label);
-            }
-            if (_startFailures >= 2 && DateTimeOffset.UtcNow - _lastStartFailure < FailFastWindow)
-                throw new InvalidOperationException(
-                    "the shared Redpanda broker failed to start twice in a row within " + FailFastWindow.TotalMinutes
-                    + " minutes; this test did not try again", _startFailure);
-            try
-            {
-                // The start bounds itself (StartTimedAsync): it finishes, or fails, before the gate is released.
-                var started = await start();
-                _broker = started;
-                _startFailures = 0;
-                _startFailure = null;
-                return Checkout(started);
-            }
-            catch (Exception ex)
-            {
-                _startFailures++;
-                _startFailure = ex;
-                _lastStartFailure = DateTimeOffset.UtcNow;
-                throw;
+                if (_startFailures >= 2 && DateTimeOffset.UtcNow - _lastStartFailure < FailFastWindow)
+                    throw new InvalidOperationException(
+                        "the shared Redpanda broker failed to start twice in a row within " + FailFastWindow.TotalMinutes
+                        + " minutes; this test did not try again", _startFailure);
+                try
+                {
+                    // The start bounds itself (StartTimedAsync): it finishes, or fails, before the gate is released.
+                    var started = await start();
+                    _broker = started;
+                    _startFailures = 0;
+                    _startFailure = null;
+                    return Checkout(started);
+                }
+                catch (Exception ex)
+                {
+                    _startFailures++;
+                    _startFailure = ex;
+                    _lastStartFailure = DateTimeOffset.UtcNow;
+                    throw;
+                }
             }
         }
         finally
         {
-            _gate.Release();
+            if (holdsGate)
+                _gate.Release();
         }
     }
 

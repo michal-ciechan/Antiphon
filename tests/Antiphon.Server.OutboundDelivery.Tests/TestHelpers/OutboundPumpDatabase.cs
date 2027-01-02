@@ -3,17 +3,38 @@ using Antiphon.Server.Infrastructure.Data;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// Database a delivery pump reads. Overlapping pumps claim every channel, so each caller needs its own
-/// database. OpenAsync still returns the shared default database.
+/// Database a delivery pump reads. Overlapping pumps claim every channel, so each call gets its own clone.
 /// </summary>
 internal sealed class OutboundPumpDatabase : IAsyncDisposable
 {
-    private OutboundPumpDatabase(AppDbContext db) => Db = db;
+    private readonly IsolatedTestSchema _schema;
+
+    private OutboundPumpDatabase(IsolatedTestSchema schema, AppDbContext db)
+    {
+        _schema = schema;
+        Db = db;
+    }
 
     public AppDbContext Db { get; }
 
-    public static Task<OutboundPumpDatabase> OpenAsync() =>
-        Task.FromResult(new OutboundPumpDatabase(new AppDbContext(TestDbFixture.CreateDbContextOptions())));
+    public static async Task<OutboundPumpDatabase> OpenAsync()
+    {
+        var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        try
+        {
+            return new OutboundPumpDatabase(schema,
+                new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
+        }
+        catch
+        {
+            await schema.DisposeAsync();
+            throw;
+        }
+    }
 
-    public ValueTask DisposeAsync() => Db.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await Db.DisposeAsync();
+        await _schema.DisposeAsync();
+    }
 }
