@@ -43,7 +43,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         var clock = Stopwatch.StartNew();
         while (!File.Exists(Path.Combine(DirectoryPath, "ready")))
         {
-            if (run.IsCompleted) throw new InvalidOperationException("Harness finished before native readiness.", await ScriptHarnessProcessFixture.CaptureAsync(run));
+            if (run.IsCompleted) throw await ScriptHarnessProcessFixture.EndedEarlyAsync("Harness finished before native readiness.", run);
             if (clock.Elapsed >= TimeSpan.FromSeconds(5)) throw new TimeoutException("Native tree readiness deadline.");
             await Task.Delay(20);
         }
@@ -54,7 +54,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         var tree = new ScriptHarnessProcessFixture.ObservedTree(root, child, grandchild, request.ResultsDirectory);
         tree.AllExecuting().ShouldBeTrue("Ready requires three independently observed live processes.");
         beforeRelease?.Invoke(tree);
-        File.WriteAllText(Path.Combine(DirectoryPath, "observed"), Nonce);
+        PublishObserved();
         return tree;
     }
 
@@ -70,6 +70,16 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         observed.Pid.ShouldBe(pid);
         observed.StartTicks.ShouldBe(ticks);
         return new ScriptHarnessProcessFixture.ProcessIdentity(pid, ticks, 0, observed);
+    }
+
+    // The root reads the nonce as soon as the file exists, so the file must appear with its content. Written in place, it
+    // was now and then seen empty or still open, and the root exited with 1.
+    private void PublishObserved()
+    {
+        var path = Path.Combine(DirectoryPath, "observed");
+        if (File.Exists(path)) return;
+        File.WriteAllText(path + ".tmp", Nonce);
+        File.Move(path + ".tmp", path);
     }
 
     internal void ReleaseRace() => File.WriteAllText(Path.Combine(DirectoryPath, "release"), Nonce);
@@ -297,7 +307,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         try
         {
             // Release every bounded fixture barrier even when an assertion failed.
-            File.WriteAllText(Path.Combine(DirectoryPath, "observed"), Nonce);
+            PublishObserved();
             ReleaseRace();
             foreach (var name in new[] { "child", "grandchild" })
                 if (File.Exists(Path.Combine(DirectoryPath, name)))

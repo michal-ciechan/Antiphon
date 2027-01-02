@@ -400,7 +400,7 @@ public sealed class ScriptHarnessProcessContractTests
         { OwnerFactory = value => { request = value; Directory.CreateDirectory(value.ResultsDirectory); return owner; } };
         try
         {
-            (await Run(option)).ExitCode.ShouldBe(0);
+            (await Run(option)).ShouldHaveExitedWith(0);
             Directory.Exists(request!.ResultsDirectory).ShouldBeFalse();
             File.ReadAllText(sentinel).ShouldBe("untouched");
         }
@@ -434,7 +434,7 @@ public sealed class ScriptHarnessProcessContractTests
     public async Task Repeated_cleanup_is_idempotent()
     {
         var owner = new FakeOwner(stdoutText: Valid);
-        (await Run(Options(owner, new FakeTimeProvider()))).ExitCode.ShouldBe(0);
+        (await Run(Options(owner, new FakeTimeProvider()))).ShouldHaveExitedWith(0);
         owner.Terminations.ShouldBe(1);
         owner.DisposeCount.ShouldBe(1);
         owner.StreamsClosed.ShouldBeTrue();
@@ -448,7 +448,7 @@ public sealed class ScriptHarnessProcessContractTests
         var run = Run(Options(owner, clock));
         clock.Advance(TimeSpan.FromMilliseconds(999));
         owner.CompleteRoot();
-        (await run.WaitAsync(TimeSpan.FromSeconds(30))).ExitCode.ShouldBe(0);
+        (await run.WaitAsync(TimeSpan.FromSeconds(30))).ShouldHaveExitedWith(0);
 
         var secondClock = new FakeTimeProvider();
         var pending = new FakeOwner(rootComplete: false);

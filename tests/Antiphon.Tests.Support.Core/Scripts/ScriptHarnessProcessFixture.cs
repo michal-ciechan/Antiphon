@@ -68,14 +68,18 @@ internal static class ScriptHarnessProcessFixture
                 return tree;
             }
             if (invocation.IsCompleted)
-            {
-                var error = await CaptureAsync(invocation);
-                throw new InvalidOperationException("ScriptHarness completed before fixture readiness.", error);
-            }
+                throw await EndedEarlyAsync("ScriptHarness completed before fixture readiness.", invocation);
             await Task.Delay(20);
         }
         var terminal = await CaptureAsync(invocation);
         throw new TimeoutException("Fixture readiness was not established within the execution budget.", terminal);
+    }
+
+    /// <summary>Why a script ended too soon: its exception, or its exit code and what it printed.</summary>
+    internal static async Task<InvalidOperationException> EndedEarlyAsync(string message, Task run)
+    {
+        var error = await CaptureAsync(run);
+        return new InvalidOperationException(error is null && run is Task<ScriptHarnessResult> ended ? $"{message} {ended.Result}" : message, error);
     }
 
     internal static async Task<Exception?> CaptureAsync(Task task)
@@ -201,7 +205,7 @@ internal static class ScriptHarnessProcessFixture
             var clock = Stopwatch.StartNew();
             while (Request is null)
             {
-                if (run.IsCompleted) throw new InvalidOperationException("Launch failed before request.", await CaptureAsync(run));
+                if (run.IsCompleted) throw await EndedEarlyAsync("Launch failed before request.", run);
                 if (clock.Elapsed >= TimeSpan.FromSeconds(5)) throw new TimeoutException("No fixture request.");
                 await Task.Delay(20);
             }
