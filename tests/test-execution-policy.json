@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "2bdd3150c06ba0205293e13e7bbe717cd06faa31b3a4539eb045b8d0f7ec8182",
+  "policyHash": "2965ff324fa25cd7561e95888dc1a8160426a76db8f70bcef4804b316c938936",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1780,11 +1780,7 @@
           "methods": [
             "C0824_WarmResetKeepsNativeOutputByteAndMtime",
             "C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents",
-            "C2126_Ignored_bare_repository_is_preserved",
             "C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name",
-            "C2126_Published_checkout_preserves_an_ignored_nested_repository",
-            "C2126_Release_preserves_split_bare_repository",
-            "C2368_NestedGitFilePreservesOnlyCopy",
             "C2370_Lease_reuses_a_free_slot_whose_head_reflog_is_not_writable",
             "C2370_Release_succeeds_when_head_reflog_is_not_writable",
             "C2370_Symlinked_logs_leaves_the_outside_head_and_quarantines",
@@ -1793,12 +1789,11 @@
             "C2403_ProbeTimeoutIsIncomplete",
             "C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes",
             "C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected",
+            "C2505_CleanLinkedWorktreeOfPushedRepositoryIsDeleted",
             "C2505_LegacyArtifactsAlternateIsDeleted",
             "C2505_NestedCustodyIgnoresRepositoryFsmonitor",
             "C2505_NestedCustodyNeverRunsRepositoryFilters",
-            "C2505_NestedRepositoryWithUnpushedCommitQuarantines",
-            "C2505_NestedRepositoryWithoutRemoteQuarantines",
-            "C2505_UnreadableNestedRepositoryQuarantines"
+            "C2505_PushedCleanNestedRepositoryIsDeleted"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",

@@ -224,7 +224,7 @@ namespace Antiphon.LiveLane
         /// CARD-1852 renames the three pipe-holder witnesses and adds Linux hook and shared-helper cases.
         /// CARD-2943 excludes single methods of five slot classes from Windows instead of the whole classes, and four of C2912WorkspaceRefreshTests; reseals this pin.
         /// </summary>
-        public const string Pinned = "3f78c60e68c6b686762087c36311dda99caaaf0316ba285fd08af0526785ede0";
+        public const string Pinned = "89d1d7da4e799dc0b809f0f75f950cba3d1cb0fa5931ecfb57a8ddb579b8169a";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

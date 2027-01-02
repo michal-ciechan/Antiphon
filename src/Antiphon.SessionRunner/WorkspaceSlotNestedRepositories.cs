@@ -81,6 +81,50 @@ internal static class WorkspaceSlotNestedRepositories
             RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(path) ? null : RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Kind;
     }
 
+    /// <summary>
+    /// CARD-2943. Until the checked clean of Linux runs here too, a slot off Linux is reset only when a walk of everything
+    /// but the <paramref name="kept"/> folders, which this reset does not touch, finds neither a repository nor anything it cannot judge: a link or an unreadable directory refuses like a
+    /// repository does. It runs before the checkout that may replace files and again before the clean. Even a repository
+    /// that is pushed and clean refuses, because nobody would repeat the proof right before its deletion.
+    /// </summary>
+    internal static async Task<string?> RefuseOffLinuxAsync(GitRunner git, string slotRoot, IReadOnlySet<string> kept,
+        CancellationToken ct)
+    {
+        var every = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
+        var repositories = new List<Signature>();
+        var pending = new Stack<string>([slotRoot]);
+        while (pending.TryPop(out var directory))
+        {
+            ct.ThrowIfCancellationRequested();
+            FileSystemInfo[] entries;
+            try { entries = new DirectoryInfo(directory).GetFileSystemInfos("*", every); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Unknown + ": " + Relative(slotRoot, directory) + " cannot be read";
+            }
+            var root = directory == slotRoot;
+            if (!root && entries.Any(entry => Is(entry, ".git")))
+                repositories.Add(new(directory, Kind.WorkTree));
+            else if (entries.Any(entry => Is(entry, "HEAD") && entry is not DirectoryInfo)
+                     && entries.Any(entry => Is(entry, "objects") && entry is DirectoryInfo))
+                repositories.Add(new(directory, Kind.Bare));
+            foreach (var entry in entries)
+            {
+                var relative = Relative(slotRoot, entry.FullName);
+                if (kept.Contains(relative)) continue;
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    return Unknown + ": " + relative + " is a link";
+                // The slot's own .git is the pointer ProveOwnership has just read.
+                if (entry is DirectoryInfo && !Is(entry, ".git")) pending.Push(entry.FullName);
+            }
+        }
+        if (repositories.Count == 0) return null;
+        return await CustodyAsync(git, slotRoot, repositories, ct)
+            ?? Unknown + ": " + Relative(slotRoot, repositories[0].Directory) + " is a repository; off Linux none is deleted yet";
+
+        static bool Is(FileSystemInfo entry, string name) => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+    }
+
     private const int DirectoryKind = 0x4000;
 
     /// <summary>
@@ -118,7 +162,7 @@ internal static class WorkspaceSlotNestedRepositories
     private static async Task<string?> FilterDriversAsync(GitRunner git, string slotRoot, Signature repository,
         CancellationToken ct)
     {
-        var relative = Path.GetRelativePath(slotRoot, repository.Directory);
+        var relative = Relative(slotRoot, repository.Directory);
         try
         {
             var drivers = await git(slotRoot, ct, [.. Location(repository), "config", "--get-regexp", FilterDriverPattern]);
@@ -146,7 +190,7 @@ internal static class WorkspaceSlotNestedRepositories
     private static async Task<string?> CustodyAsync(GitRunner git, string slotRoot, Signature repository,
         CancellationToken ct)
     {
-        var relative = Path.GetRelativePath(slotRoot, repository.Directory);
+        var relative = Relative(slotRoot, repository.Directory);
         var location = Location(repository);
         try
         {
@@ -189,6 +233,13 @@ internal static class WorkspaceSlotNestedRepositories
         if (staged.Stdout.Split('\0').Any(entry => entry.StartsWith("160000 ", StringComparison.Ordinal)))
             return "submodule content requires an operator disposition";
         return null;
+    }
+
+    // Slot paths are written with / on every host, as in the ledger and in Git.
+    private static string Relative(string slotRoot, string path)
+    {
+        var relative = Path.GetRelativePath(slotRoot, path);
+        return Path.DirectorySeparatorChar == '/' ? relative : relative.Replace(Path.DirectorySeparatorChar, '/');
     }
 
     /// <summary>The quarantine reason of a custody refusal, or null for any other clean refusal.</summary>
