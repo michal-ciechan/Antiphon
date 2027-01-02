@@ -10,6 +10,10 @@ public sealed class RetentionSettings
 {
     public const string SectionName = "Retention";
 
+    /// <summary>In-place worker archiving is independent of task deletion. Off leaves existing marks alone.</summary>
+    public WorkerArchiveMode WorkerArchiveMode { get; set; } = WorkerArchiveMode.Off;
+    public int WorkerArchiveBatchSize { get; set; } = 200;
+
     /// <summary>Hours after a complete recipient UserPrompt before clearing the serialized inbound envelope. Nonpositive disables the pass.</summary>
     public int ChannelInboundPayloadGraceHours { get; set; } = 24;
 
@@ -148,6 +152,8 @@ public sealed class RetentionSettings
     /// </summary>
     public int DuplicateQueueRowCommandTimeoutSeconds { get; set; } = 300;
 }
+
+public enum WorkerArchiveMode { Off, DryRun, Execute }
 
 /// <summary>CARD-2896 S2. See <see cref="RetentionSettings.TaskRetentionMode"/>.</summary>
 public enum TaskRetentionMode

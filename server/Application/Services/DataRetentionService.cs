@@ -714,6 +714,14 @@ public sealed partial class DataRetentionService
     }
 }
 
+public sealed record WorkerArchiveReport(IReadOnlyList<WorkerArchiveRow> Rows)
+{
+    public int Eligible => Rows.Count(r => r.Eligible);
+    public int Marked => Rows.Count(r => r.MarkedAt != null);
+    public int Due => Rows.Count(r => r.Decision == "archive");
+    public int Changed => Rows.Count(r => r.Changed);
+}
+
 public sealed record DataRetentionSweepResult(
     int Transcripts, int QueuedMessages, int Sessions, int Tasks, int AuditRecords,
     int SubscriptionUsageSamples = 0, int WorktreeResidueHeldRows = 0,
@@ -724,6 +732,7 @@ public sealed record DataRetentionSweepResult(
 {
     /// <summary>CARD-2896 S4. The archive retention pass; null when it did not run.</summary>
     public TaskRetentionArchiveReport? TaskArchives { get; init; }
+    public WorkerArchiveReport? WorkerArchive { get; init; }
 }
 
 public enum DataRetentionPassStatus { Completed, Failed, Skipped }

@@ -3,6 +3,11 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+public sealed record WorkerArchiveRow(Guid Id, string Name, string Decision, DateTime? MarkedAt, bool Changed)
+{
+    public bool Eligible => Decision is "mark" or "review" or "archive";
+}
+
 public sealed record RetentionInboundCandidate(Guid Id, Guid? QueueMessageId, long AcceptanceSequence);
 
 /// <summary>GitHub #394. The removable copies of one session: how many there are, and the first of them in sequence order.</summary>
