@@ -30901,20 +30901,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/DirectoryLink.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
+        "ChannelOutboundStorageTests",
         "ChannelReplyAttachmentReaderTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "DelegationWorktreeTests",
         "OutputCleanupTests",
         "RepoToplevelFidelityTests",
         "RunnerChildIsolationTests",
-        "SettledWorktreeRemovalTests",
-        "StartRefGitDirectoryCleanupTests"
+        "SettledWorktreeRemovalTests"
       ],
       "owedClasses": [
+        "ChannelOutboundStorageTests",
         "ChannelReplyAttachmentReaderTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "DelegationWorktreeTests",
@@ -32125,6 +32126,18 @@
         "WorktreeRetirementCrashWorkerModelTests",
         "WorktreeRetirementRaceTests",
         "ZombieCensusServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/NativeWindowsGate.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "WorktreeLockDiagnosticsWindowsTests"
+      ],
+      "owedClasses": [
+        "WorktreeLockDiagnosticsWindowsTests"
       ]
     },
     {
@@ -77353,12 +77366,12 @@
         "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandHoldVisibilityTests",
         "AnchoredPathDeleteWitnessTests",
+        "C0824WorkspaceSlotResetTests",
         "C2440WorkspacePoolVisibilityTests",
         "C2696BuildOutputPruneNativeTests",
         "C2696BuildOutputPruneTests",
         "C2843WorkspaceSlotMountTests",
         "C487ReadOnlyCleanupWitnessTests",
-        "ChannelOutboundStorageTests",
         "CheckpointLargeStampTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -78418,6 +78431,7 @@
         "AgentRegistrySettingsTests",
         "AgentTaskLandPublicationControlledTests",
         "C0824WindowsSlotHolderTests",
+        "C0824WorkspaceSlotResetTests",
         "C0824WorkspaceSlotServerTests",
         "ChannelReplyAttachmentReaderWindowsTests",
         "CheckpointRecoveryWindowsTests",
@@ -78438,8 +78452,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
         "TimeoutProcessContractTests",
-        "WindowsStartPriorityTests",
-        "WorktreeLockDiagnosticsWindowsTests"
+        "WindowsStartPriorityTests"
       ]
     },
     {
