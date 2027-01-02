@@ -1386,9 +1386,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 413,
+      "classes": 414,
       "reason": "cap",
-      "owed": 388,
+      "owed": 389,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1783,6 +1783,7 @@
         "UnmarkedWaitingContractTests",
         "VerificationRoundBriefTests",
         "WindowsPathSettingsValidationTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorktreeDefaultCallerTests",
         "WorktreeHealthServiceTests",
@@ -2722,9 +2723,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Ceiling.cs",
-      "classes": 106,
+      "classes": 107,
       "reason": "cap",
-      "owed": 81,
+      "owed": 82,
       "first": [
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests",
@@ -2814,6 +2815,7 @@
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -2821,9 +2823,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Model.cs",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
         "WorktreeRetirementRaceTests",
         "AgentTaskCallerResolutionTests",
@@ -2907,15 +2909,16 @@
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 123,
+      "classes": 124,
       "reason": "cap",
-      "owed": 98,
+      "owed": 99,
       "first": [
         "MutationAdmissionTests",
         "RemotePoolFollowUpAdmissionTests",
@@ -3023,6 +3026,7 @@
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests"
       ]
@@ -3395,9 +3399,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 253,
+      "classes": 254,
       "reason": "cap",
-      "owed": 228,
+      "owed": 229,
       "first": [
         "PostLandMutationCustodyTests",
         "AgentTaskReplyOverlayTests",
@@ -3632,6 +3636,7 @@
         "VerificationExecutionUnitTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
+        "WorkerArchivePoolTests",
         "WorkflowEngineUnitTests",
         "WorkspaceHookRunnerTests",
         "WorktreeLandingCleanupRetryTests",
@@ -3744,9 +3749,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 136,
+      "classes": 137,
       "reason": "cap",
-      "owed": 111,
+      "owed": 112,
       "first": [
         "CardReorderIntegrationTests",
         "ComplexityChainServiceTests",
@@ -3860,6 +3865,7 @@
         "TaskCeilingPolicyTests",
         "TaskPlatformPlacementTests",
         "TeamHomeUnitTests",
+        "WorkerArchivePoolTests",
         "WorkflowDefinitionLoaderTests",
         "WorkflowEngineTests",
         "WorkflowTrackerActivationTests",
@@ -7334,9 +7340,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 235,
+      "classes": 236,
       "reason": "cap",
-      "owed": 210,
+      "owed": 211,
       "first": [
         "DefaultRunnerRerouteTests",
         "HeldStandingAgentChainTests",
@@ -7555,6 +7561,7 @@
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WallRerouteDispatchTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests"
@@ -8455,9 +8462,9 @@
     },
     {
       "path": "server/Application/Services/DelegationWorkspaceResolver.cs",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "AgentNamePinTests",
         "AgentTaskCancelReasonTests",
@@ -8583,6 +8590,7 @@
         "TaskLaunchTokenBoundaryTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
+        "WorkerArchivePoolTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -11808,9 +11816,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 413,
+      "classes": 414,
       "reason": "cap",
-      "owed": 388,
+      "owed": 389,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -12205,6 +12213,7 @@
         "UnmarkedWaitingContractTests",
         "VerificationRoundBriefTests",
         "WindowsPathSettingsValidationTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorktreeDefaultCallerTests",
         "WorktreeHealthServiceTests",
@@ -13129,9 +13138,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 393,
+      "classes": 394,
       "reason": "cap",
-      "owed": 368,
+      "owed": 369,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ReviewSignInApiTests",
@@ -13505,6 +13514,7 @@
         "TranscriptPromptSpanTests",
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
+        "WorkerArchiveEvidenceTests",
         "WorkspaceSlotReleaseEligibilityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
@@ -13545,9 +13555,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 620,
+      "classes": 621,
       "reason": "cap",
-      "owed": 595,
+      "owed": 596,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13856,7 +13866,6 @@
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
         "HomeTaskServiceIntegrationTests",
-        "HostLoadPendingEventsMigrationTests",
         "HostStatsEndpointTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
@@ -14139,6 +14148,8 @@
         "VerificationRoundSettlementTests",
         "WallRerouteDispatchTests",
         "WatchdogServiceTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkspaceSlotReleaseQueryTests",
         "WorktreeBaseSelectionTests",
@@ -15995,9 +16006,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AgentTaskStore.cs",
-      "classes": 150,
+      "classes": 151,
       "reason": "cap",
-      "owed": 125,
+      "owed": 126,
       "first": [
         "StandingAgentHoldCreateTests",
         "TaskPlatformDispatchTests",
@@ -16132,15 +16143,16 @@
         "TaskSessionOwnershipTests",
         "TaskSupervisionVisibilityTests",
         "TaskTreeArchiveTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1015,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 990,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17123,6 +17135,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -17280,9 +17294,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1013,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 988,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18263,6 +18277,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -18298,9 +18314,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1013,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 988,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19281,6 +19297,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -19304,9 +19322,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 460,
+      "classes": 461,
       "reason": "cap",
-      "owed": 435,
+      "owed": 436,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -19745,6 +19763,7 @@
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
+        "WorkerArchiveEvidenceTests",
         "WorkflowEngineTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
@@ -19777,9 +19796,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1015,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 990,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20762,6 +20781,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -20834,9 +20855,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1014,
+      "classes": 1016,
       "reason": "cap",
-      "owed": 989,
+      "owed": 991,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21818,6 +21839,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -21841,9 +21864,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1013,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 988,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22824,6 +22847,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -23277,9 +23302,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1013,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 988,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -24260,6 +24285,8 @@
         "WatchdogServiceTests",
         "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkflowDeleteTests",
         "WorkflowOutputTests",
@@ -28476,9 +28503,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 889,
+      "classes": 890,
       "reason": "cap",
-      "owed": 864,
+      "owed": 865,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -29333,6 +29360,7 @@
         "UnixPtyArgvAdmissionTests",
         "WallRerouteDispatchTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchivePoolTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
         "WorkingTranscriptRecoveryTests",
@@ -29414,9 +29442,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 277,
+      "classes": 278,
       "reason": "cap",
-      "owed": 252,
+      "owed": 253,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
@@ -29674,6 +29702,7 @@
         "TerminalRunnerSeatReservationPolicyTests",
         "TrackerBidirectionalSyncTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchivePoolTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
         "WorkflowTrackerActivationTests",
@@ -29884,9 +29913,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/RecordingSessionStopper.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "AgentTaskStallEscalationTests",
         "BlockedTaskSyncRecoveryTests",
@@ -30015,6 +30044,7 @@
         "TaskPlatformDispatchTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
+        "WorkerArchivePoolTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -30927,9 +30957,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 883,
+      "classes": 885,
       "reason": "cap",
-      "owed": 858,
+      "owed": 860,
       "first": [
         "AgentTaskPoolTests",
         "RunnerSlotEndpointTests",
@@ -31782,6 +31812,8 @@
         "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WindowsGrokRoutingPolicyTests",
+        "WorkerArchiveEvidenceTests",
+        "WorkerArchivePoolTests",
         "WorkflowEngineTests",
         "WorkflowTrackerActivationTests",
         "WorkspaceAdmissionContentionTests",
@@ -50737,6 +50769,7 @@
         "TaskRetentionDeletePassTests",
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -53015,7 +53048,6 @@
       "classes": [
         "EfCompiledQueryCacheTests",
         "HostLoadIngestUnitTests",
-        "HostLoadPendingEventsMigrationTests",
         "HostTopConsumerUpgradeReplayTests",
         "Phase9CleanupAndHostLoadStoreTests"
       ]
@@ -53768,6 +53800,7 @@
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
         "TaskReferenceReaderTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -54896,7 +54929,8 @@
         "EfProductionClockQueryTests",
         "OrchestratorInstructionsRefreshTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
-        "TaskDeadlinePolicyTests"
+        "TaskDeadlinePolicyTests",
+        "WorkerArchivePoolTests"
       ]
     },
     {
@@ -55903,6 +55937,7 @@
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
         "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -55932,6 +55967,7 @@
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
         "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -55961,6 +55997,7 @@
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
         "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -55990,6 +56027,37 @@
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
         "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
+        "WorktreeResidueCandidateRowTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/DataRetentionStore.WorkerTaskEnds.cs",
+      "classes": [
+        "AgentTaskLandReceiptTests",
+        "BlockedReplyReportRetentionTests",
+        "C2878PruneTests",
+        "C394DuplicateQueueRowRetentionTests",
+        "CallerWakeTests",
+        "ChannelInboundRecoveryTests",
+        "ChannelOutboundRetentionTests",
+        "CheckCompactionRecoveryPersistenceTests",
+        "CompletionNoteRetentionTests",
+        "DataRetentionServiceTests",
+        "Phase9DataRetentionStoreTests",
+        "PostLandMutationDeliveryTests",
+        "SessionRuntimeActionDeferralTests",
+        "SessionRuntimeActionRecoveryTests",
+        "SessionRuntimeActionTests",
+        "SessionStateWarmupTests",
+        "StandingResumeReceiptReadinessTests",
+        "SubscriptionUsageMonitorTests",
+        "TaskReferenceReaderTests",
+        "TaskRetentionDeletePassTests",
+        "TaskRetentionMarkPassTests",
+        "TaskRetentionRestoreTests",
+        "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -56019,6 +56087,7 @@
         "TaskRetentionMarkPassTests",
         "TaskRetentionRestoreTests",
         "TaskSupervisionReceiptTests",
+        "WorkerArchiveEvidenceTests",
         "WorktreeResidueCandidateRowTests"
       ]
     },
@@ -67196,12 +67265,12 @@
       "classes": [
         "BaselineEquivalenceTests",
         "DatabaseReleaseMigrationTests",
-        "HostLoadPendingEventsMigrationTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
         "MigrationTargetModelTests",
         "MigrationWindowGuardTests",
-        "WholeMigrationHistoryTests"
+        "WholeMigrationHistoryTests",
+        "WorkerArchiveMigrationTests"
       ]
     },
     {
@@ -67666,7 +67735,8 @@
       "classes": [
         "ChannelOutboundRetentionTests",
         "CompletionNoteRetentionTests",
-        "DataRetentionServiceTests"
+        "DataRetentionServiceTests",
+        "WorkerArchiveEvidenceTests"
       ]
     },
     {
@@ -73953,7 +74023,8 @@
       "classes": [
         "Card2913ReadTests",
         "EfProductionClockQueryTests",
-        "OrchestratorInstructionsRefreshTests"
+        "OrchestratorInstructionsRefreshTests",
+        "WorkerArchivePoolTests"
       ]
     },
     {
@@ -74667,7 +74738,8 @@
         "PostClaimCallerNoteTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "ReceiptFailureDeliveryTests",
-        "WallRerouteDispatchTests"
+        "WallRerouteDispatchTests",
+        "WorkerArchivePoolTests"
       ]
     },
     {
