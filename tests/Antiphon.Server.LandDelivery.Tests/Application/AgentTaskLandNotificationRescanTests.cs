@@ -51,6 +51,7 @@ public sealed class AgentTaskLandNotificationRescanTests
     private static Guid _midPassNoteId;
     private static Guid _midPassSessionId;
     private static readonly MidPassBoundary _boundary = new();
+    private static readonly RecordingFlush _flushes = new();
     private static Guid[] _sampleIds = null!;
 
     [Before(Class), Timeout(180_000)]
@@ -70,7 +71,7 @@ public sealed class AgentTaskLandNotificationRescanTests
             ConfigureDbContext = options => options.AddInterceptors(_observer),
             ConfigureServices = services =>
             {
-                services.AddSingleton<CompletionNoteFlushQueue>();
+                services.AddSingleton<CompletionNoteFlushQueue>(_flushes);
                 services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>();
                 services.AddSingleton<LandDeliveryBoundary>(_boundary);
             },
@@ -97,6 +98,7 @@ public sealed class AgentTaskLandNotificationRescanTests
         _observer.Reset();
         await worker.ScanLandNotificationsOnceAsync(cancellationToken);
         var before = _observer.Snapshot();
+        var wakes = _flushes.Sessions.ToList();
         var tokens = await TokensAsync();
         var exhaustedError = await ErrorAsync(_exhaustedNoteId);
 
@@ -109,6 +111,9 @@ public sealed class AgentTaskLandNotificationRescanTests
         Console.WriteLine(measure);
 
         var failures = new List<string>();
+        // CARD-2941: one wake delivers the whole queue of a session.
+        if (wakes.Count < 2 || wakes.Count != wakes.Distinct().Count())
+            failures.Add($"first scan woke {wakes.Distinct().Count()} sessions {wakes.Count} times");
         if (before.NotificationUpdates < Population)
             failures.Add($"first scan updated {before.NotificationUpdates}, expected at least {Population}");
         if (after.NotificationUpdates != 0)
@@ -489,6 +494,17 @@ public sealed class AgentTaskLandNotificationRescanTests
             public int Commands { get; } = commands;
             public int NotificationUpdates { get; } = notificationUpdates;
             public int NoteSelects(Guid id) => selects.GetValueOrDefault(id);
+        }
+    }
+
+    private sealed class RecordingFlush : CompletionNoteFlushQueue
+    {
+        public List<Guid> Sessions { get; } = [];
+
+        public override bool TryEnqueue(Guid sessionId)
+        {
+            Sessions.Add(sessionId);
+            return base.TryEnqueue(sessionId);
         }
     }
 

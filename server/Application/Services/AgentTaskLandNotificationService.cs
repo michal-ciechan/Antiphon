@@ -71,8 +71,12 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     /// pulls it; later notes of that session in the same pass read the store. A direct reconcile
     /// passes null and pulls every time.
     /// </param>
+    /// <param name="wokenThisPass">
+    /// CARD-2941: set by the hosted scan only. A wake delivers the whole queue of a session, so the lost-wakeup recovery
+    /// wakes each session once per scan, not once per waiting note. A row this pass creates or relinks always wakes.
+    /// </param>
     public async Task ReconcileAsync(Guid id, CancellationToken ct, ISet<Guid>? busySessions = null,
-        ISet<Guid>? transcriptPullsThisPass = null)
+        ISet<Guid>? transcriptPullsThisPass = null, ISet<Guid>? wokenThisPass = null)
     {
         var note = await store.LoadNoteAsync(id, ct);
         if (note.State is LandNotificationState.Confirmed or LandNotificationState.NotRequired
@@ -318,7 +322,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 && row.Status == QueuedMessageStatus.Pending
                 && row.DeliveryAttempts == 0
                 && (row.HoldUntil is null || row.HoldUntil <= now)
-                && boundary?.DropWakeup("completion", note.Id) != true)
+                && boundary?.DropWakeup("completion", note.Id) != true
+                && wokenThisPass?.Add(deliveredTo) != false)
                 flushes.TryEnqueue(deliveredTo);
             if (row.DeliveryVerdict == DeliveryVerdict.Truncated)
                 note.LastErrorCode = "queue_truncated_unconfirmed";

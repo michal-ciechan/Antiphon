@@ -103,6 +103,55 @@ public sealed class LinkedUnattemptedQueueWakeTests
         }
     }
 
+    [Timeout(180_000)]
+    [Test]
+    public async Task A_scan_wakes_a_session_once_for_all_its_waiting_notes_and_the_next_scan_wakes_it_again()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            AlwaysOn = false,
+            ConnectionString = schema.ConnectionString,
+        });
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var notes = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            var note = await LandReceiptFixture.SeedAsync(db, harness.SessionId);
+            var row = new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = harness.SessionId, Body = note.Body, Status = QueuedMessageStatus.Pending,
+                Origin = QueuedMessageOrigin.Delegation, SourceTaskId = note.TaskId, SourceLandNotificationId = note.Id,
+                ContentDigest = note.ContentDigest, CreatedAt = DateTime.UtcNow, Sequence = i + 1,
+            };
+            note.State = LandNotificationState.AwaitingReceipt;
+            note.NextAttemptAt = DateTime.UtcNow;
+            // The last one lost only its link: this scan finds it again and wakes at once, as for a new row.
+            note.QueueMessageId = i == 2 ? null : row.Id;
+            db.SessionQueuedMessages.Add(row);
+            notes.Add(note.Id);
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var flushes = new RecordingFlush();
+        var service = new AgentTaskLandNotificationService(
+            new LandNotificationStore(db), new EfUnitOfWork(db), harness.Queue, flushes, harness.Runtime, TimeProvider.System, null);
+
+        var woken = new HashSet<Guid>();
+        await service.ReconcileAsync(notes[0], CancellationToken.None, wokenThisPass: woken);
+        await service.ReconcileAsync(notes[1], CancellationToken.None, wokenThisPass: woken);
+        flushes.Sessions.ShouldBe([harness.SessionId], "one scan, one wake");
+
+        await service.ReconcileAsync(notes[2], CancellationToken.None, wokenThisPass: woken);
+        flushes.Sessions.Count.ShouldBe(2, "a row found in this scan has its own wake");
+
+        flushes.Sessions.Clear();
+        woken = [];
+        foreach (var note in notes)
+            await service.ReconcileAsync(note, CancellationToken.None, wokenThisPass: woken);
+        flushes.Sessions.ShouldBe([harness.SessionId], "the next scan recovers a wake that was lost");
+    }
+
     private static async Task DrainAsync(RecordingFlush flushes, BridgeQueueHarness harness)
     {
         var seen = new HashSet<Guid>();

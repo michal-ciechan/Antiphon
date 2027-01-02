@@ -172,8 +172,9 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
         var wake = await LoadParkedStampsAsync(stoppingToken);
         await using var boundaryScope = scopes.CreateAsyncScope();
         var rescanBoundary = boundaryScope.ServiceProvider.GetService<LandDeliveryBoundary>();
-        // CARD-1773. One pull set and one seen set for the whole pass, including later pages.
+        // CARD-1773. One pull set, one wake set and one seen set for the whole pass, including later pages.
         var transcriptPulls = new HashSet<Guid>();
+        var woken = new HashSet<Guid>();
         var seen = new HashSet<Guid>();
         Guid? cursor = null;
         while (!stoppingToken.IsCancellationRequested)
@@ -215,7 +216,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
                     await using var rowScope = scopes.CreateAsyncScope();
                     var rowDb = rowScope.ServiceProvider.GetRequiredService<AppDbContext>();
                     await rowScope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
-                        .ReconcileAsync(id, stoppingToken, busySessions, transcriptPulls);
+                        .ReconcileAsync(id, stoppingToken, busySessions, transcriptPulls, woken);
                     var tracked = rowDb.AgentTaskLandNotifications.Local.FirstOrDefault(n => n.Id == id);
                     var observedSession = Guid.Empty;
                     if (tracked is { State: LandNotificationState.AwaitingReceipt, ParentSessionId: Guid parent })
