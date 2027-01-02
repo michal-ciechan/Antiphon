@@ -26,7 +26,7 @@ public class SpecialistSeatAttentionTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero));
         var now = clock.GetUtcNow().UtcDateTime;
         var settings = new DelegationSettings { CheckInterpreterEnabled = role == AgentTaskRole.Check };
         var seat = new Agent
@@ -80,7 +80,12 @@ public class SpecialistSeatAttentionTests
         (await Feed()).ShouldHaveSingleItem().TaskId.ShouldBe(task.Id);
         task.Status = AgentTaskStatus.Failed;
         task.CompletedAt = clock.GetUtcNow().UtcDateTime;
-        if (missed) Check(11, "Working on the tests");
+        if (missed)
+        {
+            await db.SaveChangesAsync();
+            (await Feed()).ShouldHaveSingleItem().TaskId.ShouldBe(subject.Id, "the old blocker no longer owns this seat");
+            Check(11, "Working on the tests");
+        }
         await db.SaveChangesAsync();
         (await Feed()).ShouldBeEmpty();
     }
