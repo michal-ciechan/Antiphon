@@ -78,8 +78,13 @@ public sealed class GrokRulesMidTurnReachTests
 
         var current = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId
             && m.Origin == QueuedMessageOrigin.Delegation && m.Sequence > 2).ToListAsync();
-        current.ShouldHaveSingleItem().Body.ShouldContain(marker);
-        h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(task.Goal);
+        var brief = current.ShouldHaveSingleItem();
+        brief.Body.ShouldContain(marker);
+        var submitted = h.Adapter.SubmittedBodies.ShouldHaveSingleItem();
+        PromptSubmissionMatch.IsCompleteIn(brief.Body, submitted).ShouldBeTrue();
+        var spill = DispatchBriefEvidence.AbsoluteSpillPath(brief.Body);
+        var payload = spill is null ? submitted : await File.ReadAllTextAsync(spill);
+        payload.ShouldContain(task.Goal);
     }
 
     [Test]
