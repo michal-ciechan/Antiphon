@@ -44,11 +44,17 @@ public sealed partial class DataRetentionStore
         var chosen = ids.Distinct().ToArray();
         if (chosen.Length == 0)
             return 0;
+        // Expiry may reach a legacy archive before the scheduled backfill.
+        await using var tx = await work.BeginAsync(ct);
+        await BackfillWorkerTaskEndsAsync(chosen, ct);
         // The age is checked again in the statement: a restore since the read moves the archive's clock.
-        return await db.TaskRetentionArchives
+        var deleted = await db.TaskRetentionArchives
             .Where(a => chosen.Contains(a.Id) && (a.RestoredAt ?? a.ArchivedAt) < before && a.ArchivedAt < before
+                && a.WorkerEndsRecorded != null
                 && (a.RestoredAt == null || a.RestoredAt < restoredBefore))
             .ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        return deleted;
     }
 
     public async Task<TaskRetentionRestoreResult> RestoreTaskRetentionArchiveAsync(TaskRetentionRestoreRequest request, CancellationToken ct)
@@ -73,25 +79,9 @@ public sealed partial class DataRetentionStore
             return Refuse(TaskRetentionRestoreStatus.NewerMigration,
                 $"archive {archive.Id} comes from migration {archive.MigrationId}, newer than this database's {newest}", archive.Id);
 
-        Dictionary<string, List<string>> rows;
-        Dictionary<string, TaskTreeArchiveEntry> manifest;
-        try
-        {
-            rows = TaskTreeArchive.Decompress(archive.Payload);
-            manifest = JsonSerializer.Deserialize<Dictionary<string, TaskTreeArchiveEntry>>(archive.Manifest)!;
-        }
-        catch (Exception e) when (!ct.IsCancellationRequested)
-        {
-            return Refuse(TaskRetentionRestoreStatus.Mismatch,
-                $"archive {archive.Id}: the payload or the manifest cannot be read ({e.GetType().FullName})", archive.Id);
-        }
-        var damaged = manifest.Keys.Union(rows.Keys, StringComparer.Ordinal)
-            .Where(step => !manifest.TryGetValue(step, out var entry) || !rows.TryGetValue(step, out var stepRows)
-                || TaskTreeArchive.Entry(stepRows) != entry)
-            .Order(StringComparer.Ordinal).ToList();
-        if (damaged.Count > 0)
-            return Refuse(TaskRetentionRestoreStatus.Mismatch,
-                $"archive {archive.Id}: the payload differs from its manifest in {string.Join(", ", damaged)}", archive.Id);
+        var rows = VerifiedRows(archive.Id, archive.Payload, archive.Manifest, out var mismatch);
+        if (rows is null)
+            return Refuse(TaskRetentionRestoreStatus.Mismatch, mismatch!, archive.Id);
 
         // The mark went with the tree and does not come back: a restored tree waits a new window (ReadTaskRetentionRestoredRootsAsync).
         var byName = steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
@@ -220,8 +210,11 @@ public sealed partial class DataRetentionStore
                 return restored;
             }
             var by = request.RestoredBy.Length <= 200 ? request.RestoredBy : request.RestoredBy[..200];
+            await db.WorkerTaskEnds.Where(e => db.AgentTasks.Any(t => t.RootTaskId == archive.RootTaskId && t.Id == e.TaskId))
+                .ExecuteDeleteAsync(ct);
             await db.TaskRetentionArchives.Where(a => a.Id == archive.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(a => a.RestoredAt, request.Now).SetProperty(a => a.RestoredBy, by), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.RestoredAt, request.Now).SetProperty(a => a.RestoredBy, by)
+                    .SetProperty(a => a.WorkerEndsRecorded, true), ct);
             await tx.CommitAsync(ct);
             return restored with { Status = TaskRetentionRestoreStatus.Restored, DryRun = false, RestoredAt = request.Now };
         }
@@ -246,6 +239,27 @@ public sealed partial class DataRetentionStore
         catch (TaskTreeArchiveMismatchException e)
         {
             return Refuse(TaskRetentionRestoreStatus.Mismatch, e.Message, archive.Id);
+        }
+    }
+
+    private static Dictionary<string, List<string>>? VerifiedRows(Guid id, byte[] payload, string manifestJson, out string? mismatch)
+    {
+        try
+        {
+            var rows = TaskTreeArchive.Decompress(payload);
+            var manifest = JsonSerializer.Deserialize<Dictionary<string, TaskTreeArchiveEntry>>(manifestJson)
+                ?? throw new JsonException();
+            var damaged = manifest.Keys.Union(rows.Keys, StringComparer.Ordinal)
+                .Where(step => !manifest.TryGetValue(step, out var entry) || !rows.TryGetValue(step, out var stepRows)
+                    || TaskTreeArchive.Entry(stepRows) != entry)
+                .Order(StringComparer.Ordinal).ToList();
+            mismatch = damaged.Count == 0 ? null : $"archive {id}: the payload differs from its manifest in {string.Join(", ", damaged)}";
+            return mismatch is null ? rows : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or ArgumentException)
+        {
+            mismatch = $"archive {id}: the payload or the manifest cannot be read ({e.GetType().FullName})";
+            return null;
         }
     }
 

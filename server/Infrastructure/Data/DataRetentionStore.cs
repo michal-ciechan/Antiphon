@@ -91,9 +91,19 @@ public sealed partial class DataRetentionStore(AppDbContext db, IUnitOfWork work
         return EligibleSessions(cutoff, protectedIds).Select(s => s.Id).ToListAsync(ct);
     }
 
-    public Task<int> DeleteEligibleSessionAsync(Guid sessionId, DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct)
+    public async Task<int> DeleteEligibleSessionAsync(Guid sessionId, DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct)
     {
-        return EligibleSessions(cutoff, protectedIds).Where(s => s.Id == sessionId).ExecuteDeleteAsync(ct);
+        await using var tx = await work.BeginAsync(ct);
+        var activity = await db.Database.SqlQuery<DateTime?>($"""
+            SELECT greatest("LastSeenAt", "EndedAt", "CodexTokenCountAt", "LaunchResumedAt", "StartedAt") AS "Value"
+            FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE
+            """).SingleOrDefaultAsync(ct);
+        var deleted = await EligibleSessions(cutoff, protectedIds).Where(s => s.Id == sessionId).ExecuteDeleteAsync(ct);
+        if (deleted != 0)
+            await db.WorkerTaskEnds.Where(e => e.SessionId == sessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.PrunedSessionLastActivityAt, activity), ct);
+        await tx.CommitAsync(ct);
+        return deleted;
     }
 
     public async Task<List<Guid>> ReadTranscriptCandidatesAsync(DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct)

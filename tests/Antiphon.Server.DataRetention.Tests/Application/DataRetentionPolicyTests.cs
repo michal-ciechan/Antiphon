@@ -169,6 +169,7 @@ public sealed class DataRetentionPolicyTests
         public InMemoryRows<AgentSession> Sessions { get; } = work.Database.Table(new InMemoryRows<AgentSession>(s => s.Id), s => s.Id);
         public InMemoryRows<AgentTask> Tasks { get; } = work.Database.Table(new InMemoryRows<AgentTask>(t => t.Id), t => t.Id);
 
+        public Task<int> BackfillWorkerTaskEndsAsync(CancellationToken ct) => Task.FromResult(0);
         public Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct) => Task.FromResult(0);
         public Task<int> DeleteTerminalCompactionRecoveriesAsync(DateTime cutoff, CheckCompactionRecoveryState[] unresolved, CancellationToken ct) => Task.FromResult(0);
         public Task<List<TaskRetentionReference>> ReadTaskRetentionRestrictHoldsAsync(IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
