@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
+import { refreshShared } from './sharedRefresh'
 import { boardKeys, type AgentKind, type AgentSessionSummaryDto, type CardImportance, type CardUrgency } from './boards'
 import type { ProviderEndpointDto } from './projects'
-import { useConnectionStore } from '../stores/connectionStore'
 
 /**
  * CARD-0167. Inherit uses the project endpoint for the agent's kind; Endpoint uses the agent's own;
@@ -579,17 +579,17 @@ export function useInstructionBundles(enabled = true) {
  * click: by default the list leaves them out, and `includeStoppedWorkers` loads every agent.
  */
 /**
- * CARD-2933: the agent lists' polls. The light list (no stopped workers) polls every 10 s whatever the connection: some
- * paths that change an agent send no event. The full list, opened on request, keeps the slower safety net by SignalR state.
+ * CARD-2933: the agent lists poll every 10 s whatever the connection: some paths that change an agent send no event (the
+ * janitor retiring a worker, the reconciliation closing a session). The full list too (review after landing), and only while it
+ * is open: a query polls only while a page shows it.
  */
-export const AGENT_LIST_POLL_MS = { light: 10_000, connected: 60_000, disconnected: 30_000 } as const
+export const AGENT_LIST_POLL_MS = 10_000
 
 /** CARD-2933 review: a list read still running after this is aborted, so a hung request never holds the queued refresh. */
 export const AGENT_LIST_TIMEOUT_MS = 20_000
 
 export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) {
   const includeStoppedWorkers = options.includeStoppedWorkers ?? false
-  const connected = useConnectionStore((s) => s.status === 'connected')
   return useQuery({
     queryKey: includeStoppedWorkers ? agentKeys.allWithStoppedWorkers : agentKeys.all,
     queryFn: async ({ signal }) => {
@@ -608,9 +608,7 @@ export function useAgentList(options: { includeStoppedWorkers?: boolean } = {}) 
     },
     // CARD-2933: SessionWorkingChanged (turn start and end), SessionFinished, AgentChanged and a return to connected
     // refresh these lists (useSignalRInvalidation, one running read plus one follow-up); the polls cover the rest.
-    refetchInterval: !includeStoppedWorkers
-      ? AGENT_LIST_POLL_MS.light
-      : connected ? AGENT_LIST_POLL_MS.connected : AGENT_LIST_POLL_MS.disconnected,
+    refetchInterval: AGENT_LIST_POLL_MS,
     // A timed-out read is not retried: the queued refresh or the next poll reads again.
     retry: false,
     // A second observer mounting (Home mounts the cockpit once the list is in) reuses the answer instead of fetching again
@@ -639,7 +637,7 @@ export function useCreateAgent() {
   return useMutation({
     mutationFn: (request: CreateAgentRequest) => apiPost<AgentDetailDto>('/agents', request),
     onSuccess: (agent) => {
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.setQueryData(agentKeys.detail(agent.id), agent)
       // Creating an agent can create a board and project, so refresh boards.
       queryClient.invalidateQueries({ queryKey: boardKeys.all })
@@ -654,7 +652,7 @@ export function useUpdateAgent(id: string) {
     mutationFn: (request: UpdateAgentRequest) => apiPatch<AgentDetailDto>(`/agents/${id}`, request),
     onSuccess: (agent) => {
       queryClient.setQueryData(agentKeys.detail(id), agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
     },
   })
 }
@@ -665,7 +663,7 @@ export function useDeleteAgent() {
     mutationFn: (id: string) => apiDelete(`/agents/${id}`),
     onSuccess: (_data, id) => {
       queryClient.removeQueries({ queryKey: agentKeys.detail(id) })
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       // A deleted agent releases its cards, so refresh boards too.
       queryClient.invalidateQueries({ queryKey: boardKeys.all })
       queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
@@ -679,7 +677,7 @@ export function useStartAgent(agentId: string) {
     mutationFn: (request: StartAgentRequest = {}) => apiPost<AgentDetailDto>(`/agents/${agentId}/start`, request),
     onSuccess: (agent) => {
       queryClient.setQueryData(agentKeys.detail(agentId), agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.invalidateQueries({ queryKey: ['agents', 'sessions', agentId] })
       queryClient.invalidateQueries({ queryKey: ['attention'] })
       // Starting boots a session and may move a card into an active column.
@@ -695,7 +693,7 @@ export function useAttachHerdrPane(agentId: string) {
       apiPost<AgentDetailDto>(`/agents/${agentId}/attach-herdr`, request),
     onSuccess: (agent) => {
       queryClient.setQueryData(agentKeys.detail(agentId), agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
     },
   })
@@ -713,7 +711,7 @@ export function useEnsureAgentWorkingDirectory() {
     mutationFn: (agentId: string) =>
       apiPost<EnsureWorkingDirectoryResultDto>(`/agents/${agentId}/ensure-directory`, {}),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       // Readiness keys are `['projects', …, 'readiness']` — prefix-invalidating the list
       // is what makes the readiness panel re-evaluate after mkdir.
       queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -738,7 +736,7 @@ export function useRefreshAgentPolicy(agentId: string) {
       apiPost<RefreshPolicyResultDto>(`/agents/${agentId}/refresh-policy`, request),
     onSuccess: (result) => {
       queryClient.setQueryData(agentKeys.detail(agentId), result.agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.invalidateQueries({ queryKey: agentKeys.incidents(agentId) })
     },
   })
@@ -750,7 +748,7 @@ export function useStopAgent(agentId: string) {
     mutationFn: () => apiPost<AgentDetailDto>(`/agents/${agentId}/stop`, {}),
     onSuccess: (agent) => {
       queryClient.setQueryData(agentKeys.detail(agentId), agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
     },
   })
@@ -768,7 +766,7 @@ export function useAssignAgentCard(agentId: string) {
     mutationFn: (request: AssignAgentCardRequest) => apiPost<AgentDetailDto>(`/agents/${agentId}/queue`, request),
     onSuccess: (agent) => {
       queryClient.setQueryData(agentKeys.detail(agentId), agent)
-      queryClient.invalidateQueries({ queryKey: agentKeys.all })
+      void refreshShared(queryClient, agentKeys.all)
       queryClient.invalidateQueries({ queryKey: agentKeys.queue(agentId) })
       queryClient.invalidateQueries({ queryKey: boardKeys.all })
       queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })

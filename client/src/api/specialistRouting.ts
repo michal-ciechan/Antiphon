@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost, apiPut } from './client'
 import { agentKeys, type AgentModelLevel } from './agents'
 import type { AgentKind } from './boards'
+import { refreshShared } from './sharedRefresh'
 
 export interface SpecialistPair { agentKind: AgentKind; modelLevel: AgentModelLevel }
 export interface SpecialistRouting {
@@ -28,7 +29,7 @@ export function useSaveSpecialistRouting(id: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (request: { concurrencyToken: string | null; enabled: boolean; candidates: SpecialistPair[] }) => apiPut<SpecialistRouting>(`/agents/${id}/specialist-routing`, request),
-    onSuccess: result => { client.setQueryData(specialistRoutingKey(id), result); client.invalidateQueries({ queryKey: agentKeys.all }); client.invalidateQueries({ queryKey: ['attention'] }) },
+    onSuccess: result => { client.setQueryData(specialistRoutingKey(id), result); void refreshShared(client, agentKeys.all); client.invalidateQueries({ queryKey: ['attention'] }) },
   })
 }
 export function useRevalidateSpecialistRouting(id: string) {

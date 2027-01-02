@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { keepSixKeys } from '../api/keepSix'
 import { reviewRunChangedKeys } from '../api/reviewEngine'
 import { useConnectionStore } from '../stores/connectionStore'
+import { refreshShared } from '../api/sharedRefresh'
 
 /**
  * SignalR event → TanStack Query invalidation mapping.
@@ -205,25 +206,9 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
 
     const handlers: Array<{ event: string; handler: (payload: EventPayload) => void }> = []
 
-    // Let a poll or earlier refresh publish its result. Events during that read share
-    // one follow-up per cache entry, so a parked page never holds up the main list.
-    const pending = new Set<string>()
-    function refreshOnce(key: readonly unknown[]) {
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: key })) {
-        if (pending.has(query.queryHash)) continue
-        const filters = { queryKey: query.queryKey, exact: true }
-        const running = query.state.fetchStatus === 'fetching'
-        const refresh = () => queryClient.invalidateQueries(filters, { cancelRefetch: false })
-        const current = refresh()
-        if (running) {
-          pending.add(query.queryHash)
-          void current.then(() => {
-            pending.delete(query.queryHash)
-            return refresh()
-          })
-        }
-      }
-    }
+    // Let a poll or earlier refresh publish its result. Events during that read share one follow-up per cache entry (with the
+    // pages' own actions: refreshShared), so a parked page never holds up the main list.
+    const refreshOnce = (key: readonly unknown[]) => void refreshShared(queryClient, key)
 
     for (const mapping of INVALIDATION_MAP) {
       const handler = (payload: EventPayload) => {

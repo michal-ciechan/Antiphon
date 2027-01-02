@@ -24,6 +24,7 @@ import classes from './cockpit.module.css'
 import { AgentFacts, ContextShare, Fact, JobClock, JobFacts, StateMark } from './JobFacts'
 import { JobMenu } from './JobMenu'
 import { jobWorker, type JobWorker } from './jobWorker'
+import { refreshShared } from '../../../api/sharedRefresh'
 
 function Go({ to, icon: Icon, says }: { to: string; icon: IconType; says: string }) {
   return (
@@ -174,7 +175,7 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
     void refetch()
     void queryClient.invalidateQueries({ queryKey: ['agentTasks'] })
     void queryClient.invalidateQueries({ queryKey: homeTaskKeys.list })
-    void queryClient.invalidateQueries({ queryKey: agentKeys.all })
+    void refreshShared(queryClient, agentKeys.all)
   }, [refetch, queryClient])
   // A job with a task sends to the task; the server picks its current worker.
   const taskTarget: TaskMessageTarget | undefined = job?.taskId ? { taskId: job.taskId, onWorkerChanged } : undefined

@@ -3,6 +3,7 @@ import { apiGet, apiPost } from './client'
 import type { AgentDetailDto, AgentModelLevel, AgentReplyStyle, InstructionBundleDto } from './agents'
 import type { BoardSummaryDto } from './boards'
 import type { ProjectDto } from './projects'
+import { refreshShared } from './sharedRefresh'
 
 export type ReadinessLevel = 'Required' | 'Recommended' | 'Optional'
 export type ReadinessStatus = 'Ok' | 'Missing' | 'Warning' | 'NotApplicable'
@@ -169,7 +170,7 @@ export function useSetupProject() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['projects'] })
       queryClient.invalidateQueries({ queryKey: ['boards'] })
-      queryClient.invalidateQueries({ queryKey: ['agents'] })
+      void refreshShared(queryClient, ['agents'])
       queryClient.setQueryData(projectSetupKeys.readiness(result.project.id), result.readiness)
     },
   })

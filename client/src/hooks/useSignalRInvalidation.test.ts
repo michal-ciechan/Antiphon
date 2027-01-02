@@ -364,7 +364,9 @@ it('CARD-2933 review: a hung agent list read is aborted after 20 s and the queue
   }
 })
 
-it('CARD-2933 review: the light agent list polls every 10 s; the full list keeps 60 s connected, 30 s otherwise', async () => {
+// Review after landing: the janitor and the reconciliation send no agent event, so the full list (open only on request) polls as
+// often as the light one, whatever the connection.
+it('CARD-2933 review: both agent lists poll every 10 s, connected or not', async () => {
   const { useConnectionStore } = await import('../stores/connectionStore')
   const { useAgentList } = await import('../api/agents')
   server.use(http.get('/api/agents', () => HttpResponse.json([])))
@@ -377,9 +379,9 @@ it('CARD-2933 review: the light agent list polls every 10 s; the full list keeps
       useAgentList({ includeStoppedWorkers: true })
     })
     expect(interval(view, ['agents', 'list'])).toBe(10_000)
-    expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(30_000)
+    expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(10_000)
     act(() => useConnectionStore.getState().setStatus('connected'))
-    await waitFor(() => expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(60_000))
+    expect(interval(view, ['agents', 'list', 'with-stopped-workers'])).toBe(10_000)
     expect(interval(view, ['agents', 'list'])).toBe(10_000)
     view.unmount()
   } finally {

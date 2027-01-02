@@ -199,10 +199,12 @@ public class SessionWorkingPublisherHubTests(AntiphonWebAppFactory factory)
         var sessionId = Guid.NewGuid();
         factory.Services.GetRequiredService<SessionWorkingPublisher>().TryNotify(sessionId).ShouldBeTrue();
 
+        // The literal the browser listens for (client/src/hooks/useSignalRInvalidation.ts), not the server's constant: a rename on
+        // one side alone must fail here (CARD-2933 review).
         while (true)
         {
             var frame = await ReceiveAsync();
-            if (!frame.TryGetProperty("target", out var target) || target.GetString() != SessionWorkingPublisher.EventName) continue;
+            if (!frame.TryGetProperty("target", out var target) || target.GetString() != "SessionWorkingChanged") continue;
             var payload = frame.GetProperty("arguments")[0];
             if (payload.GetProperty("sessionId").GetGuid() != sessionId) continue;
             payload.EnumerateObject().Select(p => p.Name).ShouldBe(["sessionId"]);

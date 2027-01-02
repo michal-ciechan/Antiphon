@@ -48,7 +48,7 @@ afterEach(() => {
 
 // Only this query can settle while the other page requests are held open.
 /** The light agent list's next poll tick (CARD-2933 review: every 10 s, whatever the connection). */
-const agentPoll = () => AGENT_LIST_POLL_MS.light
+const agentPoll = () => AGENT_LIST_POLL_MS
 
 async function refresh(client: QueryClient, key: readonly string[], ms: number) {
   notifyManager.setScheduler(queueMicrotask)
