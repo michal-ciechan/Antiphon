@@ -120,9 +120,10 @@ public sealed partial class SessionMessageQueueService
             }
             if (row.Origin != QueuedMessageOrigin.Delegation || row.ExecutionTaskId is null
                 || row.LastDeliveryStartedAt is not { } started || row.LastDeliveryGeneration is not { } generation
-                || !SessionGeneration.Equal(generation, session.StartedAt)) continue;
+                || !SessionGeneration.Equal(generation, session.StartedAt)
+                || IsCompactCommand(session.AgentKind, row.Body) || !PromptSubmissionMatch.RequiresTextMatch(row.Body)) continue;
             var receipt = await ReadBriefReceiptAsync(store, session.Id, row.Body, generation, started,
-                row.LastDeliveryBaselineSequence, ct);
+                row.LastDeliveryBaselineSequence, row.SpecialistInputPolicyJson is not null, ct);
             if (!receipt.Complete) continue;
 
             row.Status = QueuedMessageStatus.Sent;
