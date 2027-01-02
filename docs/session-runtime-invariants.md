@@ -1908,10 +1908,11 @@ isolates each item and reports errors after processing the remaining batch.
   revalidates. Cleanup never stops an owner. Completed retirement keeps a historical fence against
   stale resume; new work gets new coordinates.
   The dispatcher commits its `Launch` row before it knows whether the claim launches. A claim that is
-  held, or a server that stops, leaves that row to the still-queued task. The next claim admits a new
-  row and, in the same transaction, releases the task's earlier rows with the same path, ref and
-  repository (`ReplacesTaskLaunches`), so a queued task keeps one active row however often it is
-  retried. Rows of a session, of another task or at another key stay. Other callers must not set the
+  held, or a server that stops, leaves that row to the still-queued task. The next claim renews
+  the task's newest row with the same path, ref and repository (`ReplacesTaskLaunches`): it raises
+  `Generation` and `CreatedAt` and, in the same transaction, ends any other such row in one statement.
+  Only without such a row does it insert one, so a queued task keeps one row however often it is retried.
+  A release names the generation it was decided on and does nothing to a row renewed since. Rows of a session, of another task or at another key stay. Other callers must not set the
   flag: they release their own row by id, which would leave the task without one.
 
 - **Herdr label following is generation-bound metadata (CARD-0462).** The shared durable

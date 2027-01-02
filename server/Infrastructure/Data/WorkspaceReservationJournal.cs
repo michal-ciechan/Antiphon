@@ -111,43 +111,34 @@ public sealed class WorkspaceReservationJournal(
     private static async Task<WorkspaceUseReservation?> RenewTaskLaunchAsync(
         AppDbContext db, WorkspaceReservationKey key, Guid taskId, DateTime now, CancellationToken ct)
     {
-        var mine = await db.WorkspaceUseReservations.AsNoTracking()
-            .Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch
-                && r.CanonicalPath == key.CanonicalPath && r.SourceFullRef == key.SourceFullRef
-                && r.CommonDirectory == key.CommonDirectory
-                && r.TaskId == taskId && r.SessionId == null)
-            .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
-            .ToListAsync(ct);
-        WorkspaceUseReservation? renewed = null;
-        foreach (var row in mine)
+        var mine = db.WorkspaceUseReservations.Where(r => r.Active && r.Kind == WorkspaceReservationKind.Launch
+            && r.CanonicalPath == key.CanonicalPath && r.SourceFullRef == key.SourceFullRef
+            && r.CommonDirectory == key.CommonDirectory
+            && r.TaskId == taskId && r.SessionId == null);
+        while (true)
         {
-            if (renewed is not null)
-            {
-                await ReleaseGenerationAsync(db, row, now, ct);
-                continue;
-            }
-
+            // The second row only tells whether there is an older one to end.
+            var newest = await mine.AsNoTracking()
+                .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
+                .Take(2).ToListAsync(ct);
+            if (newest.Count == 0) return null;
+            var row = newest[0];
             // A release does not take the admission lock, so the row may have ended since it was read.
-            if (await db.WorkspaceUseReservations
-                    .Where(r => r.Id == row.Id && r.Active && r.Generation == row.Generation)
+            if (await mine.Where(r => r.Id == row.Id && r.Generation == row.Generation)
                     .ExecuteUpdateAsync(set => set
                         .SetProperty(r => r.Generation, row.Generation + 1)
                         .SetProperty(r => r.CreatedAt, now), ct) == 0)
                 continue;
             row.Generation++;
             row.CreatedAt = now;
-            renewed = row;
+            // An older server left one row per try, so there can be very many: one statement, as the lock is held.
+            if (newest.Count > 1)
+                await mine.Where(r => r.Id != row.Id).ExecuteUpdateAsync(set => set
+                    .SetProperty(r => r.Active, false)
+                    .SetProperty(r => r.ReleasedAt, now), ct);
+            return row;
         }
-
-        return renewed;
     }
-
-    /// <summary>Releases the row as it was read: one that was renewed since belongs to a newer claim and stays.</summary>
-    private static Task<int> ReleaseGenerationAsync(
-        AppDbContext db, WorkspaceUseReservation row, DateTime now, CancellationToken ct) =>
-        db.WorkspaceUseReservations
-            .Where(r => r.Id == row.Id && r.Active && r.Generation == row.Generation)
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct);
 
     public async Task<WorkspaceReservationCommitResult> TryClaimRetirementAsync(WorkspaceReservationCommand command, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
@@ -226,8 +217,7 @@ public sealed class WorkspaceReservationJournal(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await ReleaseGenerationAsync(db, new WorkspaceUseReservation { Id = reservationId, Generation = generation },
-            clock.GetUtcNow().UtcDateTime, ct);
+        await ReleaseGenerationsAsync(db, [new WorkspaceUseReservation { Id = reservationId, Generation = generation }], ct);
     }
 
     /// <summary>
@@ -296,14 +286,23 @@ public sealed class WorkspaceReservationJournal(
         }).ToList();
     }
 
+    /// <summary>
+    /// Releases the rows as they were read, in one statement: a row that was renewed since belongs to a newer claim and
+    /// stays. Needs no admission lock.
+    /// </summary>
     private async Task<int> ReleaseGenerationsAsync(
         AppDbContext db, IReadOnlyList<WorkspaceUseReservation> rows, CancellationToken ct)
     {
+        if (rows.Count == 0) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        var released = 0;
-        foreach (var row in rows)
-            released += await ReleaseGenerationAsync(db, row, now, ct);
-        return released;
+        var ids = rows.Select(r => r.Id).ToArray();
+        var generations = rows.Select(r => r.Generation).ToArray();
+        return await db.Database.ExecuteSqlAsync($"""
+            UPDATE "WorkspaceUseReservations" AS r
+            SET "Active" = FALSE, "ReleasedAt" = {now}
+            FROM unnest({ids}, {generations}) AS seen(id, generation)
+            WHERE r."Id" = seen.id AND r."Generation" = seen.generation AND r."Active"
+            """, ct);
     }
 
     private void Release(IEnumerable<WorkspaceUseReservation> rows)
