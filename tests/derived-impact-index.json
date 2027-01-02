@@ -15698,9 +15698,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 191,
+      "classes": 192,
       "reason": "cap",
-      "owed": 166,
+      "owed": 167,
       "first": [
         "CheckCompactionReceiptTests",
         "ContextCompactionSweepTests",
@@ -15787,6 +15787,7 @@
         "Phase9AgentSessionStoreTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9AgentTaskPipelineStatusStoreTests",
+        "Phase9AgentTaskStoreTests",
         "Phase9AttentionStoreTests",
         "Phase9BootReplyStoreTests",
         "Phase9BootReplyWatchdogStoreTests",
@@ -27510,14 +27511,14 @@
       "reason": "cap",
       "owed": 145,
       "first": [
+        "Phase9AwayDigestProjectionStoreTests",
         "Phase9CardSiblingInventoryStoreTests",
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9LateFailedReportStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9StandingBootAttentionStoreTests",
-        "RefProtectionReaderTests",
-        "DelegationCostBackfillStoreTests"
+        "RefProtectionReaderTests"
       ],
       "owedClasses": [
         "AgentTaskSnapshotReaderTests",
@@ -27540,10 +27541,10 @@
         "Phase9AgentTaskLandRequestStoreTests",
         "Phase9AgentTaskLandSourceStoreTests",
         "Phase9AgentTaskReplyStoreTests",
-        "Phase9AgentTaskStoreTests",
         "Phase9AgentTaskWorktreeBaseResolverStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9AttentionFeedStoreTests",
+        "Phase9AwayDigestProjectionStoreTests",
         "Phase9BlockedTaskNotifierStoreTests",
         "Phase9BootReplyStoreTests",
         "Phase9BootStallWarningStoreTests",
@@ -49889,7 +49890,8 @@
       "path": "server/Application/Services/TaskReportHousekeeping.cs",
       "classes": [
         "TaskReportFloorIndexTests",
-        "TaskReportHousekeepingTests"
+        "TaskReportHousekeepingTests",
+        "TranscriptPromptSpanUnitTests"
       ]
     },
     {
@@ -69246,8 +69248,8 @@
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9AgentTaskLandStoreTests",
         "Phase9AgentTaskPipelineStatusStoreTests",
+        "Phase9AgentTaskStoreTests",
         "Phase9AttentionStoreTests",
-        "Phase9AwayDigestProjectionStoreTests",
         "Phase9BootReplyWatchdogStoreTests",
         "Phase9CapacityRecoveryStoreTests",
         "Phase9CardDiagnosisSweepStoreTests",
@@ -74022,7 +74024,8 @@
         "AgentTaskReplyIntegrationTests",
         "SiblingToolReportBoundaryTests",
         "TaskReportHousekeepingTests",
-        "TranscriptPromptSpanTests"
+        "TranscriptPromptSpanTests",
+        "TranscriptPromptSpanUnitTests"
       ]
     },
     {
