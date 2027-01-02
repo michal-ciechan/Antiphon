@@ -102,7 +102,13 @@ public sealed class AgentTaskPipelineStatusServiceUnitTests
             return Task.FromResult(Open.ToList());
         }
 
-        public Task<List<AgentTaskPipelineTaskRow>> ListBoundStagesAsync(CancellationToken ct)
+        public Task<List<Guid>> ListStageProjectIdsAsync(CancellationToken ct)
+        {
+            Reads.Add("stage projects");
+            return Task.FromResult(new List<Guid>());
+        }
+
+        public Task<List<AgentTaskPipelineTaskRow>> ListStagesOfOpenCardsAsync(CancellationToken ct)
         {
             Reads.Add("stages");
             return Task.FromResult(BoundStages.ToList());

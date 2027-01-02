@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 
@@ -55,7 +56,7 @@ public sealed class Phase9AgentTaskPipelineStatusStoreTests
 
         (await store.ListOpenTasksAsync(default)).Select(t => t.Id).Order()
             .ShouldBe(new[] { queued.Id, docs.Id, unlandedSibling.Id }.Order());
-        (await store.ListBoundStagesAsync(default)).Select(t => t.Id).Order()
+        (await store.ListStagesOfOpenCardsAsync(default)).Select(t => t.Id).Order()
             .ShouldBe(new[] { queued.Id, doneStage.Id, unlandedSibling.Id }.Order());
         var open = (await store.ListOpenTasksAsync(default)).Single(t => t.Id == queued.Id);
         (open.RunnerId, open.RemoteWorktreePath, open.CardId).ShouldBe(("server2", "/w/queued", cardId));
@@ -76,9 +77,48 @@ public sealed class Phase9AgentTaskPipelineStatusStoreTests
         (await store.LoadTitlesAsync([docs.Id], default)).ShouldBe(new Dictionary<Guid, string> { [docs.Id] = docs.Title });
         (await store.ListSiblingLandsAsync([cardId], default)).ShouldBe(
             [new AgentTaskPipelineSiblingLandRow(doneStage.Id, doneStage.Title, cardId, Now.AddMinutes(-2))]);
-        (await store.ListActivityAsync([running.Id], default)).Count.ShouldBe(2);
-        (await store.ListActivityAsync([running.Id], default)).ShouldAllBe(r => r.AgentSessionId == running.Id);
+        (await store.ListActivityAsync([running.Id, queued.Id], default)).ShouldBe(
+            [new AgentTaskPipelineActivityRow(running.Id, Now)], "an entry without a stamp counts with the time it was stored");
         db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// CARD-2940. mutation: drop the card filter, or any part of it. red: the first list. mutation: the filter also in the
+    /// project list. red: the second.
+    /// </summary>
+    [Test]
+    public async Task Stages_of_finished_cards_are_not_listed_but_their_projects_are()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var listed = new List<Guid>();
+        var projects = new List<Guid>();
+        foreach (var status in Enum.GetValues<CardStatus>())
+        {
+            var (boardId, cardId) = await Phase9Rows.BoardWithCardAsync(db, $"CARD-{(int)status:0000}");
+            var card = await db.Cards.SingleAsync(c => c.Id == cardId);
+            card.Status = status;
+            projects.Add((await db.Boards.SingleAsync(b => b.Id == boardId)).ProjectId);
+            var stage = Phase9Rows.Task(Now, cardId: cardId, role: AgentTaskRole.Plan, status: AgentTaskStatus.Succeeded);
+            db.AgentTasks.AddRange(stage, Phase9Rows.Task(Now, cardId: cardId, role: AgentTaskRole.Docs));
+            if (status is CardStatus.Backlog or CardStatus.InProgress or CardStatus.Review)
+                listed.Add(stage.Id);
+        }
+        var (_, archivedId) = await Phase9Rows.BoardWithCardAsync(db, "CARD-0100");
+        (await db.Cards.SingleAsync(c => c.Id == archivedId)).ArchivedAt = Now;
+        var archivedStage = Phase9Rows.Task(Now, cardId: archivedId, role: AgentTaskRole.Code);
+        db.AgentTasks.Add(archivedStage);
+        var (emptyBoard, _) = await Phase9Rows.BoardWithCardAsync(db, "CARD-0101");
+        var emptyProject = (await db.Boards.SingleAsync(b => b.Id == emptyBoard)).ProjectId;
+        db.AgentTasks.Local.Single(t => t.Id == listed[0]).ProjectId = emptyProject;
+        await db.SaveChangesAsync();
+        var store = new AgentTaskPipelineStatusStore(db);
+
+        (await store.ListStagesOfOpenCardsAsync(default)).Select(t => t.Id).Order().ShouldBe(listed.Order());
+        var all = await store.ListStageProjectIdsAsync(default);
+        all.ShouldBeUnique();
+        projects.ShouldBeSubsetOf(all);
+        all.ShouldContain(emptyProject, "the project of the task itself counts too");
     }
 
     private static void Bind(AgentSession session)

@@ -116,10 +116,10 @@ public sealed class AgentTaskPipelineStatusService
 
         var open = await _store.ListOpenTasksAsync(ct);
 
-        var boundStages = await _store.ListBoundStagesAsync(ct);
+        var openStages = await _store.ListStagesOfOpenCardsAsync(ct);
 
         var cardIds = open.Select(t => t.CardId)
-            .Concat(boundStages.Select(t => t.CardId))
+            .Concat(openStages.Select(t => t.CardId))
             .Where(id => id is not null)
             .Select(id => id!.Value)
             .Distinct()
@@ -137,7 +137,7 @@ public sealed class AgentTaskPipelineStatusService
         var boardProjects = boardIds.Count == 0
             ? new Dictionary<Guid, Guid>()
             : await _store.LoadBoardProjectsAsync(boardIds, ct);
-        var scopedStages = boundStages.Where(task => TaskInScope(scope, task)).ToList();
+        var scopedStages = openStages.Where(task => TaskInScope(scope, task)).ToList();
         var candidates = selection.Candidates;
         var held = selection.Held;
         var investigateBacklog = new AgentTaskPipelineBacklogDto(
@@ -199,7 +199,7 @@ public sealed class AgentTaskPipelineStatusService
         var blocked = scopedOpen.Where(t => t.Status == AgentTaskStatus.Blocked).ToList();
         var siblingLands = await LoadSiblingLandHoldersAsync(queued, ct);
         var dispatchHolds = await LoadQueuedDispatchHoldsAsync(queued, ct);
-        var (policies, policyScopes) = await ReadPoliciesAsync(scope, open, scopedStages, boardProjects, ct);
+        var (policies, policyScopes) = await ReadPoliciesAsync(scope, open, boardProjects, ct);
         var parallelHolds = ParallelHolds(policies, open, queued);
         var taskTitles = open.ToDictionary(task => task.Id, task => task.Title);
 
@@ -299,7 +299,6 @@ public sealed class AgentTaskPipelineStatusService
     private async Task<(CoherentPolicies? Policies, IReadOnlyList<Guid?> Scopes)> ReadPoliciesAsync(
         PipelineScope scope,
         List<TaskRow> open,
-        List<TaskRow> scopedStages,
         IReadOnlyDictionary<Guid, Guid> boardProjects,
         CancellationToken ct)
     {
@@ -315,8 +314,10 @@ public sealed class AgentTaskPipelineStatusService
         else
         {
             scopes.Add(null);
+            // Every project that ever had a stage, also when all its cards are finished.
+            var stageProjects = _concurrency is null ? [] : await _store.ListStageProjectIdsAsync(ct);
             foreach (var id in open.Select(task => task.ProjectId)
-                .Concat(scopedStages.Select(task => task.ProjectId))
+                .Concat(stageProjects.Select(id => (Guid?)id))
                 .Concat(boardProjects.Values.Select(id => (Guid?)id)))
             {
                 if (id is Guid project && !scopes.Contains(project))
@@ -872,27 +873,7 @@ public sealed class AgentTaskPipelineStatusService
         if (sessionIds.Count == 0)
             return [];
 
-        var dispatchBySession = inFlight
-            .Where(t => t.AgentSessionId is not null && t.DispatchedAt is not null)
-            .GroupBy(t => t.AgentSessionId!.Value)
-            .ToDictionary(g => g.Key, g => g.Min(t => t.DispatchedAt));
-
-        var rows = await _store.ListActivityAsync(sessionIds, ct);
-
-        var result = new Dictionary<Guid, DateTime>();
-        foreach (var group in rows.GroupBy(r => r.AgentSessionId))
-        {
-            dispatchBySession.TryGetValue(group.Key, out var dispatchedAt);
-            var last = group
-                .Select(r => r.Timestamp ?? r.CreatedAt)
-                .Where(at => dispatchedAt is null || at > dispatchedAt)
-                .DefaultIfEmpty()
-                .Max();
-            if (last != default)
-                result[group.Key] = last;
-        }
-
-        return result;
+        return (await _store.ListActivityAsync(sessionIds, ct)).ToDictionary(row => row.AgentSessionId, row => row.Last);
     }
 
     private sealed record RunningLandHolder(

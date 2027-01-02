@@ -636,6 +636,23 @@ public class DispatchConcurrencyPipelineTests
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// CARD-2940: stage tasks of finished cards are not read any more. mutation: scopes from open work only. red: project Q.
+    /// </summary>
+    [Test]
+    public async Task The_fleet_lists_a_project_whose_cards_are_all_finished()
+    {
+        await using var shop = await DispatchConcurrencyShop.Open();
+        await InitAsync(shop);
+        var finished = await SeedCardAsync(shop, shop.ProjectQ, "CARD-0001", CardStatus.Done);
+        await SeedTaskAsync(shop, AgentTaskRole.Plan, AgentTaskStatus.Succeeded, shop.ProjectQ, cardId: finished);
+        await using var db = shop.Db();
+
+        var fleet = await Pipeline(shop, db).GetAsync(CancellationToken.None);
+
+        fleet.ConcurrencyScopes.Select(scope => scope.ProjectId).ShouldBe([null, shop.ProjectQ]);
+    }
+
     private static async Task<Guid> SeedCardAsync(
         DispatchConcurrencyShop shop, Guid projectId, string identifier, CardStatus status)
     {

@@ -218,6 +218,19 @@ public partial class AgentTaskPipelineStatusTests
         var dto = await CreateService(db).GetAsync(CancellationToken.None);
         var row = dto.Stages.Single(s => s.Role == AgentTaskRole.Debug).InFlight.Single(t => t.TaskId == task.Id);
         row.LastActivityAt.ShouldBe(later);
+
+        var silentId = Guid.NewGuid();
+        await SeedSessionAsync(db, silentId, workspace.Path);
+        var silent = await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Debug, AgentTaskStatus.Working,
+            dispatchedAt: dispatchedAt, sessionId: silentId, title: "nothing said since");
+        db.TranscriptEntries.Add(new TranscriptEntry
+        {
+            Id = Guid.NewGuid(), AgentSessionId = silentId, Sequence = 1, Kind = "assistant", Timestamp = tooEarly, CreatedAt = tooEarly,
+        });
+        await db.SaveChangesAsync();
+        row = (await CreateService(db).GetAsync(CancellationToken.None))
+            .Stages.Single(s => s.Role == AgentTaskRole.Debug).InFlight.Single(t => t.TaskId == silent.Id);
+        row.LastActivityAt.ShouldBe(row.DispatchedAt!.Value, "an entry from before the dispatch is no activity");
     }
 
     [Test]

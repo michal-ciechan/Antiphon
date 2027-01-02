@@ -19,8 +19,14 @@ public interface IAgentTaskPipelineStatusStore
     /// <summary>Non-specialist Queued, Dispatched, Working or Blocked tasks, projected in SQL.</summary>
     Task<List<AgentTaskPipelineTaskRow>> ListOpenTasksAsync(CancellationToken ct);
 
-    /// <summary>Card-bound pipeline-stage tasks in any status, projected in SQL.</summary>
-    Task<List<AgentTaskPipelineTaskRow>> ListBoundStagesAsync(CancellationToken ct);
+    /// <summary>
+    /// Pipeline-stage tasks in any status whose card can still have a ready stage: not archived, done, canceled or waiting for
+    /// a decision. Nine of ten stage tasks belong to finished cards (CARD-2940).
+    /// </summary>
+    Task<List<AgentTaskPipelineTaskRow>> ListStagesOfOpenCardsAsync(CancellationToken ct);
+
+    /// <summary>The projects of all card-bound stage tasks and of their cards' boards, finished cards included.</summary>
+    Task<List<Guid>> ListStageProjectIdsAsync(CancellationToken ct);
 
     Task<Dictionary<Guid, AgentTaskPipelineCardRow>> LoadCardsAsync(List<Guid> cardIds, CancellationToken ct);
 
@@ -49,7 +55,7 @@ public interface IAgentTaskPipelineStatusStore
     /// <summary>Succeeded or Blocked worktree siblings on the cards with a pending land request.</summary>
     Task<List<AgentTaskPipelineSiblingLandRow>> ListSiblingLandsAsync(List<Guid> cardIds, CancellationToken ct);
 
-    /// <summary>Every transcript entry's stamps for the sessions, unordered.</summary>
+    /// <summary>The time of the latest transcript entry of each session that has one.</summary>
     Task<List<AgentTaskPipelineActivityRow>> ListActivityAsync(List<Guid> sessionIds, CancellationToken ct);
 }
 
@@ -96,7 +102,7 @@ public sealed record AgentTaskPipelineRunningLandRow(
 
 public sealed record AgentTaskPipelineSiblingLandRow(Guid Id, string Title, Guid CardId, DateTime LandRequestedAt);
 
-public sealed record AgentTaskPipelineActivityRow(Guid AgentSessionId, DateTime? Timestamp, DateTime CreatedAt);
+public sealed record AgentTaskPipelineActivityRow(Guid AgentSessionId, DateTime Last);
 
 public sealed record AgentTaskPipelineBacklogRow(
     Guid Id, Guid BoardId, string Identifier, string Title, CardImportance Importance, CardUrgency Urgency,

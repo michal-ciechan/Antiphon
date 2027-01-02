@@ -28,9 +28,20 @@ public sealed class AgentTaskPipelineStatusStore(AppDbContext db) : IAgentTaskPi
                 t.RunnerId, t.CapacityWaitRetained, t.ProjectId, t.RemoteWorktreePath))
             .ToListAsync(ct);
 
-    public Task<List<AgentTaskPipelineTaskRow>> ListBoundStagesAsync(CancellationToken ct) =>
+    public async Task<List<Guid>> ListStageProjectIdsAsync(CancellationToken ct)
+    {
+        var stages = db.AgentTasks.AsNoTracking().Where(t => t.CardId != null).Where(AgentTaskRoles.Stage);
+        var ofTasks = await stages.Where(t => t.ProjectId != null).Select(t => t.ProjectId!.Value).Distinct().ToListAsync(ct);
+        var ofBoards = await db.Boards.AsNoTracking()
+            .Where(b => db.Cards.Any(c => c.BoardId == b.Id && stages.Any(t => t.CardId == c.Id)))
+            .Select(b => b.ProjectId).Distinct().ToListAsync(ct);
+        return ofTasks.Union(ofBoards).ToList();
+    }
+
+    public Task<List<AgentTaskPipelineTaskRow>> ListStagesOfOpenCardsAsync(CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null)
+            .Where(t => db.Cards.Any(c => c.Id == t.CardId && c.ArchivedAt == null && c.Status != CardStatus.Done
+                && c.Status != CardStatus.Canceled && c.Status != CardStatus.NeedsDecision))
             .Where(AgentTaskRoles.Stage)
             .Select(t => new AgentTaskPipelineTaskRow(
                 t.Id, t.Title, t.Role, t.Status, t.CardId, t.AgentName, t.AgentKind, t.ModelLevel,
@@ -119,12 +130,10 @@ public sealed class AgentTaskPipelineStatusStore(AppDbContext db) : IAgentTaskPi
             .Select(t => new AgentTaskPipelineSiblingLandRow(t.Id, t.Title, t.CardId!.Value, t.LandRequestedAt!.Value))
             .ToListAsync(ct);
 
-    public async Task<List<AgentTaskPipelineActivityRow>> ListActivityAsync(List<Guid> sessionIds, CancellationToken ct)
-    {
-        var rows = await db.TranscriptEntries.AsNoTracking()
+    public Task<List<AgentTaskPipelineActivityRow>> ListActivityAsync(List<Guid> sessionIds, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
             .Where(e => sessionIds.Contains(e.AgentSessionId))
-            .Select(e => new { e.AgentSessionId, e.Timestamp, e.CreatedAt })
+            .GroupBy(e => e.AgentSessionId)
+            .Select(g => new AgentTaskPipelineActivityRow(g.Key, g.Max(e => e.Timestamp ?? e.CreatedAt)))
             .ToListAsync(ct);
-        return rows.Select(r => new AgentTaskPipelineActivityRow(r.AgentSessionId, r.Timestamp, r.CreatedAt)).ToList();
-    }
 }
