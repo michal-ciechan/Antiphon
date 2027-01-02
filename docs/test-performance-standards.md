@@ -1259,3 +1259,26 @@ setup or delay and keeps the same Windows tests and opt-out behavior.
 The compiler tests capture starts in process. The ACL cases still need
 native isolated directories. PlatformSkipGuardTests keeps the same
 checkout scan and checks five fewer permitted raw skip sites.
+
+### CARD-2949 delivery alerts
+
+**R11 Code.** Each new case starts zero CLI children in setup, delivery
+and cleanup on Linux and Windows. The extra Windows process allowance is
+zero. The bridge shares the PostgreSQL test fixture and seeds one attempted
+row and at most one prompt or notice. The existing reply and supervision
+tests reuse their settlement fixtures. The tests read persisted state and
+adapter inputs. They need no live terminal, sleeps, polling or new limiter.
+QueueTestClock skips delivery delays. The existing MessageQueue group
+serializes bridge cases. Two immediate sweeps expose duplicate pages.
+The six late-prompt cases took 11.9 s of test wall time on the first green
+host, with 20.3 s startup and 7.0 s teardown. Separate test hosts repeat
+that startup, so the Final selections group classes by project and share
+each verified native build. Red rows select only affected methods.
+
+Task status is read once per session for distinct task IDs before grouping.
+Receipt lookup reads the prompts after each brief's own attempt floor.
+Doubling both unresolved briefs and candidate prompts can quadruple text
+comparisons. A single receipt cannot be shared across attempts. The paging
+window bounds discovery of attempted briefs to one day. Check actual class
+and argument counts from the checkpoint TRX, including the open-task and
+human controls and the existing live failure writers.
