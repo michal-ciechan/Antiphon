@@ -49,7 +49,7 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
                 await IsolateAsync(async () =>
                 {
                     var failed = await store.LatestFailedEventAsync(task.Id, ct);
-                    await TaskSupervisionNoticeWriter.RecordFailureAsync(store, task, failed, now, historical: true, ct);
+                    await TaskSupervisionNoticeWriter.RecordFailureAsync(store, task, failed, now, historical: true, reported: false, ct);
                     await unitOfWork.SaveAsync(ct);
                     rows.AddRange(store.TrackedNotices().Where(n => n.CreatedAt == now));
                 });

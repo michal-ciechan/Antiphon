@@ -50,7 +50,7 @@ public sealed class TaskSupervisionNoticeWriterUnitTests
         store.Transcript.AddRange(Entry(session.Id, 3, failed.At), Entry(session.Id, 8, failed.At.AddSeconds(1)),
             Entry(session.Id, 12, null));
 
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(store, task, failed, Now, historical: true, CancellationToken.None);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(store, task, failed, Now, historical: true, reported: false, CancellationToken.None);
 
         var notice = store.Staged.ShouldHaveSingleItem();
         notice.State.ShouldBe(TaskSupervisionNoticeState.NotApplicable);

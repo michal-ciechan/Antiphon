@@ -1496,7 +1496,8 @@ public sealed partial class AgentTaskReplyService
                 questionBlock = new RetainedQuestionBlock(settlementEvent.Id, asked);
         }
         if (task.Status == AgentTaskStatus.Failed)
-            await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, settlementEvent, now, ct);
+            await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, settlementEvent, now,
+                historical: false, reported: true, ct);
         // Reuse a done report's inspection. A stopped report is inspected only after its save.
         var runnerWarning = remote.Result is { } inspected
             ? MirrorWarning(task, inspected.MirrorSha, inspected.MirrorRelation, inspected.MirrorDirty,
