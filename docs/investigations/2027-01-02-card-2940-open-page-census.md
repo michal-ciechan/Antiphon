@@ -214,6 +214,44 @@ Measured on the cockpit, visible and connected, after B:
 - **Keep the summary.** It belongs to the header and is read on every page (with the Needs me count it is the floor of 6
   a minute). Counting the cockpit's own tasks instead would give a different scope: home tasks include cards.
 
+## The same on the live data
+
+2027-01-02, about 03:55 CET, MacBook. The bundle of master 73794169e4 against the live server, which was older and did not know
+`hideStoppedWorkers`. Three minutes per page and state, a quiet night with one `AgentTaskChanged` a minute. A repeated question was
+answered from a cache with the delay of the first answer, so production got about 50 requests. KB are after Brotli compression. "Hidden"
+means the hub stayed connected.
+
+| Page | Visible, connected | Visible, connection lost | Hidden |
+| --- | --- | --- | --- |
+| Phone home | 17 / 170 | 17 / 157 | 1 / 38 |
+| Cockpit | 42 / 3,200 | 39 / 2,839 | 6 / 509 |
+| Board | 7 / 259 | 6 / 1 | 1 / 258 |
+| Agents | 33 / 2,815 | 32 / 2,746 | 1 / 201 |
+| Attention | 11 / 220 | 11 / 176 | 1 / 87 |
+| Channels | 14 / 2,276 | 13 / 2,078 | 1 / 198 |
+| Schedules | 14 / 2,276 | 13 / 2,078 | 1 / 198 |
+| Review queue | 8 / 3 | 8 / 3 | 0 / 0 |
+| Settings | 6 / 1 | 6 / 1 | 0 / 0 |
+
+| Route | Per minute, all pages | KB per minute | Mean ms on the server and the way |
+| --- | --- | --- | --- |
+| `/api/agents?hideStoppedWorkers=true` | 30.7 on 4 pages | 9,099 | 3,123 |
+| `/api/agents/{id}/files?since=checkpoint` | 1.3 | 519 | 18,498 |
+| `/api/attention` | 6.7 on 2 pages | 435 | 7,131 |
+| `/api/home/tasks` | 4.7 | 403 | 1,005 |
+| `/api/agent-tasks?since=` | 8.7 on 2 pages | 330 | 797 |
+| `/api/boards/{id}` | 0.3 | 257 | 3,505 |
+| `/api/agent-tasks/pipeline` | 4.3 | 138 | 1,020 |
+
+- **The agent list was four fifths of everything.** It had 3,150 agents, 3.7 MB unpacked. By the rule of `hideStoppedWorkers` 35 of them
+  remain, 95 KB.
+- **The files of a standing agent** were 15,789 since its old checkpoint, 4 MB unpacked, each one read and hashed for every answer, for as
+  long as the Agents page is open. Since 1ca87daa4a a file is read again only when its size or time changed, and a list of more than 2,000
+  files is asked for once a minute.
+- **The cockpit never got its branch names.** It asked `/api/filesystem/workspaces` for 2,898 folders in one address of 133 KB and always got
+  431. With 35 agents the address is short enough.
+- **A hidden tab does ask when events arrive.** The isolated census had none; here each event reloaded the lists, about 200 KB for the agents.
+
 ## Seen on the way (isolation, worth a look on live)
 
 - `/api/attention` and `/api/agent-tasks/pipeline` took 2.0 s each here: they wait for the runner. Its address was a closed
