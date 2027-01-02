@@ -1,15 +1,26 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Tests.Application;
-using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Scripts;
 
+// Each case owns its temp root and file-backed Docker state. No ports, live
+// containers or checkout writes. Keep a separate TUnit limiter for this class,
+// within the Linux build slot's CPU allowance.
+public sealed class RetiredTempContainerHostLimit : TUnit.Core.Interfaces.IParallelLimit
+{
+    public int Limit { get; } = OperatingSystem.IsLinux()
+        ? Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"), out var cpus)
+            ? cpus : Environment.ProcessorCount / 4, 1, 6)
+        : 1;
+}
+
 [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
 [Category("Unit")]
+[ParallelLimiter<RetiredTempContainerHostLimit>]
 public sealed class RetiredTempContainerHostTests
 {
     [Before(Test)]
@@ -42,7 +53,7 @@ public sealed class RetiredTempContainerHostTests
     private static string[] TempIds(C1008HostFixture f) => JsonNode.Parse(File.ReadAllText(f.StatePath))!["containers"]!.AsArray()
         .Where(c=>c!["Config"]!["Labels"]!["com.docker.compose.project"]?.GetValue<string>()==Project).Select(c=>c!["Id"]!.GetValue<string>()).ToArray();
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Exited_owned_containers_are_removed_without_volumes() {
         foreach (var services in new[] { new[]{"session-runner"}, new[]{"state-init"}, new[]{"session-runner","state-init","state-init"} })
         foreach (var zero in new[]{false,true}) {
@@ -58,7 +69,7 @@ public sealed class RetiredTempContainerHostTests
         }
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Absent_cleanup_is_idempotent() {
         foreach(var zero in new[]{false,true})foreach(var volumes in new[]{false,true}) {
             using var f=Fixture();if(zero)f.Statuses["server2-temp"]!["runnerSessions"]=0;
@@ -71,7 +82,7 @@ public sealed class RetiredTempContainerHostTests
     }
 
     // An earlier retirement stays on disk. It is not this cleanup, and it must not refuse it.
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Older_retirement_receipt_does_not_block_cleanup() {
         using var f=Fixture();
         (await Cleanup(f)).Exit.ShouldBe(0,"c994-older-retirement: seed");
@@ -134,12 +145,12 @@ public sealed class RetiredTempContainerHostTests
         actual.Keys.Order().ShouldBe(expected.Keys.Order(),label+": roster");foreach(var (key,value) in expected)actual[key].ShouldBe(value,label+": "+key);
         NoMutation(f,label);
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public Task C994_Host_retirement_proof_is_typed()=>StatusVectors("c994-host-retirement",false);
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public Task C994_Host_main_admission_is_required()=>StatusVectors("c994-host-main",true);
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Host_task_and_land_census_is_complete() {
         using(var batch=Fixture()) {
             var vectors=C994TaskVectors.Build(batch.Vectors["emptyTasks"]!.AsObject());File.WriteAllText(batch.Root+"/task-vectors.json",vectors.ToJsonString());
@@ -184,7 +195,7 @@ public sealed class RetiredTempContainerHostTests
         (await Cleanup(unknown)).Exit.ShouldBe(2,"c994-host-work: unknown");NoMutation(unknown,"c994-host-work");
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Census_and_inspect_fail_closed() {
         foreach(var fault in new[]{"ps-error","inspect-error","inspect-empty","inspect-malformed","c994-ps-partial","c994-duplicate-id","c994-wrong-id","c994-missing-state",
             "c994-ps-empty-error","c994-truncated-id","c994-nonhex-id","c994-inspect-multirow","c994-missing-image","c994-missing-mounts","c994-missing-labels"}){
@@ -192,7 +203,7 @@ public sealed class RetiredTempContainerHostTests
             run.Exit.ShouldBe(2,"c994-census-known: "+fault+"; "+run.Output);NoMutation(f,"c994-census-known: "+fault);
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Container_service_and_state_are_restricted() {
         foreach(var service in new[]{"session-runner","state-init","build-slots","foreign"})foreach(var state in new[]{"running","paused","restarting","created","dead","exited","running-false","exited-true"}) {
             using var f=Fixture(service);var c=f.Docker["containers"]!.AsArray().Last()!;c["State"]!["Status"]=state=="running-false"?"running":state=="exited-true"?"exited":state;c["State"]!["Running"]=state is "running" or "exited-true";
@@ -203,7 +214,7 @@ public sealed class RetiredTempContainerHostTests
         using var neighbour=Fixture("session-runner");neighbour.Docker["containers"]!.AsArray().Last()!["Config"]!["Labels"]!["com.docker.compose.project"]=Project+"-foreign";
         (await Cleanup(neighbour)).Exit.ShouldBe(0,"c994-project");NoMutation(neighbour,"c994-project");
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Production_mount_topology_is_proven() {
         foreach(var fault in new[]{"valid","bind","tmpfs","private","compose","token-missing","token-source","token-writable"}) {
             using var f=Fixture("session-runner","state-init");var runner=f.Docker["containers"]!.AsArray()[1]!;
@@ -230,14 +241,14 @@ public sealed class RetiredTempContainerHostTests
             }
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Whole_candidate_set_precedes_removal() {
         foreach(var reverse in new[]{false,true}) {using var f=Fixture("session-runner","state-init");
             f.Docker["containers"]!.AsArray().Last()!["Mounts"]![0]!["Source"]="/foreign";
             if(reverse){var array=f.Docker["containers"]!.AsArray();var copy=array.Reverse().Select(c=>c!.DeepClone()).ToArray();array.Clear();foreach(var c in copy)array.Add(c);}
             (await Cleanup(f)).Exit.ShouldBe(2,"c994-whole-set");NoMutation(f,"c994-whole-set");}
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Rollout_lock_covers_final_census() {
         // The real empty census reaches the same final receipt under the rollout lock.
         // Container-generation/removal proofs belong to the other cases, outside this barrier wait.
@@ -277,7 +288,7 @@ public sealed class RetiredTempContainerHostTests
             if(secondRun is not null){var secondResult=await secondRun;secondResult.Exit.ShouldBe(0,"c994-lock: second after release; "+secondResult.Output);}
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Each_removal_rechecks_live_proofs() {
         foreach(var fault in new[]{"c994-late-main","c994-late-stamp","c994-late-land","c994-late-image","c994-late-mount","c994-late-state","c994-late-id","c994-late-task"}){
             using var f=Fixture("session-runner","state-init");f.Docker["fault"]=fault;var run=await Cleanup(f);
@@ -316,12 +327,12 @@ public sealed class RetiredTempContainerHostTests
             NoMutation(f,"c994-recheck-container: before-first "+fault);
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Final_absence_is_observed() {
         foreach(var fault in new[]{"c994-rm-retains","c994-id-absence-error","c994-final-replacement","final-ps-error","c994-final-ps-partial"}) {using var f=Fixture("session-runner");f.Docker["fault"]=fault;
             var run=await Cleanup(f);run.Exit.ShouldBe(2,"c994-id-absent c994-project-absent: "+fault+"; "+run.Output);Receipt(f)["outcome"]!.GetValue<string>().ShouldNotBe("completed");}
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Removal_failure_and_crash_retry_preserve_progress() {
         foreach(var nth in new[]{1,2}) {using var f=Fixture("session-runner","state-init");f.Docker["fault"]="c994-rm-"+nth;
             var run=await Cleanup(f);run.Exit.ShouldBe(2,"c994-rm-failure: "+run.Output);TempIds(f).Length.ShouldBe(3-nth,"c994-rm-failure: progress");
@@ -354,7 +365,7 @@ public sealed class RetiredTempContainerHostTests
             retry.Output.Split("C994_TEMP_CONTAINERS").Length.ShouldBe(2,"c994-retry: one summary");
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Receipt_write_and_copy_fail_closed() {
         foreach(var fault in new[]{"intent","outcome","copy"}) {using var f=Fixture("session-runner","state-init");
             var extra=fault=="intent"?"c994_save() { return 2; }":fault=="copy"?"cp() { return 2; }":"original_save=$(declare -f c994_save); eval \"${original_save/c994_save/c994_save_original}\"; c994_save() { if printf '%s' \"$C994_RECORD\" | jq -e 'any(.removals[]; .outcome==\"removed\")' >/dev/null; then return 2; fi; c994_save_original; }";
@@ -363,12 +374,12 @@ public sealed class RetiredTempContainerHostTests
         using var bridge=Fixture("session-runner");(await Cleanup(bridge)).Exit.ShouldBe(0,"c994-receipt-copy: real host evidence");
         await C994LiveBridge.CheckLiveBridge(bridge,true);
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Host_context_is_strict() {
         foreach(var extra in new[]{"C994_OPERATION=''","C994_VERSION=2","C994_PROJECT=foreign","C994_PROJECT_ID=bad","C994_DRY_RUN=true","C994_RETIRED_AT=garbage","detect_lane() { LANE=nested; }"}) {
             using var f=Fixture("session-runner");var run=await Cleanup(f,extra);run.Exit.ShouldBe(2,"c994-host-context c994-host-lane: "+extra+"; "+run.Output);NoMutation(f,"c994-host-context");}
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Host_preview_never_mutates() {
         foreach(var present in new[]{false,true})foreach(var zero in new[]{false,true}) {using var f=present?Fixture("session-runner","state-init"):Fixture();if(zero)f.Statuses["server2-temp"]!["runnerSessions"]=0;
             var before=f.Docker.ToJsonString();var run=await Cleanup(f,preview:true);run.Exit.ShouldBe(0,"c994-host-preview: "+run.Output);NoMutation(f,"c994-host-preview");f.ReloadDocker();f.Docker.ToJsonString().ShouldBe(before);
@@ -378,7 +389,7 @@ public sealed class RetiredTempContainerHostTests
         (await Cleanup(drift,"C994_OPERATION=c99400000000000000000000000000000002")).Exit.ShouldBe(2,"c994-host-preview: apply rechecks changed facts");
         NoMutation(drift,"c994-host-preview: no inherited preview authority");
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1609_Cleanup_does_not_require_historical_image() {
         using var f=Fixture("session-runner");(await Cleanup(f)).Exit.ShouldBe(0,"c994-image-binding");var image=Receipt(f)["image"]!.GetValue<string>();
         f.ReloadDocker();var retry=await Cleanup(f,"C994_OPERATION=c99400000000000000000000000000000002");retry.Exit.ShouldBe(0,"c994-image-retention: "+retry.Output);
@@ -452,7 +463,7 @@ public sealed class RetiredTempContainerHostTests
         cross.Output.ShouldNotContain("C994_IMAGE_UNPINNED");
         historical.Removed.ShouldBeEmpty("c1609-historical-image: container cleanup does not remove volumes");
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1609_Audit_uses_current_image() {
         foreach(var fault in new[]{"image-inspect-error","image-inspect-wrong","original-image-missing"}) {using var f=Fixture("session-runner");(await Cleanup(f)).Exit.ShouldBe(0);f.ReloadDocker();if(fault=="original-image-missing"){
             PinReceiptImage(f,"sha256:"+new string('b',64));
@@ -506,7 +517,7 @@ public sealed class RetiredTempContainerHostTests
             }
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Cleanup_receipts_redact_unapproved_fields() {
         foreach(var refuse in new[]{false,true}) {
             using var f=Fixture("session-runner");var c=f.Docker["containers"]!.AsArray().Last()!;
@@ -519,7 +530,7 @@ public sealed class RetiredTempContainerHostTests
             if(!refuse)Receipt(f)["candidates"]![0]!["Id"]!.GetValue<string>().ShouldBe(new string('7',64),"c994-redaction: approved identity retained");
         }
     }
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C994_Fixture_custody_is_bounded() {
         using (var first = new C1008HostFixture())
         using (var second = new C1008HostFixture())
@@ -564,7 +575,7 @@ public sealed class RetiredTempContainerHostTests
     }
 
     // CARD-1609 D-9. Supported actual topology is independent of historical builds.
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test]
     public async Task C1105_Temp_cleanup_uses_previous_generation()
     {
         C1008HostFixture.RequireNativeLinux();
