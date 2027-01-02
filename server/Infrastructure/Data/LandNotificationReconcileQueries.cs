@@ -89,14 +89,17 @@ internal static class LandNotificationReconcileQueries
             EF.CompileAsyncQuery((AppDbContext db, Guid id, CancellationToken ct) =>
                 db.SessionQueuedMessages.AsNoTracking().TagWith(CompiledTag).SingleOrDefault(m => m.Id == id)))(db, id, ct);
 
+    // Both pages name the open states. With "not one of the ended states" Postgres cannot use the index on State, and every
+    // page walks the whole table, of which nearly all notes have ended. A new open state must be added to both.
+    // Think of a rollback as well when adding one: an older server never scans a note stored in a state it does not know.
     internal static IAsyncEnumerable<Guid> DueNoteIds(AppDbContext db, DateTime now) =>
         DueNoteIdsQuery.GetOrAdd(db.Model, static _ =>
             EF.CompileAsyncQuery((AppDbContext db, DateTime now) =>
                 db.AgentTaskLandNotifications.AsNoTracking().TagWith(CompiledTag).Where(n =>
-                        n.State != LandNotificationState.Confirmed
-                        && n.State != LandNotificationState.NotRequired
-                        && n.State != LandNotificationState.LegacyUnverified
-                        && n.State != LandNotificationState.Canceled
+                        (n.State == LandNotificationState.Queued
+                            || n.State == LandNotificationState.RetryPending
+                            || n.State == LandNotificationState.AwaitingReceipt
+                            || n.State == LandNotificationState.DestinationUnavailable)
                         && (n.QueueMessageId != null
                             || n.NextAttemptAt <= now
                             || (n.Kind == LandNotificationKind.ProviderInputWait
@@ -107,10 +110,10 @@ internal static class LandNotificationReconcileQueries
         DueNoteIdsAfterQuery.GetOrAdd(db.Model, static _ =>
             EF.CompileAsyncQuery((AppDbContext db, DateTime now, Guid after) =>
                 db.AgentTaskLandNotifications.AsNoTracking().TagWith(CompiledTag).Where(n =>
-                        n.State != LandNotificationState.Confirmed
-                        && n.State != LandNotificationState.NotRequired
-                        && n.State != LandNotificationState.LegacyUnverified
-                        && n.State != LandNotificationState.Canceled
+                        (n.State == LandNotificationState.Queued
+                            || n.State == LandNotificationState.RetryPending
+                            || n.State == LandNotificationState.AwaitingReceipt
+                            || n.State == LandNotificationState.DestinationUnavailable)
                         && n.Id.CompareTo(after) > 0
                         && (n.QueueMessageId != null
                             || n.NextAttemptAt <= now

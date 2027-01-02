@@ -1,6 +1,7 @@
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Domain.Entities;
@@ -87,6 +88,41 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
             Id = Guid.NewGuid(), AgentTaskId = note.TaskId, LandRequestId = note.RequestId, Type = type, At = DateTime.UtcNow }));
         await db.SaveChangesAsync();
         (await db.AgentTaskEvents.CountAsync(e => e.LandRequestId == note.RequestId && !e.IsLandTerminal)).ShouldBeGreaterThanOrEqualTo(2);
+    }
+
+    [Test]
+    public async Task The_scan_reads_every_note_that_has_not_ended_and_finds_it_by_its_state()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var sql = new List<string>();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+                TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+            .LogTo(sql.Add, [RelationalEventId.CommandExecuted]).Options);
+        var now = DateTime.UtcNow;
+        var notes = new List<AgentTaskLandNotification>();
+        foreach (var state in Enum.GetValues<LandNotificationState>())
+        {
+            var note = await LandReceiptFixture.SeedAsync(db, Guid.NewGuid());
+            (note.State, note.NextAttemptAt) = (state, now.AddMinutes(-1));
+            notes.Add(note);
+        }
+        await db.SaveChangesAsync();
+        // A state that is not named here counts as open, so a new one fails until the scan knows it.
+        LandNotificationState[] ended = [LandNotificationState.Confirmed, LandNotificationState.NotRequired,
+            LandNotificationState.Canceled, LandNotificationState.LegacyUnverified];
+        var open = notes.Where(n => !ended.Contains(n.State)).Select(n => n.Id).ToList();
+        sql.Clear();
+
+        var first = new List<Guid>();
+        await foreach (var id in LandNotificationReconcileQueries.DueNoteIds(db, now)) first.Add(id);
+        first.ShouldBe(open, ignoreOrder: true);
+        var rest = new List<Guid>();
+        await foreach (var id in LandNotificationReconcileQueries.DueNoteIdsAfter(db, now, first[0])) rest.Add(id);
+        rest.ShouldBe(first.Skip(1));
+
+        var pages = sql.Where(text => text.Contains(LandNotificationReconcileQueries.CompiledTag)).ToList();
+        pages.Count.ShouldBe(2);
+        pages.ShouldAllBe(text => text.Contains("\"State\" IN (") && !text.Contains("NOT IN"));
     }
 
     [Test]
