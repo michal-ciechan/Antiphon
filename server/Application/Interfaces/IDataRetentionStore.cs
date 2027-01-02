@@ -174,6 +174,8 @@ public sealed record TaskRetentionRestoreAdjustment(string Table, string Constra
 
 public interface IDataRetentionStore
 {
+    Task<List<WorkerArchiveRow>> SweepWorkersAsync(DateTime now, bool execute, int batchSize, CancellationToken ct);
+
     /// <summary>Copy worker history from a bounded batch of pre-migration task archives.</summary>
     Task<int> BackfillWorkerTaskEndsAsync(CancellationToken ct);
 

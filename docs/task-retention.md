@@ -6,6 +6,33 @@ compressed copy of each removed tree (an archive), so a tree can be put back.
 
 It is **off** until you switch it on. Nothing is removed unless you take each of the steps below.
 
+## Archiving stopped workers
+
+`Retention:WorkerArchiveMode` ships **Off**. Only the operator should enable it. The worker pass runs at startup and
+every `Retention:SweepHours` (default 6), before task marking. It changes visibility in place, keeps IDs, slugs, detail,
+sessions and history, and frees no disk space. Task deletion has its own switch.
+
+1. Choose **DryRun** first. In the server log, `Worker archive DryRun` counts eligible workers, existing marks, due
+   archives and holds by reason. Each `Worker archive preview` names an agent and shows `mark`, `review`, `archive` or
+   the first hold. This pass writes nothing. A held worker with an existing mark would lose that mark.
+2. Only after reviewing the list, choose **Execute** to apply up to `Retention:WorkerArchiveBatchSize` changes per sweep
+   (positive, default 200). Workers are taken in ID order, skipping locked rows. A first mark stays visible for seven
+   days. A later sweep archives it only while still eligible. Going back to **Off** stops changes and leaves marks aging.
+3. Use **Show stopped task workers** on Agents or `GET /api/agents?includeArchived=true` for the full list.
+   To undo a mark or archive, preview with operator-authenticated `POST /api/operator/worker-archive/{id}/restore`.
+   Add `?execute=true` to clear both dates and start a new quiet period once. This starts no process.
+   Restoring a task tree alone leaves its worker’s visibility unchanged.
+
+Only stopped, unreserved pool delegates qualify. The latest agent update, task completion and session activity or exit
+must all be at least 60 days old. Assignments, active pins, recovery, open tasks or questions, pending input, uncertain
+exits, release debt and unproved work keep the worker visible. The pass uses database evidence only. Read-only work,
+completed retirement or a current publication with cleanup can clear a task. A pin committed after the snapshot may
+still point to an archived worker. Its ID still resolves and the operator can restore it.
+
+The separate `WorkerTaskEnds` pass preserves evidence even with worker archiving off. It verifies up to 16 older
+task archives per sweep. Unreadable trees are flagged and logged by ID. Live tasks take precedence over deletion
+evidence. Missing task or session history without matching proof keeps the worker visible.
+
 ## The settings
 
 Change them under **Settings → Configuration** (`/settings?tab=configuration`), or with `PUT /api/settings/overrides`

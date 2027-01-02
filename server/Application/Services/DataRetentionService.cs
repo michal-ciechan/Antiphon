@@ -86,6 +86,22 @@ public sealed partial class DataRetentionService
             () => PruneQueuedMessagesAsync(ct), ct);
         await RunPassAsync(passes, "ResolvedModalEpisodes", _settings.QueuedMessageRetentionDays > 0,
             () => PruneResolvedModalEpisodesAsync(ct), ct);
+        WorkerArchiveReport? workers = null;
+        var mode = _settings.WorkerArchiveMode;
+        await RunPassAsync(passes, "WorkerArchive", mode != WorkerArchiveMode.Off, async () =>
+        {
+            var rows = await _store.SweepWorkersAsync(UtcNow(), mode == WorkerArchiveMode.Execute, _settings.WorkerArchiveBatchSize, ct);
+            workers = new WorkerArchiveReport(rows);
+            _logger.LogInformation(
+                "Worker archive {Mode} eligible={Eligible} marked={Marked} due={Due} changed={Changed} held={Held}",
+                mode, workers.Eligible, workers.Marked, workers.Due, workers.Changed,
+                string.Join(", ", rows.Where(r => !r.Eligible).GroupBy(r => r.Decision).Select(g => $"{g.Key}={g.Count()}")));
+            if (mode == WorkerArchiveMode.DryRun)
+                foreach (var row in rows)
+                    _logger.LogInformation("Worker archive preview {AgentId} {Name} {Decision} marked={MarkedAt}",
+                        row.Id, row.Name, row.Decision, row.MarkedAt);
+            return workers.Changed;
+        }, ct);
         // CARD-2896: the mark pass counts (DryRun) or marks (Mark, Delete) trees past the window; it never deletes. S3: in mode
         // Delete the delete pass follows and archives and deletes the trees whose mark is due. There is no other task delete.
         TaskRetentionMarkReport? taskMarks = null;
@@ -124,7 +140,7 @@ public sealed partial class DataRetentionService
 
         // A failed row pass still reports the batches it committed before the failure.
         return new DataRetentionSweepResult(transcripts, queued, sessions, taskDeletes?.DeletedTasks ?? 0, auditTally.Rows,
-            usageTally.Rows, residueTally.Rows, passes, taskDeletes, duplicateTally.Rows, taskMarks) { TaskArchives = taskArchives };
+            usageTally.Rows, residueTally.Rows, passes, taskDeletes, duplicateTally.Rows, taskMarks) { TaskArchives = taskArchives, WorkerArchive = workers };
     }
 
     /// <summary>
