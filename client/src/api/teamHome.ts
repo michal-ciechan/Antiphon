@@ -1,4 +1,4 @@
-import { focusManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { focusManager, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AttentionItemDto } from './attention'
 import { apiGet, apiPost, apiPut } from './client'
 
@@ -145,6 +145,30 @@ export function noticesOn(): boolean {
   return typeof Notification !== 'undefined' && Notification.permission === 'granted'
 }
 
+/**
+ * CARD-2940: the count the page's own Me list already gives. The phone home and attention read `/api/needs-me?lens=me`
+ * every 30 s; the server builds the count from the same Me items (NeedsMeService.CountAsync), so a second request for it
+ * is the same work twice. Null, and the count is asked for, unless that list is fresh (younger than one visible poll),
+ * not being read again or invalidated (an action refreshes both, and the count must not come from the list before it),
+ * and for the same login as the viewer.
+ */
+export function countFromFreshList(queryClient: QueryClient, viewer: string | undefined, nowMs: number): NeedsMeCountDto | null {
+  const list = queryClient.getQueryState<NeedsMeDto>(keys.needs('me'))
+  if (!list?.data || list.status !== 'success' || list.isInvalidated || list.fetchStatus !== 'idle') return null
+  if (nowMs - list.dataUpdatedAt >= NEEDS_ME_COUNT_POLL_MS.visible) return null
+  const login = viewer === undefined ? undefined : viewer.slice(viewer.indexOf(':') + 1)
+  if (login !== list.data.login) return null
+  const items = list.data.items
+  return {
+    count: list.data.count,
+    ids: items.map((item) => item.id),
+    newest: [...items]
+      .sort((a, b) => Date.parse(b.since) - Date.parse(a.since))
+      .slice(0, 5)
+      .map(({ id, title, link, since }) => ({ id, title, link, since })),
+  }
+}
+
 /** The header badge and the in-tab push check; polled on every page. */
 /**
  * CARD-2933: the count is kept per viewer (`viewer` from viewerKeyOf), so a count read for the previous viewer never lands on
@@ -154,9 +178,13 @@ export function noticesOn(): boolean {
  * a server restart. Without notices a hidden tab reads nothing.
  */
 export function useNeedsMeCount(viewer: string | undefined) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: [...keys.count, viewer ?? null],
-    queryFn: () => apiGet<NeedsMeCountDto>('/needs-me/count'),
+    queryFn: () => {
+      const fromList = countFromFreshList(queryClient, viewer, Date.now())
+      return fromList ?? apiGet<NeedsMeCountDto>('/needs-me/count')
+    },
     refetchInterval: () => (focusManager.isFocused() ? NEEDS_ME_COUNT_POLL_MS.visible : NEEDS_ME_COUNT_POLL_MS.hidden),
     refetchIntervalInBackground: noticesOn(),
     enabled: viewer !== undefined,
