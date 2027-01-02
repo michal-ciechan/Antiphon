@@ -8686,10 +8686,10 @@
         "LaunchHandoffDeadlineTests",
         "TranscriptPromptSpanTests",
         "ImpactedClassesSelectorTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesReadyOrderingTests",
         "SessionQueueAbandonTests",
-        "CodexCliObservationGapTests",
-        "GrokRulesCompactionRecoveryTests"
+        "CodexCliObservationGapTests"
       ],
       "owedClasses": [
         "CodexCliObservationGapTests",
@@ -13129,9 +13129,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 393,
+      "classes": 394,
       "reason": "cap",
-      "owed": 368,
+      "owed": 369,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ReviewSignInApiTests",
@@ -13313,6 +13313,7 @@
         "ExpectationSnapshotTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokNativeSessionResumeTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesInitializationTests",
         "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests",
@@ -16138,9 +16139,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1015,
+      "classes": 1016,
       "reason": "cap",
-      "owed": 990,
+      "owed": 991,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16532,6 +16533,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -17280,9 +17282,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17673,6 +17675,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -18298,9 +18301,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18691,6 +18694,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -19777,9 +19781,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1015,
+      "classes": 1016,
       "reason": "cap",
-      "owed": 990,
+      "owed": 991,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20171,6 +20175,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -20834,9 +20839,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1014,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 989,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21227,6 +21232,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -21841,9 +21847,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22234,6 +22240,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
@@ -23277,9 +23284,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23670,6 +23677,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompactionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesInitializationTests",
