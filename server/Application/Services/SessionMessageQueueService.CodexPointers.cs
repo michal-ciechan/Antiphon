@@ -45,11 +45,11 @@ public sealed partial class SessionMessageQueueService
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         return await ReadBriefReceiptAsync(store, sessionId, body, acceptedGeneration, attempt.Started,
-            attempt.Baseline.Observable ? attempt.Baseline.MaxSequence : null, ct);
+            attempt.Baseline.Observable ? attempt.Baseline.MaxSequence : null, fullInline: false, ct);
     }
 
     private async Task<TranscriptConfirm> ReadBriefReceiptAsync(ISessionMessageQueueStore store, Guid sessionId,
-        string body, DateTime generation, DateTime started, long? baseline, CancellationToken ct)
+        string body, DateTime generation, DateTime started, long? baseline, bool fullInline, CancellationToken ct)
     {
         var from = started - TimeSpan.FromSeconds(Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
         if (generation > from) from = generation;
@@ -58,7 +58,7 @@ public sealed partial class SessionMessageQueueService
         var incomplete = TranscriptConfirm.None;
         foreach (var text in texts)
         {
-            var match = TranscriptConfirm.Classify(body, text, TranscriptKinds.UserPrompt);
+            var match = TranscriptConfirm.Classify(body, text, TranscriptKinds.UserPrompt, fullInline);
             if (match.Complete) return match;
             if (match.Identity && !incomplete.Identity) incomplete = match;
         }
