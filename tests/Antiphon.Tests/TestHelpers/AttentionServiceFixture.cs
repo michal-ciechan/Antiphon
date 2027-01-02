@@ -21,7 +21,7 @@ using Shouldly;
 
 namespace Antiphon.Tests.Application;
 
-internal static class AttentionServiceFixture
+public static class AttentionServiceFixture
 {
     internal static AttentionService BuildService(
         ISessionRunnerClient runner,
@@ -42,7 +42,7 @@ internal static class AttentionServiceFixture
                 scopes: scopes);
     }
 
-    internal sealed class FakeRunnerClient : ISessionRunnerClient, IDesktopSessionObservations
+    public sealed class FakeRunnerClient : ISessionRunnerClient, IDesktopSessionObservations
     {
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; init; } = [];
         public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.UtcNow;
