@@ -604,6 +604,23 @@ public sealed partial class AttentionStore
                 && s.ObservedAt >= freshCutoff)
             .ToListAsync(ct);
 
+    public Task<List<AttentionSpecialistBlock>> ListSpecialistBlocksAsync(CancellationToken ct) =>
+        (from task in db.AgentTasks.AsNoTracking()
+         join agent in db.Agents on task.AgentId equals agent.Id
+         where task.Status == AgentTaskStatus.Blocked && task.AgentSessionId != null
+            && (task.Role == AgentTaskRole.Check || task.Role == AgentTaskRole.Distill || task.Role == AgentTaskRole.Diagnose)
+            && agent.PersistentSessionId == task.AgentSessionId.Value.ToString()
+         let blocked = task.Events.Where(e => e.Type == AgentTaskEventType.Blocked).Max(e => (DateTime?)e.At)
+         select new AttentionSpecialistBlock(task.Id, task.Role, agent.Id, agent.StandingSpecialistOwnerId ?? agent.Id,
+             task.AgentSessionId.Value, blocked ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt))
+        .ToListAsync(ct);
+
+    public Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking().Where(e => e.Type == AgentTaskEventType.Check)
+            .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Take(count)
+            .Select(e => new AttentionCheckEventRow(e.AgentTaskId, e.Detail, e.At))
+            .ToListAsync(ct);
+
     public Task<List<StandingSpecialistHealth>> ListUnhealthySpecialistsAsync(CancellationToken ct) =>
         db.StandingSpecialistHealths.AsNoTracking()
             .Where(h => h.Status != StandingSpecialistHealthStatus.Healthy

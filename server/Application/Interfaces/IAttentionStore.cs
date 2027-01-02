@@ -352,6 +352,10 @@ public interface IAttentionStore
     /// <summary>Parsed usage samples with a remaining percent observed since <paramref name="freshCutoff"/>.</summary>
     Task<List<SubscriptionUsageSample>> ListFreshUsageSamplesAsync(DateTime freshCutoff, CancellationToken ct) => throw new NotSupportedException();
 
+    Task<List<AttentionSpecialistBlock>> ListSpecialistBlocksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>Specialist health rows that are neither Healthy nor Disabled.</summary>
     Task<List<StandingSpecialistHealth>> ListUnhealthySpecialistsAsync(CancellationToken ct) => throw new NotSupportedException();
 
@@ -578,3 +582,6 @@ public sealed record AttentionStandingOwnerRow(Guid Id, string Name, string? Per
 public sealed record AttentionDelegateOwnerRow(Guid SessionId, Guid AgentId, string? AgentName);
 
 public sealed record AttentionCheckEventRow(Guid AgentTaskId, string Detail, DateTime At);
+
+public sealed record AttentionSpecialistBlock(Guid TaskId, AgentTaskRole Role, Guid AgentId,
+    Guid OwnerId, Guid SessionId, DateTime Since);
