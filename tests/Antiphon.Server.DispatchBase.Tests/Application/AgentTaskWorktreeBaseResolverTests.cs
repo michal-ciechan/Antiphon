@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Git = LibGit2Sharp;
 
 namespace Antiphon.Tests.Application;
 
@@ -20,6 +21,84 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public class AgentTaskWorktreeBaseResolverTests
 {
+    [Test]
+    public async Task C924_Divergent_tips_need_one_ancestry_call_and_stay_ambiguous()
+    {
+        using var repo = new ScratchGitRepo("c924-tips");
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Context(schema);
+        var card = await CardAsync(db);
+        var costs = new List<string>();
+        foreach (var (count, sha) in DivergentTips(db, repo, card.Id, 12))
+        {
+            if (count is not (1 or 5 or 12)) continue;
+            await db.SaveChangesAsync();
+            var git = new LandingGit();
+            using var scope = git.BeginOperationScope();
+            var result = await ResolveAsync(db, NewRequest(repo, card.Id), git);
+            costs.Add($"{count} tips: {result.GitCommands} charged, {scope.Profile.Processes} children, "
+                + $"{scope.Profile.InProcessHits} in process, {result.Reason ?? result.Decision.ToString()}");
+            result.TotalCandidates.ShouldBe(count);
+            if (count == 1) result.SourceSha.ShouldBe(sha);
+            if (count != 12) continue;
+
+            var evidence = string.Join(Environment.NewLine, costs);
+            Console.WriteLine(evidence);
+            // Two fallback commands per patch check, four inventory reads, one ancestry call, one checkout list.
+            result.GitCommands.ShouldBeLessThanOrEqualTo(30, evidence);
+            if (git.Open(repo.Path) is Antiphon.GitApi.GitRepository)
+                scope.Profile.Processes.ShouldBeLessThanOrEqualTo(1, evidence);
+            result.Decision.ShouldBe(CardWorktreeBaseDecision.Ambiguous);
+            result.SourceSha.ShouldBeNull();
+            result.CandidateWarnings.Count(w => w.Contains("competing tip", StringComparison.Ordinal)).ShouldBe(12);
+        }
+    }
+
+    [Test]
+    public async Task C924_Incomplete_ancestry_cannot_select_the_target_or_a_tip()
+    {
+        using var repo = new ScratchGitRepo("c924-incomplete");
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Context(schema);
+        var card = await CardAsync(db);
+        _ = DivergentTips(db, repo, card.Id, 2).ToArray();
+        await db.SaveChangesAsync();
+        foreach (var answer in new[] { new LandingGitResult(128, "", "failed"), new(0, "", ""), new(0, new string('a', 40), "") })
+        {
+            var result = await ResolveAsync(db, NewRequest(repo, card.Id), new BadAncestryGit(answer));
+            result.Decision.ShouldBe(CardWorktreeBaseDecision.Unknown);
+            result.Reason.ShouldBe("git_inspection_error");
+            result.Incomplete.ShouldBeTrue();
+            result.SourceSha.ShouldBeNull();
+        }
+    }
+
+    private static IEnumerable<(int Count, string Sha)> DivergentTips(AppDbContext db, ScratchGitRepo repo, Guid cardId, int size)
+    {
+        using var repository = new Git.Repository(repo.Path);
+        var author = new Git.Signature("fixture", "fixture@example.invalid", DateTimeOffset.UtcNow);
+        var objects = repository.ObjectDatabase;
+        var seed = objects.CreateCommit(author, author, "seed", objects.CreateTree(new Git.TreeDefinition()), [], false);
+        repository.Branches.Add("master", seed);
+        using var bytes = new MemoryStream([0x41, 0x0a]);
+        var blob = objects.CreateBlob(bytes);
+        for (var count = 1; count <= size; count++)
+        {
+            var source = AddSource(db, repo, cardId, "tip" + count);
+            var tree = new Git.TreeDefinition();
+            tree.Add(source.Title, blob, Git.Mode.NonExecutableFile);
+            var tip = objects.CreateCommit(author, author, source.Title, objects.CreateTree(tree), [seed], false);
+            repository.Branches.Add(source.WorktreeBranch!, tip);
+            yield return (count, tip.Sha);
+        }
+    }
+
+    private sealed class BadAncestryGit(LandingGitResult answer) : LandingGit
+    {
+        public override Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> args, CancellationToken ct) =>
+            args is ["merge-base", "--independent", ..] ? Task.FromResult(answer) : base.RunAsync(repository, args, ct);
+    }
+
     [Test]
     [Arguments(AgentTaskStatus.Failed)]
     [Arguments(AgentTaskStatus.Canceled)]
@@ -813,7 +892,7 @@ public class AgentTaskWorktreeBaseResolverTests
     [Arguments("candidate_cap")]
     [Arguments("git_call_cap")]
     [Arguments("deadline")]
-    [Arguments("gate_deadline")]
+    [Arguments("gate_wait")]
     [Arguments("explicit_deadline")]
     [Arguments("caller_canceled")]
     public async Task T0442_V29_inspection_budget_never_selects_a_partial_inventory(string scenario)
@@ -863,7 +942,7 @@ public class AgentTaskWorktreeBaseResolverTests
             return;
         }
         CardWorktreeBaseSelection selection;
-        if (scenario == "gate_deadline")
+        if (scenario == "gate_wait")
         {
             using var held = await gate.EnterAsync(CancellationToken.None);
             var pending = resolver.ResolveAsync(request, CancellationToken.None);
@@ -874,21 +953,23 @@ public class AgentTaskWorktreeBaseResolverTests
                 barrierTimeout.Token.ThrowIfCancellationRequested();
                 await Task.Yield();
             }
-            clock.Advance(TimeSpan.FromSeconds(5));
-            selection = await pending;
-            gate.Started.ShouldBe(1); // only the fixture's lease entered the gate.
+            clock.Advance(TimeSpan.FromSeconds(6));
+            held.Dispose();
+            selection = await pending.WaitAsync(barrierTimeout.Token);
+            gate.Started.ShouldBeGreaterThan(1);
+            gate.InFlight.ShouldBe(0);
         }
         else
             selection = await resolver.ResolveAsync(request, CancellationToken.None);
         if (scenario is "deadline" or "explicit_deadline")
             deadlineGit.Calls.ShouldBeGreaterThan(0, "the deadline injection must be reached");
 
-        if (scenario == "six_kept")
+        if (scenario is "six_kept" or "gate_wait")
         {
             selection.Decision.ShouldBe(CardWorktreeBaseDecision.Continue);
             selection.SourceTaskId.ShouldBe(newest!.Id);
-            selection.TotalCandidates.ShouldBe(6);
-            selection.InspectedCandidates.ShouldBe(6);
+            selection.TotalCandidates.ShouldBe(count);
+            selection.InspectedCandidates.ShouldBe(count);
             gate.Started.ShouldBeLessThanOrEqualTo(128);
             gate.Started.ShouldBeGreaterThan(0);
         }
@@ -912,7 +993,7 @@ public class AgentTaskWorktreeBaseResolverTests
             }
             else if (scenario == "git_call_cap")
                 gate.Started.ShouldBe(2);
-            else if (scenario != "gate_deadline")
+            else
                 gate.Started.ShouldBe(1);
         }
         if (scenario != "candidate_cap")
@@ -955,11 +1036,17 @@ public class AgentTaskWorktreeBaseResolverTests
     private static async Task<AgentTask> SourceAsync(AppDbContext db, ScratchGitRepo repo,
         Guid cardId, string label, string startRef, bool commit = true)
     {
-        var id = Guid.NewGuid();
-        var branch = "feat/card-task-" + id.ToString("N")[..8];
-        await repo.GitAsync("checkout", "-b", branch, startRef);
+        var task = AddSource(db, repo, cardId, label);
+        await repo.GitAsync("checkout", "-b", task.WorktreeBranch!, startRef);
         if (commit) await repo.CommitFileAsync(label + ".txt", label + "\n");
         await repo.GitAsync("checkout", "master");
+        return task;
+    }
+
+    private static AgentTask AddSource(AppDbContext db, ScratchGitRepo repo, Guid cardId, string label)
+    {
+        var id = Guid.NewGuid();
+        var branch = "feat/card-task-" + id.ToString("N")[..8];
         var task = new AgentTask
         {
             Id = id, RootTaskId = id, Title = label, Goal = label,
