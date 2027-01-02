@@ -8,7 +8,7 @@ namespace Antiphon.Server.Application.Services;
 internal static class TaskSupervisionNoticeWriter
 {
     internal static async Task RecordFailureAsync(ITaskSupervisionNoticeWriterStore store, AgentTask task,
-        AgentTaskEvent failed, DateTime now, bool historical, CancellationToken ct)
+        AgentTaskEvent failed, DateTime now, bool historical, bool reported, CancellationToken ct)
     {
         if (await store.HasFailureNoticeAsync(task.Id, task.Attempt, failed.Id, ct)) return;
         var session = task.AgentSessionId is { } sid ? await store.FindSessionAsync(sid, ct) : null;
@@ -32,8 +32,12 @@ internal static class TaskSupervisionNoticeWriter
             + $"Why Failed: {why}\nYour task is Failed. Stop starting further work, preserve/push your authorized work, "
             + "and return a complete report. That report is evidence for triage; it will not automatically change "
             + "this Failed outcome or launch a next stage.";
-        var noRecipient = task.AgentSessionId is null;
-        var provedExit = session is { EndedAt: not null } && session.Status is SessionStatus.Stopped or SessionStatus.Failed;
+        // Only settlement knows that this attempt returned a report. Retry keeps the previous result.
+        // Preserve the failure identity and independent late-report watch in either case.
+        var reason = generation is null ? "legacy_identity_unknown" : task.AgentSessionId is null ? "no_accepted_session"
+            : reported ? "delegate_already_reported"
+            : session is { EndedAt: not null } && session.Status is SessionStatus.Stopped or SessionStatus.Failed
+                ? "session_exit_recorded" : null;
         store.Add(new TaskSupervisionNotice
         {
             Id = id, TaskId = task.Id, Attempt = task.Attempt, SourceEventId = failed.Id,
@@ -44,9 +48,8 @@ internal static class TaskSupervisionNoticeWriter
             RecipientFloor = frontier, FailureFrontier = frontier,
             ReportFloor = task.RepliedAtSequence ?? 0, ScanFrontier = frontier,
             Body = body, Digest = DelegationNoteDigest.Compute(body), CreatedAt = now,
-            State = noRecipient || provedExit || generation is null ? TaskSupervisionNoticeState.NotApplicable : TaskSupervisionNoticeState.Pending,
-            ReasonCode = generation is null ? "legacy_identity_unknown" : noRecipient ? "no_accepted_session"
-                : provedExit ? "session_exit_recorded" : null,
+            State = reason is null ? TaskSupervisionNoticeState.Pending : TaskSupervisionNoticeState.NotApplicable,
+            ReasonCode = reason,
             ReportWatchClosedAt = generation is null ? now : null,
             ReportWatchCloseReason = generation is null ? "legacy_identity_unknown" : null,
             NextReportScanAt = generation is null ? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc) : now,
@@ -56,5 +59,5 @@ internal static class TaskSupervisionNoticeWriter
 
     internal static Task RecordFailureAsync(ITaskSupervisionNoticeWriterStore store, AgentTask task,
         AgentTaskEvent failed, DateTime now, CancellationToken ct) =>
-        RecordFailureAsync(store, task, failed, now, false, ct);
+        RecordFailureAsync(store, task, failed, now, historical: false, reported: false, ct);
 }
