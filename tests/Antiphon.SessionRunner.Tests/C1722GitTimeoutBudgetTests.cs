@@ -90,6 +90,14 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name), 0.315)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Published_checkout_preserves_an_ignored_nested_repository), 0.359)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository), 0.332)]
+    // CARD-2943: five loaded Windows runs of the six cases on 2027-01-02, two builds or test runs beside them most of the time.
+    // Nearest-rank p95 is the longest sample. Linux has not been measured; Git starts far faster there.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_checkout_never_replaces_a_repository_inside_kept_output), 11.124)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_cold_reset_keeps_a_repository_inside_kept_output), 18.701)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_lease_refused_after_its_checkout_gets_its_branch_in_another_slot), 12.060)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_refused_release_leaves_the_branch_to_another_slot), 13.318)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_Only_an_accepted_loss_deletes_a_repository_in_a_folder_set_aside), 10.034)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_What_a_link_in_a_slot_points_to_survives_the_release), 6.518)]
     // CARD-2126 final repair: five mixed-UID Linux samples per case at b1de9977d821e896ce011f57b99123a8e73d9e60.
     // Final-runner-timing2-20261130-074346-129b, server2 load 9.76/20.93/28.04.
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_StandaloneAlternateStoreIsDeleted), 1.490)]

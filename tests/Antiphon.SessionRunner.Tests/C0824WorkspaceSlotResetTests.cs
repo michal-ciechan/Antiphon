@@ -91,7 +91,6 @@ public sealed class C0824WorkspaceSlotResetTests
     [Test]
     public async Task C2943_A_checkout_never_replaces_a_repository_inside_kept_output(CancellationToken ct)
     {
-        // A release leaves bin/ alone, unless the published commit has a file in its place.
         // Off Linux the two names differ in case only, which is one place there.
         using var scratch = Create();
         var pool = scratch.Pool();
@@ -109,7 +108,82 @@ public sealed class C0824WorkspaceSlotResetTests
 
         File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
         outcome.Outcome.ShouldBe("quarantined");
-        AssertNestedCustody(pool, "nested_unpushed");
+        // Linux refuses in the checkout itself, which does not overwrite ignored files.
+        if (!OperatingSystem.IsLinux()) AssertNestedCustody(pool, "nested_unpushed");
+    }
+
+    [Test]
+    public async Task C2943_A_refused_release_leaves_the_branch_to_another_slot(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = PlantRepository(lease.Path, "nested", "repo");
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var next = await pool.LeaseAsync(scratch.RequestA(), ct);
+
+        next.Path.ShouldNotBe(lease.Path);
+        File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(lease.Path);
+    }
+
+    [Test]
+    public async Task C2943_A_lease_refused_after_its_checkout_gets_its_branch_in_another_slot(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) Skip.Test("CARD-2943: only the walk off Linux refuses between the checkout and the clean [requires:windows]");
+        // What a new .gitignore would do: the checkout of the next task's branch brings up what refuses.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var first = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, first, TaskA)).Outcome.ShouldBe("released");
+        string? nested = null;
+        scratch.Faults.Add(new GitFault((cwd, args) =>
+        {
+            if (nested is null && cwd == first.Path && args.Contains("checkout") && args.Contains("-B"))
+                nested = PlantRepository(first.Path, "nested", "repo");
+            return false;
+        }, "never"));
+
+        var next = await pool.LeaseAsync(scratch.RequestB(), ct);
+
+        nested.ShouldNotBeNull("the checkout of the lease must be reached");
+        next.Path.ShouldNotBe(first.Path);
+        File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(first.Path);
+    }
+
+    private static string PlantRepository(string slot, params string[] directory)
+    {
+        var nested = Directory.CreateDirectory(Path.Combine([slot, .. directory])).FullName;
+        Git(nested, "init", "-q", "--initial-branch=main");
+        Plant(nested, "only.txt", "only copy");
+        NestedGit(nested, "add", "only.txt");
+        NestedGit(nested, "commit", "-q", "-m", "no remote");
+        return nested;
+    }
+
+    [Test]
+    [Arguments("Pushed")]
+    [Arguments("Removed")]
+    public async Task C2943_Only_an_accepted_loss_deletes_a_repository_in_a_folder_set_aside(string disposition, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = PlantRepository(lease.Path, "src", "P", "bin", "repo");
+        scratch.Faults.Add(new GitFault((cwd, args) => cwd == lease.Path && args.Contains("rev-list"), "history unreadable"));
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        scratch.Faults.Clear();
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        var refused = await pool.ReleaseQuarantineAsync(new(entry.DirId, disposition, "operator checked"), ct);
+
+        refused.Outcome.ShouldBe("refused");
+        refused.Detail.ShouldNotBeNull().ShouldStartWith("nested_unpushed: ");
+        File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
+        (await pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "not needed"), ct)).Outcome.ShouldBe("removed");
+        Directory.Exists(lease.Path).ShouldBeFalse();
     }
 
     [Test]
@@ -309,7 +383,7 @@ public sealed class C0824WorkspaceSlotResetTests
     [Test]
     public async Task C0824_ResetClearsMergeRebaseAndSequencerState(CancellationToken ct)
     {
-        // Each verb's own marker gates its abort; a shape it does not clear gets the full abort-then-quit sweep.
+        // Each verb's own marker gates its quit; a shape it does not clear gets the full sweep.
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -317,12 +391,19 @@ public sealed class C0824WorkspaceSlotResetTests
         File.WriteAllText(Path.Combine(gitDir, "MERGE_HEAD"), scratch.ShaA + "\n");
         Directory.CreateDirectory(Path.Combine(gitDir, "rebase-merge"));
         Directory.CreateDirectory(Path.Combine(gitDir, "sequencer"));
+        var aborted = new List<string>();
+        scratch.Faults.Add(new GitFault((_, args) =>
+        {
+            if (args.Contains("--abort")) aborted.Add(string.Join(' ', args));
+            return false;
+        }, "never"));
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldBe(a.Path);
         foreach (var gone in new[] { "MERGE_HEAD", "rebase-merge", "sequencer" })
             Path.Exists(Path.Combine(GitDir(b.Path), gone)).ShouldBeFalse(gone + " absent");
+        aborted.ShouldBeEmpty("an abort checks out what the sequencer started from, after the slot was looked through");
     }
 
     [Test]
