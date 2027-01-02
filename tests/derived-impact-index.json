@@ -12584,9 +12584,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "OidcActivationBoundaryTests",
         "OidcSignInCoreTests",
@@ -12611,6 +12611,7 @@
         "DataProtectionKeyRingStatusTests",
         "FlowApiTests",
         "GuidesApiTests",
+        "NeedsMeCountFactsTests",
         "OidcActivationBoundaryTests",
         "OidcActivationModeTests",
         "OidcSignInCoreTests",
@@ -15046,9 +15047,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 223,
+      "classes": 224,
       "reason": "cap",
-      "owed": 198,
+      "owed": 199,
       "first": [
         "ReviewCoverageCarryOverTests",
         "ReviewEvalBudgetTests",
@@ -15075,6 +15076,7 @@
         "GitHubCodeHostTests",
         "GuidesApiTests",
         "LegacyMigrationChainTests",
+        "NeedsMeCountFactsTests",
         "NodeDecisionCallsTests",
         "OidcActivationModeTests",
         "Phase9ReviewDemoSeedStoreTests",
@@ -16207,9 +16209,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1018,
+      "classes": 1019,
       "reason": "cap",
-      "owed": 993,
+      "owed": 994,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16668,6 +16670,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -17352,9 +17355,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1016,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 991,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17811,6 +17814,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -18373,9 +18377,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1016,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 991,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18832,6 +18836,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -19855,9 +19860,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1018,
+      "classes": 1019,
       "reason": "cap",
-      "owed": 993,
+      "owed": 994,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20315,6 +20320,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -20915,9 +20921,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1017,
+      "classes": 1018,
       "reason": "cap",
-      "owed": 992,
+      "owed": 993,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21375,6 +21381,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -21925,9 +21932,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1016,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 991,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22384,6 +22391,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -23364,9 +23372,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1016,
+      "classes": 1017,
       "reason": "cap",
-      "owed": 991,
+      "owed": 992,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23823,6 +23831,7 @@
         "MutationAdmissionTests",
         "MutationDispatchTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorShutdownEndpointTests",
         "OrchestratorE2ETests",
         "OrchestratorInstructionsEndpointTests",
@@ -28030,9 +28039,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 118,
+      "classes": 119,
       "reason": "cap",
-      "owed": 93,
+      "owed": 94,
       "first": [
         "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
@@ -28080,6 +28089,7 @@
         "KeepSixSettingsTests",
         "KeepSixShortfallTests",
         "MutationPipelineTests",
+        "NeedsMeCountFactsTests",
         "OperatorDashboardLoginTests",
         "OrchestratorInstructionsEndpointTests",
         "OutboundConversionPublicCreateTests",
@@ -36497,6 +36507,7 @@
         "AfterMergeApiTests",
         "ChangeApiTests",
         "FlowApiTests",
+        "NeedsMeCountFactsTests",
         "ReviewOnlyNeedsMeTests",
         "ScreensApiTests",
         "TeamHomeApiTests"
@@ -42097,6 +42108,7 @@
       "path": "server/Application/Review/ReviewSignIn.cs",
       "classes": [
         "GitHubCodeHostTests",
+        "NeedsMeCountFactsTests",
         "OidcActivationModeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewOidcSignInApiTests",
