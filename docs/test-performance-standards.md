@@ -1178,6 +1178,31 @@ selects just the two methods. CP-2 selects the two recurring-job methods.
 Inspect their TRX and the expanded direct, impact and invariant selections in
 the [verification plan](superpowers/plans/2026-12-31-card-2900-json-packages.md).
 
+### CARD-2944 caller receipts and carried outcomes
+
+The queue fault and six land cases start zero children on either OS. One schema
+clone per case uses the shared PostgreSQL template. A constraint interrupts one
+report stamp. The land harness cuts one real enqueue after insert, moves that row
+and seeds at most one prompt. A fresh context reads the committed state. Independent
+land cases run together. The queue cases keep their class's MessageQueue exclusion.
+The HTTP checks extend the existing in-process TestServer settlement with no
+additional fixture, process or Git work. Its ProcessSpawnLimit still covers the
+scratch repository's three add/commit pairs, three rev-parse calls and two checkouts
+(11 Git calls plus three once per empty template, about 19.8 s plus 5.4 s on slow
+Windows at three starts per call). Cleanup uses the filesystem.
+
+The fake land clock starts at the retry deadline and advances eight days for expiry.
+The HTTP test advances C544Clock past the lease. Neither path sleeps or polls.
+Assertions read durable ids, status, debt, receipt sequence and rejection after
+state changes. The locked session read covers a stop while waiting for the queue.
+Generation filtering costs one pass over at most 50 leased rows. Existing result
+ordering can compare up to 50 by 50 ids. The tests use one report. On the loaded
+Linux host the first green fault took 8.46 s, the land cases 0.70–15.92 s each
+and the extended HTTP case 19.35 s. The red methods and green classes use warm
+project builds across commits, sharing each project's build for same-source rows.
+Check the expanded C2719 and C0747 cases in the checkpoint TRX alongside the
+destination scan and task completion restart classes.
+
 ### CARD-2937 checkpoint history
 
 The Linux red run `20270101-232013-5830` at `5aa9849beb` took 2.64 s
