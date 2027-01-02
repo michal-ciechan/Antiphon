@@ -47221,6 +47221,7 @@
         "CodexDelegateDispatchTests",
         "CodexGpt62LadderTests",
         "CodexGpt63AstraTests",
+        "ComplexityChainServiceTests",
         "ComplexityDispatcherTests",
         "ComplexityRoutingComposeTests",
         "DelegationSequencingE2ETests",
