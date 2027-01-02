@@ -7,6 +7,7 @@ import type { AgentTuiProfileDto } from '../../api/agentTui'
 import type { AgentSessionSummaryDto, BoardDetailDto, BoardSummaryDto } from '../../api/boards'
 import { fireEvent } from '@testing-library/react'
 import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../test/utils'
+import { SuggestionContext } from '../../shared/suggestions'
 import { server } from '../../test/mocks/server'
 import { AgentCard, AgentsPage } from './AgentsPage'
 import { useByoaContextStore } from '../byoa/byoaContext'
@@ -282,8 +283,21 @@ describe('AgentsPage', () => {
     await userEvent.click(screen.getByLabelText('Show stopped task workers'))
 
     expect(await screen.findByText('task-1a2b3c4d')).toBeInTheDocument()
-    expect(queries).toContain('')
+    expect(queries).toContain('?includeArchived=true')
     expect(new URLSearchParams(window.location.search).get('workers')).toBe('all')
+  })
+
+  it('shows the archived badge only in the suggestion and only on an archived worker', async () => {
+    const archived = { ...agentSummary, id: 'old', name: 'task-old', status: 'Stopped' as const, workerArchivedAt: '2026-10-01T00:00:00Z' }
+    const stopped = { ...archived, id: 'recent', name: 'task-recent', workerArchivedAt: null }
+    server.use(...agentHandlers([archived, stopped]))
+    const view = renderWithProviders(<AgentsPage />)
+    await screen.findByText('task-old')
+    expect(screen.queryByText('archived')).not.toBeInTheDocument()
+    view.rerender(
+      <SuggestionContext.Provider value={new Set(['worker-archive-badge'])}><AgentsPage /></SuggestionContext.Provider>,
+    )
+    expect(await screen.findByText('archived')).toBeInTheDocument()
   })
 
   it('a deep link to a stopped task worker keeps it as the page context selection from its loaded detail (CARD-2932)', async () => {

@@ -24,6 +24,7 @@ public sealed class AgentTuiSmokeScriptTests
     {
         var world = new SmokeWorld();
         world.Run(new AgentTuiProfileSmokeOptions { SkipLiveMessage = true, EvidenceDir = Evidence }).ShouldBe(0, world.Output.ToString());
+        world.Single("GET", "/api/agents?includeArchived=true");
         var create = world.Single("POST", "/api/agent-tui/profiles");
         create.Body!["displayName"]!.GetValue<string>().ShouldBe("OpenCode Gateway");
         create.Body["kind"]!.GetValue<string>().ShouldBe("OpenCode");
@@ -243,7 +244,7 @@ public sealed class AgentTuiSmokeScriptTests
         {
             var parsed = new Uri(uri);
             var path = parsed.AbsolutePath;
-            Requests.Add(new Request(method, path, body is null ? null : JsonNode.Parse(body)!.AsObject()));
+            Requests.Add(new Request(method, parsed.PathAndQuery, body is null ? null : JsonNode.Parse(body)!.AsObject()));
             var runner = parsed.Port == 17204;
             NightlyReportHttpResponse Ok(string text) => new(200, text);
             if (runner)
