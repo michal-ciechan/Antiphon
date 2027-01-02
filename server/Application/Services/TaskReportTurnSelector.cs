@@ -55,13 +55,11 @@ internal static class TaskReportTurnSelector
     internal static async Task<TaskReportSelection> SelectAsync(
         ITaskReportTurnStore store, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
     {
-        var sessionKind = await store.PromptSpans.FindSessionKindAsync(sessionId, ct) ?? AgentKind.Raw;
-
         var span = await TranscriptPromptSpan.LoadAsync(store.PromptSpans, store.UnitOfWork, sessionId, task.DispatchedAt, ct);
         var raw = span.RawPrompts;
         // A backed rules header is housekeeping for every provider. The completion
         // envelope stays Grok-only inside the allowlist.
-        var rulesIds = (await store.PromptSpans.ListRulesIdsAsync(sessionId, ct)).ToHashSet();
+        var (sessionKind, rulesIds) = span.Exempt;
 
         var invoked = raw
             .Where(r => task.DispatchedAt is null || r.Timestamp is null || r.Timestamp > task.DispatchedAt)

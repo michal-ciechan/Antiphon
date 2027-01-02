@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers.Ports;
 using Shouldly;
 using TUnit.Core;
@@ -20,6 +21,9 @@ public sealed class TranscriptPromptSpanUnitTests : ITranscriptPromptSpanStore
     private static readonly DateTime DispatchTime = new(2026, 8, 21, 17, 50, 0, DateTimeKind.Utc);
     private readonly InMemoryUnitOfWork _work = new InMemoryDatabase().OpenUnitOfWork();
     private readonly List<StoredTranscriptPrompt> _rows = [];
+    private readonly List<string> _asked = [];
+    private readonly List<Guid> _rulesIds = [];
+    private AgentKind _kind = AgentKind.ClaudeCode;
 
     private const string Wrapper =
         "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n"
@@ -215,16 +219,55 @@ public sealed class TranscriptPromptSpanUnitTests : ITranscriptPromptSpanStore
         TranscriptPromptSpan.HasCompleteReceipt(span, typedBody).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// CARD-2941. case: every settlement pass asked for the session's provider and its rules messages, although only a
+    /// prompt of the matching shape can use the answer. mutation: ask always, or never. red: the reads, or a housekeeping
+    /// prompt counts as the task's prompt.
+    /// </summary>
+    [Test]
+    [Arguments("brief", "", 1)]
+    [Arguments("grok-completion", "kind", 0)]
+    [Arguments("claude-notification", "kind", 0)]
+    [Arguments("backed-rules", "rules", 0)]
+    [Arguments("unbacked-rules", "rules", 1)]
+    public async Task C2941_the_provider_and_the_rules_messages_are_read_only_for_a_prompt_that_needs_them(
+        string shape, string reads, int turnPrompts)
+    {
+        var rules = Guid.NewGuid();
+        _kind = shape == "grok-completion" ? AgentKind.Grok : AgentKind.ClaudeCode;
+        if (shape == "backed-rules") _rulesIds.Add(rules);
+        var text = shape switch
+        {
+            "grok-completion" => "\r\n " + Card0714Transcript.Reminder,
+            "claude-notification" => "<task-notification>\n<tool-use-id>toolu_1</tool-use-id>\n</task-notification>",
+            "backed-rules" or "unbacked-rules" => $"[antiphon-grok-rules:{rules:N}]\nRead the rules again.",
+            _ => "The task's brief.",
+        };
+        TaskReportHousekeeping.IsMeasuredCompletionEnvelope(text).ShouldBe(shape == "grok-completion");
+        SeedEntry(TranscriptKinds.UserPrompt, text, 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+
+        string.Join(",", _asked).ShouldBe(reads);
+        span.TurnPrompts.Count.ShouldBe(turnPrompts);
+    }
+
+    private T Asked<T>(string what, T answer)
+    {
+        _asked.Add(what);
+        return answer;
+    }
+
     private void SeedEntry(string kind, string? text, long sequence, DateTime? timestamp) =>
         _rows.Add(new StoredTranscriptPrompt(Guid.NewGuid(), sequence, text, timestamp, kind));
 
     object? ITranscriptPromptSpanStore.CacheIdentity => null;
 
     Task<AgentKind?> ITranscriptPromptSpanStore.FindSessionKindAsync(Guid sessionId, CancellationToken ct) =>
-        Task.FromResult<AgentKind?>(AgentKind.ClaudeCode);
+        Task.FromResult<AgentKind?>(Asked("kind", _kind));
 
     Task<List<Guid>> ITranscriptPromptSpanStore.ListRulesIdsAsync(Guid sessionId, CancellationToken ct) =>
-        Task.FromResult(new List<Guid>());
+        Task.FromResult(Asked("rules", _rulesIds));
 
     Task<List<StoredTranscriptPrompt>> ITranscriptPromptSpanStore.ReadRowsAsync(
         Guid sessionId, long? after, CancellationToken ct) =>

@@ -38,6 +38,10 @@ internal static class TaskReportHousekeeping
         return TryReadRulesMessageId(text) is Guid id && backedRulesIds.Contains(id);
     }
 
+    /// <summary>True when the verdict on this prompt depends on the session's provider.</summary>
+    internal static bool DependsOnProvider(string? text) =>
+        text.AsSpan().TrimStart().StartsWith("<system-reminder>", StringComparison.Ordinal) || IsClaudeTaskNotification(text);
+
     internal static bool IsClaudeTaskNotification(string? text) =>
         TranscriptKinds.IsTaskNotificationPrompt(TranscriptKinds.UserPrompt, text);
 

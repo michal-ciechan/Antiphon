@@ -76,10 +76,27 @@ internal static class TranscriptPromptSpan
     internal sealed record Result(
         IReadOnlyList<PromptRow> TurnPrompts,
         IReadOnlyList<PromptRow> Notifications,
-        IReadOnlyList<PromptRow> RawPrompts)
+        IReadOnlyList<PromptRow> RawPrompts,
+        Exemptions Exempt)
     {
         public bool HasMarker(string marker) =>
             TurnPrompts.Any(p => p.Text?.Contains(marker, StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
+    /// What the allowlist needs to judge <see cref="Result.RawPrompts"/>. Each part is read only when one of those prompts
+    /// has the shape it is asked for; without such a prompt the answer cannot change any verdict.
+    /// </summary>
+    internal sealed record Exemptions(AgentKind SessionKind, IReadOnlySet<Guid> RulesIds)
+    {
+        internal static async Task<Exemptions> LoadAsync(
+            ITranscriptPromptSpanStore store, Guid sessionId, IReadOnlyList<PromptRow> prompts, CancellationToken ct) => new(
+            prompts.Any(p => TaskReportHousekeeping.DependsOnProvider(p.Text))
+                ? await store.FindSessionKindAsync(sessionId, ct) ?? AgentKind.Raw
+                : AgentKind.Raw,
+            prompts.Any(p => TaskReportHousekeeping.TryReadRulesMessageId(p.Text) is not null)
+                ? (await store.ListRulesIdsAsync(sessionId, ct)).ToHashSet()
+                : new HashSet<Guid>());
     }
 
     internal static Task<Result> LoadAsync(
@@ -89,8 +106,6 @@ internal static class TranscriptPromptSpan
     internal static async Task<Result> LoadAsync(
         ITranscriptPromptSpanStore store, IUnitOfWork work, Guid sessionId, DateTime? dispatchedAt, PromptCache cache, CancellationToken ct)
     {
-        var sessionKind = await store.FindSessionKindAsync(sessionId, ct) ?? AgentKind.Raw;
-
         var rows = await LoadPromptRowsAsync(store, work, sessionId, cache, ct);
 
         var inWindow = rows
@@ -104,14 +119,15 @@ internal static class TranscriptPromptSpan
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
-        var rulesIds = (await store.ListRulesIdsAsync(sessionId, ct)).ToHashSet();
+        var exempt = await Exemptions.LoadAsync(store, sessionId, rows, ct);
 
         return new Result(
             inWindow.Where(r => !IsHousekeepingPrompt(r.Text, invoked)
-                && !TaskReportHousekeeping.IsAllowlistedPrompt(sessionKind, r.Text, rulesIds)).ToList(),
+                && !TaskReportHousekeeping.IsAllowlistedPrompt(exempt.SessionKind, r.Text, exempt.RulesIds)).ToList(),
             inWindow.Where(r => TranscriptKinds.IsTaskNotificationPrompt(TranscriptKinds.UserPrompt, r.Text))
                 .ToList(),
-            rows);
+            rows,
+            exempt);
     }
 
     // CARD-1969 S2 (docs/superpowers/plans/2026-11-17-card-1969-prompt-span-plan.md §3). The
