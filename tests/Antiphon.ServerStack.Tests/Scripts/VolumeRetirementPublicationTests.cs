@@ -9,12 +9,12 @@ namespace Antiphon.Tests.Scripts;
 [Category("Integration")]
 [Category("Slow")]
 [Timeout(420_000)]
+[ParallelLimiter<ScriptModelSpawnLimit>]
 public sealed class VolumeRetirementPublicationTests
 {
     internal const string NativeLinuxReason = "CARD-1901: full retirement publication proofs require native Linux (Bash and POSIX mounts); portable host writer witnesses remain required on Windows.";
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Host_origin_salvage_proves_exact_required_objects()
     {
         using var f = await VolumeRetirementPublicationFixture.Create();
@@ -36,7 +36,6 @@ public sealed class VolumeRetirementPublicationTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Host_salvage_namespace_and_types_are_closed()
     {
         using var f = await VolumeRetirementPublicationFixture.Create();
@@ -77,7 +76,6 @@ public sealed class VolumeRetirementPublicationTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Host_salvage_snapshot_prunes_and_renews_exact_objects()
     {
         using var f = await VolumeRetirementPublicationFixture.Create();
@@ -174,7 +172,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Origin_salvage_graph_passes_the_full_offline_audit()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -212,7 +209,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Local_salvage_refs_are_protected_roots()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -249,7 +245,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Reflog_patch_equivalence_never_proves_publication()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -298,7 +293,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Other_remote_tracking_refs_do_not_prove_publication()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -327,7 +321,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Detached_linked_heads_and_logs_require_exact_publication()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -359,7 +352,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Tags_preserve_object_and_ancestry_requirements()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -407,7 +399,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task V2_invalid_bundle_cannot_use_present_head_fallback()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -460,7 +451,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Selector_fixture_own_gitdir_file_stays_in_full_audit()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -469,7 +459,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Selector_fixture_own_gitdir_symlink_stays_in_full_audit()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -478,7 +467,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Salvage_deleted_after_sealing_refuses_ready()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -494,7 +482,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Head_rolled_back_after_sealing_refuses_ready()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -510,7 +497,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Salvage_replaced_after_sealing_refuses_ready()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -536,7 +522,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Origin_unreachable_at_final_check_refuses_ready()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -552,7 +537,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Origin_rebound_at_final_check_refuses_ready()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -574,7 +558,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Unchanged_objects_renew_at_each_ready_gate()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -590,7 +573,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Offline_scan_requires_live_completion()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -611,39 +593,31 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1901() => RenewalCorpus(1901);
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1902() => RenewalCorpus(1902);
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1903() => RenewalCorpus(1903);
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1904() => RenewalCorpus(1904);
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1901_second_half() => RenewalCorpus(1901, 35);
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1902_second_half() => RenewalCorpus(1902, 35);
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1903_second_half() => RenewalCorpus(1903, 35);
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public Task Origin_graph_corpus_seed_1904_second_half() => RenewalCorpus(1904, 35);
 
     private static async Task RenewalCorpus(int seed, int firstShape = 0)
@@ -690,7 +664,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Salvage_withdrawn_after_staging_refuses_control()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -708,7 +681,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Head_rolled_back_after_staging_refuses_control()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -726,7 +698,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Origin_unreachable_after_staging_refuses_control()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -744,7 +715,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Final_origin_binding_refresh_is_inside_effect_window()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -779,7 +749,6 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Binding_clock_precedes_fresh_origin_url_observation()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
@@ -811,11 +780,10 @@ public sealed class VolumeRetirementPublicationTests
 
     [Test]
     [NativeLinuxOnly(NativeLinuxReason)]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Binding_clock_record_requires_current_kernel_and_call()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
-        var root = Directory.CreateTempSubdirectory("c1901-clock-").FullName;
+        using var scratch = new ComposeFixtureRoot("c1901-clock-");
         var retirement = Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-retirement.sh");
         var content = await File.ReadAllTextAsync(Path.Combine(DockerStackDocuments.RepoRoot, "scripts/c1008-content-audit.sh"));
         const string header = "c1609_emit_binding_clock() {\n";
@@ -828,7 +796,7 @@ public sealed class VolumeRetirementPublicationTests
                 set -euo pipefail
                 . {{VolumeRetirementPublicationFixture.Q(retirement)}}
                 {{producer}}
-                file={{VolumeRetirementPublicationFixture.Q(Path.Combine(root, variant + ".txt"))}}
+                file={{VolumeRetirementPublicationFixture.Q(Path.Combine(scratch.Root, variant + ".txt"))}}
                 began="$(c1609_monotonic_ms)"
                 line="$(c1609_emit_binding_clock)"
                 if [ -e /proc/self/ns/time ] || [ -L /proc/self/ns/time ]; then
