@@ -695,6 +695,36 @@ public class AgentTaskCheckSweepTests
     }
 
     [Test]
+    public async Task C2946_three_good_readings_followed_by_three_swept_notes_raise_no_attention()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await using var db = harness.CreateContext();
+        var seed = await harness.SeedDelegateAsync(nextCheckInMinutes: 30);
+        var captured = DateTime.UtcNow.AddMinutes(-3);
+        for (var i = 0; i < 3; i++)
+        {
+            var at = captured.AddMinutes(i);
+            db.AgentTaskEvents.Add(new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = seed.Task.Id, Type = AgentTaskEventType.Check, At = at,
+                Detail = AgentTaskCheckService.ComposeEventDetail("Working on the tests", null, "digest"),
+            });
+            await harness.SeedCheckNoteAsync(seed.CallerSessionId, seed.Task.Id,
+                $"[check {DelegationReportFormatter.Short(seed.Task.Id)} #{i + 1}] Working on the tests", createdAt: at);
+        }
+        await db.SaveChangesAsync();
+        await harness.SettleAsync(seed.Task.Id);
+        await harness.SeedCompletionNoteAsync(seed.CallerSessionId, seed.Task.RootTaskId);
+        (await harness.Dispatcher.ReconcileSupersededChecksAsync(default)).ShouldBe(3);
+
+        var attention = new AttentionService(new AttentionStore(db), harness.Runner,
+            Options.Create(new SupervisionSettings { Enabled = false }), Options.Create(new DelegationSettings()),
+            TimeProvider.System, NullLogger<AttentionService>.Instance);
+        var feed = await attention.GetAsync(default, includeProgressProbe: false);
+        feed.Items.ShouldNotContain(i => i.Kind == AttentionKind.StandingSpecialistHealth);
+    }
+
+    [Test]
     public async Task a_pending_check_note_is_canceled_when_its_task_settles()
     {
         await using var harness = await Harness.CreateAsync();

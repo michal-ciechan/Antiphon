@@ -69,7 +69,18 @@ public class SpecialistSeatAttentionTests
         await db.SaveChangesAsync();
         clock.Advance(TimeSpan.FromMinutes(missed ? 3 : 10));
         (await Feed()).ShouldBeEmpty();
-        if (missed) Check(3);
+        if (missed)
+        {
+            var checkId = await db.AgentTaskEvents.Where(e => e.AgentTaskId == subject.Id)
+                .OrderByDescending(e => e.At).Select(e => e.Id).FirstAsync();
+            foreach (var marker in new[] { "nudge", "operator", "hold-released" })
+                await ExpectationAuditWriter.AddAsync(db, Guid.NewGuid(), $"[\"{checkId:D}\"]",
+                    $"[expectation-{marker}:{Guid.NewGuid():D}] audit", ExpectationLedger.AuditAuthor,
+                    now.AddMinutes(2).AddSeconds(30), default);
+            await db.SaveChangesAsync();
+            (await Feed()).ShouldBeEmpty("expectation audits cannot turn two misses into three");
+            Check(3);
+        }
         else clock.Advance(TimeSpan.FromSeconds(1));
         await db.SaveChangesAsync();
         var item = (await Feed()).ShouldHaveSingleItem();
@@ -78,15 +89,28 @@ public class SpecialistSeatAttentionTests
         item.Actions.ShouldContain(AttentionAction.OpenDrawer);
         clock.Advance(TimeSpan.FromMinutes(8));
         (await Feed()).ShouldHaveSingleItem().TaskId.ShouldBe(task.Id);
+        if (missed)
+        {
+            db.StandingSpecialistHealths.Add(new StandingSpecialistHealth
+            {
+                AgentId = seat.Id, Status = StandingSpecialistHealthStatus.Unavailable, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            (await Feed()).ShouldContain(i => i.Title == "Check interpreter: Unavailable");
+        }
         task.Status = AgentTaskStatus.Failed;
         task.CompletedAt = clock.GetUtcNow().UtcDateTime;
         if (missed)
         {
             await db.SaveChangesAsync();
-            (await Feed()).ShouldHaveSingleItem().TaskId.ShouldBe(subject.Id, "the old blocker no longer owns this seat");
+            var items = await Feed();
+            items.Count.ShouldBe(2);
+            items.Single(i => i.ConditionKey == "specialist-check-missed").TaskId.ShouldBe(subject.Id);
+            items.ShouldContain(i => i.Title == "Check interpreter: Unavailable");
             Check(11, "Working on the tests");
         }
         await db.SaveChangesAsync();
-        (await Feed()).ShouldBeEmpty();
+        if (missed) (await Feed()).ShouldHaveSingleItem().Title.ShouldBe("Check interpreter: Unavailable");
+        else (await Feed()).ShouldBeEmpty();
     }
 }
