@@ -630,7 +630,7 @@ public sealed class AgentTaskService
                 ? await _store.FindAgentUntrackedAsync(followAgentId, ct)
                 : null;
 
-            if (followAgent is null)
+            if (followAgent is null || followAgent.WorkerArchivedAt != null)
             {
                 var completionHeader = await CompletionHeaderAsync(prior.Id, ct);
                 var cardIdentifier = prior.CardId is Guid cardId
@@ -1035,6 +1035,8 @@ public sealed class AgentTaskService
         if (!liveFollowUp && request.AgentId is Guid pinId)
         {
             var pinned = await _store.FindAgentUntrackedAsync(pinId, ct);
+            if (pinned?.WorkerArchivedAt != null)
+                throw new ConflictException($"Worker '{pinned.Name}' is archived. Restore it before pinning a task.", "worker_archived");
             subscriptionOwner = pinned;
             if (pinned is { IsPoolDelegate: false })
             {
@@ -1071,12 +1073,9 @@ public sealed class AgentTaskService
         }
 
         string? reusedDirectory = null;
-        if (!liveFollowUp && request.AgentId is Guid existingAgentId)
+        if (!liveFollowUp && subscriptionOwner is { } existingAgent)
         {
-            var existingAgent = pinnedStandingAgent is { Id: var standingId } && standingId == existingAgentId
-                ? pinnedStandingAgent
-                : await _store.FindAgentUntrackedAsync(existingAgentId, ct);
-            if (existingAgent is not null && workspace == WorkspaceMode.Worktree)
+            if (workspace == WorkspaceMode.Worktree)
             {
                 throw new ValidationException(
                     nameof(CreateAgentTaskRequest.Workspace),
@@ -1085,9 +1084,7 @@ public sealed class AgentTaskService
                     "workspace_existing_agent_conflict");
             }
 
-            if (existingAgent is not null
-                && workspace != WorkspaceMode.Worktree
-                && !string.IsNullOrWhiteSpace(existingAgent.WorkingDirectory))
+            if (!string.IsNullOrWhiteSpace(existingAgent.WorkingDirectory))
             {
                 reusedDirectory = existingAgent.WorkingDirectory;
                 var reuseNote =

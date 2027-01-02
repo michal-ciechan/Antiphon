@@ -23,11 +23,12 @@ public sealed class AgentTaskDispatcherPartialsStore(AppDbContext db) : IAgentTa
             .Select(t => new AgentTaskProviderWaitRow { Id = t.Id, AgentSessionId = t.AgentSessionId }).ToListAsync(ct);
 
     public Task<Agent?> PinnedAgentAsync(Guid pinnedId, CancellationToken ct) =>
-        _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == pinnedId, ct);
+        _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == pinnedId && a.WorkerArchivedAt == null, ct);
 
     public Task<List<Agent>> WarmPoolCandidatesAsync(AgentTask task, CancellationToken ct) =>
         _db.Agents.AsNoTracking()
             .Where(a => a.IsPoolDelegate
+                && a.WorkerArchivedAt == null
                 && a.Status == AgentStatus.Idle
                 && a.PoolIdleSince != null
                 && !PoolDelegateReleaseQueries.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)

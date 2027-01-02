@@ -175,7 +175,7 @@ public partial class AppDbContext : DbContext
     {
         if (RuntimeActionTaskFence is not null)
             throw new InvalidOperationException("Deferred task writes require the asynchronous identity fence.");
-        RequireImmutablePipelineEvidence();
+        PrepareTrackedChanges();
         SnapshotHostLoadEvents();
         var bindingWrites = RunnerBindingWrites();
         var saved = base.SaveChanges(acceptAllChangesOnSuccess);
@@ -199,7 +199,7 @@ public partial class AppDbContext : DbContext
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        RequireImmutablePipelineEvidence();
+        PrepareTrackedChanges();
         SnapshotHostLoadEvents();
         var bindingWrites = RunnerBindingWrites();
         if (RuntimeActionTaskFence is not { } fence)
@@ -248,7 +248,7 @@ public partial class AppDbContext : DbContext
             RunnerBindingInvalidation.Notify(id);
     }
 
-    private void RequireImmutablePipelineEvidence()
+    private void PrepareTrackedChanges()
     {
         ChangeTracker.DetectChanges();
         foreach (var entry in ChangeTracker.Entries<AgentTask>().Where(e => e.State == EntityState.Modified))
@@ -259,9 +259,21 @@ public partial class AppDbContext : DbContext
                 task.CeilingAcknowledgedAt = task.CompletedAt ?? DateTime.UtcNow;
         }
         foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State == EntityState.Modified && entry.Entity is Agent { Status: not AgentStatus.Stopped } agent
+                && entry.Property(nameof(Agent.Status)).IsModified)
+            {
+                // An archive may have committed after this agent was loaded with two nulls. Force both
+                // columns into the status UPDATE so even that start restores visibility atomically.
+                agent.WorkerArchiveMarkedAt = null;
+                agent.WorkerArchivedAt = null;
+                entry.Property(nameof(Agent.WorkerArchiveMarkedAt)).IsModified = true;
+                entry.Property(nameof(Agent.WorkerArchivedAt)).IsModified = true;
+            }
             if (entry.State is EntityState.Modified or EntityState.Deleted
                 && entry.Entity is ReviewEvidenceCorrection or PipelineHandoffObservation or CardCompletionAcceptance or CardCompletionReceipt)
                 throw new InvalidOperationException($"{entry.Metadata.ClrType.Name} is append-only.");
+        }
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
