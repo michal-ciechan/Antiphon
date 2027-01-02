@@ -713,6 +713,7 @@ public sealed class RunnerProcessProbeTests
         var scratch = CreateScratch();
         var startEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var treeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var script = WriteHelper(scratch);
@@ -729,6 +730,7 @@ public sealed class RunnerProcessProbeTests
                         await releaseStart.Task;
                         var started = process.TryStart();
                         await WaitForFileAsync(pidPath);
+                        treeStarted.TrySetResult();
                         return started;
                     }
                 });
@@ -752,6 +754,9 @@ public sealed class RunnerProcessProbeTests
             reaper.TrackedProcessCount.ShouldBe(1);
 
             releaseStart.TrySetResult();
+            // Starting the helper and its children is the host's time, not the reaper's: on a busy host it alone took
+            // more than the clean-up may take. The five seconds begin when there is something to clean up.
+            await treeStarted.Task.WaitAsync(RequiredSignalTimeout);
             await reaper.WaitForEmptyAsync(TimeSpan.FromSeconds(5));
             var pids = await ReadPidsAsync(pidPath);
             foreach (var pid in pids)
@@ -1560,9 +1565,12 @@ public sealed class RunnerProcessProbeTests
         return path;
     }
 
+    /// <summary>How long a test waits for something that must happen but is not what it measures, such as a helper's start.</summary>
+    private static readonly TimeSpan RequiredSignalTimeout = TimeSpan.FromSeconds(30);
+
     private static async Task WaitForFileAsync(string path)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.Add(RequiredSignalTimeout);
         while (!File.Exists(path) && DateTime.UtcNow < deadline)
             await Task.Delay(25);
         File.Exists(path).ShouldBeTrue();
