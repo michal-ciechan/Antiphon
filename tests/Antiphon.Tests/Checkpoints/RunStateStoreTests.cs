@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
@@ -156,6 +157,36 @@ public sealed class RunStateStoreTests : CheckpointTestBase
         lines.Length.ShouldBe(2);
         lines[0].ShouldBe(prefix.TrimEnd('\n'));
         JsonSerializer.Deserialize<JsonElement>(lines[1]).GetProperty("historyLimitReached").GetBoolean().ShouldBeTrue();
+    }
+
+    [Test]
+    public void a_torn_history_line_gets_a_line_end_before_the_next_snapshot()
+    {
+        var f = new HostCleanupReceiptFixture(seed: false);
+        var history = Path.Combine(f.Run, "state.history.jsonl");
+        f.Io.Put(history, "{\"torn\":true}");
+        new RunStateStore(f.Context).Write(f.StatePath, f.State).ShouldBeNull();
+        var lines = f.Io.Text(history).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Length.ShouldBe(2);
+        lines[0].ShouldBe("{\"torn\":true}");
+        JsonSerializer.Deserialize<JsonElement>(lines[1]).GetProperty("runId").GetString().ShouldBe("verified-run");
+    }
+
+    [Test]
+    public void history_changes_record_a_top_level_property_the_previous_snapshot_omitted()
+    {
+        var previous = JsonSerializer.Deserialize<JsonElement>("{\"runId\":\"a\"}");
+        var current = JsonSerializer.Deserialize<JsonElement>("{\"runId\":\"a\",\"phase\":\"done\"}");
+        var changes = InvokeChanges(previous, current);
+        changes.ContainsKey("runId").ShouldBeFalse();
+        ((JsonElement)changes["phase"]).GetString().ShouldBe("done");
+    }
+
+    private static Dictionary<string, object> InvokeChanges(JsonElement previous, JsonElement current)
+    {
+        var method = typeof(RunStateStore).GetMethod("Changes", BindingFlags.NonPublic | BindingFlags.Static);
+        method.ShouldNotBeNull();
+        return (Dictionary<string, object>)method.Invoke(null, [previous, current])!;
     }
 
     [Test]
