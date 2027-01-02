@@ -25281,9 +25281,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "StandingBootQueueWitnessTests",
         "StandingResumeReceiptReadinessTests",
@@ -25323,6 +25323,7 @@
         "DispatchBaseWarningDeliveryE2ETests",
         "FakeClaudeContractTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesMidTurnReachTests",
         "LandEvidenceWarningDeliveryTests",
         "MultiRunnerRecoveryTests",
         "PendingNoteWithholdTests",
@@ -46086,6 +46087,7 @@
         "CodexCliObservationGapTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherSiblingInspectionSchedulingTests",
+        "GrokRulesMidTurnReachTests",
         "RefocusBriefIdentityTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
