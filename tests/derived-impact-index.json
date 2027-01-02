@@ -66427,6 +66427,7 @@
         "BlockedParkWireTests",
         "C0824WindowsSlotAdmissionTests",
         "C2696BuildOutputPruneTests",
+        "C2943UnjudgedEntryTests",
         "Card2687HotfixCheckTests",
         "CardFileBoardLookupTests",
         "LandGraphEvaluationTests",
