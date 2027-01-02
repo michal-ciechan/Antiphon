@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -61,7 +62,9 @@ public sealed partial class SessionMessageQueueService
     private static async Task<DateTime> LockReaderAsync(ISessionMessageQueueStore store,
         (Guid SessionId, DateTime? StandingGeneration) reader, CancellationToken ct)
     {
-        var session = await store.LockSessionRowAsync(reader.SessionId, ct);
+        var session = await store.RowLocks.LockForNoKeyUpdateAsync<AgentSession>(reader.SessionId, ct)
+            ? await store.FindSessionUntrackedAsync(reader.SessionId, ct)
+            : null;
         if (session is not { Status: SessionStatus.Running }
             || reader.StandingGeneration is DateTime expected && session.StartedAt != expected)
             throw new ForbiddenException("The caller's session has stopped or restarted.");
@@ -132,6 +135,9 @@ public sealed partial class SessionMessageQueueService
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // The receipt uses a set-based update. A failed stamp must leave the page retryable.
             await using var tx = await store.BeginAsync(ct);
+            // CARD-1600: findings and runner reset take tasks first. Re-read the lease
+            // under the reader lock before writing any queue rows or receipts.
+            await store.LockLeasedNoteTasksAsync(sessionId, distinct, leaseUntil, ct);
             var generation = await LockReaderAsync(store, reader, ct);
             var now = UtcNow();
             var marked = await store.ListLeasedNotesAsync(sessionId, distinct, leaseUntil, ct);
