@@ -63,7 +63,7 @@ public sealed class ScriptHarnessProcessTests
         {
             // The actual argument receipt is read before harness-owned paths vanish.
             File.ReadAllText(Path.Combine(fixture.Request!.ResultsDirectory, "payload")).ShouldBe(payload);
-            receipt.ExitCode.ShouldBe(0);
+            receipt.ShouldHaveExitedWith(0);
             var lines = receipt.Stdout.ReplaceLineEndings("\n").Split('\n');
             lines.Count(line => line.StartsWith("PASS ", StringComparison.Ordinal)).ShouldBe(1);
             lines.ShouldContain("PASS C806 C806 fixture passed");
@@ -71,7 +71,7 @@ public sealed class ScriptHarnessProcessTests
             lines.ShouldContain("C487: 1 passed, 0 failed, 1 rows");
             validated = true;
         });
-        result.ExitCode.ShouldBe(0);
+        result.ShouldHaveExitedWith(0);
         validated.ShouldBeTrue();
         fixture.AssertClean();
     });
@@ -101,7 +101,7 @@ public sealed class ScriptHarnessProcessTests
         var run = fixture.Start("Silent");
         await fixture.WaitReadyAsync(run);
         var result = await run;
-        result.ExitCode.ShouldBe(0);
+        result.ShouldHaveExitedWith(0);
         result.Stdout.ShouldContain("C487 HARNESS EXIT CODE: 0");
         fixture.AssertClean();
         if (fixture.Windows is { } windows)

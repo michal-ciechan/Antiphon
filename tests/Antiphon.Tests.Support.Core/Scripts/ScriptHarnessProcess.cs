@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text;
 using Antiphon.Tests.TestHelpers;
+using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -32,7 +33,12 @@ internal sealed record ScriptProcessRequest(string Executable, string Script, st
     string ResultsDirectory, string ControlDirectory, TimeSpan ExecutionBudget, TimeSpan CleanupBudget,
     IReadOnlyList<string>? AdditionalArguments, bool KeepStdinOpen = false);
 
-internal sealed record ScriptHarnessResult(int ExitCode, string Stdout, string Stderr);
+internal sealed record ScriptHarnessResult(int ExitCode, string Stdout, string Stderr)
+{
+    /// <summary>An unexpected exit code alone says nothing, so the message carries what the script printed.</summary>
+    internal void ShouldHaveExitedWith(int expected) =>
+        ExitCode.ShouldBe(expected, $"stdout:\n{Stdout}\nstderr:\n{Stderr}");
+}
 
 internal interface IOwnedScriptProcess : IDisposable
 {

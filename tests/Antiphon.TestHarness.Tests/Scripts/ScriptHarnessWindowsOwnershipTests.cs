@@ -45,7 +45,7 @@ public sealed class ScriptHarnessWindowsOwnershipTests
                 hooks.Calls.ShouldContain("assigned");
             };
             var result = await fixture.Start("Passing");
-            result.ExitCode.ShouldBe(0);
+            result.ShouldHaveExitedWith(0);
             result.Stdout.ShouldContain("PASS C806 C806 fixture passed");
             hooks.StdoutEof.ShouldBeTrue();
             hooks.StderrEof.ShouldBeTrue();
@@ -303,7 +303,7 @@ public sealed class ScriptHarnessWindowsOwnershipTests
                 refused.Handles.ShouldBeEmpty();
             }
             var result = await fixture.Start("Passing");
-            result.ExitCode.ShouldBe(0);
+            result.ShouldHaveExitedWith(0);
             result.Stdout.ShouldContain("PASS C806 C806 fixture passed");
             windows.Hooks.Calls.ShouldContain("create", "The real installed executable is the positive ordinary control.");
             fixture.AssertClean();
