@@ -1791,7 +1791,7 @@ isolates each item and reports errors after processing the remaining batch.
   [agent-credentials.md](agent-credentials.md#runner-absence-evidence-key-card-1153).
 
 - **The dead-session grace is monotonic elapsed time (CARD-1161).**
-  `FailDeadSessionTasksAsync` continues while `TimeProvider.GetElapsedTime` from the
+  For Dispatched and Working tasks, `FailDeadSessionTasksAsync` continues while `TimeProvider.GetElapsedTime` from the
   `DeadSessionFirstSeenState` stamp is negative or shorter than `DeadSessionFailGraceMinutes`.
   A negative elapsed time withholds the failure and the hold and keeps the stamp. A wall-clock
   jump does not act while that elapsed time is inside the grace. A wall rollback does not keep
@@ -1946,6 +1946,12 @@ isolates each item and reports errors after processing the remaining batch.
   `A_parked_row_stops_being_discovered_once_it_is_at_rest` pin exclusion after parking;
   `Fresh_NoSubmitOutput_is_discovered_before_stranded_age_and_delivered_whole` and
   `Fresh_ordinary_Pending_is_excluded_until_stranded_age` isolate the fresh-row recovery arm.
+
+- **Specialist brief deadlines release the seat (CARD-2946).** At `dispatch_brief_recovery_held`, Check, Distill
+  and Diagnose fail under the same task and queue locks. Ordinary tasks stay Blocked with the original input.
+  The queue still owns all typing and composer protection. Nothing stops the standing session. Attention names
+  the task after more than ten minutes Blocked or three consecutive checks without a reading. The latter uses
+  the published Check events across both interpreter paths and clears on the next reading.
 
 - **Abandoned work must not stay dispatchable (CARD-0501 re-review R2).**
   A failed `SaveChangesAsync` does not untrack what it tried to insert, so a caller that reports
@@ -2644,8 +2650,10 @@ While the row is live, also as Stopping after a cancel, its runner must answer f
 override. The request then stops the session, and the task goes on only if the row has ended or the runner lists that
 process as exited. Otherwise the answer is 503 `standing_resume_runner_unavailable`: the stop is on its way, and the
 same request is to be sent again. The task is unchanged then. When the runner confirms the late stop, the slot
-reconciliation ends the row with that proof, and the dead-session sweep then closes a Dispatched or Working task. A
-Blocked task stays Blocked, because that sweep never takes one, and its retry goes on. A stop by Antiphon before the
+reconciliation ends the row with that proof, and the dead-session sweep then closes a Dispatched or Working task. An
+ordinary Blocked task stays Blocked and its retry goes on. For Check, Distill and Diagnose, the first maintenance
+pass after startup and later passes close Blocked tasks on dead sessions once the runner evidence agrees. A Check
+with a reading still takes the existing success path (CARD-2946). A stop by Antiphon before the
 first prompt is no launch failure, so that retry is no repeat of one.
 A retry that is a repeat of a launch failure stops nothing, because it starts nothing and the session can belong to a
 person or another task by now. With a proven end the task is Blocked and loses its session. With a live row, or an end
