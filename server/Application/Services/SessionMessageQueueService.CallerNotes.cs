@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,9 +56,23 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
-    /// <summary>Lease and return the oldest page of the session's collectable notes.</summary>
-    public async Task<CallerNotePageDto> CollectCallerNotesAsync(Guid sessionId, int limit, CancellationToken ct)
+    // A stop or same-id resume may have won while the authenticated reader waited for the
+    // queue. Hold the session row through the write, in standing selection's lock order.
+    private static async Task<DateTime> LockReaderAsync(ISessionMessageQueueStore store,
+        (Guid SessionId, DateTime? StandingGeneration) reader, CancellationToken ct)
     {
+        var session = await store.LockSessionRowAsync(reader.SessionId, ct);
+        if (session is not { Status: SessionStatus.Running }
+            || reader.StandingGeneration is DateTime expected && session.StartedAt != expected)
+            throw new ForbiddenException("The caller's session has stopped or restarted.");
+        return session.StartedAt;
+    }
+
+    /// <summary>Lease and return the oldest page of the session's collectable notes.</summary>
+    public async Task<CallerNotePageDto> CollectCallerNotesAsync(
+        (Guid SessionId, DateTime? StandingGeneration) reader, int limit, CancellationToken ct)
+    {
+        var sessionId = reader.SessionId;
         limit = Math.Clamp(limit <= 0 ? CallerNotePageDefault : limit, 1, CallerNotePageMax);
         var reason = await ModalBlockReasonAsync(sessionId, ct);
         var sem = GetLock(sessionId);
@@ -66,6 +81,8 @@ public sealed partial class SessionMessageQueueService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            await using var tx = await store.BeginAsync(ct);
+            var generation = await LockReaderAsync(store, reader, ct);
             var now = UtcNow();
             // Whole milliseconds, so the stamp the caller echoes back compares equal after the round trip.
             var leaseUntil = now + CallerNoteLease;
@@ -79,10 +96,14 @@ public sealed partial class SessionMessageQueueService
                 if (page.Count > 0 && bytes + size > PendingNotePageMaxBytes) break;
                 bytes += size;
                 row.HoldUntil = leaseUntil;
+                // Bind the page to the reader. A subsequent typing attempt writes its own
+                // generation and attempt floor. Collection alone proves neither.
+                row.LastDeliveryGeneration = generation;
                 page.Add(new CallerNoteDto(row.Id, row.Sequence, body, row.CreatedAt, row.Origin.ToString(),
                     row.NoteHeader, row.SourceTaskId));
             }
             await store.SaveAsync(ct);
+            await tx.CommitAsync(ct);
             var remaining = await store.CountPendingAsync(sessionId, ct) - page.Count;
             return new CallerNotePageDto(sessionId, page, Math.Max(0, remaining), reason,
                 page.Count == 0 ? null : leaseUntil);
@@ -98,8 +119,9 @@ public sealed partial class SessionMessageQueueService
     /// out that still pass the collect test. Completion notes stamp the parent-read receipt.
     /// </summary>
     public async Task<CallerNoteAckDto> AcknowledgeCallerNotesAsync(
-        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct)
+        (Guid SessionId, DateTime? StandingGeneration) reader, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct)
     {
+        var sessionId = reader.SessionId;
         var distinct = ids.Distinct().ToList();
         var received = new List<Guid>();
         var sem = GetLock(sessionId);
@@ -110,8 +132,10 @@ public sealed partial class SessionMessageQueueService
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // The receipt uses a set-based update. A failed stamp must leave the page retryable.
             await using var tx = await store.BeginAsync(ct);
+            var generation = await LockReaderAsync(store, reader, ct);
             var now = UtcNow();
             var marked = await store.ListLeasedNotesAsync(sessionId, distinct, leaseUntil, ct);
+            marked.RemoveAll(m => m.LastDeliveryGeneration != generation);
             foreach (var row in marked)
             {
                 row.Status = QueuedMessageStatus.Sent;
