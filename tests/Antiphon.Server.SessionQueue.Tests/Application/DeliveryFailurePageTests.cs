@@ -50,6 +50,51 @@ public class DeliveryFailurePageTests
         + "It stays queued and goes out only if that session resumes; delete it there and resend it "
         + "where it is still needed.";
 
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task C2949_An_ended_delegate_closes_its_own_failure_notice_quietly(int attempts)
+    {
+        await using var h = await OpenAsync();
+        var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+        var noticeId = Guid.NewGuid();
+        var body = $"[task-supervision:{noticeId:D}] Your task is Failed.";
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: attempts,
+            origin: QueuedMessageOrigin.Supervision,
+            deliveryVerdict: attempts == 0 ? null : DeliveryVerdict.NoComposerEvidence);
+        await using var db = h.CreateObserverContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        session.Status = SessionStatus.Stopped;
+        session.EndedAt = h.Now;
+        var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+        task.Status = AgentTaskStatus.Failed;
+        task.CompletedAt = h.Now.AddSeconds(-3);
+        db.TaskSupervisionNotices.Add(new TaskSupervisionNotice
+        {
+            Id = noticeId, Purpose = TaskSupervisionNoticePurpose.FailureDelegate,
+            TaskId = taskId, Attempt = task.Attempt, SessionId = h.SessionId, RecipientSessionId = h.SessionId,
+            SessionStartedAt = session.StartedAt, RecipientStartedAt = session.StartedAt,
+            Body = body, State = TaskSupervisionNoticeState.Pending, QueueMessageId = id, CreatedAt = h.Now,
+        });
+        var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+        queued.SourceTaskId = taskId;
+        queued.SourceTaskSupervisionNoticeId = noticeId;
+        await db.SaveChangesAsync();
+
+        await h.Queue.FlushStrandedQueuesAsync(default);
+
+        var after = await RowAsync(h, id);
+        after.Status.ShouldBe(QueuedMessageStatus.Canceled);
+        after.CanceledAt.ShouldNotBeNull();
+        after.DeliveryAttempts.ShouldBe(attempts);
+        var notice = await db.TaskSupervisionNotices.AsNoTracking().SingleAsync(n => n.Id == noticeId);
+        notice.State.ShouldBe(TaskSupervisionNoticeState.NotApplicable);
+        notice.ToldAt.ShouldBeNull();
+        notice.ReportWatchClosedAt.ShouldBeNull();
+        (await TitlesAsync(h)).ShouldBeEmpty();
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
     // D-4: the last try alone pages, on a session that is still running. A later session end adds
     // nothing, because the page is counted by alerts sent.
     [Test]
