@@ -8967,9 +8967,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Abandon.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -8978,7 +8978,7 @@
         "SessionStateWarmupTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TaskCompletionRestartTests",
-        "WorktreeRetirementRaceTests"
+        "TaskPlatformDispatchTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -9046,6 +9046,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9121,9 +9122,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CallerNotes.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9201,6 +9202,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9274,9 +9276,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CheckPublication.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9354,6 +9356,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9427,9 +9430,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9508,6 +9511,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9581,9 +9585,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DialogAdmission.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9661,6 +9665,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9734,9 +9739,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DispatchBrief.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9814,6 +9819,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -9888,9 +9894,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Expectations.cs",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -9968,6 +9974,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HangfireStartupSafetyTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -10043,9 +10050,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.FailureIncidents.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10123,6 +10130,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10196,9 +10204,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Fold.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10276,6 +10284,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10349,9 +10358,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.LostDeliveryPages.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10429,6 +10438,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10502,9 +10512,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ParkedLooks.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10582,6 +10592,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10655,9 +10666,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Prune.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10735,6 +10746,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10808,9 +10820,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -10888,6 +10900,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -10961,9 +10974,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ReviewPickup.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -11041,6 +11054,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -11114,9 +11128,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Supervision.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "C2832HeldMessagePageTests",
         "ChannelBridgeTests",
@@ -11194,6 +11208,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrStatusCorroborationUnitTests",
@@ -11267,9 +11282,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.cs",
-      "classes": 165,
+      "classes": 166,
       "reason": "cap",
-      "owed": 140,
+      "owed": 141,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -11278,7 +11293,7 @@
         "SessionStateWarmupTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TaskCompletionRestartTests",
-        "WorktreeRetirementRaceTests"
+        "TaskPlatformDispatchTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -11346,6 +11361,7 @@
         "GrokDelegateDispatchTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrBoundaryAnalyzerTests",
@@ -15380,9 +15396,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 251,
+      "classes": 252,
       "reason": "cap",
-      "owed": 226,
+      "owed": 227,
       "first": [
         "C2719CallerNoteCollectTests",
         "C2878PruneTests",
@@ -15504,6 +15520,7 @@
         "GrokRulesCompactionTests",
         "GrokRulesFailureTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesReplayMatrixTests",
         "GrokRulesTransactionTests",
         "HerdrAlwaysOnChannelParityTests",
@@ -16299,9 +16316,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1025,
+      "classes": 1026,
       "reason": "cap",
-      "owed": 1000,
+      "owed": 1001,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16703,6 +16720,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -17455,9 +17473,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1023,
+      "classes": 1024,
       "reason": "cap",
-      "owed": 998,
+      "owed": 999,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17858,6 +17876,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -18483,9 +18502,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1023,
+      "classes": 1024,
       "reason": "cap",
-      "owed": 998,
+      "owed": 999,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18886,6 +18905,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -19499,9 +19519,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 463,
+      "classes": 464,
       "reason": "cap",
-      "owed": 438,
+      "owed": 439,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -19712,6 +19732,7 @@
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "HangfireJsonCompatibilityTests",
@@ -19975,9 +19996,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1025,
+      "classes": 1026,
       "reason": "cap",
-      "owed": 1000,
+      "owed": 1001,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20379,6 +20400,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -21044,9 +21066,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21447,6 +21469,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -22061,9 +22084,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1023,
+      "classes": 1024,
       "reason": "cap",
-      "owed": 998,
+      "owed": 999,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22464,6 +22487,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -23511,9 +23535,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1023,
+      "classes": 1024,
       "reason": "cap",
-      "owed": 998,
+      "owed": 999,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23914,6 +23938,7 @@
         "GrokRulesInitializationTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
@@ -25213,17 +25238,18 @@
       "reason": "cap",
       "owed": 18,
       "first": [
+        "GrokRulesAdoptionTests",
         "GrokRulesCompactionTests",
         "GrokRulesFailureTests",
         "GrokRulesReplayMatrixTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "TaskPlatformDispatchTests",
         "WindowsDeliveryFixtureWitnessTests",
         "GrokRulesFileLaunchTests",
         "GrokRulesCompactionAcceptanceTests"
       ],
       "owedClasses": [
         "AgentPinnedInstructionCompositionTests",
+        "GrokRulesAdoptionTests",
         "GrokRulesCompactionAcceptanceTests",
         "GrokRulesCompactionTests",
         "GrokRulesCompositionTests",
@@ -25235,7 +25261,6 @@
         "GrokRulesStoreFailureTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "RunnerPlatformContractTests",
-        "TaskPlatformDispatchTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
         "TaskRetentionMarkPassTests",
@@ -28742,9 +28767,9 @@
         "DelegationWorktreeTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
+        "TaskPlatformDispatchTests",
         "WorktreeIgnoredContentClassifierTests",
-        "AlertRoutingTests",
-        "C0747LandReceiptReplayTests"
+        "AlertRoutingTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -57015,6 +57040,7 @@
         "ChannelOutboundRecoveryTests",
         "DurableRunnerSpillReceiptTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesTransactionTests",
         "Phase9SetupAndGrokStoreTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -64065,7 +64091,6 @@
         "DurableRunnerSpillReceiptTests",
         "GrokDelegateDispatchTests",
         "GrokLaunchArgsValidationTests",
-        "GrokRulesAdoptionTests",
         "GrokRulesAutoCompactionCalibrationTests",
         "GrokRulesCompactionRecoveryTests",
         "GrokRulesFileStoreTests",
@@ -64083,7 +64108,8 @@
         "PoolClaudeEffortTests",
         "SessionQueueAbandonTests",
         "StandingBootQueueWitnessTests",
-        "StandingSessionSelectionTests"
+        "StandingSessionSelectionTests",
+        "TaskPlatformDispatchTests"
       ]
     },
     {
@@ -73867,6 +73893,7 @@
         "C0824RefOnlyIdentityTests",
         "CapacityLockOrderTests",
         "CodexCliObservationGapTests",
+        "GrokRulesMidTurnReachTests",
         "ReviewEndToEndApiTests",
         "SessionReconciliationExitEvidenceTests",
         "SettlementLockOrderTests",
