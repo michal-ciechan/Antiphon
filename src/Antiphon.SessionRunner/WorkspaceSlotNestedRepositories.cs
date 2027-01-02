@@ -128,7 +128,13 @@ internal static class WorkspaceSlotNestedRepositories
             if (watch.Elapsed >= limit)
                 return Unknown + $": the search for repositories stopped after {limit.TotalSeconds:0} s at {Relative(slotRoot, directory)}; the release may be repeated";
             FileSystemInfo[] entries;
-            try { entries = new DirectoryInfo(directory).GetFileSystemInfos("*", every); }
+            try
+            {
+                entries = new DirectoryInfo(directory).GetFileSystemInfos("*", every);
+                foreach (var entry in entries)
+                    if (UnjudgedEntry(entry.Name, entry.Attributes, linux) is { } why)
+                        return Unknown + ": " + Relative(slotRoot, directory) + " " + why;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return Unknown + ": " + Relative(slotRoot, directory) + " cannot be read";
@@ -157,6 +163,15 @@ internal static class WorkspaceSlotNestedRepositories
         bool Is(FileSystemInfo entry, string name) => entry.Name.Equals(name, linux ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
         static bool IsDirectory(FileSystemInfo entry) => entry is DirectoryInfo && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
+
+    /// <summary>
+    /// Why an entry cannot be told apart, before anything asks for its path or kind. On Linux .NET shows a byte of a name
+    /// that is not UTF-8 as U+FFFD, and the path with it names nothing, or another entry. The attributes of a path that
+    /// names nothing are -1, which has every flag set, the one of a link included.
+    /// </summary>
+    internal static string? UnjudgedEntry(string name, FileAttributes attributes, bool linux) =>
+        linux && name.Contains('\uFFFD') ? "holds a name that is not valid UTF-8"
+        : (int)attributes == -1 ? "holds " + name + ", whose kind is unknown" : null;
 
     private const int DirectoryKind = 0x4000;
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "2965ff324fa25cd7561e95888dc1a8160426a76db8f70bcef4804b316c938936",
+  "policyHash": "6e0203d9355e4ce24b4364a36003368e6e2e9486768be3cabc49f07db753c8ab",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1793,7 +1793,8 @@
             "C2505_LegacyArtifactsAlternateIsDeleted",
             "C2505_NestedCustodyIgnoresRepositoryFsmonitor",
             "C2505_NestedCustodyNeverRunsRepositoryFilters",
-            "C2505_PushedCleanNestedRepositoryIsDeleted"
+            "C2505_PushedCleanNestedRepositoryIsDeleted",
+            "C2943_A_repository_under_an_undecodable_name_survives_the_release"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: these cases use Linux means (/proc, Unix file modes, a shell) or a step of slot management that Windows does not have yet (CARD-2943). They remain required on Linux.",

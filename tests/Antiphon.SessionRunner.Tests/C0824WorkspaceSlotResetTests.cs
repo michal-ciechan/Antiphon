@@ -225,6 +225,56 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: only Linux has names that are not valid Unicode")]
+    [Arguments("Pushed", false)]
+    [Arguments("Pushed", true)]
+    [Arguments("Removed", false)]
+    [Arguments("Removed", true)]
+    public async Task C2943_A_repository_under_an_undecodable_name_survives_the_release(string disposition, bool sibling, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var output = Directory.CreateDirectory(Path.Combine(lease.Path, "src", "P", "bin")).FullName;
+        // The byte 0xff. The sibling's name holds the character that .NET shows in its place.
+        const string Enter = "d=$(printf 'bad\\377'); cd \"$d\" && ";
+        Shell(output, "mkdir \"$(printf 'bad\\377')\"" + (sibling ? " && mkdir \"$(printf 'bad\\357\\277\\275')\"" : ""));
+        Shell(output, Enter + "git init -q . && printf 'only copy' > only.txt && git add only.txt"
+            + " && git -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m 'no remote'");
+        var commit = Shell(output, Enter + "git rev-parse HEAD");
+        scratch.Faults.Add(new GitFault((cwd, args) => cwd == lease.Path && args.Contains("rev-list"), "history unreadable"));
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        scratch.Faults.Clear();
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        var refused = await pool.ReleaseQuarantineAsync(new(entry.DirId, disposition, "operator checked"), ct);
+
+        refused.Outcome.ShouldBe("refused");
+        refused.Detail.ShouldBe("nested_unknown: src/P/bin holds a name that is not valid UTF-8");
+        Shell(output, Enter + "cat only.txt").ShouldBe("only copy");
+        Shell(output, Enter + "git rev-parse HEAD").ShouldBe(commit);
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        // .NET cannot delete the folder either, so the fixture would fail on it.
+        Shell(output, "find . -mindepth 1 -delete");
+
+        static string Shell(string directory, string script)
+        {
+            var start = new ProcessStartInfo("/bin/sh", ["-c", script])
+            {
+                WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
+            using var process = Process.Start(start).ShouldNotBeNull();
+            var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            process.ExitCode.ShouldBe(0, script + ": " + error.GetAwaiter().GetResult());
+            return output.Trim();
+        }
+    }
+
+    [Test]
     public async Task C2943_A_long_refusal_still_names_a_branch_that_could_not_be_detached(CancellationToken ct)
     {
         NativeWindowsGate.Require("CARD-2943: Linux detaches before anything else, so it has only one reason to name");

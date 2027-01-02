@@ -97,6 +97,7 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_folder_set_aside_is_released_however_full_it_is), 12.246)] // 500 files; Linux makes 100,100
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_long_refusal_still_names_a_branch_that_could_not_be_detached), 4.032)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_lease_refused_after_its_checkout_gets_its_branch_in_another_slot), 12.060)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_repository_under_an_undecodable_name_survives_the_release), 3.899)] // five Linux runs in a container
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_refused_release_leaves_the_branch_to_another_slot), 13.318)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_Only_an_accepted_loss_deletes_a_repository_in_a_folder_set_aside), 10.034)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_What_a_link_in_a_slot_points_to_survives_the_release), 6.518)]
