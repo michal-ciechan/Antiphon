@@ -2234,7 +2234,7 @@ public class AgentSessionLaunchFailureTests
                 || !command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\"", StringComparison.Ordinal)
                 || !command.CommandText.Contains("\"ReleasedAt\" =", StringComparison.Ordinal))
                 return result;
-            var released = command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<Guid[]>().Single();
+            var released = command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<Guid>().ToArray();
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString));
             var launch = await db.WorkspaceUseReservations.AsNoTracking().SingleOrDefaultAsync(r => released.Contains(r.Id)
                 && r.SessionId == SessionId && r.Kind == WorkspaceReservationKind.Launch && r.Active, cancellationToken);
