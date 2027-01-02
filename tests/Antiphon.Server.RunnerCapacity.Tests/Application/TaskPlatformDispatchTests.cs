@@ -291,6 +291,57 @@ public sealed class TaskPlatformDispatchTests
     }
 
     /// <summary>
+    /// CARD-2948: the released-answer sweep holds the Grok brief lock while it waits for the session's queue gate.
+    /// The rules recovery must therefore never wait for that lock while it holds the gate. Postgres cannot see the gate,
+    /// so such a pair stands until a command times out.
+    /// </summary>
+    [Test]
+    public async Task Released_answer_and_rules_recovery_of_one_Grok_session_do_not_wait_for_each_other()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var taskId = await SeedAsync(schema, workspace.Path, "desktop", RequiredPlatform.Windows);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+        (task.RunnerId, task.AgentKind, task.Role) = (null, AgentKind.Grok, AgentTaskRole.Custom);
+        await db.SaveChangesAsync();
+        var world = CreateDispatcher(schema, new StableDesktopDirectory());
+        try
+        {
+            await world.Dispatcher.TickAsync(CancellationToken.None);
+            await db.Entry(task).ReloadAsync();
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == task.AgentSessionId);
+            session.GrokRulesState = GrokRulesState.Ready;
+            (task.ReleasedSeatAnswer, task.ReleasedSeatAnswerId, task.ReleasedSeatAnswerRoundId) = ("go on", Guid.NewGuid(), Guid.NewGuid());
+            (task.ReleasedSeatAnswerTargetAttempt, task.ReleasedSeatAnswerAcceptedAt) = (task.Attempt, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+
+            var queue = world.Provider.GetRequiredService<SessionMessageQueueService>();
+            var rules = new GrokRulesRefreshService(world.Provider.GetRequiredService<IServiceScopeFactory>(),
+                TimeProvider.System, Options.Create(new GrokRulesSettings()));
+            // A delivery holds the gate. Recovery comes first, then the sweep.
+            var gate = queue.GetLock(session.Id);
+            await gate.WaitAsync();
+            var recovery = rules.QueueLaunchBriefAsync(new GrokRulesStore(db), new EfUnitOfWork(db), session, queue, CancellationToken.None);
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            var sweep = world.Dispatcher.RecoverReleasedSeatAnswersAsync(CancellationToken.None);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            gate.Release();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var both = Task.WhenAll(recovery, sweep);
+            try { await both; }
+            catch (Exception ex) { Console.WriteLine("PROBE " + ex.GetBaseException().GetType().Name + ": " + ex.GetBaseException().Message); }
+            Console.WriteLine($"PROBE recovery={recovery.Status} sweep={sweep.Status} after {clock.Elapsed.TotalSeconds:0.0} s");
+
+            recovery.IsCompletedSuccessfully.ShouldBeTrue();
+            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
+            await using var read = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            (await read.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == taskId)).ShouldBe(1);
+        }
+        finally { await world.Provider.DisposeAsync(); }
+    }
+
+    /// <summary>
     /// The witness for the fixture's probe-off default: the same desktop Grok dispatch with the
     /// probe on reads only the store it is given. Signed out it still fails before any session;
     /// signed in (a synthetic store, never the host's) it dispatches.
