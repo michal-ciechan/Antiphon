@@ -65,7 +65,7 @@ Any OS. Integration except script units and Vitest. Commit red then green. No sk
 | CP-5 | S3 | tests/Antiphon.Tests.Tui | smoke | `/*/*/AgentTuiSmokeScriptTests/*` | V-3 | pass | 18 | 2 | 4 | true |
 | CP-6 | S3 | tests/Antiphon.Tests.Scripts | prune | `/*/*/TestDataPruneCommandTests/*` | V-3 | pass | 5 | 2 | 4 | true |
 | CP-7 | S3 | n/a | client | `scripts/antiphon test-client src/features/agents/AgentsPage.test.tsx` | V-3 | gates clean, 38 pass | n/a | 3 | 6 | true |
-| CP-8 | S4 | tests/Antiphon.Server.DataRetention.Tests | sweep | `/*/*/WorkerArchiveSweepTests/*` | V-4 | pass | 7 | 3 | 6 | true |
+| CP-8 | S4 | tests/Antiphon.Server.DataRetention.Tests | sweep | `/*/*/WorkerArchiveSweepTests/*` | V-4 | pass | 10 | 3 | 6 | true |
 | CP-9 | S4 | CP-8 | order | `/*/*/DataRetentionServiceTests/C1654_FailingPassLeavesLaterPassesRunning` | R-1 | pass | 1 | 1 | 2 | true |
 
 ## Performance budget
