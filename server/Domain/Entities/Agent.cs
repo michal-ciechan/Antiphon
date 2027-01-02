@@ -159,6 +159,8 @@ public class Agent
     public Guid? BoardId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public DateTime? WorkerArchiveMarkedAt { get; set; }
+    public DateTime? WorkerArchivedAt { get; set; }
 
     /// <summary>
     /// WHICH AGENT PROGRAM this row is (CARD-0084 S3, CARD-0138). Invariant: if

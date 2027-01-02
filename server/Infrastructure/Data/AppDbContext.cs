@@ -163,6 +163,7 @@ public partial class AppDbContext : DbContext
     public DbSet<AgentTaskSyncDebt> AgentTaskSyncDebts => Set<AgentTaskSyncDebt>();
     public DbSet<TaskRetentionMark> TaskRetentionMarks => Set<TaskRetentionMark>();
     public DbSet<TaskRetentionArchive> TaskRetentionArchives => Set<TaskRetentionArchive>();
+    public DbSet<WorkerTaskEnd> WorkerTaskEnds => Set<WorkerTaskEnd>();
     public DbSet<ReviewEvidenceCorrection> ReviewEvidenceCorrections => Set<ReviewEvidenceCorrection>();
     public DbSet<PipelineHandoffAction> PipelineHandoffActions => Set<PipelineHandoffAction>();
     public DbSet<PipelineHandoffObservation> PipelineHandoffObservations => Set<PipelineHandoffObservation>();
@@ -392,6 +393,13 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(m => m.DeleteAfter);
         });
 
+        modelBuilder.Entity<WorkerTaskEnd>(entity =>
+        {
+            entity.HasKey(e => e.TaskId);
+            entity.HasIndex(e => e.AgentId);
+            entity.HasIndex(e => e.SessionId);
+        });
+
         modelBuilder.Entity<TaskRetentionArchive>(entity =>
         {
             entity.ToTable("TaskRetentionArchives");
@@ -404,6 +412,7 @@ public partial class AppDbContext : DbContext
             entity.Property(a => a.RestoredBy).HasMaxLength(200);
             entity.HasIndex(a => a.RootTaskId);
             entity.HasIndex(a => a.ArchivedAt);
+            entity.HasIndex(a => new { a.ArchivedAt, a.Id }).HasFilter("\"WorkerEndsRecorded\" IS NULL");
         });
 
         modelBuilder.Entity<AgentTaskSyncDebt>(entity =>
