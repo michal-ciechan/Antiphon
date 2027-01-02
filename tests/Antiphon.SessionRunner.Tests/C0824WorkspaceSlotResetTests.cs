@@ -67,7 +67,71 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
+    public async Task C2943_A_cold_reset_keeps_a_repository_inside_kept_output(CancellationToken ct)
+    {
+        // bin/ survives a release and may lie in a free slot; only the cold reset deletes it, and no checkout comes before.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released");
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "bin", "repo")).FullName;
+        Git(nested, "init", "-q", "--initial-branch=main");
+        Plant(nested, "only.txt", "only copy");
+        NestedGit(nested, "add", "only.txt");
+        NestedGit(nested, "commit", "-q", "-m", "no remote");
+
+        var reset = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(),
+            [lease.SlotId], false, "rc", "rc qualification"), ct);
+
+        reset.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("quarantined");
+        File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
+        AssertNestedCustody(pool, "nested_unpushed");
+    }
+
+    [Test]
+    public async Task C2943_A_checkout_never_replaces_a_repository_inside_kept_output(CancellationToken ct)
+    {
+        // A release leaves bin/ alone, unless the published commit has a file in its place.
+        // Off Linux the two names differ in case only, which is one place there.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, OperatingSystem.IsLinux() ? "out" : "OUT", "P", "bin", "repo")).FullName;
+        Git(nested, "init", "-q", "--initial-branch=main");
+        Plant(nested, "only.txt", "only copy");
+        NestedGit(nested, "add", "only.txt");
+        NestedGit(nested, "commit", "-q", "-m", "no remote");
+        Plant(scratch.Origin, "out/P/bin", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "out/P/bin");
+        Git(scratch.Origin, "commit", "-m", "add a file in the place of the output folder");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
+        outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_unpushed");
+    }
+
+    [Test]
+    public async Task C2943_What_a_link_in_a_slot_points_to_survives_the_release(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var outside = Directory.CreateDirectory(Path.Combine(scratch.Root, "outside")).FullName;
+        Plant(outside, "only.txt", "only copy");
+        Directory.CreateDirectory(Path.Combine(lease.Path, "bin-c2943"));
+        using var link = DirectoryLink.TryCreate(Path.Combine(lease.Path, "bin-c2943", "link"), outside).ShouldNotBeNull();
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.ReadAllText(Path.Combine(outside, "only.txt")).ShouldBe("only copy");
+        // Linux unlinks it without following; elsewhere the walk cannot judge it and sets the slot aside.
+        outcome.Outcome.ShouldBe(OperatingSystem.IsLinux() ? "released" : "quarantined");
+        if (!OperatingSystem.IsLinux()) AssertNestedCustody(pool, "nested_unknown");
+    }
+
+    [Test]
     public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
     {
         using var scratch = Create();
@@ -105,7 +169,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
     {
         using var scratch = Create();
@@ -165,7 +228,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2126_Ignored_bare_repository_is_preserved(CancellationToken ct)
     {
         using var scratch = Create();
@@ -532,7 +594,6 @@ public sealed class C0824WorkspaceSlotResetTests
     // bytes or Git resolution, and the exact refusal of the single ignored candidate.
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2368_NestedGitFilePreservesOnlyCopy(CancellationToken ct)
     {
         using var scratch = Create();
@@ -832,7 +893,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_NestedRepositoryWithUnpushedCommitQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
@@ -856,6 +916,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows keeps even a pushed and clean nested repository until the checked clean runs there")]
     public async Task C2505_PushedCleanNestedRepositoryIsDeleted(CancellationToken ct)
     {
         using var scratch = Create();
@@ -875,7 +936,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_NestedRepositoryWithoutRemoteQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
@@ -897,6 +957,7 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-2943: Windows keeps even a pushed and clean nested repository until the checked clean runs there")]
     public async Task C2505_CleanLinkedWorktreeOfPushedRepositoryIsDeleted(CancellationToken ct)
     {
         using var scratch = Create();
@@ -926,7 +987,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: Windows cleans a slot with plain git clean and does not keep a nested repository yet")]
     public async Task C2505_UnreadableNestedRepositoryQuarantines(CancellationToken ct)
     {
         using var scratch = Create();
