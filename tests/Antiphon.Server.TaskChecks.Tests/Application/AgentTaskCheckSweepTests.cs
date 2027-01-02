@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -9,6 +10,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -728,7 +730,8 @@ public class AgentTaskCheckSweepTests
     [Test]
     public async Task a_check_whose_completion_is_withdrawn_or_task_retried_while_the_sweep_waits_survives()
     {
-        await using var harness = await Harness.CreateAsync();
+        var listed = new SupersededListRead();
+        await using var harness = await Harness.CreateAsync(commands: listed);
         var seeds = new List<(Seeded Seed, Guid CheckId, Guid CompletionId)>();
         for (var i = 0; i < 3; i++)
         {
@@ -740,6 +743,7 @@ public class AgentTaskCheckSweepTests
         var (done, withdrawn, retried) = (seeds[0], seeds[1], seeds[2]);
 
         // All three are in the sweep's list. It waits at whichever session comes first, with that list in hand.
+        // The list is settled once its query has run: nothing written after that can change it.
         var locks = seeds.Select(s => harness.Messages.GetLock(s.Seed.CallerSessionId)).ToList();
         foreach (var sem in locks)
             await sem.WaitAsync();
@@ -747,7 +751,7 @@ public class AgentTaskCheckSweepTests
         try
         {
             sweep = Task.Run(() => harness.Dispatcher.ReconcileSupersededChecksAsync(CancellationToken.None));
-            (await Task.WhenAny(sweep, Task.Delay(1000))).ShouldNotBe(sweep, "the sweep waits for a session's lock");
+            await listed.Ran.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await using var db = harness.CreateContext();
             await db.SessionQueuedMessages.Where(m => m.Id == withdrawn.CompletionId)
                 .ExecuteUpdateAsync(set => set.SetProperty(m => m.Status, QueuedMessageStatus.Canceled));
@@ -1101,6 +1105,19 @@ public class AgentTaskCheckSweepTests
         return count;
     }
 
+    private sealed class SupersededListRead : DbCommandInterceptor
+    {
+        public TaskCompletionSource Ran { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("rt.check.superseded", StringComparison.Ordinal))
+                Ran.TrySetResult();
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed record Seeded(AgentTask Task, Guid DelegateSessionId, Guid CallerSessionId);
 
     /// <summary>
@@ -1118,12 +1135,13 @@ public class AgentTaskCheckSweepTests
         private readonly DelegationSettings _settings;
 
         public static async Task<Harness> CreateAsync(
-            Action<DelegationSettings>? configure = null, IEventBus? eventBus = null, TimeProvider? clock = null)
+            Action<DelegationSettings>? configure = null, IEventBus? eventBus = null, TimeProvider? clock = null,
+            DbCommandInterceptor? commands = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             try
             {
-                return new Harness(schema, configure, eventBus, clock);
+                return new Harness(schema, configure, eventBus, clock, commands);
             }
             catch
             {
@@ -1132,7 +1150,8 @@ public class AgentTaskCheckSweepTests
             }
         }
 
-        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, IEventBus? eventBus, TimeProvider? clock)
+        private Harness(IsolatedTestSchema schema, Action<DelegationSettings>? configure, IEventBus? eventBus, TimeProvider? clock,
+            DbCommandInterceptor? commands)
         {
             _schema = schema;
             _settings = new DelegationSettings { MaxConcurrentTasks = 512 };
@@ -1142,7 +1161,12 @@ public class AgentTaskCheckSweepTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddSingleton<Microsoft.Extensions.Logging.ILogger<AgentTaskCheckService>>(CheckLog);
-            services.AddDbContext<AppDbContext>(o => o.UseNpgsql(_schema.ConnectionString));
+            services.AddDbContext<AppDbContext>(o =>
+            {
+                o.UseNpgsql(_schema.ConnectionString);
+                if (commands is not null)
+                    o.AddInterceptors(commands);
+            });
             services.AddSingleton<IEventBus>(eventBus ?? new MockEventBus());
             services.AddSingleton(clock ?? TimeProvider.System);
             services.AddSingleton(Options.Create(new SupervisionSettings()));
