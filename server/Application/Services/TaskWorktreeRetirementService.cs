@@ -610,6 +610,8 @@ public sealed class TaskWorktreeRetirementService
     {
         // Admission can defer finalization. The component journal is already durable, and
         // the tracked row must still reflect the persisted state if the lock is busy.
+        // After a claim this request is refused, because the claim's own reservation is still active. That reservation is never
+        // released and keeps blocking the path and the branch, so the refusal is expected and not looked at.
         if (removed.IsClean && _admission is not null)
             await _admission.FenceCompletedAsync(retirement, ct);
 

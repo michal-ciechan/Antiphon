@@ -374,6 +374,30 @@ public sealed class WorktreeRetirementRaceTests
         acceptedClaimants.ShouldBe(1);
     }
 
+    /// <summary>
+    /// The fence asked for after a clean removal is refused, because the claim still holds the path. So the claim's own
+    /// reservation is what keeps a retired folder from being used again. mutation: compare
+    /// a new consumer with fences only. red: the fence and the next consumer are admitted.
+    /// </summary>
+    [Test]
+    public async Task A_finished_retirement_keeps_blocking_its_folder_through_its_own_claim()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        (await world.Journal.TryClaimRetirementAsync(world.CreateKeyCommand(), CancellationToken.None)).Accepted.ShouldBeTrue();
+
+        var fence = await world.Journal.TryAdmitConsumerAsync(
+            world.Command(WorkspaceReservationKind.HistoricalFence), CancellationToken.None);
+        fence.Accepted.ShouldBeFalse();
+        fence.Reason.ShouldBe("workspace_reserved");
+
+        await world.Journal.ReleaseTaskConsumersAsync(world.OwnerTask.Id, CancellationToken.None);
+        await world.Journal.ReleaseOrphanedConsumersAsync(CancellationToken.None);
+        (await world.Journal.TryAdmitConsumerAsync(new WorkspaceReservationCommand(world.Key, WorkspaceReservationKind.Launch,
+            Guid.NewGuid()), CancellationToken.None)).Reason.ShouldBe("workspace_reserved");
+        (await world.Journal.TryAdmitConsumerAsync(new WorkspaceReservationCommand(world.Key, WorkspaceReservationKind.Launch,
+            world.OwnerTask.Id), CancellationToken.None)).Reason.ShouldBe("workspace_reserved", "not even for its own task");
+    }
+
     [Test]
     [Arguments("child")]
     [Arguments("base")]
