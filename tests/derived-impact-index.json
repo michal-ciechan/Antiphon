@@ -25127,8 +25127,8 @@
         "PhoneHomeSessionReconnectTests",
         "PhoneHomeConnectionServiceTests",
         "BlockedParkWireTests",
-        "C1677TempSweepServerTests",
-        "PhoneHomeLaunchConnectionLossTests"
+        "C1514HostLoadWireTests",
+        "C1677TempSweepServerTests"
       ],
       "owedClasses": [
         "BlockedParkWireTests",
