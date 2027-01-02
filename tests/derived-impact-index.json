@@ -53888,7 +53888,6 @@
       "path": "server/Domain/Entities/WorkspaceUseReservation.cs",
       "classes": [
         "AgentAttachHerdrTests",
-        "AgentSessionLaunchFailureTests",
         "AgentTaskLandActiveSourceClaimTests",
         "C1767ReflessOverlapTests",
         "Card2913ReadTests",
@@ -71905,7 +71904,8 @@
         "DelegationCapabilityTests",
         "LandRequestWriteDiagnosticTests",
         "SessionRuntimeActionLogVolumeTests",
-        "StaleWorkingTranscriptWatchdogTests"
+        "StaleWorkingTranscriptWatchdogTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
