@@ -21,7 +21,8 @@ internal static partial class AssemblyHooks
             typeof(ChannelOutboundDeliveryTests), typeof(ChannelOutboundUnifiedPathTests),
             typeof(ReviewGateAskIdentityDeliveryTests));
         RequireLimiter<OutboundDeliveryProcessLimit>(typeof(ChannelOutboundProbeModelTests), typeof(ChannelOutboundRecoveryTests),
-            typeof(ChannelOutboundUnifiedCrashTests), typeof(ChannelOutboundUnifiedTransportTests));
+            typeof(ChannelOutboundUnifiedCrashTests), typeof(ChannelOutboundUnifiedTransportTests),
+            typeof(ChannelOutboundPumpIsolationTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel);
     }
 

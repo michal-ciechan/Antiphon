@@ -23,7 +23,6 @@ using Microsoft.Extensions.Options;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Shouldly;
-using Testcontainers.Redpanda;
 using TUnit.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -42,7 +41,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
 
     // One Redpanda broker shared by the C519 classes (SharedRedpandaBroker.C519: isolation, the reuse probe,
     // replacement, fail-fast, bounds and the CARD-1934 timed start).
-    private static Task<RedpandaContainer> SharedBrokerAsync() => SharedRedpandaBroker.C519.GetAsync();
+    private static Task<SharedRedpandaBroker.SharedBrokerLease> SharedBrokerAsync() =>
+        SharedRedpandaBroker.C519.GetAsync();
 
     // World teardowns run in the background (UnifiedOutboundTransport.DisposeAsync); none outlives its test.
     [After(Test)]
@@ -63,7 +63,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
 
     private static async Task QueueToAdapterAsync(string kind, bool busy)
     {
-        var broker = await SharedBrokerAsync();
+        await using var brokerLease = await SharedBrokerAsync();
+        var broker = brokerLease.Container;
         string[] cuts = ["queue-insert", "queue-committed", "confirm-save", "capture", "definite-refusal", "refusal-save"];
         var scenarios = from lateGateway in new[] { false, true }
                         from cut in cuts
@@ -369,7 +370,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
     [Test]
     public async Task C519_Partial_prompt_requires_complete_receipt()
     {
-        var broker = await SharedBrokerAsync();
+        await using var brokerLease = await SharedBrokerAsync();
+        var broker = brokerLease.Container;
         await using var w = await UnifiedOutboundTransport.CreateAsync(broker);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         await ReceiveSourceAsync(w, "main", false, new HandoffFault("partial-prompt"), deadline.Token);
@@ -383,7 +385,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
     [Test]
     public async Task C519_Enabled_loss_notice_reaches_adapter()
     {
-        var broker = await SharedBrokerAsync();
+        await using var brokerLease = await SharedBrokerAsync();
+        var broker = brokerLease.Container;
         await using var w = await UnifiedOutboundTransport.CreateAsync(broker, gatewayStarted: false);
         var source = await w.H.SeedChannelCorrelationAsync("lost complete source prompt", w.Key,
             sentAtUtc: w.H.Now.AddHours(-2));
@@ -410,7 +413,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
     [Test]
     public async Task C519_Size_refusal()
     {
-        var broker = await SharedBrokerAsync();
+        await using var brokerLease = await SharedBrokerAsync();
+        var broker = brokerLease.Container;
         await using var w = await UnifiedOutboundTransport.CreateAsync(broker, maxMessageBytes: 4096);
         await w.SeedCrashSourceAsync("main");
         // Incompressible bytes cross the client cap and reach the broker's smaller topic cap.
@@ -512,7 +516,8 @@ public sealed class ChannelOutboundUnifiedTransportTests
     [Arguments(false, "result-committed"), Arguments(true, "result-committed")]
     public async Task C519_Converter_handoff(bool busy, string cut)
     {
-        var broker = await SharedBrokerAsync();
+        await using var brokerLease = await SharedBrokerAsync();
+        var broker = brokerLease.Container;
         {
             var worker = new FakeAgentProtocolAdapter { DialogGuardEnabled = true, ClaudeComposerChrome = true };
             if (busy) worker.ReadyHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
