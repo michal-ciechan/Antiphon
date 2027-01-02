@@ -354,7 +354,8 @@ public interface IAttentionStore
 
     Task<List<AttentionSpecialistBlock>> ListSpecialistBlocksAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, CancellationToken ct) => throw new NotSupportedException();
+    Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, string supersededMarker, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     /// <summary>Specialist health rows that are neither Healthy nor Disabled.</summary>
     Task<List<StandingSpecialistHealth>> ListUnhealthySpecialistsAsync(CancellationToken ct) => throw new NotSupportedException();

@@ -615,8 +615,12 @@ public sealed partial class AttentionStore
              task.AgentSessionId!.Value, blocked ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt))
         .ToListAsync(ct);
 
-    public Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, CancellationToken ct) =>
-        db.AgentTaskEvents.AsNoTracking().Where(e => e.Type == AgentTaskEventType.Check)
+    public Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, string supersededMarker, CancellationToken ct) =>
+        // The sweep archives canceled notes as Check events. Expectation audits use the same type.
+        // Exclude both before Take so neither displaces a result, including a digest-only miss.
+        db.AgentTaskEvents.AsNoTracking().Where(e => e.Type == AgentTaskEventType.Check
+                && !e.Detail.StartsWith(supersededMarker)
+                && !e.Detail.StartsWith("[expectation-"))
             .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Take(count)
             .Select(e => new AttentionCheckEventRow(e.AgentTaskId, e.Detail, e.At))
             .ToListAsync(ct);

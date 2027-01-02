@@ -1951,7 +1951,8 @@ isolates each item and reports errors after processing the remaining batch.
   and Diagnose fail under the same task and queue locks. Ordinary tasks stay Blocked with the original input.
   The queue still owns all typing and composer protection. Nothing stops the standing session. Attention names
   the task after more than ten minutes Blocked or three consecutive checks without a reading. The latter uses
-  the published Check events across both interpreter paths and clears on the next reading.
+  the latest three results across both interpreter paths, excluding archived superseded notes and expectation
+  audits. The next reading clears that alert. Independent specialist health rows remain visible throughout.
 
 - **Abandoned work must not stay dispatchable (CARD-0501 re-review R2).**
   A failed `SaveChangesAsync` does not untrack what it tried to insert, so a caller that reports

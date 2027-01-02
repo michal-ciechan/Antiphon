@@ -2745,7 +2745,7 @@ public sealed partial class AttentionService
         // Both routed and legacy checks publish one Check event on the subject, even
         // when a timed-out interpretation never finishes or no run could be queued.
         const int limit = 3;
-        var checks = checksEnabled ? await _store.LatestChecksAsync(limit, ct) : [];
+        var checks = checksEnabled ? await _store.LatestChecksAsync(limit, AgentTaskCheckService.SupersededMarker, ct) : [];
         var missed = checks.Count == limit && checks.All(e => AgentTaskCheckService.TryReadInterpretation(e.Detail) is null);
         var blocks = await _store.ListSpecialistBlocksAsync(ct);
         var items = new List<AttentionItemDto>();
@@ -2777,12 +2777,10 @@ public sealed partial class AttentionService
                 [AttentionAction.OpenDrawer], ConditionKey: "specialist-check-missed"));
         }
 
-        if (missed) return items;
         var rows = await _store.ListUnhealthySpecialistsAsync(ct);
         foreach (var row in rows)
         {
-            if (covered.Contains(row.AgentId)
-                || !await _store.AgentIsAlwaysOnAsync(row.AgentId, ct)
+            if (!await _store.AgentIsAlwaysOnAsync(row.AgentId, ct)
                 || await _store.SpecialistRoutingDisabledAsync(row.AgentId, ct)
                 || await _store.SpecialistSupervisionBlockedAsync(row.AgentId, ct)) continue;
             items.Add(new(AttentionKind.StandingSpecialistHealth,
