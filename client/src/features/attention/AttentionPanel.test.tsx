@@ -6,6 +6,12 @@ import { server } from '../../test/mocks/server'
 import { AttentionPanel } from './AttentionPanel'
 
 import { vi } from 'vitest'
+
+vi.mock('@microsoft/signalr', () => {
+  const connection = { on: () => {}, off: () => {}, onreconnected: () => {}, start: async () => {}, stop: async () => {}, invoke: async () => {}, state: 'Connected' }
+  const builder = { withUrl: () => builder, withAutomaticReconnect: () => builder, configureLogging: () => builder, build: () => connection }
+  return { HubConnectionBuilder: function () { return builder }, HubConnectionState: { Connected: 'Connected' }, LogLevel: { Warning: 3 } }
+})
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
 
 function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): AttentionItemDto {
@@ -87,12 +93,12 @@ describe('AttentionPanel', () => {
     'opens a session-only %s inspection action and reads its transcript',
     async (kind) => {
       const reads: string[] = []
-      server.use(http.get('/api/sessions/:id/transcript', ({ params }) => {
-        reads.push(String(params.id))
-        return HttpResponse.json({ sessionId: params.id, lastSequence: 1, entries: [{
-          sequence: 1, kind: 'AssistantText', text: reads.length === 1
-            ? 'Transcript evidence for the ownerless session' : 'Updated transcript evidence',
-          timestamp: '2026-08-17T09:00:00Z',
+      let text = 'Transcript evidence for the ownerless session'
+      server.use(http.get('/api/sessions/:id/transcript', ({ params, request }) => {
+        const { search, searchParams } = new URL(request.url)
+        reads.push(params.id + search)
+        return HttpResponse.json({ sessionId: params.id, lastSequence: 1, entries: searchParams.has('since') ? [] : [{
+          sequence: 1, kind: 'AssistantText', text, timestamp: '2026-08-17T09:00:00Z',
         }] })
       }))
       serve({ items: [item({ kind, sessionId: 'leak-session', actions: ['OpenDrawer'] })] })
@@ -102,10 +108,11 @@ describe('AttentionPanel', () => {
       await userEvent.click(within(row).getByRole('button', { name: 'Read it first' }))
       const drawer = await screen.findByRole('dialog', { name: /Session inspection/ })
       expect(await within(await within(drawer).findByTestId('reader-answer')).findByText('Transcript evidence for the ownerless session')).toBeInTheDocument()
-      expect(reads).toEqual(['leak-session'])
+      await waitFor(() => expect(reads).toEqual(['leak-session?last=2000', 'leak-session?since=1']))
       expect(new URLSearchParams(window.location.search).get('session')).toBe('leak-session')
       await userEvent.click(within(drawer).getByRole('button', { name: 'Close inspection' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      text = 'Updated transcript evidence'
       await userEvent.click(within(row).getByRole('button', { name: `Open ${kind}` }))
       expect(await screen.findByRole('dialog', { name: /Session inspection/ })).toBeInTheDocument()
       expect(await within(await screen.findByTestId('reader-answer')).findByText('Updated transcript evidence')).toBeInTheDocument()

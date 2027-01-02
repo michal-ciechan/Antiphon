@@ -69,17 +69,6 @@ export async function getNewestTranscript(sessionId: string, last: number, befor
   return apiGet<SessionTranscriptDto>(`/sessions/${sessionId}/transcript?last=${last}${before === undefined ? '' : `&before=${before}`}`)
 }
 
-/**
- * The whole transcript, asking only for what came after `known`. When the server's numbers are lower than ours, its retention
- * removed the conversation and the session began to count again, so everything is read anew. Gives `known` itself when nothing is new.
- */
-export async function getSessionTranscriptFrom(sessionId: string, known?: SessionTranscriptDto): Promise<SessionTranscriptDto> {
-  if (!known) return getSessionTranscript(sessionId)
-  const newer = await getSessionTranscript(sessionId, known.lastSequence)
-  if (newer.lastSequence < known.lastSequence) return getSessionTranscript(sessionId)
-  return newer.entries.length ? { ...newer, entries: [...known.entries, ...newer.entries] } : known
-}
-
 export type MessageSendMode = 'Now' | 'WhenIdle'
 
 export interface QueuedMessageDto {

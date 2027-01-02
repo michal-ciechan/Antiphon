@@ -3,8 +3,9 @@ import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/s
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router'
-import { getNewestTranscript, getSessionTranscript, type SessionTranscriptPayload, type TranscriptEntryDto } from '../../api/sessions'
-import { useSuggestion } from '../../shared/suggestions'
+import {
+  getNewestTranscript, getSessionTranscript, type SessionTranscriptDto, type SessionTranscriptPayload, type TranscriptEntryDto,
+} from '../../api/sessions'
 import { SessionTranscriptReader } from './SessionTranscriptReader'
 import { SmartComposer } from './SmartComposer'
 import type { TaskMessageTarget } from '../../api/agentTasks'
@@ -13,7 +14,7 @@ import { formatDuration, mergeTranscriptEntries } from './transcriptModel'
 
 const HUB_URL = '/hubs/antiphon'
 /** Lines per request: an ordinary session has fewer than 1,500, a standing one 100,000. */
-const PAGE = 2000
+export const TRANSCRIPT_PAGE = 2000
 
 export function SessionTranscriptPanel({
   sessionId,
@@ -21,6 +22,7 @@ export function SessionTranscriptPanel({
   composerCollapsed = false,
   fitHeight = false,
   initialEntries = null,
+  firstPage = null,
   transcriptBinding = null,
   liveStatus = null,
   startedAt = null,
@@ -42,6 +44,8 @@ export function SessionTranscriptPanel({
   fitHeight?: boolean
   /** Storybook/screenshot hook: render these entries statically — no HTTP fetch, no SignalR. */
   initialEntries?: TranscriptEntryDto[] | null
+  /** The newest lines, when the caller has read them already. The panel goes on from there. */
+  firstPage?: SessionTranscriptDto | null
   /** CARD-0180 S4 / CARD-0190: runner bind from the live session DTO. */
   transcriptBinding?: 'bound' | 'unbound' | 'awaiting-input' | null
   liveStatus?: string | null
@@ -68,7 +72,6 @@ export function SessionTranscriptPanel({
   // near the bottom?" answer is always no (live miss 2026-07-30: the view stopped following the
   // stream the moment a turn taller than the threshold landed).
   const stickToBottom = useRef(true)
-  const newestOnly = useSuggestion('session-newest-lines') && initialEntries == null
   const [older, setOlder] = useState({ more: false, loading: false, failed: false })
   const loadOlder = useRef(() => {})
   const keepPlace = (change: () => void) => {
@@ -104,19 +107,26 @@ export function SessionTranscriptPanel({
     let stored = 0
     // The first stored line read over HTTP, when the server has lines before it.
     let oldest: number | null = null
-    const readStart = async () => {
-      if (!newestOnly) return getSessionTranscript(sessionId)
-      const page = await getNewestTranscript(sessionId, PAGE)
-      if (disposed) return page
+    const begin = (page: SessionTranscriptDto) => {
       oldest = page.hasEarlier ? page.entries[0].sequence : null
       setOlder({ more: oldest !== null, loading: false, failed: false })
+    }
+    const readStart = async () => {
+      const page = await getNewestTranscript(sessionId, TRANSCRIPT_PAGE)
+      if (!disposed) begin(page)
       return page
+    }
+    if (firstPage) {
+      begin(firstPage)
+      merge(firstPage.entries, false)
+      stored = firstPage.lastSequence
+      setLoading(false)
     }
     loadOlder.current = () => {
       const before = oldest
       if (before === null) return
       setOlder({ more: true, loading: true, failed: false })
-      getNewestTranscript(sessionId, PAGE, before).then((page) => {
+      getNewestTranscript(sessionId, TRANSCRIPT_PAGE, before).then((page) => {
         if (disposed || oldest !== before) return
         oldest = page.hasEarlier ? page.entries[0].sequence : null
         keepPlace(() => {
@@ -183,7 +193,7 @@ export function SessionTranscriptPanel({
         void connection.stop()
       }
     }
-  }, [sessionId, initialEntries, newestOnly])
+  }, [sessionId, initialEntries, firstPage])
 
   // The newest activity lives at the bottom: jump there once the backlog first renders, then keep
   // following the stream while the user was reading the live edge (never fight a deliberate
@@ -216,7 +226,7 @@ export function SessionTranscriptPanel({
         </Box>
       ) : (
         <SessionTranscriptReader sessionId={sessionId} entries={entries} fitHeight={fitHeight} viewportRef={viewportRef} tree={traceToggle}
-          older={newestOnly ? { ...older, load: () => loadOlder.current(), keepPlace } : undefined}
+          older={initialEntries == null ? { ...older, load: () => loadOlder.current(), keepPlace } : undefined}
           onScroll={() => {
             const v = viewportRef.current
             if (v) stickToBottom.current = v.scrollHeight - v.scrollTop - v.clientHeight < 120

@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import type { TranscriptEntryDto } from '../../api/sessions'
-import { SuggestionContext } from '../../shared/suggestions'
 import { SessionTranscriptPanel } from './SessionTranscriptPanel'
 import {
   buildTurns,
@@ -72,7 +71,7 @@ describe('SessionTranscriptPanel', () => {
     hub.reconnected()
     await screen.findAllByText(/missed while away/)
     hub.reconnected()
-    await waitFor(() => expect(asked).toEqual(['0', '41', '42']))
+    await waitFor(() => expect(asked).toEqual([null, '41', '42']))
     expect(screen.getAllByText(/first question/).length).toBeGreaterThan(0)
   })
 
@@ -97,9 +96,7 @@ describe('SessionTranscriptPanel', () => {
         })
       }),
     )
-    renderWithProviders(
-      <SuggestionContext.Provider value={new Set(['session-newest-lines'])}><SessionTranscriptPanel sessionId="s1" /></SuggestionContext.Provider>,
-    )
+    renderWithProviders(<SessionTranscriptPanel sessionId="s1" />)
     await screen.findByText('Newest 1 turn')
     expect(screen.queryByTestId('reader-prompt')).not.toBeInTheDocument()
 

@@ -1,9 +1,9 @@
 import { Alert, Anchor, Code, Drawer, Loader, Paper, Stack, Text } from '@mantine/core'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import type { AttentionItemDto } from '../../api/attention'
-import { getSessionTranscriptFrom, type SessionTranscriptDto } from '../../api/sessions'
-import { SessionTranscriptPanel } from '../agents/SessionTranscriptPanel'
+import { getNewestTranscript } from '../../api/sessions'
+import { SessionTranscriptPanel, TRANSCRIPT_PAGE } from '../agents/SessionTranscriptPanel'
 
 /** Read-only inspection for leak rows that have no task or agent drawer. */
 export function AttentionInspectionDrawer({ items }: { items: AttentionItemDto[] }) {
@@ -61,16 +61,15 @@ export function AttentionInspectionDrawer({ items }: { items: AttentionItemDto[]
 }
 
 function SessionInspection({ sessionId }: { sessionId: string }) {
-  const client = useQueryClient()
-  const queryKey = ['session', sessionId, 'transcript']
-  // Asked again when the window gets the focus: then only for the lines after the last one.
   const transcript = useQuery({
-    queryKey, queryFn: () => getSessionTranscriptFrom(sessionId, client.getQueryData<SessionTranscriptDto>(queryKey)),
+    queryKey: ['session', sessionId, 'newest-lines'], queryFn: () => getNewestTranscript(sessionId, TRANSCRIPT_PAGE),
+    // Once there are lines, the panel follows the session itself. Opened again, it begins with what is newest then.
+    staleTime: (query) => query.state.data?.entries.length ? Infinity : 0, gcTime: 0,
   })
   if (transcript.isPending) return <Loader aria-label="Loading session transcript" />
   if (transcript.error) return <Alert color="danger" title="Could not load session transcript">
     {transcript.error.message}
   </Alert>
   if (!transcript.data.entries.length) return <Text>No transcript entries are available for this session.</Text>
-  return <SessionTranscriptPanel key={`${transcript.data.entries.length}:${transcript.data.lastSequence}`} sessionId={sessionId} initialEntries={transcript.data.entries} />
+  return <SessionTranscriptPanel sessionId={sessionId} firstPage={transcript.data} traceToggle={false} />
 }
