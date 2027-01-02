@@ -82,13 +82,13 @@ internal static class WorkspaceSlotNestedRepositories
     }
 
     /// <summary>
-    /// CARD-2943. Until the checked clean of Linux runs here too, a slot off Linux is reset only when a walk of everything
-    /// but the <paramref name="kept"/> folders, which this reset does not touch, finds neither a repository nor anything it cannot judge: a link or an unreadable directory refuses like a
-    /// repository does. It runs before the checkout that may replace files and again before the clean. Even a repository
-    /// that is pushed and clean refuses, because nobody would repeat the proof right before its deletion.
+    /// CARD-2943. Until the checked clean of Linux runs here too, a slot off Linux is reset only when a walk of every entry
+    /// finds neither a repository nor anything it cannot judge: a link or an unreadable directory refuses like a
+    /// repository does, also in bin/ or obj/, which a warm reset would leave alone. It runs before the checkout that may
+    /// replace files and again before the clean. Even a repository that is pushed and clean refuses, because nobody
+    /// would repeat the proof right before its deletion.
     /// </summary>
-    internal static async Task<string?> RefuseOffLinuxAsync(GitRunner git, string slotRoot, IReadOnlySet<string> kept,
-        CancellationToken ct)
+    internal static async Task<string?> RefuseOffLinuxAsync(GitRunner git, string slotRoot, CancellationToken ct)
     {
         var every = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
         var repositories = new List<Signature>();
@@ -110,10 +110,8 @@ internal static class WorkspaceSlotNestedRepositories
                 repositories.Add(new(directory, Kind.Bare));
             foreach (var entry in entries)
             {
-                var relative = Relative(slotRoot, entry.FullName);
-                if (kept.Contains(relative)) continue;
                 if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    return Unknown + ": " + relative + " is a link";
+                    return Unknown + ": " + Relative(slotRoot, entry.FullName) + " is a link";
                 // The slot's own .git is the pointer ProveOwnership has just read.
                 if (entry is DirectoryInfo && !Is(entry, ".git")) pending.Push(entry.FullName);
             }

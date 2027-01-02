@@ -121,6 +121,13 @@ public sealed class C2843WorkspaceSlotMountTests
                 pool.Ledger().QuarantinedDirectories.Single().Error.ShouldBe("no_follow_mount: " + nested, StringCompareShould.IgnoreCase);
                 File.ReadAllText(a.Path + "/a.log").ShouldBe("x");
             }
+            else if (kind == "link" && !OperatingSystem.IsLinux())
+            {
+                // CARD-2943: any link sets a slot aside there, also in kept output.
+                response.Outcome.ShouldBe("quarantined");
+                pool.Ledger().QuarantinedDirectories.Single().Error.ShouldBe("nested_unknown: bin/link is a link");
+                File.ReadAllText(target + "/kept").ShouldBe("x");
+            }
             else
             {
                 response.Outcome.ShouldBe("released");
