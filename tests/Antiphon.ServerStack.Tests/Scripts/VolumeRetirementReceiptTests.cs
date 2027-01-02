@@ -1129,7 +1129,7 @@ public sealed class VolumeRetirementReceiptTests
     public async Task C2927_Slow_host_renews_only_live_observations_before_removal(bool withdraw, CancellationToken cancellationToken)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
-        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true, fastDockerReads: true);
         var proof = await f.WriteProof();
         proof.Exit.ShouldBe(0, proof.Output);
         // Age one successful observation at Ready and the first pending delete.
