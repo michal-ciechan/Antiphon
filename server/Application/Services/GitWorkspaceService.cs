@@ -28,6 +28,9 @@ public partial class GitWorkspaceService : IGitWorkspace
     private readonly ICardFileBoardLookup? _cardFiles;
     private readonly CardFilePreCommitSweep? _preCommit;
 
+    /// <summary>The clock of a child's timeout. Apart from the service's other clock, which tests move while git runs.</summary>
+    internal TimeProvider ChildClock { get; init; } = TimeProvider.System;
+
     public GitWorkspaceService(
         ILogger<GitWorkspaceService> logger,
         GitProcessGate? gate = null,
@@ -1274,9 +1277,8 @@ public partial class GitWorkspaceService : IGitWorkspace
             if (process is null)
                 return (-1, "", $"{_settings.ExecutableName} failed to start");
 
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var timeout = TimeSpan.FromSeconds(Math.Max(1, _settings.TimeoutSeconds));
-            timeoutCts.CancelAfter(timeout);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, _settings.TimeoutSeconds)), ChildClock);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
             var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
             if (stdin is not null)

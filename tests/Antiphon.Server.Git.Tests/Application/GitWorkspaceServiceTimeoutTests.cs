@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -15,9 +16,8 @@ namespace Antiphon.Tests.Application;
 /// on the deadline rather than after the child would have ended on its own.
 /// The executable under test is a shell standing in for git (<c>GitSettings.ExecutableName</c>),
 /// so this class carries no <c>GitIntegration</c> category and no git probe; it spawns a process,
-/// so it carries the assembly's spawn limiter. The deadline is the product's own real timer
-/// (<c>RunCoreAsync</c> has no <c>TimeProvider</c> seam); the test polls for the child's exit and
-/// never sleeps for a fixed interval.
+/// so it carries the assembly's spawn limiter. The deadline runs on a clock of the test, which moves
+/// once the child has reported itself: how long a shell needs to start is the host's matter.
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
@@ -29,34 +29,37 @@ public sealed class GitWorkspaceServiceTimeoutTests
     {
         var tempDir = Directory.CreateTempSubdirectory("antiphon-c223-");
         var pidFile = Path.Combine(tempDir.FullName, "sleeper.pid");
-        var (exe, args, timeoutSeconds) = Sleeper(pidFile);
+        const int timeoutSeconds = 30;
+        var (exe, args) = Sleeper(pidFile);
+        var clock = new FakeTimeProvider();
         var service = new GitWorkspaceService(
             NullLogger<GitWorkspaceService>.Instance,
             new GitProcessGate(1),
-            Options.Create(new GitSettings { ExecutableName = exe, TimeoutSeconds = timeoutSeconds }));
+            Options.Create(new GitSettings { ExecutableName = exe, TimeoutSeconds = timeoutSeconds })) { ChildClock = clock };
         var pid = 0;
         try
         {
+            var run = service.RunAsync(tempDir.FullName, CancellationToken.None, args);
+            pid = await RecordedPidAsync(pidFile, run);
+
+            clock.Advance(TimeSpan.FromSeconds(timeoutSeconds - 1));
+            await Task.Delay(100);
+            run.IsCompleted.ShouldBeFalse("the child was stopped before its deadline");
+            IsAlive(pid).ShouldBeTrue($"sleeper pid {pid} ended before the deadline");
+
             var sw = Stopwatch.StartNew();
-            var result = await service.RunAsync(tempDir.FullName, CancellationToken.None, args);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            var result = await run;
             sw.Stop();
 
             result.ShouldBe((-1, "", "timeout"));
-
-            // The sleeper writes its pid before it starts sleeping; a missing or unparsable pid file
-            // means the witness never came into being, which is a failure, not a vacuous pass.
-            File.Exists(pidFile).ShouldBeTrue(
-                $"sleeper never recorded its pid before the {timeoutSeconds} s deadline (no file at {pidFile})");
-            var recorded = File.ReadAllText(pidFile).Trim();
-            int.TryParse(recorded, out pid).ShouldBeTrue($"sleeper pid file holds '{recorded}', not a pid");
-            pid.ShouldBeGreaterThan(0, $"sleeper pid file holds '{recorded}', not a positive pid");
 
             (await GoneWithinAsync(pid, TimeSpan.FromSeconds(2))).ShouldBeTrue(
                 $"sleeper pid {pid} is still alive 2 s after RunAsync returned on the deadline; the timed-out child (tree) was not killed");
 
             sw.Elapsed.ShouldBeLessThan(
-                TimeSpan.FromSeconds(timeoutSeconds + 5),
-                $"RunAsync took {sw.Elapsed}; it should return on the {timeoutSeconds} s deadline, not after the sleeper's 60 s");
+                TimeSpan.FromSeconds(5),
+                $"RunAsync took {sw.Elapsed} after its deadline; it should return on it, not after the sleeper's 60 s");
         }
         finally
         {
@@ -68,22 +71,37 @@ public sealed class GitWorkspaceServiceTimeoutTests
     /// <summary>
     /// Linux: <c>sh -c</c> forks <c>sleep 60</c> into the background, records the grandchild's pid
     /// and waits, so the recorded pid witnesses <c>Kill(entireProcessTree: true)</c> and not only
-    /// the direct child. Windows: pwsh records its own pid then sleeps; start-up is the slow part,
-    /// so the deadline is 3 s to keep the pid on disk before it fires. The direct child is the
+    /// the direct child. Windows: pwsh records its own pid then sleeps. The direct child is the
     /// witness there.
     /// </summary>
-    private static (string Exe, string[] Args, int TimeoutSeconds) Sleeper(string pidFile)
+    private static (string Exe, string[] Args) Sleeper(string pidFile)
     {
         if (OperatingSystem.IsWindows())
         {
             var escaped = pidFile.Replace("'", "''");
             return (
                 "pwsh",
-                ["-NoProfile", "-NonInteractive", "-Command", $"$PID | Set-Content -LiteralPath '{escaped}'; Start-Sleep -Seconds 60"],
-                3);
+                ["-NoProfile", "-NonInteractive", "-Command", $"$PID | Set-Content -LiteralPath '{escaped}'; Start-Sleep -Seconds 60"]);
         }
 
-        return ("sh", ["-c", "sleep 60 & echo $! > \"$1\"; wait", "sleeper", pidFile], 1);
+        return ("sh", ["-c", "sleep 60 & echo $! > \"$1\"; wait", "sleeper", pidFile]);
+    }
+
+    /// <summary>
+    /// The pid the sleeper writes before it sleeps, read once it is whole. A child that ends, or none within 30 s, fails.
+    /// </summary>
+    private static async Task<int> RecordedPidAsync(string pidFile, Task run)
+    {
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(30); await Task.Delay(25))
+        {
+            run.IsCompleted.ShouldBeFalse("the sleeper ended before it recorded its pid");
+            try
+            {
+                if (File.Exists(pidFile) && File.ReadAllText(pidFile) is var text && text.EndsWith('\n') && int.TryParse(text.Trim(), out var pid) && pid > 0) return pid;
+            }
+            catch (IOException) { /* still being written */ }
+        }
+        throw new TimeoutException($"sleeper never recorded its pid (no whole file at {pidFile})");
     }
 
     private static async Task<bool> GoneWithinAsync(int pid, TimeSpan timeout)
