@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "491e2dce7d44c8e1f871971fe08dccce8fae99292f3c953c117ca81e17781413",
+  "policyHash": "aef45846359e9b8a3418a5d7bf853435744dff63777e72f217a7fb5b47df6209",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1791,7 +1791,6 @@
             "C2370_Unreadable_head_reflog_still_quarantines",
             "C2403_ProbeCapturesExitAndStderr",
             "C2403_ProbeTimeoutIsIncomplete",
-            "C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled",
             "C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes",
             "C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected",
             "C2505_LegacyArtifactsAlternateIsDeleted",
@@ -1813,10 +1812,8 @@
           "methods": [
             "Allowance",
             "AmbiguousName",
-            "C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine",
             "C2843_Idle_retirement_keeps_the_mounted_generation",
             "C2843_Late_mount_on_a_candidate_stops_the_clean_before_the_first_unlink",
-            "C2843_Terminal_recovery_reads_once_after_reservation",
             "C2843_The_native_table_reports_an_existing_mount_without_touching_it",
             "C2908_Over_estimate_under_pool_share_trims_only_test_output",
             "C2908_Quarantine_exempts_only_exact_ignored_output",

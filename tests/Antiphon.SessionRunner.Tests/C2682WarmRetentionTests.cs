@@ -29,7 +29,6 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2843_Terminal_recovery_reads_once_after_reservation(CancellationToken ct)
     {
         using var world = new World();
@@ -109,7 +108,6 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine(CancellationToken ct)
     {
         using var world = new World();

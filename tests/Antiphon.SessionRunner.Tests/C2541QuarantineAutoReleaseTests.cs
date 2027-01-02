@@ -452,7 +452,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     [Arguments("fence")]
     [Arguments("legacy")]
     [Arguments("stale")]
-    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
+    [NativeLinuxOnly("CARD-2943: only sees that output is not trimmed, and Windows never trims")]
     public async Task C2923_Trim_requires_settled_owner_and_exclusive_use(string reason, CancellationToken ct)
     {
         using var scratch = Create();

@@ -790,7 +790,7 @@
     {
       "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.C2541QuarantineAutoReleaseTests.C2923_Trim_requires_settled_owner_and_exclusive_use",
-      "reasonPrefix": "CARD-2943: proves nothing on Windows until it trims, retires and removes there"
+      "reasonPrefix": "CARD-2943: only sees that output is not trimmed, and Windows never trims"
     },
     {
       "platform": "windows",

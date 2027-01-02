@@ -1355,7 +1355,6 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    [NativeLinuxOnly("CARD-2943: proves nothing on Windows until it trims, retires and removes there")]
     public async Task C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled(CancellationToken ct)
     {
         using var scratch = Create();
