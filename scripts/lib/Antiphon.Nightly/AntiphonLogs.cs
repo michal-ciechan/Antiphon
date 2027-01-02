@@ -166,11 +166,11 @@ namespace Antiphon.Nightly
             }
         }
 
-        public const string CostsUsage = "request-costs [--last hour|day] [--until UTC] [--logs file|directory|-]";
+        public const string CostsUsage = "request-costs [--last hour|day] [--sort total-ms|max-bytes] [--until UTC] [--logs file|directory|-]";
 
         public static int RequestCosts(string[] args, string checkout, NightlyHost host, IFileSystem files, TextReader input)
         {
-            var flags = NightlyArgs.Parse(args, new[] { "--last", "--until", "--logs" }, Array.Empty<string>());
+            var flags = NightlyArgs.Parse(args, new[] { "--last", "--until", "--logs", "--sort" }, Array.Empty<string>());
             var end = flags.Value("--until");
             var until = DateTimeOffset.UtcNow;
             if (end != null && !DateTimeOffset.TryParse(end, CultureInfo.InvariantCulture,
@@ -197,7 +197,8 @@ namespace Antiphon.Nightly
                         while (reader.ReadLine() is { } line) yield return line;
                     }
                 }
-                return RequestCostReport.Print(Read(), flags.Value("--last", "hour"), until, host.Out);
+                return RequestCostReport.Print(Read(), flags.Value("--last", "hour"), until, host.Out,
+                    flags.Value("--sort", "total-ms"));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LogsRefusal or System.Text.Json.JsonException)
             {

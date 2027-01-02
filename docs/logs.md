@@ -38,6 +38,11 @@ pass an end time for each report, such as `--until 2027-01-01T13:00:00Z`.
 The output shows how many windows ended in the interval, excluding the start. Zero windows
 returns exit 1. Missing logs, incomplete retention or an abrupt exit can leave gaps.
 
+Use `scripts/antiphon request-costs --sort max-bytes` to find the 15 routes with the
+largest single responses. The `bytes` column sums response bodies across the interval.
+`maxBytes` shows the largest body per route, or `n/a` if an older window lacks this
+measurement. The default `--sort total-ms` ranks by total time. Queries always use total time.
+
 Every 15 minutes, find `Request costs` for the top 15 method and route pairs and top 15
 queries by total time. Each `Request cost data v1` companion line contains the full
 aggregate distributions for the command. Graceful shutdown also writes a final nonempty
@@ -54,11 +59,15 @@ On the existing `/metrics` scrape, use these series.
 | --- | --- |
 | `http_server_request_duration_seconds` | ASP.NET histogram including count and sum by method, template and status class |
 | `antiphon_response_bytes_total` | Body bytes written after compression, excluding headers, with the same labels |
-| `antiphon_query_duration_seconds` and `antiphon_query_rows_total` | EF command histogram by known tag and affected rows when the command reports them |
+| `antiphon_query_duration_seconds` and `antiphon_query_rows_total` | EF command histogram by query name and affected rows when the command reports them |
 | `antiphon_background_duration_seconds` | Histogram by scheduled job or worker pass, excluding the wait between ticks |
 | `antiphon_signalr_messages_total` and `antiphon_signalr_bytes_total` | Outbound JSON invocation frames and their encoded sizes by event, before fan-out |
 
-Unknown requests use `unmatched`. Untagged and unrecognized commands share `untagged`.
+Unknown requests use `unmatched`. EF commands keep known tags. Otherwise the query name
+combines statement kind, first recognizable table and a short hash of the parameterized
+shape, for example `select AgentTasks #0123456789`. The server caches names by command text
+and exports up to 2,048 distinct names per host. Additional names share `other`.
+Neither SQL nor bound values appear in these labels or cost logs.
 EF measures through command completion, excluding subsequent reader enumeration. Per-query
 bytes are unavailable and shown as zero. Npgsql provides aggregate command duration and byte
 meters with all connection labels removed. New SignalR events share `other` until added to

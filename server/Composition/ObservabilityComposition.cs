@@ -66,6 +66,8 @@ public static class ObservabilityComposition
                     {
                         OperationCosts.MeterName or BackgroundCosts.MeterName or "Microsoft.AspNetCore.Hosting" when instrument.Meter.Scope != scope
                             => MetricStreamConfiguration.Drop,
+                        OperationCosts.MeterName when instrument.Name is "antiphon.query.duration" or "antiphon.query.rows"
+                            => new MetricStreamConfiguration { CardinalityLimit = OperationCosts.MaxNames + 1 },
                         "Microsoft.AspNetCore.Hosting" when instrument.Name == "http.server.request.duration"
                             => new MetricStreamConfiguration { TagKeys = ["method", "route", "status_class"] },
                         "Microsoft.AspNetCore.Hosting" => MetricStreamConfiguration.Drop,

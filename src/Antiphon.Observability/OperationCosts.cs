@@ -11,6 +11,7 @@ public sealed class OperationCosts(IMeterFactory meters, TimeProvider clock, ILo
     : IHostedService, IDisposable
 {
     public const string MeterName = "Antiphon.Costs";
+    public const int MaxNames = 2048;
     private readonly Counter<long> _bytes = meters.Create(MeterName).CreateCounter<long>("antiphon.response.bytes");
     private readonly Histogram<double> _queryDuration = meters.Create(MeterName)
         .CreateHistogram<double>("antiphon.query.duration", "s");
@@ -96,7 +97,7 @@ internal sealed class CostWindow
         {
             if (!_totals.TryGetValue(key, out var totals))
             {
-                if (_totals.Count >= 2048) key = "other";
+                if (_totals.Count >= OperationCosts.MaxNames) key = "other";
                 if (!_totals.TryGetValue(key, out totals)) _totals[key] = totals = new();
             }
             totals.Add(elapsed.TotalMilliseconds, bytes);
@@ -124,6 +125,7 @@ internal sealed class CostWindow
         public Dictionary<int, long> Buckets { get; } = new();
         private long _count;
         public long Bytes { get; private set; }
+        public long MaxBytes { get; private set; }
         public double Max { get; private set; }
         public double Milliseconds { get; private set; }
 
@@ -131,6 +133,7 @@ internal sealed class CostWindow
         {
             _count++;
             Bytes += bytes;
+            MaxBytes = Math.Max(MaxBytes, bytes);
             Milliseconds += ms;
             Max = Math.Max(Max, ms);
             var step = 1;
