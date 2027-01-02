@@ -17,8 +17,8 @@ public sealed partial class SessionMessageQueueService
     /// are still Pending or typed and never submitted, and pages each one that no automatic retry is owed
     /// (<see cref="DeliveryFailurePage.Owed"/>) exactly once. Runs for one session after every
     /// failed attempt, and for every session on each stranded-queue watchdog tick, which is what
-    /// catches a crash on the last try and a session that ends before its retry. Reads only; it
-    /// never changes a row, so it needs no queue lock.
+    /// catches a crash on the last try and a session that ends before its retry. Reconcile late
+    /// briefs under the queue lock even when the session no longer admits input.
     /// </summary>
     internal async Task<int> PageLostDeliveriesAsync(Guid? sessionId, CancellationToken ct)
     {
@@ -28,16 +28,30 @@ public sealed partial class SessionMessageQueueService
             await using var scope = _scopeFactory.CreateAsyncScope();
             var alertStore = scope.ServiceProvider.GetService<IAlertStore>();
             var alerts = scope.ServiceProvider.GetService<IAlertService>();
-            if (alertStore is null || alerts is null)
-                return 0;
-
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
             var missed = DeliveryFailurePage.Missed(now - DeliveryFailurePage.Window, now - InterruptedAttemptAge);
             var sessionIds = sessionId is Guid one ? [one] : await store.ListDistinctSessionIdsAsync(missed, ct);
             foreach (var sid in sessionIds)
             {
-                var rows = await store.ListTrackedForSessionAsync(sid, missed, orderBySequence: true, ct);
+                // Failure handlers already hold this lock. A sweep leaves a busy queue for its next tick.
+                var gate = sessionId is null ? GetLock(sid) : null;
+                if (gate is not null && !await gate.WaitAsync(0, ct)) continue;
+                List<SessionQueuedMessage> rows;
+                AgentSession? session;
+                try
+                {
+                    rows = await store.ListTrackedForSessionAsync(sid, missed, orderBySequence: true, ct);
+                    if (rows.Count == 0) continue;
+                    session = await store.FindSessionUntrackedAsync(sid, ct);
+                    if (session is not null)
+                        await ReconcileMissedBriefsAsync(store, session, rows, now, ct);
+                }
+                finally
+                {
+                    gate?.Release();
+                }
+                if (alertStore is null || alerts is null) continue;
                 // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
                 foreach (var row in rows.Where(WasForgotten).ToList())
                     if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
@@ -46,7 +60,6 @@ public sealed partial class SessionMessageQueueService
                 if (rows.Count == 0)
                     continue;
 
-                var session = await store.FindSessionUntrackedAsync(sid, ct);
                 var agent = await store.FindAgentByPersistentSessionAsync(sid.ToString("D"), ct);
                 bool? channelBound = null;
                 foreach (var row in rows)
@@ -78,6 +91,34 @@ public sealed partial class SessionMessageQueueService
         }
 
         return paged;
+    }
+
+    // CARD-2949: a prompt can arrive after the composer deadline and keep the delegate busy until exit.
+    // Only the stored UserPrompt counts. No input, retry charge or change to an incomplete attempt.
+    private async Task ReconcileMissedBriefsAsync(ISessionMessageQueueStore store, AgentSession session,
+        List<SessionQueuedMessage> rows, DateTime now, CancellationToken ct)
+    {
+        var changed = false;
+        foreach (var row in rows)
+        {
+            if (row.Origin != QueuedMessageOrigin.Delegation || row.ExecutionTaskId is null
+                || row.LastDeliveryStartedAt is not { } started || row.LastDeliveryGeneration is not { } generation
+                || !SessionGeneration.Equal(generation, session.StartedAt)) continue;
+            var receipt = await ReadBriefReceiptAsync(store, session.Id, row.Body, generation, started,
+                row.LastDeliveryBaselineSequence, ct);
+            if (!receipt.Complete) continue;
+
+            row.Status = QueuedMessageStatus.Sent;
+            row.SentAt = now;
+            row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
+            row.DeliveryVerdictAt = now;
+            row.RemoteSpillBody = null;
+            changed = true;
+        }
+        if (!changed) return;
+        await store.SaveAsync(ct);
+        rows.RemoveAll(m => m.DeliveryVerdict == DeliveryVerdict.LateConfirmed);
+        await PublishQueueChangedAsync(await GetQueueAsync(session.Id, ct), ct);
     }
 
     private bool WasForgotten(SessionQueuedMessage row) => row.DeliveryVerdict == DeliveryVerdict.NoTranscriptRecord

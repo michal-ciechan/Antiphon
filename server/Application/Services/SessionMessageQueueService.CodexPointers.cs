@@ -44,10 +44,17 @@ public sealed partial class SessionMessageQueueService
             || !SessionGeneration.Equal(acceptedGeneration, currentGeneration)) return TranscriptConfirm.None;
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        var from = attempt.Started - TimeSpan.FromSeconds(Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
-        if (attempt.Generation is { } generation && generation > from) from = generation;
+        return await ReadBriefReceiptAsync(store, sessionId, body, acceptedGeneration, attempt.Started,
+            attempt.Baseline.Observable ? attempt.Baseline.MaxSequence : null, ct);
+    }
+
+    private async Task<TranscriptConfirm> ReadBriefReceiptAsync(ISessionMessageQueueStore store, Guid sessionId,
+        string body, DateTime generation, DateTime started, long? baseline, CancellationToken ct)
+    {
+        var from = started - TimeSpan.FromSeconds(Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
+        if (generation > from) from = generation;
         var texts = await store.ListPointerPromptTextsAsync(
-            sessionId, attempt.Baseline.Observable, attempt.Baseline.MaxSequence, from, attempt.Generation, ct);
+            sessionId, baseline.HasValue, baseline ?? 0, from, generation, ct);
         var incomplete = TranscriptConfirm.None;
         foreach (var text in texts)
         {
