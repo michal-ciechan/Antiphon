@@ -131,7 +131,7 @@ public sealed class C0824WorkspaceSlotResetTests
     [Test]
     public async Task C2943_A_lease_refused_after_its_checkout_gets_its_branch_in_another_slot(CancellationToken ct)
     {
-        Antiphon.TestSupport.NativeWindowsGate.Require("CARD-2943: only the walk off Linux refuses between the checkout and the clean");
+        NativeWindowsGate.Require("CARD-2943: only the walk off Linux refuses between the checkout and the clean");
         // What a new .gitignore would do: the checkout of the next task's branch brings up what refuses.
         using var scratch = Create();
         var pool = scratch.Pool();
@@ -184,6 +184,62 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(nested, "only.txt")).ShouldBe("only copy");
         (await pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "not needed"), ct)).Outcome.ShouldBe("removed");
         Directory.Exists(lease.Path).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2943_A_folder_set_aside_is_released_however_full_it_is(CancellationToken ct)
+    {
+        // A disposal refuses above 100,000 entries or 20 GiB. That many files take Windows a minute to make, so there the
+        // case only proves the decision.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var full = OperatingSystem.IsLinux() ? 100_100 : 500;
+        var output = Directory.CreateDirectory(Path.Combine(lease.Path, "src", "P", "bin", "full")).FullName;
+        for (var i = 0; i < full; i++)
+        {
+            if (i % 1_000 == 0) output = Directory.CreateDirectory(Path.Combine(lease.Path, "src", "P", "bin", "full", i.ToString())).FullName;
+            File.Create(Path.Combine(output, i + ".o")).Dispose();
+        }
+        if (OperatingSystem.IsLinux())
+            using (var sparse = File.Create(Path.Combine(output, "sparse"))) sparse.SetLength(21 * FakeDisk.GiB);
+        var nested = PlantRepository(lease.Path, "src", "P", "bin", "full", "0", "repo");
+        scratch.Faults.Add(new GitFault((cwd, args) => cwd == lease.Path && args.Contains("rev-list"), "history unreadable"));
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        scratch.Faults.Clear();
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        var refused = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        refused.Outcome.ShouldBe("refused");
+        refused.Detail.ShouldNotBeNull().ShouldStartWith("nested_unpushed: ");
+
+        ReadOnlyDirectory.Delete(nested);
+        pool.QuarantineSearchLimit = TimeSpan.Zero;
+        var late = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        late.Outcome.ShouldBe("refused");
+        late.Detail.ShouldNotBeNull().ShouldEndWith("the release may be repeated");
+
+        pool.QuarantineSearchLimit = TimeSpan.FromMinutes(2);
+        (await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct)).Outcome.ShouldBe("removed");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2943_A_long_refusal_still_names_a_branch_that_could_not_be_detached(CancellationToken ct)
+    {
+        NativeWindowsGate.Require("CARD-2943: Linux detaches before anything else, so it has only one reason to name");
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scratch.Faults.Add(GitFault.In(lease.Path, "checkout", new string('x', 5_000)));
+        scratch.Faults.Add(new GitFault((cwd, args) => cwd == lease.Path && args.Contains("update-ref") && args.Contains("--no-deref"), "HEAD is locked"));
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+
+        var error = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error;
+        error.ShouldStartWith("checkout: xxx");
+        error.ShouldEndWith("; detach: HEAD is locked");
+        error.Length.ShouldBeLessThanOrEqualTo(4_096);
     }
 
     [Test]

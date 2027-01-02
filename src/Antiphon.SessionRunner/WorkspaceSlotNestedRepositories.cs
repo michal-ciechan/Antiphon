@@ -90,12 +90,43 @@ internal static class WorkspaceSlotNestedRepositories
     /// </summary>
     internal static async Task<string?> RefuseOffLinuxAsync(GitRunner git, string slotRoot, CancellationToken ct)
     {
-        var every = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
         var repositories = new List<Signature>();
+        if (Search(slotRoot, repositories, TimeSpan.MaxValue, ct) is { } refusal) return refusal;
+        if (repositories.Count == 0) return null;
+        return await CustodyAsync(git, slotRoot, repositories, ct)
+            ?? Unknown + ": " + Relative(slotRoot, repositories[0].Directory) + " is a repository; off Linux none is deleted yet";
+    }
+
+    /// <summary>
+    /// What an operator's release of a folder set aside would delete along with it. Such a folder is full of output, so
+    /// this only searches for signs of a repository: no limit in entries or bytes, as the inventory of a disposal has.
+    /// </summary>
+    internal static async Task<string?> RefuseReleaseAsync(GitRunner git, string slotRoot, TimeSpan limit, CancellationToken ct)
+    {
+        var repositories = new List<Signature>();
+        if (Search(slotRoot, repositories, limit, ct) is { } refusal) return refusal;
+        if (repositories.Count == 0) return null;
+        return await CustodyAsync(git, slotRoot, repositories, ct)
+            ?? (OperatingSystem.IsLinux() ? null
+                : Unknown + ": " + Relative(slotRoot, repositories[0].Directory) + " is a repository; off Linux none is deleted yet");
+    }
+
+    /// <summary>
+    /// Walks every directory without following a link and collects the repositories below the root. Returns why it could not
+    /// judge. On Linux the signs are those of <see cref="Signatures"/> and a link is passed over, since a deletion takes the
+    /// link and not its target. Off Linux any <c>.git</c> counts, names differ in no case, and a link refuses.
+    /// </summary>
+    private static string? Search(string slotRoot, List<Signature> repositories, TimeSpan limit, CancellationToken ct)
+    {
+        var linux = OperatingSystem.IsLinux();
+        var every = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
         var pending = new Stack<string>([slotRoot]);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         while (pending.TryPop(out var directory))
         {
             ct.ThrowIfCancellationRequested();
+            if (watch.Elapsed >= limit)
+                return Unknown + $": the search for repositories stopped after {limit.TotalSeconds:0} s at {Relative(slotRoot, directory)}; the release may be repeated";
             FileSystemInfo[] entries;
             try { entries = new DirectoryInfo(directory).GetFileSystemInfos("*", every); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -103,24 +134,28 @@ internal static class WorkspaceSlotNestedRepositories
                 return Unknown + ": " + Relative(slotRoot, directory) + " cannot be read";
             }
             var root = directory == slotRoot;
-            if (!root && entries.Any(entry => Is(entry, ".git")))
+            if (!root && entries.FirstOrDefault(entry => Is(entry, ".git")) is { } git
+                && (!linux || !IsDirectory(git) || File.Exists(Path.Combine(git.FullName, "HEAD")) || new FileInfo(Path.Combine(git.FullName, "HEAD")).LinkTarget is not null))
                 repositories.Add(new(directory, Kind.WorkTree));
-            else if (entries.Any(entry => Is(entry, "HEAD") && entry is not DirectoryInfo)
-                     && entries.Any(entry => Is(entry, "objects") && entry is DirectoryInfo))
+            else if (!Path.GetFileName(directory).Equals(".git", StringComparison.Ordinal)
+                     && entries.Any(entry => Is(entry, "HEAD") && !IsDirectory(entry))
+                     && entries.Any(entry => Is(entry, "objects") && IsDirectory(entry)))
                 repositories.Add(new(directory, Kind.Bare));
             foreach (var entry in entries)
             {
                 if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    if (linux) continue;
                     return Unknown + ": " + Relative(slotRoot, entry.FullName) + " is a link";
+                }
                 // The slot's own .git is the pointer ProveOwnership has just read.
-                if (entry is DirectoryInfo && !Is(entry, ".git")) pending.Push(entry.FullName);
+                if (entry is DirectoryInfo && !(root && Is(entry, ".git"))) pending.Push(entry.FullName);
             }
         }
-        if (repositories.Count == 0) return null;
-        return await CustodyAsync(git, slotRoot, repositories, ct)
-            ?? Unknown + ": " + Relative(slotRoot, repositories[0].Directory) + " is a repository; off Linux none is deleted yet";
+        return null;
 
-        static bool Is(FileSystemInfo entry, string name) => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+        bool Is(FileSystemInfo entry, string name) => entry.Name.Equals(name, linux ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        static bool IsDirectory(FileSystemInfo entry) => entry is DirectoryInfo && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
     private const int DirectoryKind = 0x4000;

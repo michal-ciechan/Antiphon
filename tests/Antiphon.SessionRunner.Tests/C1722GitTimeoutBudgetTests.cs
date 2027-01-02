@@ -90,10 +90,12 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name), 0.315)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Published_checkout_preserves_an_ignored_nested_repository), 0.359)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository), 0.332)]
-    // CARD-2943: five loaded Windows runs of the six cases on 2027-01-02, two builds or test runs beside them most of the time.
+    // CARD-2943: five loaded Windows runs of each case on 2027-01-02, two builds or test runs beside them most of the time.
     // Nearest-rank p95 is the longest sample. Linux has not been measured; Git starts far faster there.
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_checkout_never_replaces_a_repository_inside_kept_output), 11.124)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_cold_reset_keeps_a_repository_inside_kept_output), 18.701)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_folder_set_aside_is_released_however_full_it_is), 12.246)] // 500 files; Linux makes 100,100
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_long_refusal_still_names_a_branch_that_could_not_be_detached), 4.032)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_lease_refused_after_its_checkout_gets_its_branch_in_another_slot), 12.060)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_A_refused_release_leaves_the_branch_to_another_slot), 13.318)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2943_Only_an_accepted_loss_deletes_a_repository_in_a_folder_set_aside), 10.034)]

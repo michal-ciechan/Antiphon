@@ -1185,7 +1185,10 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
             }
             if (refused is null) return null;
             // The branch must be free for another slot, whether the release or the next lease was refused.
-            return await DetachReleaseHeadAsync(slot, owned, ct) is { } attached ? refused + "; " + attached : refused;
+            if (await DetachReleaseHeadAsync(slot, owned, ct) is not { } attached) return refused;
+            // Both reasons must survive the limit of a stored error, however long the first one is.
+            attached = "; " + attached[..Math.Min(attached.Length, ErrorLimit / 4)];
+            return refused[..Math.Min(refused.Length, ErrorLimit - attached.Length)] + attached;
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
@@ -2299,7 +2302,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         if (CaptureMounts().Refusal(entry.Path) is { } hit)
             return new(entry.DirId, "refused", hit);
         // The history and the status say nothing about a repository in ignored output. Only an accepted loss deletes one.
-        if (disposition != "AcceptLoss" && await QuarantineNestedRefusalAsync(entry.Path, ct) is { } nested)
+        if (disposition != "AcceptLoss" && await WorkspaceSlotNestedRepositories.RefuseReleaseAsync(
+                _service.InspectionGitAsync, entry.Path, QuarantineSearchLimit, ct) is { } nested)
             return new(entry.DirId, "refused", nested);
         await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
         var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", "--force", entry.Path);
@@ -2316,22 +2320,8 @@ public sealed partial class RunnerWorkspaceSlotPool : IDisposable
         return new(entry.DirId, "removed");
     }
 
-    private async Task<string?> QuarantineNestedRefusalAsync(string path, CancellationToken ct)
-    {
-        if (!OperatingSystem.IsLinux())
-            return await WorkspaceSlotNestedRepositories.RefuseOffLinuxAsync(_service.InspectionGitAsync, path, ct);
-        try
-        {
-            var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(path, RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Identity,
-                ct, allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path);
-            return await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, path,
-                WorkspaceSlotNestedRepositories.Signatures(entries, skipRoot: true)
-                    .Select(signature => signature with { Directory = Path.Combine(path, signature.Directory) }), ct);
-        }
-        catch (RunnerWorkspaceNoFollowDelete.Refusal ex) { return ex.Reason; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { return WorkspaceSlotNestedRepositories.Unknown + ": " + Bound(ex.Message); }
-    }
+    /// <summary>How long an operator's release may search a folder set aside for repositories.</summary>
+    internal TimeSpan QuarantineSearchLimit { get; set; } = TimeSpan.FromMinutes(2);
 
     private void RequireQuarantineOwner(QuarantinedDirectoryRecord entry)
     {
