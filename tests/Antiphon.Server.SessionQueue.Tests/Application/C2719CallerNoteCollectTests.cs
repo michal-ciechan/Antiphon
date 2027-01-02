@@ -27,6 +27,68 @@ namespace Antiphon.Tests.Application;
 public class C2719CallerNoteCollectTests
 {
     [Test]
+    public Task C2944_ack_locks_reverse_page_in_task_order(CancellationToken ct) =>
+        AssertAckLockOrderAsync(twoTasks: true, ct);
+
+    [Test]
+    public Task C2944_ack_locks_task_before_caller_session(CancellationToken ct) =>
+        AssertAckLockOrderAsync(twoTasks: false, ct);
+
+    private static async Task AssertAckLockOrderAsync(bool twoTasks, CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(
+            new BridgeQueueHarness.HarnessOptions { ConnectionString = schema.ConnectionString });
+        // Put the higher task first in both queue sequence and message ID order.
+        var low = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var high = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        if (twoTasks)
+            await SeedCompletionAsync(harness, "Review written.", high, low, ct);
+        await SeedCompletionAsync(harness, "Plan written.", low, high, ct);
+        var reader = await ReaderAsync(harness, ct);
+        var page = await harness.Queue.CollectCallerNotesAsync(reader, 2, ct);
+        var ids = page.Notes.Select(n => n.Id).ToArray();
+        ids.ShouldBe(twoTasks ? new[] { low, high } : new[] { high });
+
+        // A finding reserves the lower task before the higher one. Reset reserves the
+        // child before the caller. In either case hold the first lock until ack is waiting.
+        await using var db = harness.CreateObserverContext();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        (await new EfRowLocks(db).LockForNoKeyUpdateAsync<AgentTask>(low, ct)).ShouldBeTrue();
+        var ack = harness.Queue.AcknowledgeCallerNotesAsync(reader, ids, page.LeaseUntil!.Value, ct);
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(10));
+            await using var blocked = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+                    AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                """, (NpgsqlConnection)db.Database.GetDbConnection());
+            while (await blocked.ExecuteScalarAsync(wait.Token) is not true)
+            {
+                ack.IsCompleted.ShouldBeFalse("ack must wait for the lower task");
+                await Task.Delay(10, wait.Token);
+            }
+
+            // Probe the second lock without making PostgreSQL choose a deadlock victim.
+            var available = twoTasks
+                ? db.Database.SqlQuery<Guid>($"""SELECT "Id" FROM "AgentTasks" WHERE "Id" = {high} FOR NO KEY UPDATE SKIP LOCKED""")
+                : db.Database.SqlQuery<Guid>($"""SELECT "Id" FROM "AgentSessions" WHERE "Id" = {harness.SessionId} FOR NO KEY UPDATE SKIP LOCKED""");
+            (await available.ToListAsync(ct)).ShouldHaveSingleItem(twoTasks
+                ? "ack already holds the higher task while waiting for the lower one"
+                : "ack already holds the caller session while waiting for its child");
+        }
+        finally
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            await ack;
+        }
+        (await ack).Received.ShouldBe(ids);
+        (await OwedAsync(harness, low, ct)).ShouldBeFalse();
+        if (twoTasks) (await OwedAsync(harness, high, ct)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task C2944_receipt_failure_keeps_the_whole_ack_retryable(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -270,9 +332,12 @@ public class C2719CallerNoteCollectTests
         return row.Id;
     }
 
-    private static async Task<Guid> SeedCompletionAsync(BridgeQueueHarness harness, string report, CancellationToken ct)
+    private static Task<Guid> SeedCompletionAsync(BridgeQueueHarness harness, string report, CancellationToken ct) =>
+        SeedCompletionAsync(harness, report, Guid.NewGuid(), Guid.NewGuid(), ct);
+
+    private static async Task<Guid> SeedCompletionAsync(
+        BridgeQueueHarness harness, string report, Guid id, Guid messageId, CancellationToken ct)
     {
-        var id = Guid.NewGuid();
         var now = harness.Now;
         await using var db = harness.CreateObserverContext();
         db.AgentTasks.Add(new AgentTask
@@ -286,7 +351,7 @@ public class C2719CallerNoteCollectTests
             .MaxAsync(m => (long?)m.Sequence, ct)) ?? 0) + 1;
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
-            Id = Guid.NewGuid(), AgentSessionId = harness.SessionId, Sequence = sequence, SourceTaskId = id,
+            Id = messageId, AgentSessionId = harness.SessionId, Sequence = sequence, SourceTaskId = id,
             ConversationKey = $"task:{id:N}", Origin = QueuedMessageOrigin.Delegation, Body = report,
             ContentDigest = DelegationNoteDigest.Compute(report), CreatedAt = now.AddMinutes(-29),
             Status = QueuedMessageStatus.Pending,
