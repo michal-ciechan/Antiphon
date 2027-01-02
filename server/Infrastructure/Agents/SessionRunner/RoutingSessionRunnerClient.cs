@@ -128,6 +128,8 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
     public Task<bool> ReleaseBuildSlotAsync(Guid leaseId, CancellationToken ct) =>
         _directory.Local.ReleaseBuildSlotAsync(leaseId, ct);
 
+    public DesktopSessionObservation? ObservedSessions => _directory.ObservedSessions;
+
     public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
         _directory.Local.ListAsync(ct);
 

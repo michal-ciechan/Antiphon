@@ -45,6 +45,16 @@ internal static class AttentionServiceFixture
     internal sealed class FakeRunnerClient : ISessionRunnerClient
     {
         public IReadOnlyList<SessionRunnerSessionDto> Sessions { get; init; } = [];
+        public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.UtcNow;
+        public Action? OnObserved { get; init; }
+        public DesktopSessionObservation ObservedSessions
+        {
+            get
+            {
+                OnObserved?.Invoke();
+                return ListError is null ? new(ObservedAt, Sessions) : new(null, null);
+            }
+        }
         public Exception? ListError { get; init; }
         /// <summary>Runs after the runner has made its list and before the caller gets it.</summary>
         public Func<Task>? Listed { get; init; }

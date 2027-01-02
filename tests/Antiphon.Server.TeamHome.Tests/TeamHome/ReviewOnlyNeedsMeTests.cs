@@ -53,17 +53,22 @@ public sealed class ReviewOnlyNeedsMeTests(ReviewOnlyNeedsMeTests.Factory factor
     }
 
     [Test]
-    public async Task The_same_attention_read_on_a_full_host_does_ask_the_runner()
+    public async Task The_same_attention_read_on_a_full_host_uses_the_observation_without_listing()
     {
-        // The contrast that makes the test above mean something: the host mode is the only difference.
         using var scope = factory.Services.CreateScope();
-        var full = ActivatorUtilities.CreateInstance<AttentionService>(scope.ServiceProvider, ServerHostMode.Full);
-        var before = factory.SessionRunner.ListCalls;
-
-        var feed = await full.GetAsync(default, includeProgressProbe: false);
-
-        feed.RunnerConsulted.ShouldBeTrue();
-        factory.SessionRunner.ListCalls.ShouldBe(before + 1);
+        var reads = 0;
+        var runner = new Application.AttentionServiceFixture.FakeRunnerClient
+        {
+            OnObserved = () => reads++,
+            Listed = () => throw new InvalidOperationException("Attention must never list sessions"),
+        };
+        foreach (var mode in new[] { new ServerHostMode(true), ServerHostMode.Full })
+        {
+            var service = ActivatorUtilities.CreateInstance<AttentionService>(scope.ServiceProvider, mode, runner);
+            var feed = await service.GetAsync(default, includeProgressProbe: false);
+            feed.RunnerConsulted.ShouldBe(!mode.ReviewOnly);
+            reads.ShouldBe(mode.ReviewOnly ? 0 : 1);
+        }
     }
 
     private HttpClient As(string? login)

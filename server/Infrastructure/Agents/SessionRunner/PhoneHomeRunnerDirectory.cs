@@ -35,7 +35,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly object _desktopGate = new();
     private readonly DesktopCapabilitiesSnapshot _desktopSnapshot = new();
     private readonly DesktopRunnerHostPollClient? _desktopHostPoll;
+    // Both pages normally refresh every 15 seconds. A silent runner gets probes at 10s then 15s.
+    private const int PageRefreshSeconds = 15;
     private readonly RunnerHostPollBackoff _desktopCapabilityBackoff;
+    private readonly RunnerHostPollBackoff _desktopListBackoff;
     private readonly ILogger _logger;
     private readonly Antiphon.Server.Application.Services.RemoteSpillCourier? _spills;
     private readonly IRunnerEligibilityObserver? _observer;
@@ -70,7 +73,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         _scopes = scopes;
         _clock = clock;
         _desktopHostPoll = desktopHostPoll;
-        _desktopCapabilityBackoff = new(clock);
+        _desktopCapabilityBackoff = new(clock, PageRefreshSeconds);
+        _desktopListBackoff = new(clock, PageRefreshSeconds);
         _logger = inventoryLogger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PhoneHomeRunnerDirectory>.Instance;
         _pendingInventory = new PendingRunnerSessionInventory(scopes, clock, _logger);
         if (_settings.Enabled)
@@ -974,6 +978,65 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         }
     }
 
+    public RunnerDescriptor ObservedDesktop
+    {
+        get
+        {
+            lock (_desktopGate)
+            {
+                var snapshot = _desktopSnapshot;
+                var row = DesktopDescriptor(snapshot.LastGood, snapshot.ObservedAt);
+                // Dispatch can use the ambiguous-failure grace. A page must still show the outage.
+                return snapshot.ConsecutiveFailures == 0 && IsRecent(snapshot.ObservedAt)
+                    ? row : row with { Available = false, DispatchEligible = false, Stale = true };
+            }
+        }
+    }
+
+    public DesktopSessionObservation ObservedSessions
+    {
+        get
+        {
+            lock (_desktopGate)
+            {
+                var listed = _desktopSnapshot.Inventory;
+                return IsRecent(listed.ObservedAt) && _desktopSnapshot.ConsecutiveFailures == 0
+                    ? listed : new(listed.ObservedAt, null);
+            }
+        }
+    }
+
+    private bool IsRecent(DateTimeOffset? at) =>
+        at.HasValue && _clock.GetUtcNow() - at.Value < TimeSpan.FromSeconds(PageRefreshSeconds);
+
+    public async Task PollDesktopSessionsAsync(CancellationToken ct)
+    {
+        if (_desktopRunnerOff || _desktopHostPoll is null || _desktopListBackoff.IsWaiting)
+            return;
+
+        var started = _clock.GetTimestamp();
+        var observed = _clock.GetUtcNow();
+        SessionRunnerSessionDto[]? sessions = null;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2), _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        try
+        {
+            var reply = await _desktopHostPoll.ReadSessionsAsync(linked.Token);
+            if (reply.Value is { } rows)
+                sessions = rows.Select(new RunnerContractMapper().Map).ToArray();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "Desktop session inventory poll failed");
+        }
+
+        _desktopListBackoff.Observe(sessions is null, started);
+        lock (_desktopGate)
+        {
+            _desktopSnapshot.Inventory = new(sessions is null ? _desktopSnapshot.Inventory.ObservedAt : observed, sessions);
+        }
+    }
+
     public async Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId))
@@ -1284,6 +1347,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     /// <summary>CARD-1424 D-1: the desktop's last good capabilities and the current failure streak. Guarded by <c>_desktopGate</c>.</summary>
     private sealed class DesktopCapabilitiesSnapshot
     {
+        public DesktopSessionObservation Inventory = new(null, null);
         public RunnerCapabilitiesDto? LastGood;
         public DateTimeOffset ObservedAt;
         public bool Absent;

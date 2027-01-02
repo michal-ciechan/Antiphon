@@ -28,7 +28,7 @@ namespace Antiphon.Server.Application.Services;
 /// <para><b>Read-only, and degrading rather than failing.</b> Every query is <c>AsNoTracking</c>;
 /// nothing here writes, kills, retries or settles — every verb in the view is a human click against
 /// an endpoint that already exists. A runner that cannot answer costs the caller the runner-derived
-/// condition and nothing else: <see cref="AttentionDto.RunnerConsulted"/> goes false and the
+/// condition. <see cref="AttentionDto.RunnerConsulted"/> goes false and the
 /// DB-derived rows are returned exactly as they were.</para>
 ///
 /// <para><b>One row per piece of work.</b> The task-scoped conditions are evaluated in priority
@@ -330,12 +330,10 @@ public sealed partial class AttentionService
         var seatReleases = reads.Read("seat releases", (s, c) => s.BuildRunnerSeatReleaseItemsAsync(since, c));
         var syncDebts = reads.Read("sync debts", (s, c) => s.BuildSettlementSyncDebtItemsAsync(now, c));
         var unboundReviews = reads.Read("unbound reviews", (s, c) => s._store.ListUnboundReviewsAsync(since, c));
-        // One local List for both stop evidence and disagreement. Remote liveness is the
-        // CARD-0679 cached live/unknown inventory, never an RPC to an unavailable runner.
-        // After the open task items: a session that ends after the runner answered must not also be read as dead there.
-        // The two rows together would say that the task is alive, and offer to kill its session.
-        var runnerRead = reads.Read("runner sessions", (s, c) => s.TryListRunnerSessionsAsync(c), openItemsRead);
-        var sessionLeaks = reads.Read("session leaks", (s, c) => s.BuildSessionLeakItemsAsync(now, runnerRead.Result,
+        // Use one observation for stop evidence and disagreement, after reading the tasks' session rows.
+        var runnerRead = reads.Read("runner sessions", (_, _) =>
+            Task.FromResult(_hostMode.ReviewOnly ? null : _runnerClient.ObservedSessions), openItemsRead);
+        var sessionLeaks = reads.Read("session leaks", (s, c) => s.BuildSessionLeakItemsAsync(now, runnerRead.Result?.Sessions,
             (_runnerDirectory?.LiveRemoteSessionIds() ?? []).ToHashSet(),
             (_runnerDirectory?.UnknownRemoteSessionIds() ?? []).ToHashSet(), c), runnerRead);
         var zombies = reads.Read("zombie census", (s, c) => s.BuildZombieCensusItemsAsync(c));
@@ -350,19 +348,16 @@ public sealed partial class AttentionService
             (s, c) => s.BuildStandingSpecialistHealthItemsAsync(openRead.Result, now, c), openRead);
         var misfires = reads.Read("schedule misfires", (s, c) => s.BuildScheduleMisfireItemsAsync(now, c));
         var capabilities = reads.Read("delegation capabilities", (s, c) => s.BuildDelegationCapabilityItemsAsync(since, c));
-        // Asked unconditionally, because RunnerConsulted is a claim about whether anybody asked and a
-        // flag that is hard-coded false is not a claim at all. ONE call: the diff below consumes this
-        // same list rather than asking the runner a second question about the same moment.
         var disagreements = reads.Read("session disagreements", (s, c) =>
         {
-            if (runnerRead.Result is not { } live) return Task.FromResult(new List<AttentionItemDto>());
+            if (runnerRead.Result?.Sessions is not { } live) return Task.FromResult(new List<AttentionItemDto>());
             // The sessions the task pass has just pronounced dead. A disagreement row about one of
             // them is not a second opinion, it is the reason those rows are wrong — so it says so.
             var deadSessions = openItemsRead.Result.Items
                 .Where(i => i.Kind == AttentionKind.DeadSession && i.SessionId is not null)
                 .Select(i => i.SessionId!.Value)
                 .ToHashSet();
-            return s.BuildSessionDisagreementItemsAsync(live, deadSessions, c);
+            return s.BuildSessionDisagreementItemsAsync(live, runnerRead.Result.ObservedAt, deadSessions, c);
         }, runnerRead, openItemsRead);
 
         await reads.AllAsync();
@@ -370,7 +365,7 @@ public sealed partial class AttentionService
 
         var costs = costsRead.Result;
         var checkDigests = digestsRead.Result;
-        var runnerSessions = runnerRead.Result;
+        var observation = runnerRead.Result;
         var parkedPage = parkedRead.Result;
         var items = new List<AttentionItemDto>();
         items.AddRange(blockedItems.Result);
@@ -418,6 +413,16 @@ public sealed partial class AttentionService
         items.AddRange(zombies.Result);
         var alarmSnapshot = _alarms?.Current;
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
+        if (observation is { Sessions: null })
+        {
+            var age = observation.ObservedAt is { } last
+                ? $"Last session list {Math.Max(0, (long)(now - last.UtcDateTime).TotalSeconds)} seconds ago."
+                : "No session list received yet.";
+            items.Add(new AttentionItemDto(AttentionKind.RunnerUnavailable, AlertSeverity.Warning,
+                null, null, null, null, "Desktop runner unreachable", age,
+                "Session liveness is unknown.", observation.ObservedAt?.UtcDateTime, null, [],
+                ConditionKey: $"runner-unavailable:{RunnerPlatformWire.DesktopId}"));
+        }
         items.AddRange(BuildWorkspaceSlotTransitionItems());
         if (slotReleases is not null)
             items.AddRange(slotReleases.Result.Select(slot => new AttentionItemDto(
@@ -495,7 +500,7 @@ public sealed partial class AttentionService
             ? ordered.Where(i => i.Severity >= floor).ToList()
             : ordered;
 
-        return new AttentionDto(now, runnerSessions is not null, visible, kindCounts,
+        return new AttentionDto(now, observation?.Sessions is not null, visible, kindCounts,
             parkedPage.Truncated, parkedPage.NextSkip);
     }
 
@@ -3192,6 +3197,7 @@ public sealed partial class AttentionService
     /// </summary>
     private async Task<List<AttentionItemDto>> BuildSessionDisagreementItemsAsync(
         IReadOnlyList<SessionRunnerSessionDto> runnerSessions,
+        DateTimeOffset? observedAt,
         IReadOnlySet<Guid> deadSessions,
         CancellationToken ct)
     {
@@ -3250,7 +3256,8 @@ public sealed partial class AttentionService
             // Arm 1 — the database has written this session off while the runner still has it. This
             // is the shape that silently disables check-ins (a Failed parent row makes the dispatcher
             // stop delivering to it), so it is Error: something IS broken, and it is the DB row.
-            if (!IsSettled(row.Status))
+            // A list taken before the database recorded the end cannot contradict that end.
+            if (!IsSettled(row.Status) || row.EndedAt >= observedAt?.UtcDateTime)
                 continue;
 
             var downstream = deadSessions.Contains(runner.SessionId)
@@ -3282,33 +3289,6 @@ public sealed partial class AttentionService
         }
 
         return items;
-    }
-
-    /// <summary>
-    /// The runner's own list, or null when it could not answer. Null is the only way this projection
-    /// says "nobody asked" — it must never be confused with an empty list, which is the far stronger
-    /// claim that nothing disagrees.
-    /// </summary>
-    private async Task<IReadOnlyList<SessionRunnerSessionDto>?> TryListRunnerSessionsAsync(CancellationToken ct)
-    {
-        // GitHub #252: a review-only host has no session runner. Asking its placeholder address costs every attention read (the
-        // Needs me count a browser tab polls among them) seconds of retries and five warnings, for an answer that can only be
-        // "no sessions"; null says nobody was asked.
-        if (_hostMode.ReviewOnly)
-            return null;
-        try
-        {
-            return await _runnerClient.ListAsync(ct);
-        }
-        // An HttpClient timeout arrives as a TaskCanceledException with NOTHING cancelled, so the
-        // token has to be consulted before an OCE may be treated as shutdown.
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogDebug(
-                ex, "The session runner did not answer the attention sweep; runner-derived conditions "
-                + "are omitted from this response");
-            return null;
-        }
     }
 
     /// <summary>Runner clocks are UTC; a round-trip that lost the marker must not shift the row.</summary>

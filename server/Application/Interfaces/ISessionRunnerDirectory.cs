@@ -22,6 +22,9 @@ public sealed record RunnerDescriptor(
     public WorkspaceSlotPoolSummary? WorkspaceSlotPool { get; init; }
 }
 
+/// <summary>Only a current successful observation exposes sessions. A failed or expired list keeps its age.</summary>
+public sealed record DesktopSessionObservation(DateTimeOffset? ObservedAt, IReadOnlyList<SessionRunnerSessionDto>? Sessions);
+
 public abstract record RunnerInventory
 {
     public sealed record Available(IReadOnlyList<SessionRunnerSessionDto> Sessions) : RunnerInventory;
@@ -56,6 +59,11 @@ public abstract record SessionRunnerBinding
 public interface ISessionRunnerDirectory
 {
     ISessionRunnerClient Local { get; }
+
+    /// <summary>Page reads never call the runner. Commands and admission use the direct methods below.</summary>
+    RunnerDescriptor? ObservedDesktop => null;
+    DesktopSessionObservation? ObservedSessions => null;
+    Task PollDesktopSessionsAsync(CancellationToken ct) => Task.CompletedTask;
     ISessionRunnerClient Resolve(string? runnerId);
 
     /// <summary>Observations can skip an unavailable runner. Commands keep the typed refusal from <see cref="Resolve"/>.</summary>
