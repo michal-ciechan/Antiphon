@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -14,7 +15,7 @@ public sealed partial class SessionMessageQueueService
 {
     /// <summary>
     /// CARD-2746: the only place a lost queued delivery pages. Looks at rows that were tried and
-    /// are still Pending or typed and never submitted, and pages each one that no automatic retry is owed
+    /// are still Pending or typed and never submitted, and pages each needed row that no automatic retry is owed
     /// (<see cref="DeliveryFailurePage.Owed"/>) exactly once. Runs for one session after every
     /// failed attempt, and for every session on each stranded-queue watchdog tick, which is what
     /// catches a crash on the last try and a session that ends before its retry. Reconcile late
@@ -53,6 +54,7 @@ public sealed partial class SessionMessageQueueService
                 }
                 if (alertStore is null || alerts is null) continue;
                 rows.RemoveAll(m => m.LastDeliveryStartedAt is null || m.LastDeliveryStartedAt < now - DeliveryFailurePage.Window);
+                await ExcludeSettledTaskMessagesAsync(store, rows, scope.ServiceProvider.GetService<IMemoryCache>(), ct);
                 // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
                 foreach (var row in rows.Where(WasForgotten).ToList())
                     if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
@@ -140,6 +142,32 @@ public sealed partial class SessionMessageQueueService
     private bool WasForgotten(SessionQueuedMessage row) => row.DeliveryVerdict == DeliveryVerdict.NoTranscriptRecord
         && row.DeliveryVerdictAt - row.LastDeliveryStartedAt >= InterruptedAttemptWindow;
 
+    // Filter before grouping so a parked batch can't include a closed task in somebody else's page.
+    // An unlinked delegation row can be a person's reply. Only a known terminal task retires the alert.
+    private async Task ExcludeSettledTaskMessagesAsync(ISessionMessageQueueStore store, List<SessionQueuedMessage> rows,
+        IMemoryCache? cache, CancellationToken ct)
+    {
+        static Guid? TaskOf(SessionQueuedMessage m) => m.Origin is QueuedMessageOrigin.Delegation
+            or QueuedMessageOrigin.Supervision or QueuedMessageOrigin.Check or QueuedMessageOrigin.System
+            ? m.ExecutionTaskId ?? m.SourceTaskId : null;
+
+        var ids = rows.Select(TaskOf).OfType<Guid>().Distinct().ToList();
+        if (ids.Count == 0) return;
+        var settled = (await store.ListTaskStatusesAsync(ids, ct))
+            .Where(t => AgentTaskService.IsSettled(t.Status)).Select(t => t.Id).ToHashSet();
+        rows.RemoveAll(row =>
+        {
+            if (TaskOf(row) is not { } task || !settled.Contains(task)) return false;
+            var key = ("settled-delivery", row.Id);
+            if (cache is null || !cache.TryGetValue(key, out _))
+            {
+                _logger.LogInformation("Skipped delivery alert for message {MessageId} of settled task {TaskId}", row.Id, task);
+                cache?.Set(key, true, DeliveryFailurePage.Window);
+            }
+            return true;
+        });
+    }
+
     // CARD-2844: this process gets no second copy of a brief that names a file (CARD-1521), so no retry of it is owed. Its
     // record has as long to come as a person's text may stand.
     private async Task<DeliveryFailurePage.Reason?> OwedToPointerAsync(
@@ -148,7 +176,6 @@ public sealed partial class SessionMessageQueueService
             && now - row.LastDeliveryStartedAt >= PersonsTextLimit
             && !DeliveryGenerationChanged(row, SessionGeneration.Normalize(session.StartedAt))
             && !await ReadWorkingAsync(store, session.Id, ct)
-            && (await ListSettledTasksAsync(store, [row], ct)).Count == 0
             ? DeliveryFailurePage.Reason.NoSecondCopy : null;
 
     /// <summary>
