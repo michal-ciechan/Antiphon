@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,7 +88,7 @@ public partial class CheckNoteDeliveryHandoffTests
         brief.Body.ShouldContain(DelegationReportFormatter.TaskMarker(next.Id));
         (await h.PromptsAsync(sessionId)).ShouldHaveSingleItem().Trim().ShouldBe(brief.Body.Trim());
         h.InterpreterAdapter.SubmittedBodies.Count.ShouldBe(1);
-        await SettleInterpretationAsync(h, next.Id, Reading, 0m);
+        await SettleInterpretationAsync(h, next.Id, Reading);
         (await run).ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
         await AssertNoteArrivedWholeAsync(h, subject, Reading);
     }
