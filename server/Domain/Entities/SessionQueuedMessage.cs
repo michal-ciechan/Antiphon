@@ -140,7 +140,10 @@ public class SessionQueuedMessage
     /// <summary>When the most recent attempt started typing.</summary>
     public DateTime? LastDeliveryStartedAt { get; set; }
 
-    /// <summary>Normalized accepted generation of the process the last attempt typed into.</summary>
+    /// <summary>
+    /// Accepted generation of the last delivery attempt or, for a never-typed caller note,
+    /// the generation that collected its page. A generation alone proves no submission.
+    /// </summary>
     public DateTime? LastDeliveryGeneration { get; set; }
 
     /// <summary>CARD-0412: keyed recovery action that selected this row. Unique when non-null.</summary>
