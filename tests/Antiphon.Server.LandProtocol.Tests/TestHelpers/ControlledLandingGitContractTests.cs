@@ -1,8 +1,10 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -86,17 +88,127 @@ public sealed partial class ControlledLandingGitContractTests
         var real = await RealAsync(shape, id);
         var model = await ModelAsync(shape, id);
 
-        for (var i = 0; i < Math.Max(real.Count, model.Count); i++)
-            if (real.ElementAtOrDefault(i) != model.ElementAtOrDefault(i))
-                throw new ShouldAssertException($"call {i + 1} of {real.Count} (model: {model.Count}) differs"
-                    + $"\nreal : {real.ElementAtOrDefault(i)}\nmodel: {model.ElementAtOrDefault(i)}"
-                    + $"\nafter: {real.ElementAtOrDefault(i - 1)}");
+        ShouldAgree(real, model);
         // A main checkout with unpushed commits refuses before there is an operation; every other land goes further.
         real.Count.ShouldBeGreaterThan(shape is "main-ahead" or "source-and-branch-removed" or "pin-held-local" or "pin-held-fetch" ? 5 : 50,
             "the recorder must see the whole land");
         if (shape.StartsWith("pin-held-", StringComparison.Ordinal))
             real.ShouldContain(line => line.Contains("Reason=\"remote_fetch_failed\"", StringComparison.Ordinal)
                 && line.Contains("ContainsSource=False", StringComparison.Ordinal), "a target that could not be pinned proves nothing");
+    }
+
+    private static void ShouldAgree(List<string> real, List<string> model)
+    {
+        for (var i = 0; i < Math.Max(real.Count, model.Count); i++)
+            if (real.ElementAtOrDefault(i) != model.ElementAtOrDefault(i))
+                throw new ShouldAssertException($"call {i + 1} of {real.Count} (model: {model.Count}) differs"
+                    + $"\nreal : {real.ElementAtOrDefault(i)}\nmodel: {model.ElementAtOrDefault(i)}"
+                    + $"\nafter: {real.ElementAtOrDefault(i - 1)}");
+    }
+
+    /// <summary>
+    /// The adoption of a reviewed commit: in one go ("adopt"), or cut off after the branch moved and before the files
+    /// followed, then taken up by the same request ("resume") or by a new one ("fresh"). The second word is what somebody
+    /// does in between.
+    /// </summary>
+    [Test]
+    [Arguments("adopt")]
+    [Arguments("adopt-staged")]
+    [Arguments("adopt-unstaged")]
+    [Arguments("adopt-untracked")]
+    [Arguments("adopt-pin")]
+    [Arguments("resume")]
+    [Arguments("resume-staged")]
+    [Arguments("resume-unstaged")]
+    [Arguments("resume-untracked")]
+    [Arguments("resume-obj")]
+    [Arguments("resume-detached")]
+    [Arguments("fresh")]
+    [Arguments("fresh-staged")]
+    [Arguments("fresh-unstaged")]
+    [Arguments("fresh-obj")]
+    [Arguments("fresh-pin")]
+    [Arguments("fresh-reset")]
+    public async Task The_model_answers_an_adoption_as_real_git_does(string shape)
+    {
+        var id = Guid.NewGuid();
+        List<(string, object?)> calls = [];
+        List<string> real, model;
+        await using (var f = new LandHalfResetFixture(taskId: id))
+        {
+            var h = f.Harness;
+            h.GitOverride = LandingGitRecorder.Wrap<ILandingGit>(h.Fixture.Git, h.Fixture.Root, calls);
+            var (local, reviewed, evidence) = await f.SeedReviewedDescendantAsync();
+            real = await LinesAsync(AdoptAsync(shape, new(h.Fixture.Source, h.Fixture.Repository, h.Fixture.TaskId, local, reviewed,
+                h.Fixture.RequiredAsync, f.Boundary, f.Interceptor,
+                () => h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidence, recoverReviewedSource: true),
+                () => h.RunQueuedAsync(), h.SweepAsync, h.FailAsync)), calls, h.Fixture.Root, h.Fixture.SeedSha, id);
+        }
+        calls = [];
+        await using (var f = new LandHalfResetControlledFixture(id))
+        {
+            var h = f.Harness;
+            var git = LandingGitRecorder.Wrap<ILandingGit>(h.Git, h.Git.Root, calls);
+            h.ConfigureServices = s => s.AddSingleton(git);
+            var (local, reviewed, evidence) = await f.SeedReviewedDescendantAsync();
+            h.Worktrees.Removal = Removal(h, git);
+            model = await LinesAsync(AdoptAsync(shape, new(h.Git.Source, h.Git.Repository, h.Git.TaskId, local, reviewed,
+                h.Git.RequiredAsync, f.Boundary, f.Interceptor,
+                () => h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidence, recoverReviewedSource: true),
+                () => h.RunQueuedAsync(), h.SweepAsync, h.FailAsync)), calls, h.Git.Root, h.Git.SeedSha, id);
+        }
+
+        ShouldAgree(real, model);
+        real.Count.ShouldBeGreaterThan(5, "the recorder must see the adoption");
+        if (shape is "adopt" or "resume" or "resume-obj" or "fresh" or "fresh-obj" or "fresh-reset")
+            real.ShouldContain(line => line.StartsWith("PushOwnedAsync", StringComparison.Ordinal), "this adoption goes on to publish");
+        else real.ShouldNotContain(line => line.StartsWith("PushOwnedAsync", StringComparison.Ordinal), "this adoption must stop");
+    }
+
+    private sealed record Adoption(string Source, string Repository, Guid TaskId, string Local, string Reviewed, RunGit Git,
+        LandHalfResetFixture.RefMovedBoundary Boundary, LandHalfResetFixture.SaveCut Cut,
+        Func<Task<LandRequestResult>> RequestAsync, Func<Task<LandRunResult>> RunAsync, Func<Task> SweepAsync, Func<Exception, Task> FailAsync);
+
+    private static async Task<string> AdoptAsync(string shape, Adoption at)
+    {
+        var words = shape.Split('-');
+        var request = (await at.RequestAsync()).RequestId;
+        at.Cut.RequestId = request;
+        if (words[0] == "adopt")
+        {
+            at.Boundary.ThrowConflict = false;
+            at.Boundary.BeforeRefMove = ChangeAsync;
+        }
+        else
+        {
+            var conflict = await Should.ThrowAsync<DbUpdateConcurrencyException>(() => at.RunAsync());
+            if (words[0] == "fresh") await at.FailAsync(conflict);
+            else await at.SweepAsync();
+            await ChangeAsync();
+            if (words[0] == "fresh") await at.RequestAsync();
+            at.Boundary.ThrowConflict = false;
+        }
+        var result = await at.RunAsync();
+        if (!Directory.Exists(at.Source)) return $"{result}; the checkout is gone";
+        return $"{result}; HEAD {(await at.Git(at.Source, "rev-parse", "HEAD")).Trim()}; "
+            + (await at.Git(at.Source, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")).Replace('\0', '|');
+
+        async Task ChangeAsync()
+        {
+            var change = words.ElementAtOrDefault(1);
+            if (change is "staged" or "unstaged") await File.WriteAllTextAsync(Path.Combine(at.Source, "feature.txt"), "somebody's edit\n");
+            if (change == "staged") await at.Git(at.Source, "add", "feature.txt");
+            if (change == "untracked") await File.WriteAllTextAsync(Path.Combine(at.Source, "loose.txt"), "loose\n");
+            if (change == "obj")
+            {
+                Directory.CreateDirectory(Path.Combine(at.Source, "obj"));
+                await File.WriteAllTextAsync(Path.Combine(at.Source, "obj", "cache.txt"), "cache\n");
+            }
+            if (change == "detached") await at.Git(at.Source, "checkout", "--detach");
+            if (change == "reset") await at.Git(at.Source, "reset", "--hard", at.Reviewed);
+            if (change == "pin") await at.Git(at.Repository, "update-ref",
+                $"refs/antiphon/land/{at.TaskId:N}/{request:N}/adopt/local-before", at.Reviewed);
+        }
     }
 
     private static async Task<List<string>> RealAsync(string shape, Guid id)
@@ -217,11 +329,14 @@ public sealed partial class ControlledLandingGitContractTests
         await KeptBranchAsync(shape, h.Git.Repository, h.Git.SourceRef, moved, h.Git.RequiredAsync);
         return lines;
 
-        // The harness gives the removal its Git directly, past the recorder.
-        void RecordRemoval() => h.Worktrees.Removal = new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
+        void RecordRemoval() => h.Worktrees.Removal = Removal(h, git);
+    }
+
+    // The harness gives the removal its Git directly, past the recorder.
+    private static GuardedWorktreeRemoval Removal(LandingProtocolHarness h, ILandingGit git) =>
+        new GuardedWorktreeRemoval(git, h.Services.GetRequiredService<IRepositoryMutationLease>(),
             h.Services.GetRequiredService<IWorktreeRemovalEvidence>(), h.Services.GetRequiredService<WorktreeGuardedCleanup>(),
             h.Services.GetRequiredService<WorktreeIgnoredContentGate>());
-    }
 
     private sealed record World(string Repository, string Remote, string SourceRef, string TargetRef, string Seed, Func<Task> Publish, Func<Task> MoveBranch);
 
@@ -415,7 +530,8 @@ public sealed partial class ControlledLandingGitContractTests
             line = Sorted(line, LinkedWorktree());
         // Git's words for people ("HEAD is now at ..."). The product reads them, and whether Git wrote to standard error, only
         // for commands that read; the commands that change something run owned.
-        if (question.StartsWith("RunOwnedAsync", StringComparison.Ordinal) || question.StartsWith("PushOwnedAsync", StringComparison.Ordinal))
+        if (question.StartsWith("RunOwnedAsync", StringComparison.Ordinal) || question.StartsWith("PushOwnedAsync", StringComparison.Ordinal)
+            || question.Contains("\"reset\" \"--hard\"", StringComparison.Ordinal))
             line = WordsForPeople().Replace(line, "");
         // Git picks the name of a worktree's administrative directory itself and adds digits when it is taken.
         line = AdministrativeDirectory().Replace(line, m => m.Value.EndsWith("/source", StringComparison.Ordinal) ? m.Value : "/.git/worktrees/<name>");

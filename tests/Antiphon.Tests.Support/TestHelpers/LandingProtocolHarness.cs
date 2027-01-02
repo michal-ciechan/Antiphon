@@ -37,6 +37,7 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     public IEventBus Events { get; set; } = new MockEventBus();
     public Action<IServiceCollection>? ConfigureServices { get; set; }
     private bool _registerHostedLand;
+    public LandDeliveryBoundary? Boundary { get; set; }
     public SessionMessageQueueService? Messages { get; set; }
     public Microsoft.Extensions.Logging.ILogger<AgentTaskLandService> Logger { get; set; } =
         NullLogger<AgentTaskLandService>.Instance;
@@ -161,7 +162,7 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
             tasks, Queue, Messages!, Events, Clock,
             Options.Create(LandSettings), Logger,
             services.GetRequiredService<AgentTaskLandingProtocol>(),
-            Services.GetRequiredService<IRepositoryMutationLease>(), git,
+            Services.GetRequiredService<IRepositoryMutationLease>(), git, Boundary,
             gitSettings: Options.Create(new GitSettings()),
             workspaceUse: WorkspaceFence ? services.GetRequiredService<WorkspaceUseAdmission>() : null,
             leaseWaiters: Services.GetService<RepositoryLeaseWaiters>());
@@ -172,7 +173,7 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     public void AddHostedLandService() => _registerHostedLand = true;
 
     public async Task<LandRequestResult> RequestAsync(string? filter = null, string? expectedSourceSha = null,
-        Guid? reviewEvidenceId = null)
+        Guid? reviewEvidenceId = null, bool recoverReviewedSource = false, Guid? adoptFromTaskId = null)
     {
         if (expectedSourceSha is null)
         {
@@ -188,7 +189,8 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
         }
         await using var scope = Services.CreateAsyncScope();
         return await CreateLand(scope.ServiceProvider.GetRequiredService<AppDbContext>(), scope.ServiceProvider)
-            .RequestAsync(Git.TaskId, new LandAgentTaskRequest(filter, expectedSourceSha, reviewEvidenceId),
+            .RequestAsync(Git.TaskId, new LandAgentTaskRequest(filter, expectedSourceSha, reviewEvidenceId,
+                adoptFromTaskId, recoverReviewedSource),
                 CancellationToken.None);
     }
 
@@ -263,6 +265,8 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
         public string Repository => git.Repository;
         public string Source => git.Source;
         public string Remote => git.Remote;
+        /// <summary>Another path that is not the task's checkout.</summary>
+        public string Observer => Path.Combine(git.Root, "observer");
         public string SourceRef => git.SourceRef;
         public string TargetRef => git.TargetRef;
         public Guid TaskId => git.TaskId;

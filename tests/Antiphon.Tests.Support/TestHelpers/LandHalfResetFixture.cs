@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Update;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using System.Security.Cryptography;
 using Shouldly;
@@ -18,10 +19,10 @@ internal sealed class LandHalfResetFixture : IAsyncDisposable
     public SaveCut Interceptor { get; } = new();
     public RefMovedBoundary Boundary { get; }
 
-    public LandHalfResetFixture(string? root = null)
+    public LandHalfResetFixture(string? root = null, Guid? taskId = null)
     {
-        Harness = new LandingSafetyHarness(root);
-        Boundary = new RefMovedBoundary(Interceptor, Harness);
+        Harness = new LandingSafetyHarness(root, taskId);
+        Boundary = new RefMovedBoundary(Interceptor, () => Harness.CreateContext());
         Harness.Boundary = Boundary;
         Harness.LandCutInterceptor = Interceptor;
     }
@@ -102,24 +103,28 @@ internal sealed class LandHalfResetFixture : IAsyncDisposable
                     WorktreeBranch = sourceRef[11..], WorktreeBaseSha = local, Status = Antiphon.Server.Domain.Enums.AgentTaskStatus.Failed,
                     ProjectId = projectId, CardId = cardId, ReplyTo = Antiphon.Server.Domain.Enums.AgentTaskReplyTo.None, CreatedAt = now, CompletedAt = now });
             }
-            var row = new StageOutcome
-            {
-                Id = Guid.NewGuid(), Stage = Antiphon.Server.Domain.Enums.OrchestrationStage.Review,
-                Outcome = Antiphon.Server.Domain.Enums.StageOutcomeKind.Clean,
-                Source = Antiphon.Server.Domain.Enums.StageOutcomeSource.Delegate,
-                SubjectTaskId = AdoptionSourceId ?? owner.Id, StageTaskId = Guid.NewGuid(),
-                ReviewedSourceSha = reviewed, ReviewedSourceClean = true,
-                ReviewedSourceRef = sourceRef, ReviewedRepositoryPath = owner.RepoPath,
-                CommissionedRound = Antiphon.Server.Domain.Enums.VerificationRound.Final,
-                OrdinaryScopeCompleted = Antiphon.Server.Domain.Enums.VerificationScope.Full,
-                RecordedAt = DateTime.UtcNow,
-            };
+            var row = Review(AdoptionSourceId ?? owner.Id, reviewed, sourceRef, owner.RepoPath);
             db.StageOutcomes.Add(row);
             await db.SaveChangesAsync();
             evidence = row.Id;
         }
         return (local, reviewed, evidence);
     }
+
+    /// <summary>A final, clean review of one commit.</summary>
+    internal static StageOutcome Review(Guid subjectTaskId, string reviewed, string sourceRef, string? repository) =>
+        new()
+        {
+            Id = Guid.NewGuid(), Stage = Antiphon.Server.Domain.Enums.OrchestrationStage.Review,
+            Outcome = Antiphon.Server.Domain.Enums.StageOutcomeKind.Clean,
+            Source = Antiphon.Server.Domain.Enums.StageOutcomeSource.Delegate,
+            SubjectTaskId = subjectTaskId, StageTaskId = Guid.NewGuid(),
+            ReviewedSourceSha = reviewed, ReviewedSourceClean = true,
+            ReviewedSourceRef = sourceRef, ReviewedRepositoryPath = repository,
+            CommissionedRound = Antiphon.Server.Domain.Enums.VerificationRound.Final,
+            OrdinaryScopeCompleted = Antiphon.Server.Domain.Enums.VerificationScope.Full,
+            RecordedAt = DateTime.UtcNow,
+        };
 
     public ValueTask DisposeAsync() => Harness.DisposeAsync();
 
@@ -306,7 +311,7 @@ internal sealed class LandHalfResetFixture : IAsyncDisposable
         }
     }
 
-    internal sealed class RefMovedBoundary(SaveCut cut, LandingSafetyHarness harness) : LandDeliveryBoundary
+    internal sealed class RefMovedBoundary(SaveCut cut, Func<AppDbContext> createContext) : LandDeliveryBoundary
     {
         public int Reached { get; private set; }
         public int BeforeRefReached { get; private set; }
@@ -326,7 +331,7 @@ internal sealed class LandHalfResetFixture : IAsyncDisposable
                 Reached++;
                 if (AtCut is not null) await AtCut();
                 if (!ThrowConflict) return;
-                await using var db = harness.CreateContext();
+                await using var db = createContext();
                 var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == identity, ct);
                 db.Entry(request).State = EntityState.Modified;
                 cut.FiredAtBoundary();

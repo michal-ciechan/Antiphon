@@ -356,7 +356,7 @@ public sealed class AgentTaskLandAdoptionTests
             {
                 var first = await h.RequestAsync(expectedSourceSha: expected, reviewEvidenceId: evidence, adoptFromTaskId: g.HelperId);
                 var cut = new LandHalfResetFixture.SaveCut { RequestId = first.RequestId };
-                var boundary = new LandHalfResetFixture.RefMovedBoundary(cut, h);
+                var boundary = new LandHalfResetFixture.RefMovedBoundary(cut, h.CreateContext);
                 h.Boundary = boundary;
                 var conflict = await Should.ThrowAsync<DbUpdateConcurrencyException>(() => h.RunQueuedAsync());
                 boundary.Reached.ShouldBe(1);

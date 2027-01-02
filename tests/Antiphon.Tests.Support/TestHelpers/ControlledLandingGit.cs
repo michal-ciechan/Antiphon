@@ -258,7 +258,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (BeforeCommonDirectory is not null) await BeforeCommonDirectory();
         var full = Path.GetFullPath(repository);
         if (PathsEqual(full, Remote)) return Path.GetFullPath(Remote);
-        return Path.GetFullPath(CommonDir);
+        // Git looks upwards for its repository. A directory outside this one's checkouts belongs to another clone.
+        for (var directory = full; directory is not null; directory = Path.GetDirectoryName(directory))
+            if (IsCheckout(directory)) return Path.GetFullPath(CommonDir);
+        return Path.Combine(full, ".git");
     }
 
     public Task<bool> HasActiveSequencerAsync(string repository, CancellationToken ct)
@@ -285,10 +288,44 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope, CancellationToken ct)
     {
         InspectionScopes.Add((scope, Trace.Count));
-        return InspectAsync(coordinates, ct);
+        return InspectAsync(coordinates, scope, reviewedSha: null);
     }
 
-    public async Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, CancellationToken ct)
+    public Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, CancellationToken ct) =>
+        InspectAsync(coordinates, LandInspectionScope.Full, reviewedSha: null);
+
+    public Task<LandSourceInspection> InspectReviewedSourceAsync(LandSourceCoordinates coordinates, string reviewedSha, CancellationToken ct)
+    {
+        InspectionScopes.Add((LandInspectionScope.IdentityAndStatus, Trace.Count));
+        return InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, reviewedSha);
+    }
+
+    /// <summary>
+    /// The decision for a checkout whose branch moved and whose files did not. What real Git needs to judge file contents
+    /// (attributes, filters, line endings, modes, nested repositories) belongs to LandRecoveryCheckoutTests on real Git.
+    /// </summary>
+    public async Task<LandRecoveryCheckoutInspection> InspectRecoveryCheckoutAsync(LandSourceCoordinates coordinates,
+        string oldSha, string expectedSha, CancellationToken ct)
+    {
+        var identity = await InspectAsync(coordinates, LandInspectionScope.IdentityOnly, reviewedSha: null);
+        if (!identity.Accepted || identity.Snapshot!.HeadSha != expectedSha)
+            return LandRecoveryCheckoutInspection.Refused("adopt_local_changed");
+        if (!_objects.TryGetValue(oldSha, out var old) || !_objects.TryGetValue(expectedSha, out var expected))
+            return LandRecoveryCheckoutInspection.Refused();
+        var index = IndexTree(Source);
+        var untouched = index.Count == old.Tree.Count
+            && old.Tree.All(file => index.GetValueOrDefault(file.Key) == file.Value
+                && File.Exists(Path.Combine(Source, file.Key)) && File.ReadAllText(Path.Combine(Source, file.Key)) == file.Value.Content)
+            && CheckoutFiles(Source).All(path => IsIgnored(path) ? !expected.Tree.ContainsKey(path) : old.Tree.ContainsKey(path));
+        return untouched ? new(true) : LandRecoveryCheckoutInspection.Refused("source_dirty");
+    }
+
+    private static IEnumerable<string> CheckoutFiles(string root) =>
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(path => path != ".git" && !path.StartsWith(".git/", StringComparison.OrdinalIgnoreCase));
+
+    private async Task<LandSourceInspection> InspectAsync(LandSourceCoordinates coordinates, LandInspectionScope scope, string? reviewedSha)
     {
         InspectionCalls++;
         if (BeforeInspection is not null) await BeforeInspection();
@@ -300,12 +337,15 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (!PathsEqual(coordinates.WorktreePath, Source) || !_sourcePresent)
             return new(null, "registration_mismatch");
         if (_sourceLocked || _sourcePrunable) return new(null, "registration_unavailable");
-        if (_sourceBranch.Length == 0) return new(null, "detached_head");
-        if (_sourceBranch != coordinates.SourceFullRef) return new(null, "source_branch_mismatch");
+        if (_sourceBranch.Length == 0 && _sourceHead != reviewedSha) return new(null, "detached_head");
+        if (_sourceBranch.Length == 0 && _worktrees.Values.Any(w => w.Branch == coordinates.SourceFullRef)) return new(null, "source_checked_out");
+        if (_sourceBranch.Length != 0 && _sourceBranch != coordinates.SourceFullRef) return new(null, "source_branch_mismatch");
+        if (_sourceBranch.Length == 0 && _refs.GetValueOrDefault(coordinates.SourceFullRef) is var tip && tip != _sourceHead)
+            return new(null, tip is null ? "source_ref_missing" : "source_changed");
         if (HasSequencer(SourceGitDirectory)) return new(null, "active_sequencer");
-        var status = StatusOutput(source: true);
+        var status = scope == LandInspectionScope.IdentityOnly ? "" : StatusOutput(source: true);
         if (status.Length != 0) return new(null, "source_dirty");
-        var ignored = IgnoredPaths();
+        ImmutableArray<string> ignored = scope == LandInspectionScope.Full ? IgnoredPaths() : [];
         var snapshot = new LandSourceSnapshot(coordinates,
             Path.GetFullPath(OverrideCommonDirectory ?? CommonDir),
             Path.GetFullPath(OverrideRegisteredPath ?? Source),
@@ -402,6 +442,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         return sha;
     }
 
+    /// <summary>A commit that changes one file of its parent. No branch moves.</summary>
+    public string SeedChange(string parent, string path, string content)
+    {
+        var sha = NextOid();
+        _objects[sha] = new Commit(sha, [parent], _objects[parent].Tree.SetItem(path, new TrackedFile("100644", content)));
+        return sha;
+    }
+
     public string AdvanceRemoteSource()
     {
         var sha = NextOid();
@@ -464,6 +512,15 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     public Task<LandingGitResult> PushOwnedAsync(string repository, LandingDestination destination, string sha,
         Func<int, long, CancellationToken, Task> started, CancellationToken ct)
         => RunOwnedAsync(repository, ["push", _endpoint, $"{sha}:{destination.FullRef}"], started, ct);
+
+    public async Task<LandingGitResult> PushSourceOwnedAsync(string repository, string sourceFullRef, string sha,
+        string? expectedRemoteSha, string expectedFingerprint, Func<int, long, CancellationToken, Task> started, CancellationToken ct)
+    {
+        if ((await DestinationAsync(repository, sourceFullRef, ct)).Fingerprint != expectedFingerprint)
+            return new(1, "", "source_remote_endpoint_changed");
+        return await RunOwnedAsync(repository, ["push", _endpoint, $"--force-with-lease={sourceFullRef}:{expectedRemoteSha ?? ""}",
+            $"{sha}:{sourceFullRef}"], started, ct);
+    }
 
     public void SetRemoteContainsSource() => _remoteTarget = _sourceHead;
 
@@ -555,10 +612,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         {
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => true,
             ["rev-parse", "--absolute-git-dir"] => true,
-            ["rev-parse", var revision] => IsRevision(revision),
+            // The last three are what a test looks at: a tree, a parent, a staged file.
+            ["rev-parse", var revision] => IsRevision(revision) || revision.EndsWith("^{tree}", StringComparison.Ordinal) && LooksOid(revision[..^7])
+                || revision.EndsWith('^') && LooksOid(revision[..^1]) || revision.StartsWith(':') && IsRelativeFile(revision[1..]),
             ["rev-parse", "--verify", var revision] => IsRevision(revision),
             // IGitRepository.ResolveCommitAsync's form: a missing revision exits 1 with nothing on stderr.
             ["rev-parse", "--verify", "--quiet", var revision] => IsRevision(revision),
+            ["write-tree"] => true,
+            ["commit-tree", var tree, "-m", _] => LooksOid(tree),
             ["symbolic-ref", "-q", var name] => name == "HEAD" || IsFullRef(name),
             ["show-ref", "--exists", var name] => IsFullRef(name),
             ["show-ref", "--verify", "--hash", var name] => IsFullRef(name),
@@ -586,6 +647,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["worktree", "lock", "--reason", "antiphon-land", var path] => IsLandPath(path),
             ["worktree", "add", "--detach", "--force", "--force", var path, var sha] => IsLandPath(path) && LooksOid(sha),
             ["reset", "--hard", var sha] => LooksOid(sha),
+            ["cherry", var upstream, var head] => LooksOid(upstream) && LooksOid(head),
             ["clean", "-fdx"] => true,
             ["rebase" or "cherry-pick" or "revert", "--quit"] => true,
             ["cherry-pick" or "revert" or "merge", "--abort"] => true,
@@ -618,6 +680,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["checkout", "-b", var branch] => IsFullRef("refs/heads/" + branch),
             ["add", var path] => path == "." || IsRelativeFile(path),
             ["push", var endpoint, var spec] => endpoint == _endpoint && IsPushSpec(spec),
+            ["push", var endpoint, var lease, var spec] => endpoint == _endpoint && IsPushSpec(spec)
+                && lease.StartsWith($"--force-with-lease={SourceRef}:", StringComparison.Ordinal) && spec.EndsWith(":" + SourceRef, StringComparison.Ordinal),
             _ => false,
         };
         if (!supported) throw Unsupported(args);
@@ -710,6 +774,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         return new(0, output.ToString(), "");
     }
 
+    /// <summary>One name for the same files, not the one real Git would give them.</summary>
+    private static string TreeOf(ImmutableDictionary<string, TrackedFile> tree) => BlobOf(string.Concat(
+        tree.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Value.Mode} {BlobOf(p.Value.Content)}\t{p.Key}\0")));
+
     private static string BlobOf(string content)
     {
         using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
@@ -746,6 +814,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     private LandingGitResult Dispatch(string repository, IReadOnlyList<string> args)
     {
+        if (!IsCheckout(repository))
+            return new(128, "", "fatal: not a git repository") { WroteStandardError = true };
         if (args.Count == 0) throw Unsupported(args);
         if (args[0] == "ls-files") return ListFiles(repository, args);
         if (args[0] == "ls-tree") return ListTree(repository, args[^1]);
@@ -781,6 +851,35 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             _worktrees[path] = new Worktree(path, "", added.Head);
             WriteHeadFiles();
             return new(0, "", "");
+        }
+        if (args is ["reset", "--hard", var back] && IsSource(repository))
+        {
+            if (!_objects.TryGetValue(back, out var commit)) return new(128, "", "git_exit_128") { WroteStandardError = true };
+            foreach (var path in _index.Keys.Except(commit.Tree.Keys, StringComparer.Ordinal).ToArray())
+            {
+                _index.Remove(path);
+                _indexModes.Remove(path);
+                File.Delete(Path.Combine(Source, path));
+            }
+            foreach (var (path, file) in commit.Tree)
+            {
+                _index[path] = file.Content;
+                _indexModes[path] = file.Mode;
+                _untracked.Remove(path);
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Source, path))!);
+                File.WriteAllText(Path.Combine(Source, path), file.Content);
+            }
+            SetHeadFiles(commit.Tree);
+            SetHead(repository, back);
+            return new(0, "", "");
+        }
+        if (args is ["cherry", var upstream, var head]) return Cherry(upstream, head);
+        if (args is ["write-tree"]) return new(0, TreeOf(IndexTree(repository)) + "\n", "");
+        if (args is ["commit-tree", var treeId, ..])
+        {
+            var (made, tree) = (NextOid(), _objects.Values.First(c => TreeOf(c.Tree) == treeId).Tree);
+            _objects[made] = new Commit(made, [], tree);
+            return new(0, made + "\n", "");
         }
         if (args is ["reset", "--hard", var reset] && !IsSource(repository) && !IsRemote(repository))
         {
@@ -931,7 +1030,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                     return new(1, "", "git_exit_1");
                 _remoteTarget = sha;
             }
-            if (dest == SourceRef) _remoteSource = sha;
+            if (dest == SourceRef)
+            {
+                if (args.Count == 4 && args[2][(args[2].IndexOf(':') + 1)..] != (RemoteSourceMissing ? "" : _remoteSource))
+                    return new(1, "", "git_exit_1") { WroteStandardError = true };
+                _remoteSource = sha;
+                RemoteSourceMissing = false;
+            }
             return new(0, "", "");
         }
         throw Unsupported(args);
@@ -1049,6 +1154,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             return new(0, Path.GetFullPath(IsSource(repository) ? SourceGitDirectory : GitDirectory) + "\n", "");
         var spec = args.Last(a => a != "rev-parse" && a != "--verify" && !a.StartsWith("--", StringComparison.Ordinal));
         if (spec.EndsWith("^{commit}", StringComparison.Ordinal)) spec = spec[..^9];
+        if (spec.StartsWith(':'))
+            return IndexTree(repository).TryGetValue(spec[1..], out var staged) ? new(0, BlobOf(staged.Content) + "\n", "") : new(128, "", "git_exit_128");
+        if (spec.EndsWith("^{tree}", StringComparison.Ordinal) && _objects.TryGetValue(spec[..^7], out var whole)) return new(0, TreeOf(whole.Tree) + "\n", "");
+        if (spec.EndsWith('^') && _objects.TryGetValue(spec[..^1], out var child) && child.Parents.Length > 0) return new(0, child.Parents[0] + "\n", "");
         if (spec is "HEAD") return new(0, HeadOf(repository) + "\n", "");
         // The remote has its own branches; the local ones have the same names and never answer for it.
         if (IsRemote(repository))
@@ -1109,6 +1218,12 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     private LandingGitResult UpdateRemoteTarget(IReadOnlyList<string> args)
     {
+        if (args is ["update-ref", var branch, var tip, var was] && branch == SourceRef)
+        {
+            if (was != _remoteSource) return new(128, "", "git_exit_128") { WroteStandardError = true };
+            _remoteSource = tip;
+            return new(0, "", "");
+        }
         if (!args.Contains(TargetRef)) throw Unsupported(args);
         if (args is [_, "--no-deref", _, _, var expected] && expected != _remoteTarget) return new(1, "", "git_exit_1") { WroteStandardError = true };
         RemoteTargetMissing = args.Contains("-d");
@@ -1144,7 +1259,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             }
             _refs[name] = sha;
             if (name == TargetRef) _targetHead = sha;
-            if (name == SourceRef) _sourceHead = sha;
+            if (name == SourceRef && _sourcePresent && _sourceBranch == SourceRef)
+            {
+                // HEAD follows the branch; the index and the files stay behind.
+                _sourceHead = sha;
+                _worktrees[Source] = _worktrees[Source] with { Head = sha };
+                if (_objects.TryGetValue(sha, out var moved)) SetHeadFiles(moved.Tree);
+            }
             return new(0, "", "");
         }
         throw Unsupported(args);
@@ -1214,8 +1335,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             var disk = Path.Combine(root, path);
             var live = File.Exists(disk) ? File.ReadAllText(disk) : content;
             var staged = index.TryGetValue(path, out var idx) ? idx : content;
-            if (live != staged) sb.Append(" M ").Append(path).Append('\0');
-            else if (staged != content) sb.Append("M  ").Append(path).Append('\0');
+            if (live != staged || staged != content)
+                sb.Append(staged != content ? 'M' : ' ').Append(live != staged ? 'M' : ' ').Append(' ').Append(path).Append('\0');
         }
         foreach (var path in untrackedFiles && Directory.Exists(root)
                      ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
@@ -1275,6 +1396,41 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     /// Real git prints one merge commit reachable from the source and not from the target, or
     /// nothing. SeedCommit can supply merges for this walk.
     /// </summary>
+    /// <summary>The source checkout's files as HEAD has them.</summary>
+    private void SetHeadFiles(ImmutableDictionary<string, TrackedFile> tree)
+    {
+        _files.Clear();
+        foreach (var (path, file) in tree) _files[path] = file.Content;
+    }
+
+    /// <summary>The commits of <paramref name="head"/> that <paramref name="upstream"/> lacks, "-" for a patch it has as another commit.</summary>
+    private LandingGitResult Cherry(string upstream, string head)
+    {
+        if (!_objects.ContainsKey(upstream) || !_objects.ContainsKey(head)) return new(128, "", "git_exit_128") { WroteStandardError = true };
+        var theirs = Only(upstream, head).Select(Patch).ToHashSet(StringComparer.Ordinal);
+        return new(0, string.Concat(Only(head, upstream).Select(c => (theirs.Contains(Patch(c)) ? "- " : "+ ") + c.Sha + "\n")), "");
+
+        List<Commit> Only(string tip, string without)
+        {
+            var found = new List<Commit>();
+            for (var sha = tip; _objects.TryGetValue(sha, out var commit) && !IsAncestor(sha, without); sha = commit.Parents[0])
+            {
+                if (commit.Parents.Length > 1) throw new NotSupportedException("cherry over a merge commit is not modelled");
+                found.Insert(0, commit);
+                if (commit.Parents.Length == 0) break;
+            }
+            return found;
+        }
+
+        string Patch(Commit commit)
+        {
+            var before = commit.Parents.Length == 0 ? ImmutableDictionary<string, TrackedFile>.Empty : _objects[commit.Parents[0]].Tree;
+            return string.Join('\0', before.Keys.Union(commit.Tree.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal)
+                .Where(path => before.GetValueOrDefault(path) != commit.Tree.GetValueOrDefault(path))
+                .Select(path => $"{path}\n{before.GetValueOrDefault(path)}\n{commit.Tree.GetValueOrDefault(path)}"));
+        }
+    }
+
     private LandingGitResult MergeScan(string range)
     {
         var ends = range.Split("..");
@@ -1316,6 +1472,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             _worktrees[Repository] = _worktrees[Repository] with { Head = sha };
         }
     }
+
+    /// <summary>Whether Git runs for this repository in the directory; anywhere else it answers for another one or not at all.</summary>
+    private bool IsCheckout(string directory) => IsSourceIndex(directory) || IsRemote(directory) || PathsEqual(directory, CommonDir)
+        || LandAt(directory) is not null || _worktrees.Keys.Any(path => PathsEqual(path, directory));
 
     private bool IsSource(string path) => PathsEqual(path, Source);
     private bool IsLand(string path) => LandAt(path) is not null;
