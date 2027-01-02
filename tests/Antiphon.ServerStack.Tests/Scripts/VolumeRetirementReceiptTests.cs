@@ -1196,7 +1196,7 @@ public sealed class VolumeRetirementReceiptTests
     public async Task C2927_Every_slow_observation_continues_until_origin_moves(string change)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
-        using var f = await VolumeRetirementPublicationFixture.Create(preview: true);
+        using var f = await VolumeRetirementPublicationFixture.Create(preview: true, fastDockerReads: true);
         var proof = await f.WriteProof();
         proof.Exit.ShouldBe(0, proof.Output);
         // Each binding observation is 16s old on a fake clock. Nothing waits.
