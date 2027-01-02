@@ -70958,6 +70958,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerHostTests.cs",
+      "classes": [
+        "RetiredTempContainerHostInvariantTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.ServerStack.Tests/Scripts/RetirementOriginControlTests.cs",
       "classes": [
         "C1964RecoveryPumpStallTests",
