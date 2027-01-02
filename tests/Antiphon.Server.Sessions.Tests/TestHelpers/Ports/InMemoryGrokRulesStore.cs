@@ -39,9 +39,16 @@ internal sealed class InMemoryGrokRulesStore : IGrokRulesStore
             .Where(m => m.AgentSessionId == sessionId && m.RulesRefreshKey is not null)
             .OrderBy(m => m.Sequence).ToList());
 
-    public Task<List<TranscriptEntry>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct) =>
+    public Task<List<GrokRulesTurnRow>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct) =>
         Task.FromResult(_transcript.Snapshot().Where(e => e.AgentSessionId == sessionId && e.Sequence > floor)
-            .OrderBy(e => e.Sequence).ToList());
+            .OrderBy(e => e.Sequence)
+            .Select(e => new GrokRulesTurnRow(e.Id, e.Sequence, e.Kind, e.Text, e.StopReason, e.IsApiError, e.CreatedAt))
+            .ToList());
+
+    /// <summary>Always the full reconciliation here; the question itself is tested on the database.</summary>
+    public Task<bool> IsSettledAsync(Guid sessionId, string launchKey, long floor, CancellationToken ct) => Task.FromResult(false);
+
+    public Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct) =>
         Task.FromResult(_rows.Snapshot().Where(m => m.AgentSessionId == sessionId).Select(m => m.Sequence).DefaultIfEmpty().Max());

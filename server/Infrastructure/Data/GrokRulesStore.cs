@@ -1,6 +1,7 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -50,9 +51,33 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
         db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && m.RulesRefreshKey != null)
             .OrderBy(m => m.Sequence).ToListAsync(ct);
 
-    public Task<List<TranscriptEntry>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct) =>
-        db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId
-            && e.Sequence > floor).OrderBy(e => e.Sequence).ToListAsync(ct);
+    public Task<List<GrokRulesTurnRow>> ReadTranscriptAsync(Guid sessionId, long floor, CancellationToken ct) =>
+        db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId && e.Sequence > floor
+                && (e.Kind == TranscriptKinds.UserPrompt || e.Kind == TranscriptKinds.AssistantText
+                    || e.Kind == TranscriptKinds.TurnEnd || e.Kind == TranscriptKinds.CompactBoundary
+                    || e.IsApiError == true))
+            .OrderBy(e => e.Sequence)
+            .Select(e => new GrokRulesTurnRow(e.Id, e.Sequence, e.Kind, e.Text, e.StopReason, e.IsApiError, e.CreatedAt))
+            .ToListAsync(ct);
+
+    public async Task<bool> IsSettledAsync(Guid sessionId, string launchKey, long floor, CancellationToken ct)
+    {
+        var reads = db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId && m.RulesRefreshKey != null);
+        // A compaction's key is "compact:" and its row id without dashes.
+        return await db.AgentSessions.Where(s => s.Id == sessionId)
+            .Select(s => reads.Any(m => m.RulesRefreshKey == launchKey)
+                && !reads.Any(m => m.RulesAcknowledgedAt == null)
+                && !db.TranscriptEntries.Any(e => e.AgentSessionId == sessionId
+                    && e.Kind == TranscriptKinds.CompactBoundary && e.Sequence > floor
+                    && !reads.Any(m => m.RulesRefreshKey == "compact:" + e.Id.ToString().Replace("-", ""))))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public Task<bool> LacksLaunchBriefAsync(Guid sessionId, CancellationToken ct) =>
+        db.AgentTasks.AnyAsync(t => t.AgentSessionId == sessionId
+            && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
+            && !db.SessionQueuedMessages.Any(m => m.AgentSessionId == sessionId
+                && m.SourceTaskId == t.Id && m.Origin == QueuedMessageOrigin.Delegation), ct);
 
     public async Task<long> ReadQueueSequenceAsync(Guid sessionId, CancellationToken ct) =>
         await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId).MaxAsync(m => (long?)m.Sequence, ct) ?? 0;
