@@ -56636,6 +56636,7 @@
     {
       "path": "server/Infrastructure/Data/LandNotificationReconcileQueries.cs",
       "classes": [
+        "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandNotificationReconcileLoadTests",
         "ImpactedClassesSelectorTests"
       ]
@@ -76761,6 +76762,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptFixture.cs",
       "classes": [
         "AgentTaskLandMonitoringTests",
+        "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandNotificationReconcileLoadTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandQueuedReceiptTests",
