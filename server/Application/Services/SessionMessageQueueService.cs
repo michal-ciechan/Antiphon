@@ -701,7 +701,13 @@ public sealed partial class SessionMessageQueueService
     internal Task<SessionQueueDto> EnqueueBlockedReplyLockedAsync(
         ISessionMessageQueueStore replyContext, Guid sessionId, string body, string conversationKey, Action onCommitted, CancellationToken ct) =>
         EnqueueCoreAsync(sessionId, body, MessageSendMode.WhenIdle, QueuedMessageOrigin.Delegation,
-            conversationKey, onCreated: _ => onCommitted(), blockedReplyContext: replyContext, ct: ct);
+            conversationKey, onCreated: _ => onCommitted(), lockedQueue: (replyContext, null), ct: ct);
+
+    /// <summary>Commit the recovered brief under the caller's queue gate and task row lock, leaving delivery to the launch flush.</summary>
+    internal Task<SessionQueueDto> EnqueueLaunchBriefLockedAsync(
+        ISessionMessageQueueStore store, ITransactionScope transaction, Guid sessionId, Guid taskId, string body, CancellationToken ct) =>
+        EnqueueCoreAsync(sessionId, body, MessageSendMode.WhenIdle, QueuedMessageOrigin.Delegation,
+            sourceTaskId: taskId, deliverIfIdle: false, lockedQueue: (store, transaction), ct: ct);
 
     internal async Task<Guid> EnqueueMentionAsync(Guid sessionId, string body, Guid occurrenceId, CancellationToken ct)
     {
@@ -742,7 +748,7 @@ public sealed partial class SessionMessageQueueService
         Guid? reviewThreadId = null, string? runtimeActionKey = null,
         Guid? sourceTaskSupervisionNoticeId = null,
         TimeSpan? lockWait = null,
-        ISessionMessageQueueStore? blockedReplyContext = null,
+        (ISessionMessageQueueStore Store, ITransactionScope? Transaction)? lockedQueue = null,
         long? resumesPromptSequence = null,
         CancellationToken ct = default)
     {
@@ -958,7 +964,7 @@ public sealed partial class SessionMessageQueueService
             return (await GetQueueAsync(sessionId, ct)) with { LastDelivery = ToReceipt(outcome) };
         }
 
-        var sem = blockedReplyContext is null ? GetLock(sessionId) : null;
+        var sem = lockedQueue is null ? GetLock(sessionId) : null;
         if (sem is not null)
         {
             if (lockWait is { } bound)
@@ -970,7 +976,7 @@ public sealed partial class SessionMessageQueueService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var store = blockedReplyContext ?? scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var store = lockedQueue?.Store ?? scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var now = UtcNow();
 
             if (sourceTaskSupervisionNoticeId is { } supervisionId)
@@ -1197,6 +1203,8 @@ public sealed partial class SessionMessageQueueService
 
                 store.RethrowUnique();
             }
+            if (lockedQueue?.Transaction is { } transaction)
+                await transaction.CommitAsync(ct);
             if (stagedBrief is not null)
                 _remoteSpills?.Ack(sessionId, stagedBrief);
 

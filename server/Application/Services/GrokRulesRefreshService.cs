@@ -201,29 +201,41 @@ public sealed class GrokRulesRefreshService(
 
     internal async Task QueueLaunchBriefAsync(IGrokRulesStore store, IUnitOfWork unitOfWork, AgentSession session, SessionMessageQueueService queue, CancellationToken ct)
     {
-        if (await FindTaskMissingBriefAsync(store, session, ct) is null) return;
-        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
-        // Enqueue uses its own context; an advisory lock serializes the durable existence check
-        // across initialization and recovery without locking the queue's foreign-key parent.
-        var lockKey = $"grok-rules-brief:{session.Id:N}";
-        await store.LockLaunchBriefAsync(lockKey, ct);
-        var task = await FindTaskMissingBriefAsync(store, session, ct);
-        if (task is null) return;
+        var candidate = await FindTaskMissingBriefAsync(store, session, ct);
+        if (candidate is null) return;
+        // Warm dispatch and retry take the queue gate before the task row. Never re-enter
+        // the gate from the insert. Only the attempt read under the task lock can authorize it.
+        var gate = queue.GetLock(session.Id);
+        await gate.WaitAsync(ct);
+        try
+        {
+            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            await store.LockLaunchBriefAsync($"grok-rules-brief:{session.Id:N}", ct);
+            var messages = store.Queue;
+            await messages.LockAgentTaskAsync(candidate.Id, ct);
+            var task = await FindTaskMissingBriefAsync(store, session, ct);
+            if (task is null || task.Id != candidate.Id) return;
+            var brief = await FitLaunchBriefAsync(session, task, queue, ct);
+            await queue.EnqueueLaunchBriefLockedAsync(messages, transaction, session.Id, task.Id, brief, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<string> FitLaunchBriefAsync(
+        AgentSession session, AgentTask task, SessionMessageQueueService queue, CancellationToken ct)
+    {
         using var scope = scopes.CreateScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var profile = scope.ServiceProvider.GetService<PtyDeliveryProfile>();
         var reported = await RunnerBoundDelivery.ReportedBackendAsync(
             scope.ServiceProvider.GetService<ISessionRunnerDirectory>(), session.RunnerId, ct);
-        var brief = AgentTaskDispatcher.FitBriefForTyping(
+        return AgentTaskDispatcher.FitBriefForTyping(
             task, options, AgentTaskDispatcher.CeilingsForBrief(profile?.Ceilings, session.RunnerCwd, options, reported),
             null, session.AgentKind,
             runnerCwd: session.RunnerCwd,
             stageRemoteSpill: string.IsNullOrWhiteSpace(session.RunnerCwd)
                 ? null
                 : spill => queue.StageRemoteSpill(session.Id, session.RunnerCwd, spill));
-        await queue.EnqueueAsync(session.Id, brief, MessageSendMode.WhenIdle, ct,
-            QueuedMessageOrigin.Delegation, sourceTaskId: task.Id, deliverIfIdle: false);
-        await transaction.CommitAsync(ct);
     }
 
     internal static bool CanReuse(AgentSession session, string desiredContent)

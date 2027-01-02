@@ -1386,6 +1386,13 @@ isolates each item and reports errors after processing the remaining batch.
   queue submits the brief. A second deadline follows ordinary failure handling.
   See `GrokStartupReadyOrderingTests`.
 
+  **One brief after the Grok rules read (CARD-2948).** Initialization and recovery first look for
+  the current task marker and dispatch window without taking a lock. If the brief appears missing,
+  they take the session queue gate before the task row, as warm dispatch does. The Grok advisory
+  lock still serializes rules writers. The active task and its brief are read again under the task
+  lock, and the insert commits on that same connection before delivery or queue notification.
+  See `GrokRulesMidTurnReachTests`.
+
 - **Runner branch publication (CARD-0779).** A runner task's owned branch is published only as a
   fast-forward of its dispatch baseline. Settlement may publish the runner mirror's fast-forward
   tip on the task's behalf, then re-observes origin before moving the desktop checkout. A mirror
