@@ -287,23 +287,45 @@ public sealed class WorkspaceReservationJournal(
     }
 
     /// <summary>
-    /// Releases the rows as they were read, in one statement: a row that was renewed since belongs to a newer claim and
-    /// stays. Needs no admission lock.
+    /// Releases the rows as they were read: a row that was renewed since belongs to a newer claim and stays. Takes no
+    /// admission lock, so it may meet a renewal, which holds the task's newest row and then wants the older ones. The
+    /// statement over several rows therefore passes over a row that is held, and each of those is released on its own:
+    /// nothing here waits while it holds another row.
     /// </summary>
     private async Task<int> ReleaseGenerationsAsync(
         AppDbContext db, IReadOnlyList<WorkspaceUseReservation> rows, CancellationToken ct)
     {
         if (rows.Count == 0) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
+        if (rows.Count == 1) return await ReleaseGenerationAsync(db, rows[0], now, ct);
         var ids = rows.Select(r => r.Id).ToArray();
         var generations = rows.Select(r => r.Generation).ToArray();
-        return await db.Database.ExecuteSqlAsync($"""
+        var released = await db.Database.ExecuteSqlAsync($"""
             UPDATE "WorkspaceUseReservations" AS r
             SET "Active" = FALSE, "ReleasedAt" = {now}
-            FROM unnest({ids}, {generations}) AS seen(id, generation)
-            WHERE r."Id" = seen.id AND r."Generation" = seen.generation AND r."Active"
+            FROM (
+                SELECT w."Id"
+                FROM "WorkspaceUseReservations" AS w
+                JOIN unnest({ids}, {generations}) AS seen(id, generation)
+                    ON w."Id" = seen.id AND w."Generation" = seen.generation
+                WHERE w."Active"
+                FOR UPDATE OF w SKIP LOCKED
+            ) AS free
+            WHERE r."Id" = free."Id"
             """, ct);
+        if (released == rows.Count) return released;
+        var left = (await db.WorkspaceUseReservations.AsNoTracking()
+            .Where(r => r.Active && ids.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+        foreach (var row in rows.Where(r => left.Contains(r.Id)))
+            released += await ReleaseGenerationAsync(db, row, now, ct);
+        return released;
     }
+
+    private static Task<int> ReleaseGenerationAsync(
+        AppDbContext db, WorkspaceUseReservation row, DateTime now, CancellationToken ct) =>
+        db.WorkspaceUseReservations
+            .Where(r => r.Id == row.Id && r.Active && r.Generation == row.Generation)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct);
 
     private void Release(IEnumerable<WorkspaceUseReservation> rows)
     {

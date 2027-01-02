@@ -2094,11 +2094,52 @@ public sealed class WorktreeRetirementRaceTests
         }
     }
 
+    [Test]
+    public async Task A_release_of_several_rows_and_a_renewal_that_overlap_both_finish()
+    {
+        var updates = new ReservationUpdates();
+        await using var world = await RaceWorld.CreateAsync(interceptor: updates);
+        var task = await world.SeedQueuedTaskAsync(WorkspaceMode.Shared);
+        await world.AdmitLaunchAsync(world.Key, task.Id);
+        var newest = await world.AdmitLaunchAsync(world.Key, task.Id);
+        await using (var db = world.CreateDb())
+            await db.AgentTasks.Where(t => t.Id == task.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+
+        // The renewal holds the newest row and is about to end the older one.
+        var barrier = updates.PauseNextRelease = new PauseBarrier();
+        var renewal = world.RenewLaunchAsync(task.Id);
+        Task release;
+        try
+        {
+            await barrier.WaitPausedAsync();
+            release = world.Journal.ReleaseTaskConsumersAsync(task.Id, CancellationToken.None);
+            await using var db = world.CreateDb();
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await db.Database.SqlQuery<int>(
+                       $"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE {updates.PausedBackend} = ANY(pg_blocking_pids(pid))""")
+                       .SingleAsync() == 0)
+            {
+                DateTime.UtcNow.ShouldBeLessThan(deadline, "the release never met the renewal's row");
+                await Task.Delay(20);
+            }
+        }
+        finally
+        {
+            barrier.SignalRelease();
+        }
+
+        (await renewal).Id.ShouldBe(newest);
+        await release;
+        (await world.ActiveLaunchIdsAsync(task.Id)).ShouldBe([newest], "the renewed row belongs to the newer claim");
+    }
+
     /// <summary>Counts the updates of reservations, and can hold the next release just before it runs.</summary>
     private sealed class ReservationUpdates : DbCommandInterceptor
     {
         public int Count { get; set; }
         public PauseBarrier? PauseNextRelease { get; set; }
+        public int PausedBackend { get; private set; }
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
@@ -2108,6 +2149,7 @@ public sealed class WorktreeRetirementRaceTests
             if (PauseNextRelease is { } barrier && command.CommandText.Contains("\"ReleasedAt\" ="))
             {
                 PauseNextRelease = null;
+                PausedBackend = ((Npgsql.NpgsqlConnection)command.Connection!).ProcessID;
                 barrier.SignalPaused();
                 await barrier.WaitReleaseAsync();
             }
