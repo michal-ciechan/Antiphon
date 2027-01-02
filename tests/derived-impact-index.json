@@ -24953,13 +24953,13 @@
       "reason": "cap",
       "owed": 65,
       "first": [
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandTargetRaceControlledTests",
         "CapacityAdmissionLifecycleTests",
         "PostLandMutationCleanupTests",
         "RepairSourceDispatchTests",
         "TaskPlatformDispatchTests",
         "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskWorktreeBaseResolverTests",
         "ControlledLandingGitContractTests"
       ],
       "owedClasses": [
@@ -24973,6 +24973,7 @@
         "AgentTaskLandIndexLockTests",
         "AgentTaskLandNotificationPersistenceTests",
         "AgentTaskLandPreparationIdentityTests",
+        "AgentTaskLandPublicationControlledTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRefusedRetryTests",
@@ -24984,7 +24985,6 @@
         "AgentTaskLandTargetRaceControlledTests",
         "AgentTaskLandTargetRaceFakeTests",
         "AgentTaskWorktreeBaseCreateTests",
-        "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
         "C1708ReflogSalvageTests",
         "CapacityAdmissionLifecycleTests",
@@ -27472,20 +27472,21 @@
     },
     {
       "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "DelegateBranchDeliveryTests",
         "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
-        "RunnerTaskSettlementTests",
-        "WorkspaceParkPublicationTests"
+        "RunnerTaskSettlementTests"
       ],
       "owedClasses": [
+        "DelegateBranchDeliveryTests",
         "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
@@ -50315,7 +50316,8 @@
       "path": "server/Application/Services/WorktreeBaseInspection.cs",
       "classes": [
         "CardSiblingInventoryUnitTests",
-        "DispatchBaseNotificationTests"
+        "DispatchBaseNotificationTests",
+        "DispatchSiblingInspectionTests"
       ]
     },
     {
@@ -61627,8 +61629,8 @@
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandHalfResetTests",
-        "AgentTaskLandPublicationControlledTests",
         "AgentTaskPipelineStatusTests",
+        "AgentTaskWorktreeBaseResolverTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824WindowsSlotAdmissionTests",
@@ -66441,6 +66443,7 @@
       "classes": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandSweepTests",
+        "AgentTaskWorktreeBaseResolverTests",
         "BlockedParkWireTests",
         "C0824WindowsSlotAdmissionTests",
         "C2696BuildOutputPruneTests",
@@ -68300,6 +68303,7 @@
       "classes": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandSweepTests",
+        "AgentTaskWorktreeBaseResolverTests",
         "BlockedParkWireTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824RefOnlyDeliverableTests",
@@ -68310,7 +68314,6 @@
         "C2696BuildOutputPruneTests",
         "Card2687HotfixCheckTests",
         "CardFileBoardLookupTests",
-        "DelegateBranchDeliveryTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
