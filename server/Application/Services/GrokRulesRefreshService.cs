@@ -203,14 +203,15 @@ public sealed class GrokRulesRefreshService(
     {
         var candidate = await FindTaskMissingBriefAsync(store, session, ct);
         if (candidate is null) return;
-        // Warm dispatch and retry take the queue gate before the task row. Never re-enter
-        // the gate from the insert. Only the attempt read under the task lock can authorize it.
+        // The brief lock comes before the queue gate, as in the dispatcher's released-answer sweep: Postgres cannot see
+        // the gate, so the other order would hang both until a command times out. Warm dispatch and retry take the gate
+        // before the task row. Only the attempt read under the task lock can authorize the insert.
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await store.LockLaunchBriefAsync($"grok-rules-brief:{session.Id:N}", ct);
         var gate = queue.GetLock(session.Id);
         await gate.WaitAsync(ct);
         try
         {
-            await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
-            await store.LockLaunchBriefAsync($"grok-rules-brief:{session.Id:N}", ct);
             var messages = store.Queue;
             await messages.LockAgentTaskAsync(candidate.Id, ct);
             var task = await FindTaskMissingBriefAsync(store, session, ct);

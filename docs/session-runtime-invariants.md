@@ -1393,8 +1393,8 @@ isolates each item and reports errors after processing the remaining batch.
 
   **One brief after the Grok rules read (CARD-2948).** Initialization and recovery first look for
   the current task marker and dispatch window without taking a lock. If the brief appears missing,
-  they take the session queue gate before the task row, as warm dispatch does. The Grok advisory
-  lock still serializes rules writers. The active task and its brief are read again under the task
+  they take the Grok advisory lock, then the session queue gate, then the task row. The released-answer
+  sweep takes the same advisory lock before the gate, and warm dispatch the gate before the task row. The active task and its brief are read again under the task
   lock, and the insert commits on that same connection before delivery or queue notification.
   See `GrokRulesMidTurnReachTests`.
 
