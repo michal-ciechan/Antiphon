@@ -90,6 +90,7 @@ public sealed class C2616PreviewWatchdogTests
         // Real lifecycle storage, join, phase end and deploy clearance replace the stubs.
         var lifecycle = string.Concat(new[]
         {
+            "c1609_proc_present", "c1609_proc_read_start_ticks", "c1609_proc_start_ticks", "c1609_clear_refuse",
             "c1609_custody", "c1609_persist", "c1609_read_canonical", "c1609_lifecycle_valid",
             "c1609_phase_helper", "c1609_phase_helpers_joined", "c1609_phase_end", "c1609_receiptless_preview_exempt",
         }.Select(x => Body(retirement, x))) + Body(remote, "c1609_load_retirement") +

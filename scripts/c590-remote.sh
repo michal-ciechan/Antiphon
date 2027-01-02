@@ -4608,7 +4608,12 @@ c849_fixture_probe_exited() {
         ''|*[!0-9]*) return 0 ;;
     esac
     [ -r "/proc/$pid/stat" ] || return 0
-    line=$(cat -- "/proc/$pid/stat" 2>/dev/null || true)
+    if ! line=$(cat -- "/proc/$pid/stat" 2>/dev/null); then
+        # Gone between the readability test and the read. Any other read error
+        # still means the probe has not been shown to have exited.
+        [ -e "/proc/$pid" ] || return 0
+        return 1
+    fi
     state=${line##*) }
     state=${state%% *}
     [ "$state" = Z ]
@@ -10332,7 +10337,7 @@ c1609_clear_error_json() {
 }
 
 c1609_temp_retirement_clearable() {
-    local name facts root dir file state effects intents C1008_OPERATION
+    local name facts root dir file state effects intents C1008_OPERATION folder
     local -a C1008_TARGETS=(antiphon-runner-temp_work antiphon-runner-temp_runner-tmp antiphon-runner-temp_dind-data antiphon-runner-temp_runner-state)
     c1609_clear_reason=TempRetirementJournalUnknown
     c1609_clear_operation=
@@ -10340,47 +10345,67 @@ c1609_temp_retirement_clearable() {
     c1609_clear_age=
     c1609_clear_command=
     c1609_load_retirement
-    declare -F c1609_read_canonical >/dev/null || return 1
+    declare -F c1609_read_canonical >/dev/null || c1609_clear_refuse - reader-missing || return
     for name in "${C1008_TARGETS[@]}"; do
-        facts="$(c1008_volume "$name")" || return 1
+        facts="$(c1008_volume "$name")" || c1609_clear_refuse - volume-census || return
         if [ "$facts" != null ]; then
             c1609_clear_reason=TempVolumesRetained
             printf 'retained=%s\nreason=TempVolumesRetained\n' "$name"
-            return 1
+            c1609_clear_refuse - TempVolumesRetained || return
         fi
     done
     root="$SERVER2_ROOT/retirement"
-    [ ! -L "$root" ] || return 1
-    [ -d "$root" ] || { [ ! -e "$root" ]; return $?; }
-    c1609_custody "$root" dir || return 1
+    [ ! -L "$root" ] || c1609_clear_refuse - retirement-symlink || return
+    if [ ! -d "$root" ]; then
+        if [ -e "$root" ]; then c1609_clear_refuse - retirement-not-directory || return; fi
+        return 0
+    fi
+    c1609_custody "$root" dir || c1609_clear_refuse - retirement-custody || return
     for dir in "$root"/*; do
-        [ -e "$dir" ] || { [ ! -L "$dir" ] || return 1; continue; }
-        [[ "${dir##*/}" =~ ^c1008[0-9a-f]{32}$ ]] && c1609_custody "$dir" dir || return 1
-        C1008_OPERATION="${dir##*/}"
+        if [ ! -e "$dir" ]; then
+            if [ -L "$dir" ]; then c1609_clear_refuse "${dir##*/}" journal-dangling || return; fi
+            continue
+        fi
+        folder="${dir##*/}"
+        if [[ ! "$folder" =~ ^c1008[0-9a-f]{32}$ ]]; then
+            c1609_clear_refuse - journal-name || return
+        fi
+        c1609_custody "$dir" dir || c1609_clear_refuse "$folder" journal-custody || return
+        C1008_OPERATION="$folder"
         file="$dir/receipt.json"
-        c1609_lifecycle_valid "$dir/lifecycle.json" || return 1
-        jq -e '.complete==true and all(.children[];.joined==true)' "$dir/lifecycle.json" >/dev/null || return 1
-        local pid ticks current exempt=0
+        c1609_lifecycle_valid "$dir/lifecycle.json" || c1609_clear_refuse "$folder" lifecycle-invalid || return
+        jq -e '.complete==true and all(.children[];.joined==true)' "$dir/lifecycle.json" >/dev/null \
+            || c1609_clear_refuse "$folder" lifecycle-open || return
+        local pid ticks exempt=0 read_code=0
         pid="$(jq -r .owner.pid "$dir/lifecycle.json")"; ticks="$(jq -r .owner.startTicks "$dir/lifecycle.json")"
-        if [ -e "/proc/$pid" ]; then
-            current="$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$pid/stat")" || return 1
-            if [ "$current" = "$ticks" ]; then c1609_clear_reason=TempRetirementOwnerActive; return 1; fi
+        if c1609_proc_start_ticks "$pid"; then
+            if [ "$c1609_proc_ticks" = "$ticks" ]; then
+                c1609_clear_reason=TempRetirementOwnerActive
+                c1609_clear_refuse "$folder" TempRetirementOwnerActive || return
+            fi
+        else
+            read_code=$?
+            [ "$read_code" = 2 ] || c1609_clear_refuse "$folder" proc-read || return
         fi
         c1609_receiptless_preview_exempt "$dir" || exempt=$?
         if [ "$exempt" = 0 ]; then
             continue
         fi
         if [ "$exempt" != 1 ]; then
-            return 1
+            if [ "${c1609_clear_reason:-}" = TempRetirementOwnerActive ]; then
+                c1609_clear_refuse "$folder" TempRetirementOwnerActive || return
+            fi
+            c1609_clear_refuse "$folder" preview-not-exempt || return
         fi
-        c1609_read_canonical "$file" >/dev/null && c1609_close_receipt_valid "$file" || return 1
+        c1609_read_canonical "$file" >/dev/null && c1609_close_receipt_valid "$file" \
+            || c1609_clear_refuse "$folder" receipt-invalid || return
         if [ -e "$dir/closure.json" ] || [ -L "$dir/closure.json" ]; then
-            c1609_closure_valid "$dir" || return 1
+            c1609_closure_valid "$dir" || c1609_clear_refuse "$folder" closure-invalid || return
             continue
         fi
         if [ -e "$dir/close-pending.json" ] || [ -L "$dir/close-pending.json" ]; then
-            c1609_note_unresolved close-pending || return 1
-            return 1
+            c1609_note_unresolved close-pending || c1609_clear_refuse "$folder" note-failed || return
+            c1609_clear_refuse "$folder" close-pending || return
         fi
         state="$(jq -r .state "$file")"
         effects="$(jq '(.effects // [])|length' "$file")"
@@ -10388,16 +10413,16 @@ c1609_temp_retirement_clearable() {
         case "$state" in
             Ready|Refused|Pending)
                 if [ "$effects" != 0 ] || [ "$intents" != 0 ]; then
-                    c1609_note_unresolved "$state" || return 1
-                    return 1
+                    c1609_note_unresolved "$state" || c1609_clear_refuse "$folder" note-failed || return
+                    c1609_clear_refuse "$folder" "unresolved-$state" || return
                 fi
                 ;;
             Completed) ;;
             Applying|Partial|PartialRefused)
-                c1609_note_unresolved "$state" || return 1
-                return 1
+                c1609_note_unresolved "$state" || c1609_clear_refuse "$folder" note-failed || return
+                c1609_clear_refuse "$folder" "unresolved-$state" || return
                 ;;
-            *) return 1 ;;
+            *) c1609_clear_refuse "$folder" state-unknown || return ;;
         esac
     done
     c1609_clear_reason=''

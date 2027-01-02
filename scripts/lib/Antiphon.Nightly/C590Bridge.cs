@@ -230,6 +230,9 @@ namespace Antiphon.Nightly
         {
             private static readonly Regex SafeReceiptToken = new Regex("^(?:DIAGNOSIS=)?((?:Cache|Fixture|Npm|Nuget)[A-Z][A-Za-z0-9]{0,95})(?:\\s|$)");
             private static readonly Regex PassLine = new Regex("^PASS (?:F-[1-9]|PC-[0-9]{2})$");
+            private static readonly Regex RetirementRefusal = new Regex(
+                "^retirement-refusal folder=(?:c1008[0-9a-f]{32}|-) condition=[A-Za-z][A-Za-z0-9-]{0,63}$",
+                RegexOptions.CultureInvariant);
             private static readonly Regex OriginMoved = new Regex("^RecycleOriginMoved reason=withdrawn-ref repo=[A-Za-z0-9._/-]+ ref=refs/[A-Za-z0-9._/-]+ old=[0-9a-f]{40} new=([0-9a-f]{40}|deleted)$");
             private static readonly Regex GenericRefusal = new Regex("^(RecycleGitAuditUnknown($| audit )|RemoteResultMissing exit=2$)");
 
@@ -241,6 +244,7 @@ namespace Antiphon.Nightly
             private readonly C590Boundary _boundary;
             private readonly C1609HostProof _proof;
             private readonly bool _refreshClaudeToken;
+            private string _retirementRefusal;
 
             internal Session(string checkout, NightlyHost host, IFileSystem files, C590BridgeSeams seams, bool refreshClaudeToken)
             {
@@ -321,6 +325,11 @@ namespace Antiphon.Nightly
                     var token = SafeReceiptToken.Match(line);
                     if (token.Success) safe.Add(token.Groups[1].Value);
                     else if (PassLine.IsMatch(line)) safe.Add(line);
+                    else if (RetirementRefusal.IsMatch(line))
+                    {
+                        safe.Add(line);
+                        _retirementRefusal ??= line;
+                    }
                 });
                 if (withReceipt)
                 {
@@ -654,7 +663,10 @@ namespace Antiphon.Nightly
                     var result = resultText.Length == 0 ? null : RollingPs.ParseEnumerated(resultText);
                     var accepted = RollingPs.True(RollingPs.Prop(result, "accepted"));
                     if (code != 0 && accepted) Result(root, false, "RemoteTransportFailed", 2);
-                    Result(root, accepted, RollingPs.Str(RollingPs.Prop(result, "diagnosis")), PlainValues.Int(RollingPs.Prop(result, "exit")));
+                    var diagnosis = RollingPs.Str(RollingPs.Prop(result, "diagnosis"));
+                    if (!accepted && _retirementRefusal != null && diagnosis.IndexOf(_retirementRefusal, StringComparison.Ordinal) < 0)
+                        diagnosis = diagnosis.Length == 0 ? _retirementRefusal : diagnosis + " " + _retirementRefusal;
+                    Result(root, accepted, diagnosis, PlainValues.Int(RollingPs.Prop(result, "exit")));
                 }
                 finally
                 {

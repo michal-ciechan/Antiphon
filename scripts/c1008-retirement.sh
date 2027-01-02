@@ -1185,6 +1185,39 @@ c1609_require_finished_phase() {
         "$root/lifecycle-$prior.json" >/dev/null || { printf 'reason=lifecycle-active recovery=new-operation\n'; return 1; }
 }
 
+# Start ticks of one live process. Exit 0 leaves them in c1609_proc_ticks.
+# Exit 2 means the process is absent, including when it disappears between the
+# presence test and the read. Exit 1 means the process is still present and the
+# read failed. Call it directly: a command substitution would hide the presence
+# checks from the caller. Tests replace c1609_proc_present and
+# c1609_proc_read_start_ticks after source.
+c1609_proc_present() {
+    [ -e "/proc/$1" ]
+}
+
+c1609_proc_read_start_ticks() {
+    awk '{sub(/^.*\) /, ""); print $20}' "/proc/$1/stat" 2>/dev/null
+}
+
+c1609_proc_start_ticks() {
+    local pid="$1" ticks
+    c1609_proc_present "$pid" || return 2
+    if ! ticks="$(c1609_proc_read_start_ticks "$pid")"; then
+        c1609_proc_present "$pid" || return 2
+        return 1
+    fi
+    c1609_proc_ticks=$ticks
+}
+
+# Folder is an operation id or "-". Condition is a short token. No journal text.
+c1609_clear_refuse() {
+    local folder="$1" condition="$2"
+    [[ "$folder" =~ ^c1008[0-9a-f]{32}$ ]] || folder=-
+    [[ "$condition" =~ ^[A-Za-z][A-Za-z0-9-]{0,63}$ ]] || condition=unspecified
+    printf 'retirement-refusal folder=%s condition=%s\n' "$folder" "$condition" >&2
+    return 1
+}
+
 c1609_phase_begin() {
     local root daemon nonce pid ticks previous_pid previous_ticks observed prior_nonce phase=Apply issued=false
     root="$(c1609_retirement_root)"
@@ -1209,9 +1242,11 @@ c1609_phase_begin() {
         jq -e '.complete==true and all(.children[];.joined==true)' "$root/lifecycle.json" >/dev/null || { c1609_phase_refusal; return 1; }
         previous_pid="$(jq -r .owner.pid "$root/lifecycle.json")"
         previous_ticks="$(jq -r .owner.startTicks "$root/lifecycle.json")"
-        if [ -e "/proc/$previous_pid" ]; then
-            observed="$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$previous_pid/stat")" || return 1
+        if c1609_proc_start_ticks "$previous_pid"; then
+            observed=$c1609_proc_ticks
             [[ "$observed" =~ ^[0-9]+$ ]] && [ "$observed" != "$previous_ticks" ] || { c1609_phase_refusal; return 1; }
+        else
+            [ "$?" = 2 ] || return 1
         fi
         issued="$(jq -r .readyPublished "$root/lifecycle.json")"
         prior_nonce="$(jq -r .nonce "$root/lifecycle.json")"
@@ -1355,7 +1390,7 @@ c1609_closure_valid() {
 c1609_receiptless_preview_exempt() {
     local dir="$1"
     local C1008_OPERATION="${dir##*/}"
-    local file="$dir/receipt.json" pid ticks current
+    local file="$dir/receipt.json" pid ticks
     if [ -e "$file" ] || [ -L "$file" ]; then
         return 1
     fi
@@ -1363,12 +1398,13 @@ c1609_receiptless_preview_exempt() {
     jq -e '.complete==true and all(.children[];.joined==true)' "$dir/lifecycle.json" >/dev/null || return 2
     pid="$(jq -r .owner.pid "$dir/lifecycle.json")"
     ticks="$(jq -r .owner.startTicks "$dir/lifecycle.json")"
-    if [ -e "/proc/$pid" ]; then
-        current="$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$pid/stat")" || return 2
-        if [ "$current" = "$ticks" ]; then
+    if c1609_proc_start_ticks "$pid"; then
+        if [ "$c1609_proc_ticks" = "$ticks" ]; then
             c1609_clear_reason=TempRetirementOwnerActive
             return 2
         fi
+    else
+        [ "$?" = 2 ] || return 2
     fi
     jq -e '.readyPublished==false' "$dir/lifecycle.json" >/dev/null || return 2
     [ ! -e "$dir/closure.json" ] && [ ! -L "$dir/closure.json" ] &&
@@ -1414,9 +1450,10 @@ c1609_close_host() {
     c1609_lifecycle_valid "$phase" || { c1609_close_fail ChildrenUnknown; return 2; }
     jq -e --arg daemon "$daemon" '.daemon==$daemon and .complete==true and all(.children[];.joined==true)' "$phase" >/dev/null || { c1609_close_fail ChildrenUnknown; return 2; }
     pid="$(jq -r .owner.pid "$phase")"; ticks="$(jq -r .owner.startTicks "$phase")"
-    if [ -e "/proc/$pid" ]; then
-        observed="$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$pid/stat")" || return 2
-        [ "$observed" != "$ticks" ] || { c1609_close_fail OwnerActive; return 2; }
+    if c1609_proc_start_ticks "$pid"; then
+        [ "$c1609_proc_ticks" != "$ticks" ] || { c1609_close_fail OwnerActive; return 2; }
+    else
+        [ "$?" = 2 ] || return 2
     fi
     # Unknown sibling records cannot be hidden by closing a newer operation.
     for entry in "$SERVER2_ROOT/retirement"/*; do

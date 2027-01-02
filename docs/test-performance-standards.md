@@ -1310,3 +1310,32 @@ The six retirement rows shared one analyzer-enabled build. The focused
 filter matched the two readers and both coordinator arguments. The broader
 rows exercised their callers. These are single observations. No timeout
 changed.
+
+### CARD-2954 reused process numbers
+
+**R11 Code.** Each new owner-look case starts one Bash process. The
+injected presence check and the injected read are functions in that shell.
+The read runs in the command substitution that captures its ticks. The
+presence checks run in the caller, so the test can count them. There is
+no sleep, poll, Git, Docker or dotnet child. A process that disappears is
+the first presence check succeeding and the read then failing. The second
+presence check is a Bash test. The diagnosis case is in-process: one result
+file and a matched refusal line. It starts no child on either operating
+system. Windows skips VolumeRetirementCloseExemptionTests before setup
+because the class is NativeLinuxOnly, so the Windows start allowance for
+those cases is zero.
+
+A PATH count on this host, adding the test's own Bash to every executable
+it started, was 31, 20, 14, 11 and 20 for disappearance, a living owner, a
+damaged lifecycle, the wrong directory owner and a read that fails while
+the process remains. The disappearance case is the heaviest: 12 jq, 8 stat,
+3 readlink, 2 cat, and one each of sed, rm, mktemp, mkdir and an inner Bash
+for the script extract. Those jq and stat calls are the existing lifecycle
+and custody checks. The receipt-less exemption reads the same journal
+again. The new presence test does not add an awk process. At 0.6 seconds
+per executable, replaying the heaviest case on Windows would be about 19
+seconds of starts before the work. The five shells took 97, 59, 41, 37 and
+63 milliseconds. The class of 20 tests took 4.3 seconds of test wall time.
+The bridge class of 8 tests took 1.7 seconds. Cases share one analyzer
+build per project. The process limiter is the assembly's existing
+ProcessSpawnLimit. No timeout changed. These are single observations.
