@@ -1658,7 +1658,8 @@ public sealed partial class AgentSessionRuntime
 
                 var row = new TranscriptEntry
                 {
-                    Id = Guid.NewGuid(),
+                    // In time order: a random id reads another page of the largest primary key from disk for each line.
+                    Id = Guid.CreateVersion7(),
                     AgentSessionId = sessionId,
                     Sequence = storedSeq,
                     Kind = e.Kind,

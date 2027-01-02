@@ -87,6 +87,7 @@ public sealed class C1767ReflessOverlapTests
             CancellationToken.None);
         admitted.Accepted.ShouldBeTrue(host.Counter.Roster());
         admitted.Reason.ShouldBeNull();
+        admitted.Snapshot!.Id.Version.ShouldBe(7, "CARD-2941: ids in time order keep the inserts on one index page");
         OwnerReads(host).ShouldBe(0, "empty-row admit owner select: " + host.Counter.Roster());
     }
 
@@ -142,6 +143,7 @@ public sealed class C1767ReflessOverlapTests
             CancellationToken.None);
         accepted.Accepted.ShouldBeTrue(host.Counter.Roster());
         accepted.Reason.ShouldBeNull("a Checkout requester does not fence another Checkout row on a different path");
+        accepted.Snapshot!.Id.Version.ShouldBe(7, "CARD-2941: a successful retirement's row gets its id in time order too");
         OwnerReads(host).ShouldBe(1, "checkout claim still selects owners: " + host.Counter.Roster());
     }
 
