@@ -17,8 +17,12 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
 {
     private static readonly DateTime At = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>
+    /// CARD-2941. case: one statement answers for all sessions, each from its last line. mutation: return to a maximum per
+    /// session, or drop the order. red: the statement groups the whole history, or an older line answers.
+    /// </summary>
     [Test]
-    public async Task Activity_is_grouped_once_for_requested_sessions_and_includes_resumes_without_transcripts()
+    public async Task Activity_is_read_once_from_the_last_line_of_requested_sessions_and_includes_resumes_without_transcripts()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var commands = new List<string>();
@@ -30,8 +34,8 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
         resumed.LaunchResumedAt = At.AddHours(1);
         db.AddRange(active, resumed, Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, At));
         db.TranscriptEntries.AddRange(
-            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 1, Kind = TranscriptKinds.UserPrompt, CreatedAt = At.AddMinutes(5) },
-            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 2, Kind = TranscriptKinds.TurnEnd, CreatedAt = At.AddMinutes(2) });
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 1, Kind = TranscriptKinds.UserPrompt, CreatedAt = At.AddMinutes(2) },
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = active.Id, Sequence = 2, Kind = TranscriptKinds.TurnEnd, CreatedAt = At.AddMinutes(5) });
         await db.SaveChangesAsync();
         commands.Clear();
 
@@ -39,7 +43,10 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
         rows.Count.ShouldBe(2);
         rows.Single(row => row.Id == active.Id).LastActiveAt.ShouldBe(At.AddMinutes(5));
         rows.Single(row => row.Id == resumed.Id).LastActiveAt.ShouldBe(resumed.LaunchResumedAt);
-        commands.ShouldHaveSingleItem().ShouldContain("GROUP BY");
+        var statement = commands.ShouldHaveSingleItem();
+        statement.ShouldContain("LIMIT 1");
+        statement.ShouldNotContain("GROUP BY");
+        statement.ShouldNotContain("max(");
     }
 
     [Test]

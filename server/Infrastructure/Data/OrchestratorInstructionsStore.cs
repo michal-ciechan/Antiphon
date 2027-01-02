@@ -44,28 +44,7 @@ public sealed class OrchestratorInstructionsStore(AppDbContext db) : IOrchestrat
 
     public async Task<List<OrchestratorInstructionsSession>> ListSessionsAsync(Guid[] sessionIds, CancellationToken ct)
     {
-        var activity = db.TranscriptEntries
-            .Where(entry => sessionIds.Contains(entry.AgentSessionId))
-            .GroupBy(entry => entry.AgentSessionId)
-            .Select(group => new { SessionId = group.Key, LastTranscriptAt = group.Max(entry => (DateTime?)entry.CreatedAt) });
-        var rows = await (
-            from session in db.AgentSessions.AsNoTracking()
-            where sessionIds.Contains(session.Id)
-            join last in activity on session.Id equals last.SessionId into matches
-            from last in matches.DefaultIfEmpty()
-            select new
-            {
-                session.Id,
-                session.StandingAgentId,
-                session.Status,
-                session.SessionBackend,
-                session.CardId,
-                session.OrchestratorInstructionsVersion,
-                session.StartedAt,
-                session.LaunchResumedAt,
-                last.LastTranscriptAt,
-            })
-            .ToListAsync(ct);
+        var rows = await SessionRows(db, sessionIds).ToListAsync(ct);
         return rows.Select(row => new OrchestratorInstructionsSession(
                 row.Id,
                 row.StandingAgentId,
@@ -76,6 +55,26 @@ public sealed class OrchestratorInstructionsStore(AppDbContext db) : IOrchestrat
                 Latest(Latest(row.StartedAt, row.LaunchResumedAt), row.LastTranscriptAt)))
             .ToList();
     }
+
+    internal sealed record SessionRow(Guid Id, Guid? StandingAgentId, SessionStatus Status, SessionBackend SessionBackend,
+        Guid? CardId, string? OrchestratorInstructionsVersion, DateTime StartedAt, DateTime? LaunchResumedAt, DateTime? LastTranscriptAt);
+
+    // Each session's newest line comes from its last line alone, as in AgentTaskStore.LatestTranscriptAt: a maximum per
+    // session read the whole history of every standing session once a minute.
+    internal static IQueryable<SessionRow> SessionRows(AppDbContext db, Guid[] sessionIds) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(session => sessionIds.Contains(session.Id))
+            .Select(session => new SessionRow(
+                session.Id,
+                session.StandingAgentId,
+                session.Status,
+                session.SessionBackend,
+                session.CardId,
+                session.OrchestratorInstructionsVersion,
+                session.StartedAt,
+                session.LaunchResumedAt,
+                db.TranscriptEntries.Where(line => line.AgentSessionId == session.Id)
+                    .OrderByDescending(line => line.Sequence).Select(line => (DateTime?)line.CreatedAt).FirstOrDefault()));
 
     private static DateTime Latest(DateTime first, DateTime? second) =>
         second is { } value && value > first ? value : first;

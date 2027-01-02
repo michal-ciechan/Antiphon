@@ -44,9 +44,7 @@ public sealed class DelegateCheckProbeStore(AppDbContext db) : IDelegateCheckPro
         db.TranscriptEntries.AsNoTracking().CountAsync(e => e.AgentSessionId == sessionId, ct);
 
     public Task<DateTime?> FindLastTranscriptAtAsync(Guid sessionId, CancellationToken ct) =>
-        db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId)
-            .MaxAsync(e => (DateTime?)e.CreatedAt, ct);
+        AgentTaskStore.LatestTranscriptAt(db, sessionId).FirstOrDefaultAsync(ct);
 
     public async Task<bool> IsWorkingAsync(Guid sessionId, string caller, CancellationToken ct) =>
         (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, caller))[sessionId];
