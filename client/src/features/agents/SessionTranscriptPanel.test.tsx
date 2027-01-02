@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import type { TranscriptEntryDto } from '../../api/sessions'
+import { SuggestionContext } from '../../shared/suggestions'
 import { SessionTranscriptPanel } from './SessionTranscriptPanel'
 import {
   buildTurns,
@@ -73,6 +74,48 @@ describe('SessionTranscriptPanel', () => {
     hub.reconnected()
     await waitFor(() => expect(asked).toEqual(['0', '41', '42']))
     expect(screen.getAllByText(/first question/).length).toBeGreaterThan(0)
+  })
+
+  it('opens with the newest lines and brings the older ones on request', async () => {
+    Element.prototype.scrollTo ??= () => {} // jsdom has none
+    const asked: string[] = []
+    let broken = false
+    const lines = [1, 2, 3].flatMap((n) => [
+      entry(n * 10, 'UserPrompt', `question ${n}`, { uuid: `q${n}` }), entry(n * 10 + 1, 'AssistantText', `reply ${n}`, { uuid: `a${n}` }),
+      entry(n * 10 + 2, 'TurnEnd', null, { uuid: `e${n}` }),
+    ])
+    server.use(
+      http.get('/api/sessions/s1/transcript', ({ request }) => {
+        const { search, searchParams } = new URL(request.url)
+        asked.push(search)
+        if (broken) return new HttpResponse(null, { status: 500 })
+        const since = searchParams.get('since')
+        const before = Number(searchParams.get('before') ?? 99)
+        const entries = since ? lines.filter((l) => l.sequence > Number(since)) : lines.filter((l) => l.sequence < before).slice(-3)
+        return HttpResponse.json({
+          sessionId: 's1', entries, lastSequence: 32, ...(!since && entries[0].sequence > 10 ? { hasEarlier: true } : {}),
+        })
+      }),
+    )
+    renderWithProviders(
+      <SuggestionContext.Provider value={new Set(['session-newest-lines'])}><SessionTranscriptPanel sessionId="s1" /></SuggestionContext.Provider>,
+    )
+    await screen.findByText('Newest 1 turn')
+    expect(screen.queryByTestId('reader-prompt')).not.toBeInTheDocument()
+
+    hub.reconnected()
+    await waitFor(() => expect(asked).toEqual(['?last=2000', '?since=32']))
+    broken = true
+    await userEvent.click(screen.getByRole('button', { name: 'Show older' }))
+    const again = await screen.findByRole('button', { name: 'Could not load, try again' })
+    broken = false
+    await userEvent.click(again)
+    await screen.findByText('Newest 2 turns')
+    await userEvent.click(screen.getByRole('button', { name: 'Show older' }))
+    await screen.findByText('3 turns')
+    expect(asked.slice(2)).toEqual(['?last=2000&before=30', '?last=2000&before=30', '?last=2000&before=20'])
+    expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('reader-prompt')).toHaveTextContent('question 1')
   })
 
   it('starts over when the session was numbered anew after its conversation was removed', async () => {

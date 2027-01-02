@@ -413,6 +413,24 @@ const SCREEN = [
   '\u001b[33m*\u001b[0m Bash(gh pr create --title "Lock the batch before settling" --reviewer hmartin)', '  Running... (12s)', '',
 ].join('\r\n')
 
+/** A standing session: the finished turns of LONG_TRANSCRIPT over and over, 3,120 lines, the last one just now. */
+const STANDING: TranscriptEntryDto[] = Array.from({ length: 120 }, (_, turn) =>
+  LONG_TRANSCRIPT.slice(0, 26).map((line, at): TranscriptEntryDto => ({
+    ...line, sequence: turn * 26 + at + 1, uuid: `standing-${turn}-${at}`,
+    toolUseId: line.toolUseId && `${line.toolUseId}-${turn}`, apiCallId: line.apiCallId && `${line.apiCallId}-${turn}`,
+    timestamp: new Date(NOW - ((120 - turn) * 26 - at) * 20_000).toISOString(),
+    text: turn === 0 && at === 0 ? 'You are the night shift for payments-api. Start with the oldest failing build.' : line.text,
+  }))).flat()
+/** Answers as the server does: everything, or the newest `last` lines before `before`. */
+export const STANDING_ROUTES: StubRoutes = {
+  'GET /api/sessions/:id/transcript': ({ url }: { url: URL }) => {
+    const last = Number(url.searchParams.get('last') ?? STANDING.length)
+    const older = STANDING.filter((line) => line.sequence < Number(url.searchParams.get('before') ?? Infinity))
+    const entries = older.slice(-last)
+    return { sessionId: session(1).id, entries, lastSequence: entries.at(-1)?.sequence ?? 0, hasEarlier: older.length > last || undefined }
+  },
+}
+
 /** One live session's routes; pass a queue to show it working or holding messages. */
 export function sessionRoutes(queue: SessionQueueDto = queueOf({ working: true, messages: QUEUED })): StubRoutes {
   return {

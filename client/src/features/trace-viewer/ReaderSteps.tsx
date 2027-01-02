@@ -154,8 +154,19 @@ function GroupHead({ group, view, now }: { group: ReaderGroup; view: StepsView; 
   )
 }
 
+/** The lines of a session before those on the page. */
+export interface OlderSteps {
+  /** The server has lines that are not loaded. */
+  more: boolean
+  loading: boolean
+  failed: boolean
+  load: () => void
+  /** Makes a change that adds rows at the top, without moving what is being read. */
+  keepPlace: (change: () => void) => void
+}
+
 /** Every step in order, under its attempt or turn. `tail` keeps the newest rows of a long session, otherwise the first. */
-export function ReaderSteps({ view, now, tail = false }: { view: StepsView; now: number; tail?: boolean }) {
+export function ReaderSteps({ view, now, tail = false, older }: { view: StepsView; now: number; tail?: boolean; older?: OlderSteps }) {
   const [all, setAll] = useState(false)
   const needle = view.search.trim().toLowerCase()
   const narrowed = !!needle || view.failuresOnly
@@ -167,10 +178,23 @@ export function ReaderSteps({ view, now, tail = false }: { view: StepsView; now:
   const at = flat.findIndex((s) => s.id === view.selectedId)
   const whole = all || flat.length <= FIRST || (at >= 0 && (tail ? at < flat.length - FIRST : at >= FIRST))
   const shown = whole ? null : new Set(tail ? flat.slice(-FIRST) : flat.slice(0, FIRST))
-  const rest = !whole && <Button size="compact-xs" variant="subtle"
-    onClick={() => setAll(true)}>Show {(flat.length - FIRST).toLocaleString('en-US')} {tail ? 'earlier' : 'more'} steps</Button>
-  if (!groups.length) return <Text size="xs" c="dimmed"
-    p="sm">{view.failuresOnly && !needle ? 'Nothing failed.' : 'No step matches.'}</Text>
+  const draw = () => setAll(true)
+  // One button for both: rows that are loaded but not drawn come first, then lines from the server.
+  const rest = older ? (!whole || older.more) && (
+    <Button size="compact-xs" variant="subtle" color={older.failed ? 'red' : undefined} loading={older.loading}
+      onClick={() => { if (whole) { draw(); older.load() } else older.keepPlace(draw) }}>
+      {older.failed ? 'Could not load, try again' : 'Show older'}</Button>
+  ) : !whole && <Button size="compact-xs" variant="subtle"
+    onClick={draw}>Show {(flat.length - FIRST).toLocaleString('en-US')} {tail ? 'earlier' : 'more'} steps</Button>
+  if (!groups.length) {
+    const among = older?.more ? ' in the lines loaded so far' : ''
+    return (
+      <>
+        <Text size="xs" c="dimmed" p="sm">{view.failuresOnly && !needle ? `Nothing failed${among}.` : `No step matches${among}.`}</Text>
+        {older?.more && rest}
+      </>
+    )
+  }
   return (
     <Stack gap={0} data-testid="reader-steps">
       {tail && rest}

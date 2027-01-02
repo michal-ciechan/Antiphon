@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react'
-import { userEvent, within } from 'storybook/test'
+import { userEvent, waitFor, within } from 'storybook/test'
 import { SessionTranscriptPanel } from './SessionTranscriptPanel'
-import { LONG_TRANSCRIPT, ago, inApp, session, storyApi } from './agentsSeed'
+import { LONG_TRANSCRIPT, STANDING_ROUTES, ago, inApp, session, storyApi } from './agentsSeed'
 
 const lines = (count: number) => LONG_TRANSCRIPT.slice(0, count)
 
@@ -47,6 +47,20 @@ export const CannotRead: Story = { args: { initialEntries: [], transcriptBinding
 
 /** No transcript and nothing known about the session. */
 export const Empty: Story = { args: { initialEntries: [], liveStatus: null } }
+
+/** A standing session of 3,120 lines as it opens. */
+export const StandingSession: Story = { args: { traceToggle: false }, beforeEach: () => storyApi(STANDING_ROUTES) }
+
+/** The same after the button above the oldest step drawn was pressed: a reader going back. */
+export const StandingSessionGoingBack: Story = {
+  ...StandingSession,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: /^Show (older|[\d,]+ earlier steps)$/ }, { timeout: 10_000 }))
+    await waitFor(() => canvas.getByTestId('reader-steps').querySelectorAll('[data-step]').length > 1000)
+    canvas.getByTestId('reader-steps').scrollIntoView({ block: 'start' })
+  },
+}
 
 /** Phone: the running session with its composer. */
 export const OnPhone: Story = {

@@ -11,13 +11,16 @@ const blank = {
   thinking: null, thinkingChars: 0, diff: null, extra: [], shortened: null, gaps: [],
 }
 
-/** A session's stored lines as the reader shows them: one group per turn. `startMs` stays the wall clock. */
-export function readerFromEntries(entries: TranscriptEntryDto[], name: string): ReaderDoc {
+/**
+ * A session's stored lines as the reader shows them: one group per turn. `startMs` stays the wall clock. `partial`: older lines exist
+ * that are not loaded, so the first message here is not the original prompt.
+ */
+export function readerFromEntries(entries: TranscriptEntryDto[], name: string, partial = false): ReaderDoc {
   const working = isWorking(entries)
   const results = new Map(entries.filter((e) => e.kind === 'ToolResult' && e.toolUseId).map((e) => [e.toolUseId, e]))
   const turns = buildTurns(entries)
   const metrics = computeTurnMetrics(turns)
-  const groups = turns.map((turn, i) => turnGroup(turn, metrics[i], results, working && i === turns.length - 1))
+  const groups = turns.map((turn, i) => turnGroup(turn, metrics[i], results, working && i === turns.length - 1, partial))
   const steps = groups.flatMap((g) => g.steps)
   const last = groups.at(-1)
   const answer = [...groups].reverse().find((g) => g.head.output)?.head.output ?? null
@@ -25,17 +28,20 @@ export function readerFromEntries(entries: TranscriptEntryDto[], name: string): 
   const cut = steps.filter((s) => cutOff(s.input) || cutOff(s.output)).length
   return {
     masked: true, name, state: working ? 'running' : last?.state ?? 'done', reason: last?.reason ?? null, groups, steps,
-    source: entries, startMs: ts(entries.find((e) => e.timestamp)), prompt: turns.find((t) => t.prompt)?.prompt?.text ?? null, answer,
+    source: entries, startMs: ts(entries.find((e) => e.timestamp)), prompt: partial ? null : turns.find((t) => t.prompt)?.prompt?.text ?? null, answer,
     promptCut: false, answerCut: false,
     totals: { model: null, tokens: sumTokens(groups.map((g) => g.head.tokens)), costUsd: null, durationMs: null, exitCode: null },
     gaps: [
+      ...(partial ? ['Older lines of this session are not loaded, so they are not in here.'] : []),
       ...(cut ? [`${cut} long tool ${cut === 1 ? 'call was' : 'calls were'} cut short when recorded.`] : []),
       ...(missing ? [`${missing} ${missing === 1 ? 'call has' : 'calls have'} no recorded result.`] : []),
     ],
   }
 }
 
-function turnGroup(turn: Turn, metrics: TurnMetrics, results: Map<string | null, TranscriptEntryDto>, live: boolean): ReaderGroup {
+function turnGroup(
+  turn: Turn, metrics: TurnMetrics, results: Map<string | null, TranscriptEntryDto>, live: boolean, partial: boolean,
+): ReaderGroup {
   const counted = new Set<string>()
   /** Lines of one model call repeat its tokens; the first line shown carries them. */
   const tokensOf = (e: TranscriptEntryDto): ReaderTokens | null => {
@@ -96,7 +102,7 @@ function turnGroup(turn: Turn, metrics: TurnMetrics, results: Map<string | null,
     waitedMs: metrics.idleBeforeMs, modelCalls: metrics.apiCalls, steps,
     head: {
       ...blank, id: turn.key, kind: 'turn',
-        text: { icon: 'person', verb: '', target: firstLine(prompt ?? 'Before the first message'), full: prompt ?? undefined },
+        text: { icon: 'person', verb: '', target: firstLine(prompt ?? (partial ? 'This turn began in older lines' : 'Before the first message')), full: prompt ?? undefined },
       startMs: start, durationMs: metrics.durationMs, running: live, tokens: metrics.apiCalls > 0 ? sumTokens([total]) : null,
         input: prompt, output: said || null,
       raw: turn,

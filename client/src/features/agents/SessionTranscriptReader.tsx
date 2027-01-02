@@ -4,7 +4,7 @@ import { useMemo, useState, type RefObject } from 'react'
 import { TbArrowDown, TbSearch } from 'react-icons/tb'
 import type { TranscriptEntryDto } from '../../api/sessions'
 import { ReaderStepDetails } from '../trace-viewer/ReaderStepDetails'
-import { ReaderSteps } from '../trace-viewer/ReaderSteps'
+import { ReaderSteps, type OlderSteps } from '../trace-viewer/ReaderSteps'
 import { ReaderAnswer, ReaderMoments, ReaderPrompt } from '../trace-viewer/ReaderTop'
 import { TranscriptDownload } from '../trace-viewer/TranscriptDownload'
 import { ViewSwitch, type ReaderView } from '../trace-viewer/TranscriptReader'
@@ -20,7 +20,7 @@ const TWO_PANES = 1000
  * The transcript viewer for a live agent, a task or a stored session: the newest answer and what mattered stay in view, and the steps
  * below follow the newest one. The panel that owns the live stream passes the lines and the scroll area.
  */
-export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewportRef, onScroll, tree }: {
+export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewportRef, onScroll, tree, older }: {
   sessionId: string
   entries: TranscriptEntryDto[]
   fitHeight: boolean
@@ -28,6 +28,8 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
   onScroll: () => void
   /** Offer the tree, which the server makes from the stored lines. */
   tree: boolean
+  /** The page has the newest lines only and can ask for those before them. */
+  older?: OlderSteps
 }) {
   const { ref, width } = useElementSize()
   const inline = width < TWO_PANES
@@ -37,7 +39,8 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
   const [search, setSearch] = useState('')
   const [failuresOnly, setFailuresOnly] = useState(false)
   const [atEnd, setAtEnd] = useState(true)
-  const doc = useMemo(() => readerFromEntries(entries, `session-${sessionId.slice(0, 8)}`), [entries, sessionId])
+  const partial = older?.more ?? false
+  const doc = useMemo(() => readerFromEntries(entries, `session-${sessionId.slice(0, 8)}`, partial), [entries, sessionId, partial])
   const moments = useMemo(() => keyMoments(doc), [doc])
   const now = useNow(doc.state === 'running')
   const failures = doc.steps.filter((s) => s.failed || s.text.bad).length
@@ -54,12 +57,12 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
     <Stack ref={ref} gap={6} miw={0} data-testid="session-reader"
       style={fitHeight ? { minHeight: 0, flexGrow: 1 } : { minHeight: 0 }}>
       <Group justify="space-between" gap={6} wrap="wrap" style={{ rowGap: 4 }}>
-        <Group gap={8} wrap="nowrap">
-          <Badge size="sm" variant="light" color={state.color}
+        <Group gap={8} wrap="nowrap" miw={partial ? 0 : undefined}>
+          <Badge size="sm" variant="light" color={state.color} style={partial ? { flexShrink: 0 } : undefined}
             leftSection={doc.state === 'running' ? <Loader size={9} color="yellow" type="dots" /> : undefined}>{state.label}</Badge>
-          <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}
+          <Text size="xs" c="dimmed" truncate={partial} style={{ whiteSpace: 'nowrap' }}
             title={doc.totals.tokens ? tokensTitle(doc.totals.tokens) : undefined}>
-            {doc.groups.length} turn{doc.groups.length === 1 ? '' : 's'}{doc.totals.tokens ? ` · ${tokensText(doc.totals.tokens)}` : ''}
+            {partial ? 'Newest ' : ''}{doc.groups.length} turn{doc.groups.length === 1 ? '' : 's'}{doc.totals.tokens ? ` · ${tokensText(doc.totals.tokens)}` : ''}
           </Text>
         </Group>
         <Group gap={6} wrap="nowrap">
@@ -96,7 +99,7 @@ export function SessionTranscriptReader({ sessionId, entries, fitHeight, viewpor
                 const v = viewportRef.current
                 if (v) setAtEnd(v.scrollHeight - v.scrollTop - v.clientHeight < 120)
               }}>
-              <ReaderSteps tail now={now}
+              <ReaderSteps tail now={now} older={older}
                 view={{ doc, clock: true, inline, selectedId, onSelect: setSelectedId, search, failuresOnly,
                   openThinking: false }} />
             </ScrollArea>

@@ -51,6 +51,8 @@ export interface SessionTranscriptDto {
   sessionId: string
   entries: TranscriptEntryDto[]
   lastSequence: number
+  /** Only in the answer to getNewestTranscript: there are lines before the first of these. */
+  hasEarlier?: boolean
 }
 
 /** Live SignalR `SessionTranscript` payload — a transcript entry plus its session id. */
@@ -60,6 +62,11 @@ export interface SessionTranscriptPayload extends TranscriptEntryDto {
 
 export async function getSessionTranscript(sessionId: string, since = 0) {
   return apiGet<SessionTranscriptDto>(`/sessions/${sessionId}/transcript?since=${since}`)
+}
+
+/** The newest `last` lines (at most 5,000), or the newest of those before the line `before`. */
+export async function getNewestTranscript(sessionId: string, last: number, before?: number) {
+  return apiGet<SessionTranscriptDto>(`/sessions/${sessionId}/transcript?last=${last}${before === undefined ? '' : `&before=${before}`}`)
 }
 
 /**
