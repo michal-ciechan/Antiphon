@@ -14477,9 +14477,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 167,
+      "classes": 168,
       "reason": "cap",
-      "owed": 142,
+      "owed": 143,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandAdoptionTests",
@@ -14548,6 +14548,7 @@
         "ChannelOutboundEndpointTests",
         "ChannelOutboundIsolatedTests",
         "ChannelOutboundMaterializationTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundTrailingRecoveryTests",
         "CheckpointSourceApprovalTests",
         "ClosedCardSweepTests",
@@ -14940,23 +14941,24 @@
     },
     {
       "path": "server/Domain/Entities/ChannelOutboundDelivery.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "AttentionServiceStoreUnitTests",
         "ChannelOutboundCaptureTests",
         "ChannelOutboundMetadataRepairTests",
+        "ChannelOutboundPumpIsolationTests",
         "DataRetentionPolicyTests",
         "Phase9ChannelOutboundDiscoveryStoreTests",
         "Phase9ChannelReplyStoreTests",
-        "Phase9RepairStoreTests",
-        "RequestedModelAliasAgentIndexTests"
+        "Phase9RepairStoreTests"
       ],
       "owedClasses": [
         "AttentionServiceStoreUnitTests",
         "ChannelOutboundCaptureTests",
         "ChannelOutboundMetadataRepairTests",
+        "ChannelOutboundPumpIsolationTests",
         "DataRetentionPolicyTests",
         "Phase9ChannelOutboundDiscoveryStoreTests",
         "Phase9ChannelReplyStoreTests",
@@ -14966,9 +14968,9 @@
     },
     {
       "path": "server/Domain/Entities/ChatChannel.cs",
-      "classes": 74,
+      "classes": 75,
       "reason": "cap",
-      "owed": 49,
+      "owed": 50,
       "first": [
         "TrackerSyncNotifierTests",
         "WorkspaceDiskAlertIntakeTests",
@@ -14994,6 +14996,7 @@
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundFailurePolicyTests",
         "ChannelOutboundMetadataRepairTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelReplyDispatcherUnitTests",
         "ChatChannelServiceTests",
         "DecisionCardNotifierTests",
@@ -16254,9 +16257,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16544,6 +16547,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -17407,9 +17411,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1020,
+      "classes": 1021,
       "reason": "cap",
-      "owed": 995,
+      "owed": 996,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17696,6 +17700,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -18432,9 +18437,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1020,
+      "classes": 1021,
       "reason": "cap",
-      "owed": 995,
+      "owed": 996,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18721,6 +18726,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -19919,9 +19925,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20209,6 +20215,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -20983,9 +20990,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1021,
+      "classes": 1022,
       "reason": "cap",
-      "owed": 996,
+      "owed": 997,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21272,6 +21279,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -21997,9 +22005,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1020,
+      "classes": 1021,
       "reason": "cap",
-      "owed": 995,
+      "owed": 996,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22286,6 +22294,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -23444,9 +23453,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1020,
+      "classes": 1021,
       "reason": "cap",
-      "owed": 995,
+      "owed": 996,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23733,6 +23742,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -24927,18 +24937,18 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "ChannelReplyDispatcherUnitTests",
         "ChatChannelServiceTests",
         "KafkaInboundCommitTests",
         "ReviewEngineRouteDocumentationTests",
         "ReviewOidcSignInApiTests",
         "ReviewPackComparisonTests",
         "ReviewSignInApiTests",
-        "SpaFallbackTests",
-        "TaskPlatformDispatchTests"
+        "SpaFallbackTests"
       ],
       "owedClasses": [
         "C2683StandingRecoveryTests",
@@ -24946,6 +24956,7 @@
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
+        "ChannelReplyDispatcherUnitTests",
         "ChatChannelServiceTests",
         "GrokRulesLiveMappedDispatchTests",
         "KafkaInboundCommitTests",
@@ -24986,18 +24997,18 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelReply.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
         "ReviewGateAskIdentityDeliveryTests",
         "AskActionsAdapterTests",
         "ChannelOutboundComposedTransportTests",
         "ChannelOutboundDiscoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelReplyAttachmentReaderTests",
-        "LibrarySufficiencyTests",
-        "ChannelOutboundMaterializationTests"
+        "LibrarySufficiencyTests"
       ],
       "owedClasses": [
         "AlertRoutingTests",
@@ -25017,6 +25028,7 @@
         "ChannelOutboundDispatchIntegrationTests",
         "ChannelOutboundIsolatedTests",
         "ChannelOutboundMaterializationTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundUnifiedTransportTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyAttachmentReaderTests",
@@ -28658,9 +28670,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 892,
+      "classes": 893,
       "reason": "cap",
-      "owed": 867,
+      "owed": 868,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -28895,6 +28907,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundTrailingRecoveryTests",
@@ -45341,6 +45354,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetryPolicyTests",
         "ChannelOutboundStorageTests",
@@ -59143,6 +59157,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetentionTests",
         "ChannelOutboundRetryPolicyTests",
@@ -62227,8 +62242,8 @@
         "ChannelOutboundDeliveryPumpPolicyTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRecoveryTests",
-        "ChannelReplyDispatcherUnitTests",
         "DecisionCardNotifierTests",
         "HerdrAlwaysOnChannelParityTests",
         "IncidentPageNotifierTests",
@@ -62254,6 +62269,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetryPolicyTests",
         "EfProductionClockQueryTests",
@@ -68934,6 +68950,23 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.OutboundDelivery.Tests/TestHelpers/OutboundDeliveryProcessLimit.cs",
+      "classes": [
+        "ChannelOutboundProbeModelTests",
+        "ChannelOutboundPumpIsolationTests",
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedCrashTests",
+        "ChannelOutboundUnifiedTransportTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.OutboundDelivery.Tests/TestHelpers/OutboundPumpDatabase.cs",
+      "classes": [
+        "ChannelOutboundPumpIsolationTests",
+        "ChannelOutboundRecoveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.OutboundDelivery.Tests/TestHelpers/Ports/InMemoryOutboundDeliveryStore.cs",
       "classes": [
         "ChannelOutboundDeliveryPumpPolicyTests"
@@ -68946,7 +68979,8 @@
         "C2639DesktopDiskFloorTests",
         "ChannelOutboundUnifiedCrashTests",
         "ChannelOutboundUnifiedTransportTests",
-        "ReviewGateAskIdentityDeliveryTests"
+        "ReviewGateAskIdentityDeliveryTests",
+        "SharedRedpandaBrokerReuseTests"
       ]
     },
     {
@@ -73813,6 +73847,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundMetadataRepairTests",
         "ChannelOutboundPolicyTests",
+        "ChannelOutboundPumpIsolationTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundRetryPolicyTests",
         "EfProductionClockQueryTests",
