@@ -214,6 +214,42 @@ Measured on the cockpit, visible and connected, after B:
 - **Keep the summary.** It belongs to the header and is read on every page (with the Needs me count it is the floor of 6
   a minute). Counting the cockpit's own tasks instead would give a different scope: home tasks include cards.
 
+### C. The phone home asks only for the plans changed while the user was away (landed 1308f2aad7)
+
+`GET /api/plans` takes `modifiedSince`; the phone home sends the start of its away window. The server still caches the whole
+catalog (30 s) and filters the cached list, so the desktop pages that want every plan are unchanged.
+
+- Measured straight against the census server (1752 plans): the full list is 730,712 bytes; since midnight 1,976 bytes;
+  since 08:00 524 bytes; since now 113 bytes (the empty envelope).
+- The census itself cannot show it: every plan file of the census checkout is dated the day of the checkout, so a 24 h
+  window still holds all of them, and the plan read falls in the warm-up, not in the measured two minutes. On live, where
+  plans change a few times a day, the phone's read shrinks from the whole list to those few.
+- The 7.9 s mean in the request-cost log is not the read itself: it is one cold read of 17.7 s (cancelled) and one of
+  21.6 s right after a server start; warm reads take 3 to 7 ms, and 0.3 s after the cache's 30 s.
+
+### D. The header's Needs me count comes from the page's own Me list (landed 1308f2aad7)
+
+When the page already holds a fresh Me list (success, not invalidated, idle, younger than the count's poll, same login),
+the count is worked out from it; otherwise `/api/needs-me/count` is asked as before. Visible and connected, per minute:
+
+| Page | `/needs-me/count` before | after | Why |
+| --- | --- | --- | --- |
+| home (phone) | 2 (0.65 KB) | 0.5 (0.16 KB) | The one left is the first read, before the Me list exists |
+| attention | 2 (0.65 KB) | 0 | |
+| cockpit | 2 (0.65 KB) | 2 (0.65 KB) | The cockpit does not load the Me list, so there is nothing to derive from |
+
+Page totals on the same run: home (phone) 17 to 15.5 req/min, attention 11.5 to 10 req/min. The attention read itself
+varies by one between runs (7 or 8 in the window), which is why its KB moved up slightly.
+
+### E. A hidden tab marks its lists old and reads once when visible
+
+mac's census against live data found that a hidden tab still reloaded its lists on every event, about 200 kB a time for the
+agent list on the live server. Now, while the tab is hidden, an event (or a return to connected) only marks the named lists
+old; when the tab becomes visible each marked list that a page shows is read once. TanStack's own focus refetch of the same
+query shares that read. The lists to read are kept by the hook, not taken from the query's invalidated flag, because a
+read already running when the event came clears that flag with data from before the event. The Needs me notice's count
+(once a minute in a hidden tab, when switched on) is unchanged.
+
 ## The same on the live data
 
 2027-01-02, about 03:55 CET, MacBook. The bundle of master 73794169e4 against the live server, which was older and did not know

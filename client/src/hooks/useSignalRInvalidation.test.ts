@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { focusManager, useQuery } from '@tanstack/react-query'
 import type { HubConnection } from '@microsoft/signalr'
 import { act, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -429,6 +429,77 @@ it('CARD-2940: after a loss every evented list reads again on return; the first 
   } finally {
     view.unmount()
     useConnectionStore.getState().setStatus('disconnected')
+  }
+})
+
+it('CARD-2940: a hidden tab only marks its lists old on events and reconnects, and reads each once when visible', async () => {
+  const { useConnectionStore } = await import('../stores/connectionStore')
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const keys = [['agents', 'list'], ['agents', 'detail', 'a1'], ['homeTasks', 'list'], ['attention', 'feed'], ['boards', 'b1']] as const
+  const reads = new Map<string, number>()
+  const count = (key: readonly unknown[]) => reads.get(JSON.stringify(key)) ?? 0
+  // Already connected at mount, so the first-connect read of the agent lists does not happen.
+  useConnectionStore.getState().setStatus('connected')
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return keys.map((key) => useQuery({ queryKey: [...key], staleTime: Infinity,
+      queryFn: async () => { const k = JSON.stringify(key); reads.set(k, (reads.get(k) ?? 0) + 1); return { id: 'a1', liveSession: { id: 's1' } } } }))
+  })
+  try {
+    await waitFor(() => expect(view.result.current.every((q) => q.isSuccess)).toBe(true))
+    act(() => focusManager.setFocused(false))
+    act(() => {
+      for (let i = 0; i < 3; i++) {
+        callbacks.get('AgentTaskChanged')!({ taskId: 't1' })
+        callbacks.get('SessionWorkingChanged')!({ sessionId: 's1' })
+        callbacks.get('AgentChanged')!({ agentId: 'a1' })
+      }
+      useConnectionStore.getState().setStatus('reconnecting')
+      useConnectionStore.getState().setStatus('connected')
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    for (const key of keys) expect(count(key), JSON.stringify(key)).toBe(1)
+    for (const key of keys.slice(0, 4)) expect(view.queryClient.getQueryState([...key])?.isInvalidated, JSON.stringify(key)).toBe(true)
+
+    act(() => focusManager.setFocused(true))
+    await waitFor(() => expect(count(['attention', 'feed'])).toBe(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    for (const key of keys.slice(0, 4)) expect(count(key), JSON.stringify(key)).toBe(2)
+    // No event named the board, so becoming visible does not read it.
+    expect(count(['boards', 'b1'])).toBe(1)
+  } finally {
+    view.unmount()
+    focusManager.setFocused(undefined)
+    useConnectionStore.getState().setStatus('disconnected')
+  }
+})
+
+it('CARD-2940: an event in a hidden tab during a running read still reads once when visible', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const responses: Array<(value: number) => void> = []
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useQuery({ queryKey: ['homeTasks', 'list'], staleTime: Infinity, queryFn: () => new Promise<number>((resolve) => responses.push(resolve)) })
+  })
+  try {
+    await waitFor(() => expect(responses).toHaveLength(1))
+    act(() => focusManager.setFocused(false))
+    act(() => callbacks.get('AgentTaskChanged')!({ taskId: 't1' }))
+    // The read that was already running ends with data from before the event, which clears isInvalidated.
+    await act(async () => responses[0](1))
+    await waitFor(() => expect(view.result.current.data).toBe(1))
+    expect(responses).toHaveLength(1)
+
+    act(() => focusManager.setFocused(true))
+    await waitFor(() => expect(responses).toHaveLength(2))
+    await act(async () => responses[1](2))
+    await waitFor(() => expect(view.result.current.data).toBe(2))
+    expect(responses).toHaveLength(2)
+  } finally {
+    view.unmount()
+    focusManager.setFocused(undefined)
   }
 })
 

@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import type { HubConnection } from '@microsoft/signalr'
-import { useQueryClient } from '@tanstack/react-query'
+import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { keepSixKeys } from '../api/keepSix'
 import { reviewRunChangedKeys } from '../api/reviewEngine'
 import { useConnectionStore } from '../stores/connectionStore'
@@ -220,7 +220,24 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
 
     // Let a poll or earlier refresh publish its result. Events during that read share one follow-up per cache entry (with the
     // pages' own actions: refreshShared), so a parked page never holds up the main list.
-    const refreshOnce = (key: readonly unknown[]) => void refreshShared(queryClient, key)
+    // CARD-2940: a hidden tab reads nothing on an event (the agent list alone is ~200 kB a read on a live server). It marks
+    // the lists old and reads each marked list once when the tab is visible again; TanStack's own focus refetch of the
+    // same query shares that read (both use cancelRefetch: false). The list is kept here, not read from isInvalidated,
+    // because a read already running when the event came clears that flag with data older than the event.
+    const owed = new Map<string, { queryKey: readonly unknown[]; exact: boolean }>()
+    const markOld = (queryKey: readonly unknown[], exact = false) => {
+      owed.set(JSON.stringify([queryKey, exact]), { queryKey, exact })
+      void queryClient.invalidateQueries({ queryKey, exact, refetchType: 'none' })
+    }
+    const hidden = () => !focusManager.isFocused()
+    const unsubscribeFocus = focusManager.subscribe((focused) => {
+      if (!focused || owed.size === 0) return
+      const due = [...owed.values()]
+      owed.clear()
+      for (const filters of due) void queryClient.refetchQueries({ ...filters, type: 'active' }, { cancelRefetch: false })
+    })
+
+    const refreshOnce = (key: readonly unknown[]) => (hidden() ? markOld(key) : void refreshShared(queryClient, key))
 
     for (const mapping of INVALIDATION_MAP) {
       const handler = (payload: EventPayload) => {
@@ -228,6 +245,7 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
         for (const key of keys) {
           // CARD-2933 review: the agent lists share the attention queue, so mixed events never cancel and restart a read.
           if (key[0] === 'attention' || (key[0] === 'agents' && key[1] === 'list')) refreshOnce(key)
+          else if (hidden()) markOld(key)
           else queryClient.invalidateQueries({ queryKey: key })
         }
       }
@@ -244,8 +262,9 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
       if (!sessionId) return
       for (const query of queryClient.getQueryCache().findAll({ queryKey: ['agents', 'detail'] })) {
         const agent = query.state.data as { liveSession?: { id?: string } | null; persistentSessionId?: string | null } | undefined
-        if (agent?.liveSession?.id === sessionId || agent?.persistentSessionId === sessionId)
-          void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
+        if (agent?.liveSession?.id !== sessionId && agent?.persistentSessionId !== sessionId) continue
+        if (hidden()) markOld(query.queryKey, true)
+        else void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
       }
     }
     connection.on('SessionWorkingChanged', working)
@@ -268,6 +287,7 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
 
     return () => {
       unsubscribe()
+      unsubscribeFocus()
       for (const { event, handler } of handlers) {
         connection.off(event, handler)
       }
