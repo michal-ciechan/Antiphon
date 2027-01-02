@@ -392,9 +392,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 112,
+      "classes": 113,
       "reason": "cap",
-      "owed": 87,
+      "owed": 88,
       "first": [
         "C0824RefOnlyConsumerTests",
         "LibGit2VsGitInspectionTests",
@@ -465,6 +465,7 @@
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
+        "PlainRefNameTests",
         "ReleaseImpactEvaluationTests",
         "RepairSourceDispatchTests",
         "RepositoryChildAdmissionTests",
@@ -30929,9 +30930,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 216,
+      "classes": 217,
       "reason": "cap",
-      "owed": 191,
+      "owed": 192,
       "first": [
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
@@ -31060,6 +31061,7 @@
         "OutputDistillationDispatchTests",
         "PendingSettlementDeliveryTests",
         "PipelineSpeedIntegrationTests",
+        "PlainRefNameTests",
         "PostLandMutationCleanupTests",
         "PostLandMutationCustodyTests",
         "PostLandMutationDeliveryTests",
@@ -32135,9 +32137,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
         "ReviewLoopTests",
         "TestTimingChokePointTests",
@@ -32183,6 +32185,7 @@
         "NightlyRunTests",
         "OsWitnessCheckTests",
         "PhoneHomeMirrorJoinTests",
+        "PlainRefNameTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
         "RcHistoricalEvidenceTests",
@@ -61725,6 +61728,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61743,6 +61747,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61761,6 +61766,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61779,6 +61785,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61797,6 +61804,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61815,6 +61823,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61833,6 +61842,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61851,6 +61861,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61869,6 +61880,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
@@ -61887,6 +61899,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
+        "PlainRefNameTests",
         "ServerGitProcessSpawnLimitTests",
         "ServerGitProcessTests",
         "SymbolicRefLoopTests"
