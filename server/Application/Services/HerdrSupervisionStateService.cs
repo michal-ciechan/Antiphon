@@ -32,6 +32,7 @@ public sealed class HerdrSupervisionStateService(
         var session = Guid.TryParse(agent.PersistentSessionId, out var sessionId)
             ? await store.FindSessionAsync(sessionId, ct) : null;
         var now = clock.GetUtcNow().UtcDateTime;
+        var before = Observed(state);
         var wasHeld = state.HerdrFailureHeldAt is not null;
         var eligible = agent.AlwaysOn && !agent.IsPoolDelegate && session is { CardId: null, SessionBackend: SessionBackend.Herdr };
         var live = session?.Status is SessionStatus.Starting or SessionStatus.Running or SessionStatus.Stopping;
@@ -90,7 +91,9 @@ public sealed class HerdrSupervisionStateService(
             state.NextRestartAt = null;
             state.HerdrHealthySince = null;
         }
-        state.UpdatedAt = now;
+        // CARD-2941: most passes find the agent as it was; then there is nothing to write.
+        if (state.UpdatedAt == default || Observed(state) != before)
+            state.UpdatedAt = now;
         await unitOfWork.SaveAsync(ct);
         if (transaction.Owned)
         {
@@ -99,6 +102,10 @@ public sealed class HerdrSupervisionStateService(
                 await eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         }
         return state;
+
+        static (Guid?, DateTime?, HerdrSupervisionFailureKind?, int, DateTime?, DateTime?, DateTime?) Observed(AgentSupervisionState s) =>
+            (s.LastHerdrObservedSessionId, s.LastHerdrObservedStartedAt, s.LastHerdrFailureKind, s.HerdrConsecutiveFailures,
+                s.HerdrFailureHeldAt, s.HerdrHealthySince, s.NextRestartAt);
 
         void AddIncident(AgentIncidentKind kind, AlertSeverity severity, string message, string? reason) =>
             store.AddIncident(new AgentIncident

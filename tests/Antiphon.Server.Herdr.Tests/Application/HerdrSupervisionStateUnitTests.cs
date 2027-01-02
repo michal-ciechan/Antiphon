@@ -38,8 +38,17 @@ public sealed class HerdrSupervisionStateUnitTests
         state.HerdrConsecutiveFailures.ShouldBe(0);
     }
 
+    [Test]
+    public async Task C2941_an_observation_that_finds_nothing_new_changes_nothing()
+    {
+        var written = DateTime.UnixEpoch.AddDays(1);
+        (await ObserveAsync(null, updatedAt: written)).UpdatedAt.ShouldBe(written);
+        (await ObserveAsync(HerdrSupervisionFailureKind.PaneClosed, updatedAt: written)).UpdatedAt.ShouldBeGreaterThan(written);
+    }
+
     private static async Task<AgentSupervisionState> ObserveAsync(HerdrSupervisionFailureKind? evidence,
-        int limit = 3, int streak = 0, SessionBackend backend = SessionBackend.Herdr, bool pool = false)
+        int limit = 3, int streak = 0, SessionBackend backend = SessionBackend.Herdr, bool pool = false,
+        DateTime updatedAt = default)
     {
         var unitOfWork = new InMemoryDatabase().OpenUnitOfWork();
         var store = new InMemoryHerdrSupervisionStateStore(unitOfWork);
@@ -55,7 +64,7 @@ public sealed class HerdrSupervisionStateUnitTests
             PersistentSessionId = session.Id.ToString("D"),
         });
         store.Sessions.Insert(session);
-        store.States.Insert(new AgentSupervisionState { AgentId = agentId, HerdrConsecutiveFailures = streak });
+        store.States.Insert(new AgentSupervisionState { AgentId = agentId, HerdrConsecutiveFailures = streak, UpdatedAt = updatedAt });
         var service = new HerdrSupervisionStateService(store, unitOfWork, new InMemoryRowLocks(unitOfWork),
             Options.Create(new SupervisionSettings { HerdrFailureLimit = limit }), TimeProvider.System, new UnownedLaunches());
         await service.ObserveAsync(agentId, false, false, default);

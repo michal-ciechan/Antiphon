@@ -34,6 +34,12 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private static readonly TimeSpan AdoptionAskBudget = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AdoptionTickBudget = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// CARD-2941. How old the healthy stamp of a running agent may get before it is written again. Its one reader names a
+    /// failure's episode with it, so a session started since the last stamp is stamped at once.
+    /// </summary>
+    internal static readonly TimeSpan HealthyStampPeriod = TimeSpan.FromMinutes(1);
+
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly IAgentSupervisorStore _store;
     private readonly IUnitOfWork _work;
@@ -348,7 +354,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 await _work.SaveAsync(ct);
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agent.Id), ct);
             }
-            else if (state.LastHealthyAt is null || liveSession.Status == SessionStatus.Running)
+            else if (state.LastHealthyAt is not { } healthy
+                || liveSession.Status == SessionStatus.Running
+                && (now - healthy >= HealthyStampPeriod || liveSession.StartedAt > healthy))
             {
                 state.LastHealthyAt = now;
                 state.UpdatedAt = now;

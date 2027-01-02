@@ -396,6 +396,42 @@ public class AgentSupervisionTests
     }
 
     [Test]
+    public async Task C2941_a_running_agent_is_stamped_healthy_once_a_minute_and_at_once_after_a_start()
+    {
+        var tempRoot = NewTempRoot();
+        try
+        {
+            await using var harness = BuildHarness(tempRoot, [new FakeAgentProtocolAdapter()]);
+            var agent = await CreateAlwaysOnAgentAsync(harness, tempRoot);
+            async Task<DateTime?> StampAfterAsync(TimeSpan time)
+            {
+                harness.Clock.Advance(time);
+                await harness.Supervisor().TickAsync(CancellationToken.None);
+                await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+                await using var db = CreateContext();
+                return (await db.AgentSupervisionStates.SingleAsync(s => s.AgentId == agent.Id)).LastHealthyAt;
+            }
+
+            await StampAfterAsync(TimeSpan.Zero);
+            await StampAfterAsync(TimeSpan.FromSeconds(10));
+            var first = (await StampAfterAsync(TimeSpan.FromMinutes(2))).ShouldNotBeNull();
+            (await StampAfterAsync(TimeSpan.FromSeconds(50))).ShouldBe(first, "the stamp is not yet a minute old");
+            var second = (await StampAfterAsync(TimeSpan.FromSeconds(11))).ShouldNotBeNull();
+            second.ShouldBeGreaterThan(first);
+
+            var sessionId = await WaitForPersistentSessionAsync(harness, agent.Id);
+            await using (var db = CreateContext())
+                await db.AgentSessions.Where(s => s.Id == sessionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.StartedAt, second.AddSeconds(5)));
+            (await StampAfterAsync(TimeSpan.FromSeconds(10))).ShouldNotBeNull().ShouldBeGreaterThan(second, "started since the stamp");
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
     public async Task Non_always_on_and_healthy_agents_are_untouched()
     {
         var tempRoot = NewTempRoot();
