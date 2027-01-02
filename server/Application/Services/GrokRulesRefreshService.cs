@@ -56,8 +56,12 @@ public sealed class GrokRulesRefreshService(
                 await unitOfWork.SaveAsync(ct);
             }
             await scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>().CatchUpTranscriptAsync(id, ct);
-            await ReconcileAsync(id, ct);
             await store.ReloadSessionAsync(session, ct);
+            if (!await IsSettledAsync(store, session, ct))
+            {
+                await ReconcileAsync(id, ct);
+                await store.ReloadSessionAsync(session, ct);
+            }
             var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
             if (session.GrokRulesState == GrokRulesState.Ready)
                 await QueueLaunchBriefAsync(store, unitOfWork, session, queue, ct);
@@ -234,6 +238,20 @@ public sealed class GrokRulesRefreshService(
         catch (GrokRulesTransportException ex) { throw new GrokRulesHttpException(ex); }
     }
 
+    /// <summary>
+    /// For the recovery loop only, which comes to every running session every few seconds and nearly always after all its
+    /// reads are done. Asked without the session's lock, so it cannot see a compaction that is being stored: a delivery
+    /// must use <see cref="ReconcileAsync"/>, which waits for that row, before it types anything.
+    /// </summary>
+    private static async Task<bool> IsSettledAsync(IGrokRulesStore store, AgentSession session, CancellationToken ct)
+    {
+        if (session is not { GrokRulesState: GrokRulesState.Ready, GrokRulesReadyAt: not null } || Receipt(session) is not { } receipt)
+            return false;
+        ValidateExpectedReceipt(session, receipt);
+        return await store.IsSettledAsync(
+            session.Id, $"launch:{receipt.Generation:N}", session.GrokRulesLaunchTranscriptFloor ?? 0, ct);
+    }
+
     public async Task ReconcileAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -242,14 +260,6 @@ public sealed class GrokRulesRefreshService(
         var rowLocks = scope.ServiceProvider.GetRequiredService<IRowLocks>();
         var session = await store.FindSessionAsync(sessionId, ct);
         if (session?.AgentKind != AgentKind.Grok || session.GrokRulesGeneration is null) return;
-        // The recovery loop comes here every few seconds for every running session, nearly always after all reads are
-        // done. A change that commits after this question is found by its own trigger or the next pass, as before.
-        if (session is { GrokRulesState: GrokRulesState.Ready, GrokRulesReadyAt: not null } && Receipt(session) is { } known)
-        {
-            ValidateExpectedReceipt(session, known);
-            if (await store.IsSettledAsync(sessionId, $"launch:{known.Generation:N}", session.GrokRulesLaunchTranscriptFloor ?? 0, ct))
-                return;
-        }
         await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
         // Serialize live/sync/startup writers across server processes, not just this singleton.
         await rowLocks.LockAsync<AgentSession>(sessionId, ct);

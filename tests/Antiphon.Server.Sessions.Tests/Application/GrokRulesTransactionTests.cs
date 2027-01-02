@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Antiphon.Server.Application.Interfaces;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
@@ -98,14 +97,13 @@ public sealed class GrokRulesTransactionTests
     }
 
     [Test]
-    [Arguments("settled", false)]
-    [Arguments("compaction-before-the-launch", false)]
-    [Arguments("compaction-with-its-read-acknowledged", false)]
-    [Arguments("new-compaction", true)]
-    [Arguments("no-launch-read", true)]
-    [Arguments("unacknowledged-read", true)]
-    [Arguments("ready-time-missing", true)]
-    public async Task Only_a_settled_session_is_left_without_taking_its_lock(string state, bool reconciles)
+    [Arguments("settled", true)]
+    [Arguments("compaction-before-the-launch", true)]
+    [Arguments("compaction-with-its-read-acknowledged", true)]
+    [Arguments("new-compaction", false)]
+    [Arguments("no-launch-read", false)]
+    [Arguments("unacknowledged-read", false)]
+    public async Task A_session_is_settled_when_every_read_it_owes_is_acknowledged(string state, bool settled)
     {
         await using var f = await GrokRulesInitializationTests.Fixture.CreateAsync();
         await f.Rules.ReconcileAsync(f.Id, CancellationToken.None);
@@ -113,10 +111,6 @@ public sealed class GrokRulesTransactionTests
         var launch = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == f.Id);
         launch.RulesAcknowledgedAt = DateTime.UtcNow;
         launch.Status = QueuedMessageStatus.Sent;
-        var session = await db.AgentSessions.SingleAsync(s => s.Id == f.Id);
-        session.GrokRulesState = GrokRulesState.Ready;
-        session.GrokRulesReadyAt = state == "ready-time-missing" ? null : DateTime.UtcNow;
-        session.GrokRulesLaunchTranscriptFloor = 5;
         if (state.Contains("compaction", StringComparison.Ordinal))
         {
             var boundary = new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = f.Id, CreatedAt = DateTime.UtcNow,
@@ -129,18 +123,8 @@ public sealed class GrokRulesTransactionTests
         if (state == "unacknowledged-read") AddRead($"compact:{Guid.NewGuid():N}", null);
         await db.SaveChangesAsync();
 
-        var commands = new Commands();
-        await using var provider = Services(commands);
-        await new GrokRulesRefreshService(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
-            Options.Create(new GrokRulesSettings())).ReconcileAsync(f.Id, CancellationToken.None);
-
-        commands.Texts.Any(t => t.Contains("FOR UPDATE", StringComparison.Ordinal)).ShouldBe(reconciles);
-        if (!reconciles) commands.Texts.Count.ShouldBe(2, "the session and one question");
-        await using var fresh = f.Db();
-        var stored = await fresh.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == f.Id);
-        stored.GrokRulesReadyAt.ShouldNotBeNull();
-        stored.GrokRulesState.ShouldBe(state is "new-compaction" or "no-launch-read" or "unacknowledged-read"
-            ? GrokRulesState.Pending : GrokRulesState.Ready);
+        (await new GrokRulesStore(f.Db()).IsSettledAsync(f.Id, $"launch:{f.Receipt.Generation:N}", 5, CancellationToken.None))
+            .ShouldBe(settled);
 
         void AddRead(string key, DateTime? acknowledged) => db.SessionQueuedMessages.Add(new SessionQueuedMessage {
             Id = Guid.NewGuid(), AgentSessionId = f.Id, Sequence = 2, Body = "read", Origin = QueuedMessageOrigin.System,
@@ -167,36 +151,6 @@ public sealed class GrokRulesTransactionTests
         rows.Single(r => r.IsApiError == true).Sequence.ShouldBe(5);
         rows.Single(r => r.Kind == TranscriptKinds.TurnEnd).StopReason.ShouldBe("end_turn");
         rows.Select(r => r.Text).ShouldBe(["row 1", "row 4", "row 5", "row 6", "row 7"]);
-    }
-
-    private static ServiceProvider Services(IInterceptor interceptor)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions()).AddInterceptors(interceptor).Options));
-        services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
-        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
-        services.TryAddScoped<IRowLocks, EfRowLocks>();
-        services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
-        return services.BuildServiceProvider();
-    }
-
-    private sealed class Commands : DbCommandInterceptor
-    {
-        public List<string> Texts { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            Texts.Add(command.CommandText);
-            return ValueTask.FromResult(result);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            Texts.Add(command.CommandText);
-            return ValueTask.FromResult(result);
-        }
     }
 
     private sealed class QueueWriteFault(bool afterWrite) : SaveChangesInterceptor
