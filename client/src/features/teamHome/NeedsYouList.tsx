@@ -64,14 +64,22 @@ export function NeedsYouList({ now, start = null }: { now: number; start?: NeedC
     }
   }
   const present = NEED_CATEGORIES.filter((c) => (byCategory.get(c.key)?.length ?? 0) > 0 || c.key === only)
-  const yours = (['reviews', 'fixes', 'questions', 'decisions'] as const).reduce((n, key) => n + (byCategory.get(key)?.length ?? 0), 0)
+  // CARD-2933 review: the badge and "Nothing needs you" take the server's personal count, the number the header shows (gates my
+  // team has not taken, notices and job reports included). The chips keep their own per-kind counts.
+  const needYou = needs.data?.count ?? 0
+  const nothing = lens === 'me' ? needYou === 0 : present.length === 0
 
   return (
     <Stack gap={8} data-testid="needs-you">
       <Group justify="space-between" gap="xs">
         <Group gap="xs">
           <Text fw={700} size="lg">{lens === 'me' ? 'Needs you' : lens === 'team' ? 'Needs your team' : 'Needs someone'}</Text>
-          {needs.data && <Badge size="sm" variant={yours > 0 ? 'filled' : 'light'} color={yours > 0 ? 'danger' : 'gray'}>{yours}</Badge>}
+          {needs.data && (
+            <Tooltip label={`${needYou} need you: the number in the header`}>
+              <Badge size="sm" variant={needYou > 0 ? 'filled' : 'light'} color={needYou > 0 ? 'danger' : 'gray'}
+                data-testid="needs-you-count">{needYou}</Badge>
+            </Tooltip>
+          )}
         </Group>
         <Group gap="xs">
           <PushToggle />
@@ -98,7 +106,7 @@ export function NeedsYouList({ now, start = null }: { now: number; start?: NeedC
               ))}
             </Group>
           )}
-          {yours === 0 && only === null && <NothingWaits lens={lens} />}
+          {nothing && only === null && <NothingWaits lens={lens} />}
           <Paper withBorder={present.length > 0} radius="md" className={classes.root} style={{ overflow: 'hidden' }}>
             {present.filter((c) => only === null || c.key === only).map((c) => (
               <CategoryBlock key={c.key} category={c.key} needs={byCategory.get(c.key) ?? []} now={now} alone={only !== null} lens={lens}

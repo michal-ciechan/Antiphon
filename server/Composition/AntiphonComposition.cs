@@ -1804,7 +1804,8 @@ internal static class AntiphonComposition
                 return resolved;
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
             // GitHub #235: teams also come from the GitHub org sync (effective memberships; manual overrides win). The
-            // directory caches them, so this blocks only on a cold cache, and a database failure yields no synced teams.
+            // directory caches them, so this blocks only on a cold cache; a failed read keeps the last good teams, or with none
+            // fails the request (CARD-2933 review: never "no teams").
             if (http is null || PersonDirectory.IsAdmin(resolved.Login))
                 return resolved;
             var synced = sp.GetRequiredService<PersonDirectory>().TeamsOfAsync(resolved.Login, CancellationToken.None).GetAwaiter().GetResult();

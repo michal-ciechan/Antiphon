@@ -56,7 +56,8 @@ public sealed class PersonDirectory(
         if (IsAdmin(trimmed))
             return Admin;
         var now = time.GetUtcNow().UtcDateTime;
-        if (_people.TryGetValue(trimmed, out var cached) && now - cached.At < PersonTtl)
+        var known = _people.TryGetValue(trimmed, out var cached);
+        if (known && now - cached.At < PersonTtl)
             return cached.Person;
 
         PersonRecord person;
@@ -73,8 +74,16 @@ public sealed class PersonDirectory(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Could not record person {Login}; acting with a derived id", trimmed);
-            person = new PersonRecord(IdFor(trimmed), trimmed, Blank(displayName), IsConfiguredOperator(trimmed));
+            // CARD-2933 review: a failed write is not an answer. The last good record stays (its operator flag included) and the
+            // next request writes again; with none, this request acts with a derived id that is never cached.
+            if (known)
+            {
+                logger.LogWarning(ex, "Could not record person {Login}; keeping the last good record", trimmed);
+                return cached.Person;
+            }
+
+            logger.LogWarning(ex, "Could not record person {Login}; acting with a derived id for this request", trimmed);
+            return new PersonRecord(IdFor(trimmed), trimmed, Blank(displayName), IsConfiguredOperator(trimmed));
         }
 
         _people[trimmed] = (person, now);
@@ -87,17 +96,19 @@ public sealed class PersonDirectory(
         var trimmed = login.Trim();
         if (IsConfiguredOperator(trimmed))
             return true;
-        if (_people.TryGetValue(trimmed, out var cached) && time.GetUtcNow().UtcDateTime - cached.At < PersonTtl)
+        var known = _people.TryGetValue(trimmed, out var cached);
+        if (known && time.GetUtcNow().UtcDateTime - cached.At < PersonTtl)
             return cached.Person.IsOperator;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
             return (await scope.ServiceProvider.GetRequiredService<ITeamHomeStore>().FindUserAsync(trimmed, ct))?.IsOperator == true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && known)
         {
-            logger.LogWarning(ex, "Could not read whether {Login} is an operator", trimmed);
-            return false;
+            // CARD-2933 review: a failed read keeps the last good flag; with none it fails, never "not an operator".
+            logger.LogWarning(ex, "Could not read whether {Login} is an operator; keeping the last good flag", trimmed);
+            return cached.Person.IsOperator;
         }
     }
 
@@ -105,7 +116,8 @@ public sealed class PersonDirectory(
     {
         var trimmed = login.Trim();
         var now = time.GetUtcNow().UtcDateTime;
-        if (_teams.TryGetValue(trimmed, out var cached) && now - cached.At < TeamTtl)
+        var known = _teams.TryGetValue(trimmed, out var cached);
+        if (known && now - cached.At < TeamTtl)
             return cached.Teams;
 
         IReadOnlyList<string> teams;
@@ -115,10 +127,13 @@ public sealed class PersonDirectory(
             var store = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
             teams = EffectiveTeamKeys(await store.ListTeamsAsync(ct), await store.ListMembershipsAsync(null, trimmed, ct));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && known)
         {
-            logger.LogWarning(ex, "Could not read the teams of {Login}", trimmed);
-            teams = [];
+            // CARD-2933 review: a failed read is not "no teams" (the header count fell, and the gates came back as new). The last
+            // good teams stay and the next call reads again; with none the read fails, so the count fails and the page keeps its
+            // last good number.
+            logger.LogWarning(ex, "Could not read the teams of {Login}; keeping the last good teams", trimmed);
+            return cached.Teams;
         }
 
         _teams[trimmed] = (teams, now);

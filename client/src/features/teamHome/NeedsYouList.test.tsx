@@ -4,7 +4,7 @@ import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { NOW } from '../agents/agentsSeed'
 import { NeedsYouList } from './NeedsYouList'
-import { veryBusyNeeds } from './needsYouSeed'
+import { VERY_BUSY_ITEMS, veryBusyNeeds } from './needsYouSeed'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -47,6 +47,24 @@ describe('Needs you', () => {
     expect(await within(row).findByRole('alert')).toHaveTextContent('Somebody answered this already.')
     expect(posted).toEqual([expect.objectContaining({ actionId: 'reject', reason: 'too many files' })])
     expect(box).toHaveValue('too many files')
+  })
+
+  // CARD-2933 review: the badge and "Nothing needs you" take the server's personal count, the number the header shows. A gate
+  // nobody in my team has taken counts for me there, so the page never says "nothing" above the gate it lists.
+  it("the badge and the empty state agree with the header's count", async () => {
+    const teamGate = VERY_BUSY_ITEMS.find((i) => i.audience === 'team' && i.actions.some((a) => a.kind === 'take-gate'))!
+    server.use(http.get('/api/needs-me', () => HttpResponse.json({ ...veryBusyNeeds([teamGate]), fleet: [], count: 1 })))
+    pane()
+    expect(await screen.findByTestId(`needs-you-row-${teamGate.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId('needs-you-count')).toHaveTextContent('1')
+    expect(screen.queryByText(/Nothing needs you right now/)).not.toBeInTheDocument()
+  })
+
+  it('says nothing needs you when the personal count is zero', async () => {
+    server.use(http.get('/api/needs-me', () => HttpResponse.json({ ...veryBusyNeeds([]), fleet: [], count: 0 })))
+    pane()
+    expect(await screen.findByText(/Nothing needs you right now/)).toBeInTheDocument()
+    expect(screen.getByTestId('needs-you-count')).toHaveTextContent('0')
   })
 
   it('shows one kind, from the chips or from a link', async () => {

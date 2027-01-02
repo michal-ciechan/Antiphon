@@ -68,8 +68,8 @@ Commit tests first. Require the named failures, then all pass without skips. Che
 | CP-2 | S1 | n/a | menu | `scripts/antiphon test-client src/shared/UserMenu.test.tsx src/shared/Layout.test.tsx` | V-1 | 9 pass incl. switch/save/reset | n/a | 2 | 4 |
 | CP-3 | S2-red | tests/Antiphon.Server.TaskCreate.Tests | totals-red | `/*/*/AgentTaskScopedListTests/*` | V-2 | three commands | 12 | 3 | 6 |
 | CP-4 | S2 | tests/Antiphon.Server.TaskCreate.Tests | totals | `/*/*/AgentTaskScopedListTests/*` | V-2 | one SQL, mixed roots, empty | 12 | 3 | 6 |
-| CP-5 | S3-red | tests/Antiphon.Server.TeamHome.Tests | count-red | `/*/*/TeamHomeApiTests/*` | V-3 | enrichment observed | 9 | 3 | 6 |
-| CP-6 | S3 | tests/Antiphon.Server.TeamHome.Tests | count | `/*/*/TeamHomeApiTests/*` | V-3 | IDs/newest parity, no probes | 9 | 3 | 6 |
+| CP-5 | S3-red | tests/Antiphon.Server.TeamHome.Tests | count-red | `/*/*/(TeamHomeApiTests\|NeedsMeCountFactsTests)/*` | V-3 | enrichment observed | 12 | 3 | 6 |
+| CP-6 | S3 | tests/Antiphon.Server.TeamHome.Tests | count | `/*/*/(TeamHomeApiTests\|NeedsMeCountFactsTests)/*` | V-3 | IDs/newest parity, no probes, newest five, linked change, latest fix, failing source | 12 | 3 | 6 |
 | CP-7 | S4-red | tests/Antiphon.Server.Sessions.Tests | hint-red | `/*/*/SessionStateCommitTests/*` | V-4 | missing edge | 10 | 3 | 6 |
 | CP-8 | S4 | tests/Antiphon.Server.Sessions.Tests | hint | `/*/*/SessionStateCommitTests/*` | V-4 | edges, replay, failed save, slow bus | 10 | 3 | 6 |
 | CP-9 | S5-red | n/a | poll-red | `scripts/antiphon test-client src/hooks/useSignalRInvalidation.test.ts` | V-5 | extra poll | n/a | 2 | 4 |
