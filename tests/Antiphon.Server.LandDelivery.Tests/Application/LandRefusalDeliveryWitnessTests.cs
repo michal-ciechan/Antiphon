@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -69,6 +70,45 @@ public sealed class LandRefusalDeliveryWitnessTests
         (await world.ReadNoteAsync(produced.NoteId)).ConfirmingSequence.ShouldNotBeNull();
         (await world.ReadHistoryKeysAsync()).ShouldNotContain(world.HistoricalKey, "C1196:history-resolved");
         ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// CARD-2955. case: a real landing ends, its note is queued, the caller reads the page, the server restarts, the caller
+    /// acknowledges and the server restarts again before it reconciles. mutation: drop the page receipt. red: the note
+    /// stays open although its caller read it.
+    /// </summary>
+    [Test]
+    [Timeout(180_000)]
+    public async Task C2955_A_landing_note_read_from_the_inbox_is_settled_across_restarts(CancellationToken ct)
+    {
+        await using var world = await LandRefusalDeliveryHarness.CreateAsync();
+        var produced = await world.ProduceAsync();
+        await world.ReconcileLiveAsync();
+
+        DateTime started;
+        await using (var db = world.Land.CreateContext())
+            started = await db.AgentSessions.Where(s => s.Id == world.SessionId).Select(s => s.StartedAt).SingleAsync(ct);
+        var reader = (world.SessionId, SessionGeneration.Normalize(started));
+        var page = await world.Caller.Queue.CollectCallerNotesAsync(reader, 50, ct);
+        var read = page.Notes.ShouldHaveSingleItem();
+        read.Body.ShouldBe(produced.Body);
+        await world.RestartAsync();
+        await world.ReconcileLiveAsync();
+        (await world.ReadNoteAsync()).ConfirmedAt.ShouldBeNull("a page that was only fetched is no receipt");
+
+        (await world.Caller.Queue.AcknowledgeCallerNotesAsync(reader, [read.Id], page.LeaseUntil!.Value, ct))
+            .Received.ShouldBe([read.Id]);
+        await world.RestartAsync();
+        await world.ReconcileLiveAsync();
+
+        var settled = await world.ReadNoteAsync();
+        settled.State.ShouldBe(LandNotificationState.Confirmed);
+        settled.ConfirmedAt.ShouldNotBeNull();
+        settled.ConfirmingSequence.ShouldBeNull("nothing was typed");
+        await using (var db = world.Land.CreateContext())
+            (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == produced.NoteId, ct))
+                .CollectedBySessionId.ShouldBe(world.SessionId);
+        world.Submissions.Count.ShouldBe(0);
     }
 
     /// <summary>

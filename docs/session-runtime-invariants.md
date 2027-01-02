@@ -1506,8 +1506,16 @@ isolates each item and reports errors after processing the remaining batch.
   page, reserves those tasks in ascending order, then reserves the caller session.
   Both reservations use `FOR NO KEY UPDATE`. It checks the live generation and reads
   the lease again before committing the page and eligible settled report receipts together.
-  On failure the page can be retried. Collection alone grants no receipt, and inbox
-  acknowledgement never confirms a land outcome.
+  On failure the page can be retried. Collection alone grants no receipt.
+
+  An acknowledged page settles the land note of each message on it, as a receipt of its own kind
+  (CARD-2955, which replaces the earlier rule that acknowledgement never confirms a land outcome).
+  The next reconcile recognises the message by what only an acknowledgement leaves: Sent and
+  Delivered with no delivery attempt and no start of one. It requires this note's id and text, and
+  as reader the note's session or another conversation of the same standing agent, with or without a
+  saved link to the message. A `ProviderInputWait` note is never settled by a page. The note becomes Confirmed at the time of the
+  acknowledgement, with the reader in `CollectedBySessionId` and no `ConfirmingPromptSequence`.
+  Readers that need proof by transcript require that sequence, so they do not accept it.
 
   Startup warms active sessions and sessions referenced by open tasks, queues or notes before
   hosted consumers start. A land note in `NotRequired`, `Canceled` or `LegacyUnverified` pins

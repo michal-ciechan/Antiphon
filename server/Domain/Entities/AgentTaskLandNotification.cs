@@ -5,6 +5,7 @@ namespace Antiphon.Server.Domain.Entities;
 /// <summary>
 /// Immutable event payload and durable delivery obligation. Receipt is a complete submitted
 /// UserPrompt, or, for a non-legacy Held, Aged, Conflict or Outcome note, a submitted QueuedUserPrompt.
+/// An inbox page its recipient acknowledged settles it too (<see cref="CollectedBySessionId"/>).
 /// </summary>
 public sealed class AgentTaskLandNotification
 {
@@ -29,6 +30,13 @@ public sealed class AgentTaskLandNotification
     public DateTime? EnqueuedAt { get; set; }
     public DateTime? ConfirmedAt { get; set; }
     public long? ConfirmingPromptSequence { get; set; }
+
+    /// <summary>
+    /// CARD-2955. The session that fetched this note's message as an inbox page and acknowledged the page, which is when
+    /// the note was confirmed. A receipt of its own kind: <see cref="ConfirmingPromptSequence"/> stays null, so whoever
+    /// asks for proof by transcript does not find it here. Null on every other note.
+    /// </summary>
+    public Guid? CollectedBySessionId { get; set; }
     public DateTime? WarningAt { get; set; }
     public DateTime? ErrorAt { get; set; }
     public Guid ConcurrencyToken { get; set; } = Guid.NewGuid();

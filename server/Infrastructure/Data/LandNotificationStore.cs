@@ -78,6 +78,12 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
              && agent.PersistentSessionId == current.Id.ToString()
          select (Guid?)current.Id).SingleOrDefaultAsync(ct);
 
+    public Task<bool> SameStandingAgentAsync(Guid first, Guid second, CancellationToken ct) =>
+        (from one in db.AgentSessions
+         join other in db.AgentSessions on one.StandingAgentId equals other.StandingAgentId
+         where one.Id == first && other.Id == second && one.StandingAgentId != null
+         select one.Id).AnyAsync(ct);
+
     public Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.RootTaskIdById(db, id, ct);
 

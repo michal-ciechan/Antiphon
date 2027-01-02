@@ -100,6 +100,70 @@ public sealed class C0747LandReceiptReplayTests
     }
 
     /// <summary>
+    /// CARD-2955. case: a new conversation of the standing agent took over the message and acknowledged its page, with and
+    /// without a saved link, also when the agent has started yet another conversation since. mutation: require the note's
+    /// own session, or the current successor. red: the note stays open. A session of no or another agent settles nothing.
+    /// </summary>
+    [Test]
+    [Timeout(180_000)]
+    [Arguments(LandNotificationKind.Outcome, "linked")]
+    [Arguments(LandNotificationKind.Outcome, "lost-link")]
+    [Arguments(LandNotificationKind.Held, "lost-link")]
+    [Arguments(LandNotificationKind.Outcome, "later-conversation")]
+    [Arguments(LandNotificationKind.Outcome, "foreign")]
+    [Arguments(LandNotificationKind.Outcome, "foreign-lost-link")]
+    public async Task C2955_A_carried_note_is_settled_by_the_page_its_agent_acknowledged(
+        LandNotificationKind kind, string arm, CancellationToken ct)
+    {
+        await using var h = await LandReceiptScanHarness.CreateAsync(new() { Cache = false });
+        await using var db = h.Fixture();
+        var note = await h.SeedLinkedNoteAsync();
+        var reader = await h.AddSessionAsync(SessionStatus.Running);
+        var foreign = arm.StartsWith("foreign", StringComparison.Ordinal);
+        await db.AgentSessions.Where(s => s.Id == h.SessionId || s.Id == reader && !foreign)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, h.Bridge.AgentId), ct);
+        await h.SetStatusAsync(h.SessionId, SessionStatus.Stopped);
+        var current = reader;
+        if (arm == "later-conversation")
+        {
+            current = await h.AddSessionAsync(SessionStatus.Running);
+            await db.AgentSessions.Where(s => s.Id == current)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, h.Bridge.AgentId), ct);
+        }
+        await db.Agents.Where(a => a.Id == h.Bridge.AgentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PersistentSessionId, current.ToString()), ct);
+        var id = note.QueueMessageId.ShouldNotBeNull();
+        var at = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+        await h.UpdateRowAsync(id, row =>
+        {
+            row.AgentSessionId = reader;
+            row.Status = QueuedMessageStatus.Sent;
+            row.SentAt = row.DeliveryVerdictAt = at;
+            row.DeliveryVerdict = DeliveryVerdict.Delivered;
+        });
+        await h.UpdateNoteAsync(note.Id, n =>
+        {
+            n.Kind = kind;
+            if (!arm.EndsWith("lost-link", StringComparison.Ordinal)) return;
+            n.QueueMessageId = null;
+            n.State = LandNotificationState.RetryPending;
+            n.NextAttemptAt = at;
+        });
+
+        await h.Service.ReconcileAsync(note.Id, ct);
+
+        var saved = await h.NoteAsync(note.Id);
+        if (foreign)
+        {
+            (saved.ConfirmedAt, saved.CollectedBySessionId).ShouldBe((null, null));
+            saved.State.ShouldNotBe(LandNotificationState.Confirmed);
+            return;
+        }
+        (saved.State, saved.QueueMessageId, saved.ConfirmedAt, saved.CollectedBySessionId, saved.ConfirmingPromptSequence)
+            .ShouldBe((LandNotificationState.Confirmed, id, at, reader, null));
+    }
+
+    /// <summary>
     /// case: a TaskCompletion's keyed row was carried by a standing agent's fresh restart to the
     /// successor session and typed there; the receipt is on the successor. mutation: drop the carried
     /// completion rule. red: the note stays AwaitingReceipt with completion_queue_identity_mismatch

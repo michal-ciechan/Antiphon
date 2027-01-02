@@ -121,6 +121,12 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             if (note.QueueMessageId is null)
             {
                 var existing = await store.MessageBySourceNotificationAsync(note.Id, ct);
+                // One rule for an acknowledged page, whether or not the link to its message was saved.
+                if (existing is not null && await PageReceiptAsync(note, existing, ct))
+                {
+                    await SettleByPageAsync(note, existing, ct);
+                    return;
+                }
                 // A lost acknowledgement may still name the old row. Recover its
                 // identity first, even if Fresh already picked the next session.
                 if (end && existing?.AgentSessionId != session && destination.Status is SessionStatus.Stopped or SessionStatus.Failed
@@ -254,6 +260,11 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 note.LastErrorCode = "provider_wait_queue_identity_mismatch";
                 note.LastErrorAt = now;
                 await uow.SaveAsync(ct);
+                return;
+            }
+            if (await PageReceiptAsync(note, row, ct))
+            {
+                await SettleByPageAsync(note, row, ct);
                 return;
             }
             // CARD-0747: a completion row carried to a successor session was delivered there.
@@ -591,7 +602,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             : await store.MessageBySourceNotificationAsync(note.Id, ct);
         if (row is { Status: QueuedMessageStatus.Pending, DeliveryAttempts: > 0 }) return ExpiryOutcome.TypedPending;
         // A typed row whose receipt is already stored is confirmed by the ordinary reconcile, not expired.
-        if (row is { Status: QueuedMessageStatus.Sent } && await HasStoredReceiptAsync(note, row, ct))
+        if (row is { Status: QueuedMessageStatus.Sent }
+            && (await PageReceiptAsync(note, row, ct) || await HasStoredReceiptAsync(note, row, ct)))
             return ExpiryOutcome.ReceiptPresent;
         if (!apply) return ExpiryOutcome.WouldSettle;
         if (row is { Status: QueuedMessageStatus.Pending }
@@ -635,6 +647,46 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 is OwnedSpillPointer.FileContent.Same or OwnedSpillPointer.FileContent.Unknown) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// CARD-2955. True when the recipient fetched the note's message as an inbox page and acknowledged it. Only that
+    /// acknowledgement leaves a message Sent and Delivered with no delivery attempt and no start of one; a page that was
+    /// only fetched leaves it Pending. The message must be this note's, with its text. Its reader must be the note's
+    /// session or a session of the same standing agent, to which a new conversation carried the message: that stays true
+    /// when the agent has meanwhile started another conversation. A parked delegate's question is never settled by a page.
+    /// </summary>
+    private async Task<bool> PageReceiptAsync(AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
+    {
+        if (row is not { Status: QueuedMessageStatus.Sent, DeliveryAttempts: 0, LastDeliveryStartedAt: null,
+                LastDeliveryBaselineSequence: null, DeliveryVerdict: DeliveryVerdict.Delivered, DeliveryVerdictAt: not null }
+            || note.Kind == LandNotificationKind.ProviderInputWait
+            || note.ParentSessionId is not Guid parent
+            || row.SourceLandNotificationId != note.Id
+            || !string.Equals(row.ContentDigest, note.ContentDigest, StringComparison.Ordinal))
+            return false;
+        // The server itself may shorten a completion with a snapshot; its message keeps the note's digest.
+        if (!TaskCompletionNotification.HasSnapshot(note)
+            && !string.Equals(row.RemoteSpillBody ?? row.Body, note.Body, StringComparison.Ordinal))
+            return false;
+        return row.AgentSessionId == parent || await store.SameStandingAgentAsync(parent, row.AgentSessionId, ct);
+    }
+
+    private async Task SettleByPageAsync(AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
+    {
+        if (note.QueueMessageId is null)
+        {
+            note.QueueMessageId = row.Id;
+            note.EnqueuedAt = row.CreatedAt;
+            if (IsCompletionNoteKind(note.Kind) && note.Kind != LandNotificationKind.LegacyCheckNote)
+                await store.StampCompletionAsync(note.TaskId, note.ContentDigest, row.CreatedAt, ct);
+        }
+        note.ConfirmedAt = row.DeliveryVerdictAt;
+        note.CollectedBySessionId = row.AgentSessionId;
+        note.State = LandNotificationState.Confirmed;
+        note.LastErrorCode = null;
+        await uow.SaveAsync(ct);
+        scanCache?.Invalidate(note.Id);
     }
 
     private static bool FailurePointer(AgentTaskLandNotification note, SessionQueuedMessage row) =>

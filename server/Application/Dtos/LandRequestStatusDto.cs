@@ -115,9 +115,10 @@ public sealed record LandVerificationWaitDto(LandVerificationWaitKind Kind, long
 
 public sealed record LandNotificationStatusDto(Guid Id, LandNotificationKind Kind, LandNotificationState State,
     Guid? DestinationSessionId, Guid? QueueMessageId, DateTime CreatedAt, DateTime NextAttemptAt,
-    int EnqueueAttempts, string? LastErrorCode, DateTime? ConfirmedAt, long? ConfirmingPromptSequence)
+    int EnqueueAttempts, string? LastErrorCode, DateTime? ConfirmedAt, long? ConfirmingPromptSequence,
+    Guid? CollectedBySessionId = null)
 {
     public static LandNotificationStatusDto From(AgentTaskLandNotification n) => new(n.Id, n.Kind, n.State,
         n.ParentSessionId, n.QueueMessageId, n.CreatedAt, n.NextAttemptAt, n.EnqueueAttempts, n.LastErrorCode,
-        n.ConfirmedAt, n.ConfirmingPromptSequence);
+        n.ConfirmedAt, n.ConfirmingPromptSequence, n.CollectedBySessionId);
 }

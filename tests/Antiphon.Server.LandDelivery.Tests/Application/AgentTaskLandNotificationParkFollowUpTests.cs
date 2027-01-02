@@ -93,6 +93,66 @@ public sealed class AgentTaskLandNotificationParkFollowUpTests
     }
 
     [Test, Timeout(180_000)]
+    public async Task C2955_AnAcknowledgedPageSettlesItsNoteAndNothingElseDoes(CancellationToken cancellationToken)
+    {
+        var read = await SeedAsync(attempts: 0);
+        var fetched = await SeedAsync(attempts: 0);
+        var typed = await SeedAsync(attempts: 1);
+        var foreign = await SeedAsync(attempts: 0);
+        var otherText = await SeedAsync(attempts: 0);
+        var shortened = await SeedAsync(attempts: 0);
+        var question = await SeedAsync(attempts: 0);
+        var aged = await SeedAsync(attempts: 0);
+        // Whole milliseconds, as the database keeps them.
+        var at = new DateTime(_clock.GetUtcNow().UtcTicks / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        await using (var db = new AppDbContext(_options))
+        {
+            async Task SetAsync(Seeded seeded, Action<SessionQueuedMessage> change)
+            {
+                var message = await db.SessionQueuedMessages.SingleAsync(m => m.Id == seeded.MessageId, cancellationToken);
+                // What AcknowledgeCallerNotesAsync writes.
+                message.Status = QueuedMessageStatus.Sent;
+                message.SentAt = at;
+                message.DeliveryVerdict = DeliveryVerdict.Delivered;
+                message.DeliveryVerdictAt = at;
+                change(message);
+            }
+
+            await SetAsync(read, _ => { });
+            await SetAsync(typed, _ => { });
+            await SetAsync(foreign, m => m.AgentSessionId = read.SessionId);
+            await SetAsync(otherText, m => m.ContentDigest = "another text");
+            await SetAsync(shortened, m => m.Body = m.Body[..20]);
+            await SetAsync(question, _ => { });
+            (await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == question.NoteId, cancellationToken)).Kind =
+                LandNotificationKind.ProviderInputWait;
+            await SetAsync(aged, _ => { });
+            var page = await db.SessionQueuedMessages.SingleAsync(m => m.Id == fetched.MessageId, cancellationToken);
+            page.HoldUntil = at.AddMinutes(5);
+            page.LastDeliveryGeneration = at;
+            (await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == aged.NoteId, cancellationToken)).CreatedAt = at.AddDays(-30);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await Worker().ScanLandNotificationsOnceAsync(cancellationToken);
+
+        await using var after = new AppDbContext(_options);
+        var notes = await after.AgentTaskLandNotifications.AsNoTracking().ToDictionaryAsync(n => n.Id, cancellationToken);
+        foreach (var seeded in new[] { read, aged })
+        {
+            var note = notes[seeded.NoteId];
+            (note.State, note.ConfirmedAt, note.CollectedBySessionId, note.ConfirmingPromptSequence, note.LastErrorCode)
+                .ShouldBe((LandNotificationState.Confirmed, at, seeded.SessionId, null, null));
+        }
+        foreach (var seeded in new[] { fetched, typed, foreign, otherText, shortened, question })
+        {
+            var note = notes[seeded.NoteId];
+            (note.State, note.ConfirmedAt, note.CollectedBySessionId)
+                .ShouldBe((LandNotificationState.AwaitingReceipt, null, null));
+        }
+    }
+
+    [Test, Timeout(180_000)]
     public async Task C1773_ExternalConfirmDropsTheParkEntry(CancellationToken cancellationToken)
     {
         var leak = await SeedAsync(attempts: 0);

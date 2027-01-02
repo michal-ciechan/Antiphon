@@ -380,6 +380,8 @@ export interface AgentTaskDetailDto {
       id: string; kind: string; state: string; destinationSessionId: string | null
       queueMessageId: string | null; lastErrorCode: string | null; confirmedAt: string | null
       confirmingPromptSequence: number | null
+      /** CARD-2955: the session that read the note from its inbox and acknowledged it. */
+      collectedBySessionId?: string | null
     }>
   } | null
   landing?: {

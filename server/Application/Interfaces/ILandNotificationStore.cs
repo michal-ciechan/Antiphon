@@ -17,6 +17,8 @@ public interface ILandNotificationStore
     Task<AgentSession?> SessionFolderByIdAsync(Guid id, CancellationToken ct);
     Task<CurrentTaskEnd?> CurrentEndAsync(Guid notificationId, CancellationToken ct);
     Task<Guid?> StandingSuccessorAsync(Guid sessionId, CancellationToken ct);
+    /// <summary>True when both sessions are conversations of one standing agent.</summary>
+    Task<bool> SameStandingAgentAsync(Guid first, Guid second, CancellationToken ct);
     Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage?> MessageBySourceNotificationAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct);

@@ -2016,6 +2016,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("CollectedBySessionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CompletionDeliveryJson")
                         .HasColumnType("text");
 
