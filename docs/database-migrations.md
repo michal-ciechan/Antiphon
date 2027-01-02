@@ -331,8 +331,11 @@ mismatched or non-live relation for investigation.
 
 Migration `AddHotProbeIndexes` adds four partial indexes. A separate migration,
 `AddCompletionHoldIndex` (CARD-2919), adds the deadline index for pending
-completion notes using the same procedure, and `IndexHistoricalLandEvents` adds
-the one for land events from before land requests. Startup skips an
+completion notes using the same procedure, `IndexHistoricalLandEvents` adds
+the one for land events from before land requests, and `IndexTaskAgentAndParent`
+(CARD-2941) adds the two for the tasks of an agent and of a parent session.
+It also drops `IX_AgentTasks_AgentId` when that is still the index on tasks that
+asked for a model alias. Startup skips an
 index that already matches and is valid. It raises when a matching index is
 invalid, or when a relation with the expected name does not match this
 identity. `Down` does not drop the indexes. A previous server keeps working
@@ -358,6 +361,12 @@ IX_SessionQueuedMessages_CompletionHold
 
 IX_AgentTaskEvents_HistoricalLand
 (("LandRequestId" IS NULL) AND ("Type" = ANY (ARRAY[21, 22, 24, 29, 30])))
+
+IX_AgentTasks_AgentId_Assigned
+("AgentId" IS NOT NULL)
+
+IX_AgentTasks_ParentSessionId
+("ParentSessionId" IS NOT NULL)
 ```
 
 For each missing index, startup reads `pg_relation_size` (the heap only, not
@@ -407,6 +416,14 @@ WHERE (("Status" = 0) AND ("DeliveryAttempts" = 0) AND ("SourceTaskId" IS NOT NU
 CREATE INDEX CONCURRENTLY "IX_AgentTaskEvents_HistoricalLand"
 ON :"app_schema"."AgentTaskEvents" ("AgentTaskId", "At")
 WHERE (("LandRequestId" IS NULL) AND ("Type" = ANY (ARRAY[21, 22, 24, 29, 30])));
+
+CREATE INDEX CONCURRENTLY "IX_AgentTasks_AgentId_Assigned"
+ON :"app_schema"."AgentTasks" ("AgentId")
+WHERE ("AgentId" IS NOT NULL);
+
+CREATE INDEX CONCURRENTLY "IX_AgentTasks_ParentSessionId"
+ON :"app_schema"."AgentTasks" ("ParentSessionId")
+WHERE ("ParentSessionId" IS NOT NULL);
 ```
 
 Restart the server after the indexes are valid. Startup skips them and
