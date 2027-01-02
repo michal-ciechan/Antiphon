@@ -17,6 +17,29 @@ public sealed partial class RetirementOriginControlTests
     private static readonly string Separate = new string('3', 40) + "\trefs/heads/separate\n";
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void C2953_Advertisement_refusal_reaches_the_operator(bool writing)
+    {
+        using var desktop = new Desktop();
+        var bad = Second.Replace("second", "ghp_" + new string('a', 20));
+        var peer = new Peer(desktop, bindings: 1) { RealGraph = writing, Advertisement = Main + bad };
+        peer.Proof();
+        if (!writing) peer.Control("apply");
+        peer.Run();
+
+        peer.EscapedExit.ShouldBe(2, peer.Detail);
+        peer.CheckTransport(2, C1609HostProof.Site, "advertisement", peer.Detail);
+        peer.Replies.Count.ShouldBe(writing ? 0 : 1);
+        var message = peer.Refusal;
+        message.ShouldBe("RecycleGitAuditUnknown audit check=host-ls-remote status=2 repo=repos/1 " +
+            $"reason=advertisement rule=credential-like line=2 length={bad.Length - 1}");
+        C1609HostProof.SafeAuditDiagnosis(message).ShouldBeTrue();
+        C1609HostProof.SafeAuditDiagnosis(message + " ref=private").ShouldBeFalse();
+        C1609HostProof.SafeAuditDiagnosis(message.Replace("credential-like", "private")).ShouldBeFalse();
+    }
+
+    [Test]
     public void Shared_origin_is_queried_once_even_with_another_origin_between_repositories()
     {
         var result = Coordinate([(Origin, Main), (Other, Separate), (Origin, Second)],
@@ -500,6 +523,8 @@ public sealed partial class RetirementOriginControlTests
         public List<string> ControlHashes { get; } = [];
         public List<string> BundlePaths { get; } = [];
         public bool RealGraph { get; init; }
+        public string? Advertisement { get; init; }
+        public string Refusal => JsonNode.Parse(File.ReadAllText(Path.Combine(_root, "c590-result.json")))!["diagnosis"]!.GetValue<string>();
         public int HashMs { get; init; }
         public TimeProvider? ControlClock { get; init; }
         public Action<string>? AfterProof { get; init; }
@@ -628,6 +653,8 @@ public sealed partial class RetirementOriginControlTests
             world.Git = call =>
             {
                 var fields = _requests[Replies.Count].Split(' ');
+                if (Advertisement != null && call.Arguments.Contains(RealGraph ? "show-ref" : "ls-remote"))
+                    return new(0, RealGraph ? Advertisement.Replace('\t', ' ') : Advertisement);
                 if (RealGraph && fields[0] == "C1609_PROOF_REQUEST") return GraphGit(call);
                 if (Rewind && !call.Arguments.Contains("ls-remote"))
                 {
