@@ -29,6 +29,9 @@ public interface IGrokRulesStore
 
     Task LockLaunchBriefAsync(string lockKey, CancellationToken ct);
 
+    /// <summary>Queue operations on the same transaction as the rules recovery reads.</summary>
+    ISessionMessageQueueStore Queue { get; }
+
     /// <summary>Read without tracking so the lookup under the brief lock sees the latest attempt.</summary>
     Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct);
 

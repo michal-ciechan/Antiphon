@@ -36,6 +36,8 @@ public sealed class GrokRulesStore(AppDbContext db) : IGrokRulesStore
     public Task LockLaunchBriefAsync(string lockKey, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
 
+    public ISessionMessageQueueStore Queue => new SessionMessageQueueStore(db);
+
     public Task<AgentTask?> FindActiveTaskAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.AgentSessionId == sessionId
             && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working), ct);
