@@ -1282,3 +1282,31 @@ comparisons. A single receipt cannot be shared across attempts. The paging
 window bounds discovery of attempted briefs to one day. Check actual class
 and argument counts from the checkpoint TRX, including the open-task and
 human controls and the existing live failure writers.
+
+### CARD-2953 retirement advertisements
+
+**R11 Code.** The desktop table and the writer and live control cases
+start no children on either OS. The coordinator uses an in-process peer,
+a fake clock and one private proof directory per case. The Linux consumer
+needs Bash to exercise the real parser. One shell handles 17 small proofs
+written directly into a temporary directory. Each has one or two rows and
+a five-byte bundle. No Git history, Docker host or database is needed.
+The fixture calls the production parser with a fixed date. It compares
+decisions and redacted diagnostics without sleeping or polling.
+
+Counting executable starts from that path gives 82 on Linux. Bash and sed
+start once, stat, grep, sha256sum and cut run for each proof, and six
+accepted proofs run sha256sum and cut again for advertisement coverage.
+Shell substitutions and isolated cases also fork subshells. Windows skips
+this Linux-only case before setup. At 0.6 seconds per executable, a Windows
+replay would spend about 49 seconds on starts alone. The existing content
+limiter admits at most six independent fixtures. There is no shared lock.
+The parser visits each row once, indexes duplicate names in a set and
+retains the desktop sort. No per-ref process or extra Git query was added.
+
+In Linux checkpoint 20270102-111815-3296 the four focused results took
+0.28 seconds of test wall time, including 0.26 seconds for Bash.
+The six retirement rows shared one analyzer-enabled build. The focused
+filter matched the two readers and both coordinator arguments. The broader
+rows exercised their callers. These are single observations. No timeout
+changed.
