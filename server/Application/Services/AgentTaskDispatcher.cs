@@ -2727,6 +2727,7 @@ public sealed partial class AgentTaskDispatcher
                 if (missingWrapper || hasTurn && (compaction || !eligibleIncident))
                 {
                     await HoldDispatchBriefRecoveryAsync(task, sessionId, runningSince, ct, missingBrief: true);
+                    if (task.Status == AgentTaskStatus.Failed) failed++;
                     continue;
                 }
             }
@@ -2789,7 +2790,10 @@ public sealed partial class AgentTaskDispatcher
                     hasTurn,
                     runnerListFetched ? runnerList : null,
                     ct))
+            {
+                if (task.Status == AgentTaskStatus.Failed) failed++;
                 continue;
+            }
 
             string reason = "";
             var withholdKill = false;
@@ -2825,6 +2829,7 @@ public sealed partial class AgentTaskDispatcher
                 if (!withholdKill && recoveryResult == MissingBriefResult.Unclear)
                 {
                     await HoldDispatchBriefRecoveryAsync(task, sessionId, task.DispatchedAt.Value, ct);
+                    if (task.Status == AgentTaskStatus.Failed) failed++;
                     continue;
                 }
 
@@ -3257,7 +3262,7 @@ public sealed partial class AgentTaskDispatcher
         var expectedDispatchedAt = task.DispatchedAt;
         var gate = _queue.GetLock(sessionId);
         await gate.WaitAsync(ct);
-        var held = false;
+        AgentTaskLandNotification? failure = null;
         try
         {
             var addedBefore = _store.CaptureAddedEntities();
@@ -3289,13 +3294,19 @@ public sealed partial class AgentTaskDispatcher
                         return true;
                     reason += " No brief row or marked prompt was found. Inspect the session before retrying.";
                 }
-                task.CompletedAt = null;
-                StageBlocked(task, reason);
-                if (task.ReplyTo == AgentTaskReplyTo.Session)
-                    await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
-                await _store.SaveAsync(ct);
+                // Specialist callers have already stopped waiting. Nobody will answer a hold.
+                // Leave the composer and delivery attempts under queue ownership in both cases.
+                if (AgentTaskRoles.IsSpecialist(task.Role))
+                    failure = await FailAsync(task, reason, ct);
+                else
+                {
+                    task.CompletedAt = null;
+                    StageBlocked(task, reason);
+                    if (task.ReplyTo == AgentTaskReplyTo.Session)
+                        await _tasks.EnqueueBlockedParentNoteAsync(task, reason, ct);
+                    await _store.SaveAsync(ct);
+                }
                 await tx.CommitAsync(ct);
-                held = true;
             }
             catch (Exception ex)
             {
@@ -3313,12 +3324,19 @@ public sealed partial class AgentTaskDispatcher
             gate.Release();
         }
 
-        if (!held)
-            return true;
         try
         {
+            if (task.Status == AgentTaskStatus.Failed)
+            {
+                await ReleaseFailedTaskAsync(task);
+                await NotifyFailedTaskAsync(task, task.FailureReason!, "delivery watchdog", failure, ct);
+                return true;
+            }
             await _eventBus.PublishToAllAsync(
                 "AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
+            _logger.LogInformation(
+                "Task {ShortId} held blocked: dispatch brief recovery did not complete before the delivery deadline",
+                DelegationReportFormatter.Short(task.Id));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -3327,9 +3345,6 @@ public sealed partial class AgentTaskDispatcher
                 DelegationReportFormatter.Short(task.Id));
         }
 
-        _logger.LogInformation(
-            "Task {ShortId} held blocked: dispatch brief recovery did not complete before the delivery deadline",
-            DelegationReportFormatter.Short(task.Id));
         return true;
     }
 
@@ -3453,7 +3468,9 @@ public sealed partial class AgentTaskDispatcher
     /// </list>
     ///
     /// <para>Plus <see cref="DelegationSettings.DeadSessionFailGraceMinutes"/> from the FIRST sweep
-    /// that saw the task dead, so re-adoption and a late settlement both win the race.</para>
+    /// that saw the task dead, so re-adoption and a late settlement both win the race.
+    /// Blocked specialist tasks no longer await settlement. The first pass can close them
+    /// once the session has ended and the same runner gates agree.</para>
     ///
     /// <para><see cref="AgentTaskRole.Check"/> tasks are included: a zombie Dispatched check on a
     /// dead previous session is what occupied the standing interpreter for two days (CARD-0079).
@@ -3473,7 +3490,7 @@ public sealed partial class AgentTaskDispatcher
         // there used to be final because this sweep did not revisit Failed rows.
         var candidates = await _store.ListDeadSessionCandidatesAsync(AgentTaskLiveness.DeadSessionFailurePrefix, ct);
         var open = candidates
-            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
+            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
             .ToList();
         _deadSessions.KeepOnly(open.Select(t => t.Id).ToHashSet());
         if (candidates.Count == 0)
@@ -3498,6 +3515,9 @@ public sealed partial class AgentTaskDispatcher
         var rowById = (await _store.ListDeadSessionSnapshotsAsync(sessionIds, ct)).ToDictionary(s => s.Id);
         DateTime? GenerationOf(AgentTask task) =>
             task.AgentSessionId is Guid id ? rowById.GetValueOrDefault(id)?.StartedAt : null;
+        bool InGrace(AgentTask task) =>
+            (task.Status != AgentTaskStatus.Blocked || _deadSessions.HoldOf(task.Id) is not null)
+            && InDeadSessionGrace(task.Id, GenerationOf(task), grace);
 
         var dead = new List<(AgentTask Task, AgentTaskLiveness.SessionSnapshot? Session, string? Owner, bool EndProven)>();
         foreach (var task in open)
@@ -3551,7 +3571,7 @@ public sealed partial class AgentTaskDispatcher
         // A remote runner is asked only when a task is due, once for all of them. A runner that is silent or still runs
         // the process starts a new grace, so the question does not come back on every tick.
         var owners = await AskOwnersAsync(
-            dead.Where(d => d.Owner is not null && !d.EndProven && !InDeadSessionGrace(d.Task.Id, GenerationOf(d.Task), grace))
+            dead.Where(d => d.Owner is not null && !d.EndProven && !InGrace(d.Task))
                 .Select(d => d.Owner!), ct);
 
         var now = UtcNow();
@@ -3576,7 +3596,7 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-1161. Grace is GetElapsedTime from this process's stamp. A negative age
             // withholds and keeps the stamp. This comparison does not read wall time.
-            if (InDeadSessionGrace(task.Id, GenerationOf(task), grace))
+            if (InGrace(task))
                 continue;
 
             // CARD-2792: why the task may not be failed in this pass. Its own report can still settle it.
@@ -3592,6 +3612,24 @@ public sealed partial class AgentTaskDispatcher
                 else if (owned.Any(s => s.SessionId == task.AgentSessionId && EarlierSessionGuard.Lives(s)))
                     heldLiving = true;
                 answer = owned;
+            }
+
+            // CARD-2946. The Blocked Check remap already owns any completed reading.
+            // A blocked specialist has no pending turn to recover or launch to repeat.
+            if (task.Status == AgentTaskStatus.Blocked)
+            {
+                if (heldLiving is bool stillLive)
+                {
+                    await HoldForOwnerAsync(task, owner!, stillLive, ct, generation: GenerationOf(task));
+                    continue;
+                }
+                var reason = $"{AgentTaskLiveness.DeadSessionFailurePrefix} "
+                    + $"{AgentTaskLiveness.Describe(task.AgentSessionId, session)} while {task.Role} was blocked "
+                    + $"(session {task.AgentSessionId:D}).";
+                if (await FailAndNotifyAsync(task, reason, CommitRecoveryObligations.DeadSessionReconcilerSweep, ct))
+                    failed++;
+                _deadSessions.Forget(task.Id);
+                continue;
             }
 
             // CARD-2796: the row says only that its runner did not know the session, but the end is known by now: from the

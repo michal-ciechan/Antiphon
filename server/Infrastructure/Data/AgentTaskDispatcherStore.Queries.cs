@@ -533,6 +533,9 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<List<AgentTask>> ListDeadSessionCandidatesAsync(string deadSessionPrefix, CancellationToken ct) =>
         db.AgentTasks
             .Where(t => t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
+                || (t.Status == AgentTaskStatus.Blocked && t.AgentSessionId != null
+                    && (t.Role == AgentTaskRole.Distill || t.Role == AgentTaskRole.Diagnose
+                        || (t.Role == AgentTaskRole.Check && string.IsNullOrEmpty(t.Result))))
                 || (t.Status == AgentTaskStatus.Failed
                     && t.ReplyTo == AgentTaskReplyTo.Session
                     && t.ParentSessionId != null
