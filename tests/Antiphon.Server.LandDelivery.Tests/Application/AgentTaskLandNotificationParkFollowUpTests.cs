@@ -93,6 +93,48 @@ public sealed class AgentTaskLandNotificationParkFollowUpTests
     }
 
     [Test, Timeout(180_000)]
+    public async Task C2941_ACollectedNoteRestsThroughNewPromptsUntilItsMessageChanges(CancellationToken cancellationToken)
+    {
+        var seeded = await SeedAsync(attempts: 0);
+        await using (var db = new AppDbContext(_options))
+        {
+            // What the acknowledged page leaves: Sent and Delivered, without a delivery attempt.
+            var message = await db.SessionQueuedMessages.SingleAsync(m => m.Id == seeded.MessageId, cancellationToken);
+            message.Status = QueuedMessageStatus.Sent;
+            message.SentAt = _clock.GetUtcNow().UtcDateTime;
+            message.DeliveryVerdict = DeliveryVerdict.Delivered;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        var worker = Worker();
+        await worker.ScanLandNotificationsOnceAsync(cancellationToken);
+        var token = await TokenAsync(seeded.NoteId);
+
+        await using (var db = new AppDbContext(_options))
+        {
+            db.TranscriptEntries.Add(Prompt(seeded.SessionId, "another prompt"));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await AssertQuiet(worker, seeded.NoteId, token, TimeSpan.Zero, cancellationToken);
+        await AssertQuiet(worker, seeded.NoteId, token, TimeSpan.FromMinutes(59), cancellationToken);
+        token = await AssertWoke(worker, seeded.NoteId, token, TimeSpan.FromMinutes(2), cancellationToken);
+        (await StateAsync(seeded.NoteId)).ShouldBe(LandNotificationState.AwaitingReceipt, "a rest confirms nothing");
+
+        // A delivery attempt with its receipt is found at the next pass, as for every other note.
+        await using (var db = new AppDbContext(_options))
+        {
+            var message = await db.SessionQueuedMessages.SingleAsync(m => m.Id == seeded.MessageId, cancellationToken);
+            message.DeliveryAttempts = 1;
+            message.LastDeliveryBaselineSequence = 1;
+            var receipt = Prompt(seeded.SessionId, seeded.Body);
+            receipt.Sequence = 2;
+            db.TranscriptEntries.Add(receipt);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await worker.ScanLandNotificationsOnceAsync(cancellationToken);
+        (await StateAsync(seeded.NoteId)).ShouldBe(LandNotificationState.Confirmed);
+    }
+
+    [Test, Timeout(180_000)]
     public async Task C1773_ExternalConfirmDropsTheParkEntry(CancellationToken cancellationToken)
     {
         var leak = await SeedAsync(attempts: 0);

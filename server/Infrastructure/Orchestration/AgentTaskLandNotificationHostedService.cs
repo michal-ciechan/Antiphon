@@ -398,11 +398,17 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
     /// note is reconciled. A missing queue row is reconciled until <see cref="MissingQueueParkAfter"/>
     /// consecutive misses, then parked on the session stamp while the row stays absent. A completed
     /// pass drops entries whose notes were not on any due page.
+    /// CARD-2941. A message its reader collected as a page is Sent without a delivery attempt. Reconcile looks for a
+    /// receipt prompt only after an attempt, so a new prompt cannot confirm such a note and does not wake it; it is
+    /// looked at again after <see cref="CollectedBackoff"/>. Every other stamped change, an attempt included, still wakes it.
     /// </summary>
     private sealed class RescanPark
     {
         internal static readonly TimeSpan InitialBackoff = TimeSpan.FromMinutes(1);
         internal static readonly TimeSpan MaximumBackoff = TimeSpan.FromMinutes(5);
+
+        /// <summary>CARD-2941. The rest of a note whose message was collected. Only its expiry after days is left to find.</summary>
+        internal static readonly TimeSpan CollectedBackoff = TimeSpan.FromHours(1);
 
         /// <summary>CARD-1773. Consecutive reconciles that find the keyed queue row gone, then park.</summary>
         internal const int MissingQueueParkAfter = 3;
@@ -422,6 +428,9 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             public int QueueMisses { get; init; }
             public DateTime ParkedUntil { get; set; }
             public int Observations { get; init; }
+
+            public bool Collected => QueueMessageId is not null && !QueueMissing
+                && QueueStatus == QueuedMessageStatus.Sent && DeliveryAttempts == 0;
         }
 
         private readonly Dictionary<Guid, Entry> _entries = new();
@@ -488,7 +497,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             if (!sessions.TryGetValue(entry.SessionId, out var session))
                 return false;
             if (session.Status != entry.Status
-                || session.PromptSequence != entry.PromptSequence
+                || session.PromptSequence != entry.PromptSequence && !entry.Collected
                 || !SessionGeneration.Equal(session.StartedAt, entry.StartedAt))
                 return false;
             if (entry.QueueMessageId is not Guid queueId)
@@ -513,7 +522,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             DateTime now)
         {
             var observations = _entries.TryGetValue(noteId, out var prior) ? prior.Observations + 1 : 1;
-            _entries[noteId] = new Entry
+            var entry = new Entry
             {
                 SessionId = sessionId,
                 Status = session.Status,
@@ -526,9 +535,10 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
                 CanceledAt = queue?.CanceledAt,
                 QueueMissing = false,
                 QueueMisses = 0,
-                ParkedUntil = now.Add(Backoff(observations)),
                 Observations = observations,
             };
+            entry.ParkedUntil = now.Add(entry.Collected ? CollectedBackoff : Backoff(observations));
+            _entries[noteId] = entry;
         }
 
         /// <summary>
