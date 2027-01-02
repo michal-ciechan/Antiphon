@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Interfaces;
 public interface IEventBus
 {
     /// <summary>
-    /// Publish an event to a specific group (e.g., "workflow-{id}", "dashboard").
+    /// Publish an event to a specific group (e.g., "workflow-{id}"). Only groups a client joins reach anyone.
     /// </summary>
     Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default);
 

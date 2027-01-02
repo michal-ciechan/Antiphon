@@ -495,7 +495,8 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
         expected.ReasonCode = RemoteSettlementSyncReasons.SettlementSyncReady;
         await UnchangedAsync(s, before, "only Ready");
         var published = events.PublishedEvents.Single();
-        published.Group.ShouldBe("dashboard", "sweep group");
+        // CARD-2940: to every client; no client joins a "dashboard" group, so the event reached nobody.
+        published.Group.ShouldBeNull("sweep sent to every client");
         published.EventName.ShouldBe("AgentTaskChanged", "sweep notification");
         JsonSerializer.SerializeToElement(published.Payload).GetProperty("taskId").GetGuid().ShouldBe(s.Task.Id, "sweep owner");
     }
@@ -887,10 +888,18 @@ public sealed class C2531Factory : AntiphonWebAppFactory
 
     private sealed class Bus(C2531Factory factory, EventBus inner) : IEventBus
     {
-        public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default) =>
-            inner.PublishToAllAsync(eventName, payload, ct);
+        // CARD-2940: the sweep tells every client, so only a broadcast is observed; a "dashboard"
+        // group send reaches no real client and leaves Observations empty.
+        public async Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)
+        {
+            await ObserveAsync(eventName, payload, ct);
+            await inner.PublishToAllAsync(eventName, payload, ct);
+        }
 
-        public async Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default)
+        public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+            inner.PublishToGroupAsync(group, eventName, payload, ct);
+
+        private async Task ObserveAsync(string eventName, object payload, CancellationToken ct)
         {
             if (eventName == "AgentTaskChanged" && JsonSerializer.SerializeToElement(payload).TryGetProperty("taskId", out var key)
                 && factory.Subjects.TryGetValue(key.GetGuid(), out var s))
@@ -907,7 +916,6 @@ public sealed class C2531Factory : AntiphonWebAppFactory
                     throw new InvalidOperationException("synthetic missed publish");
                 }
             }
-            await inner.PublishToGroupAsync(group, eventName, payload, ct);
         }
     }
 

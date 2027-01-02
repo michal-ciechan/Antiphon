@@ -83,7 +83,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
 
         try
         {
-            await events.PublishToGroupAsync("dashboard", "AgentTaskChanged", new { taskId, rootId = task.RootTaskId }, ct);
+            await events.PublishToAllAsync("AgentTaskChanged", new { taskId, rootId = task.RootTaskId }, ct);
         }
         catch (Exception ex)
         {
@@ -116,7 +116,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
                 if (!await SaveAsync(claim, result, ct)) continue;
                 if (BoundaryAsync is not null) await BoundaryAsync("saved", ct);
                 // A missed publish is recoverable from the debt row on the next read.
-                await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                await events.PublishToAllAsync("AgentTaskChanged",
                     new { taskId = claim.Task.Id, rootId = claim.Task.RootTaskId }, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -163,7 +163,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
                 if (await store.MarkTerminalAsync(debt, AgentTaskSyncDebtState.Superseded,
                         "settlement_sync_published_on_master", null, now, budget.Token) == 1
                     && await store.FindTaskAsync(debt.TaskId, budget.Token) is { } task)
-                    await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                    await events.PublishToAllAsync("AgentTaskChanged",
                         new { taskId = task.Id, rootId = task.RootTaskId }, budget.Token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -274,7 +274,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             try
             {
                 // A missed publish is recoverable from the debt row on the next read.
-                await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                await events.PublishToAllAsync("AgentTaskChanged",
                     new { taskId = readyTask.Id, rootId = readyTask.RootTaskId }, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

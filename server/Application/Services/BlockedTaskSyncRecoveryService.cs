@@ -37,7 +37,7 @@ public sealed class BlockedTaskSyncRecoveryService(IBlockedTaskSyncRecoveryStore
                 if (!await SaveAsync(claim, result, ct)) continue;
                 if (BoundaryAsync is not null) await BoundaryAsync("saved", ct);
                 // Missed invalidation is recoverable from the persisted projection on fresh GET.
-                await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                await events.PublishToAllAsync("AgentTaskChanged",
                     new { taskId = claim.Task.Id, rootId = claim.Task.RootTaskId }, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

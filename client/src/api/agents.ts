@@ -628,8 +628,10 @@ export function useAgent(id: string | null) {
       return apiGet<AgentDetailDto>(`/agents/${id}`)
     },
     enabled: !!id,
-    // Same reasoning as useAgentList — the detail header renders the Working spinner too.
-    refetchInterval: 5000,
+    // CARD-2940: SessionWorkingChanged refreshes the open agent (its Working spinner), so it polls like the lists, every 10 s.
+    // Not slower: the dispatcher's and reply service's worker writes, runtime exit, reconciliation, stop and kill, heartbeat
+    // and transcript binding change it without an event it hears (docs/investigations/2027-01-02-card-2940-open-page-census.md).
+    refetchInterval: AGENT_LIST_POLL_MS,
   })
 }
 

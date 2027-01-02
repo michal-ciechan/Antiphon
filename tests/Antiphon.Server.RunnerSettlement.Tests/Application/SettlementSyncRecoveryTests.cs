@@ -287,7 +287,8 @@ public sealed class SettlementSyncRecoveryTests
         world.Git.Git.Commands.Where(c => c.Contains("--ff-only", StringComparison.Ordinal))
             .ShouldAllBe(c => c.EndsWith(" " + source, StringComparison.Ordinal));
         File.ReadAllText(Path.Combine(world.Git.Worktree, "work.txt")).ShouldBe("recorded");
-        bus.PublishedEvents.ShouldContain(e => e.Group == "dashboard" && e.EventName == "AgentTaskChanged");
+        // CARD-2940: to every client; no client joins a "dashboard" group.
+        bus.PublishedEvents.ShouldContain(e => e.Group == null && e.EventName == "AgentTaskChanged");
         (await HistoryAsync(world)).ShouldBe(before, "G-9 the ready sweep does not rewrite settlement");
         var readyAt = debt.SourceReadyAt;
         (await world.SweepSettlementSyncAsync()).ShouldBe(0, "Ready is not due again");

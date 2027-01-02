@@ -388,3 +388,56 @@ it('CARD-2933 review: both agent lists poll every 10 s, connected or not', async
     useConnectionStore.getState().setStatus('disconnected')
   }
 })
+
+it('CARD-2940: AgentTaskChanged refreshes the layout task summary too', () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const view = renderHookWithProviders(() => useSignalRInvalidation(ref))
+  view.queryClient.setQueryData(['agentTasks', 'summary', null, null, true], { byStatus: {} })
+  act(() => callbacks.get('AgentTaskChanged')!({ taskId: 't1' }))
+  expect(view.queryClient.getQueryState(['agentTasks', 'summary', null, null, true])?.isInvalidated).toBe(true)
+  view.unmount()
+})
+
+it('CARD-2940: after a loss every evented list reads again on return; the first connect reads only the agent lists', async () => {
+  const { useConnectionStore } = await import('../stores/connectionStore')
+  const { EVENTED_AFTER_RETURN } = await import('./useSignalRInvalidation')
+  const ref = { current: { on: vi.fn(), off: vi.fn() } as unknown as HubConnection }
+  const keys = [['agents', 'list'], ['agents', 'detail', 'a1'], ['homeTasks', 'list'], ['agentTasks', 'list', false], ['agentTasks', 'summary'],
+    ['agentTasks', 'pipeline'], ['attention', 'feed'], ['boards', 'b1']] as const
+  const reads = new Map<string, number>()
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return keys.map((key) => useQuery({ queryKey: [...key], staleTime: Infinity,
+      queryFn: async () => { const k = JSON.stringify(key); reads.set(k, (reads.get(k) ?? 0) + 1); return reads.get(k) } }))
+  })
+  const count = (key: readonly unknown[]) => reads.get(JSON.stringify(key)) ?? 0
+  try {
+    useConnectionStore.getState().setStatus('disconnected')
+    await waitFor(() => expect(view.result.current.every((q) => q.isSuccess)).toBe(true))
+    act(() => useConnectionStore.getState().setStatus('connected'))
+    await waitFor(() => expect(count(['agents', 'list'])).toBe(2))
+    expect(count(['homeTasks', 'list'])).toBe(1)
+
+    act(() => useConnectionStore.getState().setStatus('reconnecting'))
+    act(() => useConnectionStore.getState().setStatus('connected'))
+    await waitFor(() => expect(count(['attention', 'feed'])).toBe(2))
+    for (const key of keys.slice(0, 7)) expect(count(key), JSON.stringify(key)).toBeGreaterThanOrEqual(2)
+    // A board has its own events and no poll here; it is not among the six.
+    expect(count(['boards', 'b1'])).toBe(1)
+    expect(EVENTED_AFTER_RETURN.map((k) => k.join('/'))).toEqual(['agents', 'homeTasks', 'agentTasks/list', 'agentTasks/summary', 'agentTasks/pipeline', 'attention'])
+  } finally {
+    view.unmount()
+    useConnectionStore.getState().setStatus('disconnected')
+  }
+})
+
+it('CARD-2940: the open agent polls every 10 s, not 5 s', async () => {
+  const { useAgent } = await import('../api/agents')
+  server.use(http.get('/api/agents/a1', () => HttpResponse.json({ id: 'a1' })))
+  const view = renderHookWithProviders(() => useAgent('a1'))
+  await waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+  const options = view.queryClient.getQueryCache().find({ queryKey: ['agents', 'detail', 'a1'] })!.observers[0].options as { refetchInterval?: unknown }
+  expect(options.refetchInterval).toBe(10_000)
+  view.unmount()
+})

@@ -452,13 +452,14 @@ public sealed class BlockedTaskSyncRecoveryTests
     private sealed class SyncEvents(Func<AppDbContext> open) : IEventBus
     {
         public int ReadyObserved { get; private set; }
-        public async Task PublishToGroupAsync(string group, string name, object payload, CancellationToken ct = default)
+        // CARD-2940: the sweep tells every client; no client joins a "dashboard" group, so a group send reaches nobody.
+        public async Task PublishToAllAsync(string name, object payload, CancellationToken ct = default)
         {
             await using var db = open();
             if (await db.AgentTaskParks.AnyAsync(p => p.SyncState == AgentTaskParkSyncState.Ready && p.SourceReadyAt != null, ct))
                 ReadyObserved++;
         }
-        public Task PublishToAllAsync(string name, object payload, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task PublishToGroupAsync(string group, string name, object payload, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static async Task<AgentTaskDetailDto> GetAsync(IServiceProvider services, Guid taskId)

@@ -158,6 +158,62 @@ the push toggle.
 | Notices on | 0 -> 1 (0.3 KB) | 0 -> 1 (0.3 KB) |
 | Notices off | 0 -> 0 | 0 -> 0 |
 
+### B. Polls that an event reports, and the gaps that keep the rest
+
+- **The open agent.** Every 10 s, not every 5 s. `SessionWorkingChanged` refreshes it since CARD-2933 slice C. The poll
+  remains for what no event reports: a session closed by the runner-slot store, the reconciliation or the janitor, held
+  rows, and fields that only change with time. `AGENT_LIST_POLL_MS` is its one constant, shared with the agent list.
+- **The task summary.** `AgentTaskChanged` now also refreshes `['agentTasks','summary']`. No event reached it before.
+- **Back to connected.** The first connect refreshes the agent list only, as before. Every later return to connected
+  refreshes all six lists that events keep current: agents, home tasks, the task list, the summary, the pipeline and
+  attention. Events sent while the connection was lost are not replayed, so each list is read again once (one request
+  per list, shared with any poll already running).
+- **The "dashboard" group.** The five `AgentTaskChanged` of the sync recovery (BlockedTaskSyncRecoveryService and
+  SettlementSyncRecoveryService) went to the group "dashboard", which no client joins, so they reached nobody. They now
+  go to every client, like every other `AgentTaskChanged`.
+- **Not done, by decision.** No new events at the ~40 places that write task rows without one. The other lists keep their
+  10 to 15 s polls, and the gaps below are why. Viewers in GitHub auth mode get no broadcasts at all (only the operator
+  group does); a card of its own.
+
+| List (poll) | What changes it without an event |
+| --- | --- |
+| Home tasks, task list, pipeline (10 to 15 s) | Dispatcher blocks and claim failures, review pickup, land start, the 7 callers of the set-based task writer, optional-work expiry on every tick |
+| Task summary (15 s) | The same task writes as above |
+| Attention (15 s) | The task writes above, session closes, held rows, items that appear only with time |
+| Open agent (10 s) | Session closes (runner-slot store, reconciliation, janitor), held rows, time-only fields |
+| Agent list (10 s) | Session closes as above |
+
+| Page (visible, connected) | Before | After B |
+| --- | --- | --- |
+| agents | 34.5 req/min, 63 KB/min | 29 req/min, 45 KB/min |
+| of which `GET /api/agents/{id}` | 11.5 req/min, 38.8 KB/min | 6 req/min, 20.3 KB/min |
+| cockpit | 35 req/min, 77 KB/min | 35 req/min, 77 KB/min (unchanged; its four task reads are the merge proposal) |
+
+The other pages did not change. The return-to-connected refresh costs six requests once per return; the census states
+do not include a return, so the table does not show it.
+
+### Proposal, not built: the cockpit's four task reads
+
+Measured on the cockpit, visible and connected, after B:
+
+| Read | Req/min | KB/min | Who uses it |
+| --- | --- | --- | --- |
+| `GET /api/home/tasks` | 4 | 39 | The job lists themselves (`useCockpitWork`) |
+| `GET /api/agent-tasks?since=` | 4 | 1.35 | Only a lookup by task id inside `toJob` |
+| `GET /api/agent-tasks/pipeline` | 3.5 | 8.9 | Why a Next job waits, and the "By stage" panel |
+| `GET /api/agent-tasks/summary` | 4 | 1.3 | The header's running and blocked pills, on every page |
+
+- **Merge the list into home tasks.** `toJob` takes agent, kind, level, runner, platforms, role and cost from the task
+  when it has one, else from `item.worker`, which already carries them, status and `dispatchedAt` included. Only three come
+  from the task alone: `expectedDurationMinutes`, `nextCheckAt` and `effectiveModelId`. With those three on
+  `HomeTaskWorkerDto`, the cockpit can drop the list: 4 requests a minute less (35 to 31). Here the list is small (0.34 KB,
+  a seeded board with few tasks); on live it is every task since the default window, so the saving in bytes is larger
+  there than this census shows.
+- **Keep the pipeline.** It is a different projection: stages, queue reasons and places against the cap. Its mean of
+  2 s here is the wait for an unreachable runner, a card of its own.
+- **Keep the summary.** It belongs to the header and is read on every page (with the Needs me count it is the floor of 6
+  a minute). Counting the cockpit's own tasks instead would give a different scope: home tasks include cards.
+
 ## Seen on the way (isolation, worth a look on live)
 
 - `/api/attention` and `/api/agent-tasks/pipeline` took 2.0 s each here: they wait for the runner. Its address was a closed

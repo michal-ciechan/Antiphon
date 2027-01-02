@@ -153,6 +153,8 @@ const INVALIDATION_MAP: InvalidationMapping[] = [
     event: 'AgentTaskChanged',
     getKeys: (p) => [
       ['agentTasks', 'list'],
+      // CARD-2940: the layout's task summary (counts by status) had no event at all, only its 15 s poll.
+      ['agentTasks', 'summary'],
       ...(p.taskId ? [['agentTasks', 'detail', p.taskId]] : []),
       // CARD-0035 §D5 rules out a new SignalR event for the attention projection: every condition
       // it computes is derived from state that already broadcasts, so it rides these.
@@ -195,6 +197,16 @@ const INVALIDATION_MAP: InvalidationMapping[] = [
       ['attention'],
     ],
   },
+]
+
+/** CARD-2940: the polled lists that events refresh, read again on every return to connected. */
+export const EVENTED_AFTER_RETURN: readonly (readonly unknown[])[] = [
+  ['agents'],
+  ['homeTasks'],
+  ['agentTasks', 'list'],
+  ['agentTasks', 'summary'],
+  ['agentTasks', 'pipeline'],
+  ['attention'],
 ]
 
 export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | null>) {
@@ -241,8 +253,17 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
 
     // Hints sent while the connection was down are lost: every return to connected refreshes the lists once, whether it
     // came back through SignalR's reconnect ('reconnecting') or through a fresh start after the retries ran out.
+    // CARD-2940: after a loss (not the first connect, which follows the page's own first reads) every evented list reads
+    // again, since the events missed meanwhile are never sent again.
+    let connectedBefore = useConnectionStore.getState().status === 'connected'
     const unsubscribe = useConnectionStore.subscribe((state, previous) => {
-      if (state.status === 'connected' && previous.status !== 'connected') refreshOnce(['agents', 'list'])
+      if (state.status !== 'connected' || previous.status === 'connected') return
+      if (!connectedBefore) {
+        connectedBefore = true
+        refreshOnce(['agents', 'list'])
+        return
+      }
+      for (const key of EVENTED_AFTER_RETURN) refreshOnce(key)
     })
 
     return () => {
