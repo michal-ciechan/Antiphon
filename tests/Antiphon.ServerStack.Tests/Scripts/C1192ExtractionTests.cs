@@ -135,7 +135,12 @@ public sealed class C1192ExtractionTests
             if grep -F -q 'SERVER2_ROOT="/tmp/c849-fixture-$RUN"' "$work/tiny.legacy"; then printf 'tiny_legacy_external=present\n'; else printf 'tiny_legacy_external=absent\n'; fi
             if grep -F -q 'SERVER2_ROOT="${C1192_FIXTURE_TREE:?}"' "$work/tiny.legacy"; then printf 'tiny_legacy_rewritten=present\n'; else printf 'tiny_legacy_rewritten=absent\n'; fi
             set +e
-            bash "$fixture" extract "$work/tiny" "$work/tiny.out" > "$work/tiny.log" 2>&1
+            # A failed grep must never let the assignment through to source.
+            (
+                grep() { return 2; }
+                export -f grep
+                bash "$fixture" extract "$work/tiny" "$work/tiny.out"
+            ) > "$work/tiny.log" 2>&1
             status=$?
             set -e
             if [ "$status" -ne 0 ]; then printf 'tiny_new_status=refused\n'; else printf 'tiny_new_status=accepted\n'; fi
