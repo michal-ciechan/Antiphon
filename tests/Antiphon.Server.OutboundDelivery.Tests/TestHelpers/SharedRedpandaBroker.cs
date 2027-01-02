@@ -21,7 +21,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// lines carry the C1934_BROKER_PHASE label); a later test that reuses it prints `C1934_BROKER_PHASE shared=true`.
 /// Before each reuse the broker must answer a metadata request (Testcontainers' State is cached, not live), allowed
 /// 20 seconds and asked twice because a loaded host can be slow, recorded as a TestTiming FixtureSetup phase: one that
-/// still does not answer waits until every caller has released it, then prints `shared=replaced` and is disposed
+/// still does not answer waits until every caller has released it, a world's teardown included until that work
+/// finishes, fails or is canceled, then prints `shared=replaced` and is disposed
 /// (bounded; a failed disposal is logged and left to the reaper) and replaced. After two failed starts in a row within FailFastWindow the remaining tests fail at once
 /// with the last start's error instead of each spending its own startup budget; a start after that window is tried
 /// again. Every step under the gate bounds itself (two 30-second probes, a 60-second disposal, a start of at most
@@ -157,16 +158,52 @@ internal sealed class SharedRedpandaBroker(
         }
     }
 
-    // Schedules body and returns once it is running. The caller still holds its own lease here; this
-    // hold is taken before that lease ends. Today the body keeps no hold of its own.
-    internal Task<Task> RetainForTeardownAsync(
+    // Takes a claim on the broker the caller still holds, then runs body. The claim is held before this
+    // returns, and released only after body finishes, fails or is canceled. The token is the body's, not
+    // the claim's: cancelling it does not drop the claim while body is still using the broker.
+    internal async Task<Task> RetainForTeardownAsync(
         RedpandaContainer container,
         Func<CancellationToken, Task> body,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(container);
         ArgumentNullException.ThrowIfNull(body);
-        return Task.FromResult(Task.Run(() => body(cancellationToken)));
+        var claim = await ClaimAsync(container);
+        try
+        {
+            return Task.Run(async () =>
+            {
+                try
+                {
+                    await body(cancellationToken);
+                }
+                finally
+                {
+                    await claim.DisposeAsync();
+                }
+            });
+        }
+        catch
+        {
+            await claim.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task<SharedBrokerLease> ClaimAsync(RedpandaContainer container)
+    {
+        if (!await _gate.WaitAsync(GateWait))
+            throw new TimeoutException("the shared Redpanda broker teardown claim was not taken; the gate stayed busy");
+        try
+        {
+            if (!ReferenceEquals(_broker, container) || _users <= 0)
+                throw new InvalidOperationException("a teardown claim requires the broker its caller still holds");
+            return Checkout(container);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>One caller's hold on the broker. Disposing it is the only way the user count drops.</summary>
