@@ -965,7 +965,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 466,
+      "classes": 467,
       "reason": "allowlist"
     },
     {
@@ -73393,6 +73393,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerDefaultSettingsTests",
+        "SessionRuntimeActionTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformDispatchTests",
         "TaskPlatformPersistenceTests",
