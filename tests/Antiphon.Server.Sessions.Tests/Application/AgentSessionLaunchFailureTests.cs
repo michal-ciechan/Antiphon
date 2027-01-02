@@ -2221,27 +2221,33 @@ public class AgentSessionLaunchFailureTests
         }
     }
 
-    private sealed class LaunchReleasePause : SaveChangesInterceptor
+    private sealed class LaunchReleasePause : DbCommandInterceptor
     {
         public Guid SessionId { get; set; }
         public Guid ReservationId { get; private set; }
         public PauseBarrier Barrier { get; } = new();
 
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (Barrier.Paused.Task.IsCompleted) return result;
-            var release = eventData.Context!.ChangeTracker.Entries<WorkspaceUseReservation>()
-                .SingleOrDefault(e => e.Entity.SessionId == SessionId && e.Entity.Kind == WorkspaceReservationKind.Launch
-                    && e.Property(r => r.Active).OriginalValue && !e.Entity.Active);
-            if (release is not null)
+            if (Barrier.Paused.Task.IsCompleted
+                || !command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\"", StringComparison.Ordinal)
+                || !command.CommandText.Contains("\"ReleasedAt\" =", StringComparison.Ordinal))
+                return result;
+            var released = command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<Guid[]>().Single();
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString));
+            var launch = await db.WorkspaceUseReservations.AsNoTracking().SingleOrDefaultAsync(r => released.Contains(r.Id)
+                && r.SessionId == SessionId && r.Kind == WorkspaceReservationKind.Launch && r.Active, cancellationToken);
+            if (launch is not null)
             {
-                ReservationId = release.Entity.Id;
+                ReservationId = launch.Id;
                 Barrier.SignalPaused();
                 await Barrier.Release.Task.WaitAsync(cancellationToken);
             }
             return result;
         }
+
+        public string ConnectionString { get; set; } = "";
     }
 
     private sealed record StartResponse(int Status, string? MediaType, bool RetryAfter, JsonElement Body);
@@ -2296,6 +2302,7 @@ public class AgentSessionLaunchFailureTests
         fixture.WireDelivery(retry);
         var sessionId = fixture.SessionId;
         pause.SessionId = sessionId;
+        pause.ConnectionString = database.ConnectionString;
         var agentId = fixture.AgentId;
         Mark("bridge and workspace ready");
 

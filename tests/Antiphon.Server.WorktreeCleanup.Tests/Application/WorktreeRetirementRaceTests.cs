@@ -1393,12 +1393,94 @@ public sealed class WorktreeRetirementRaceTests
         await world.AdmitLaunchAsync(world.Key, held.Id);
         last = await world.ActiveLaunchIdsAsync(held.Id);
         last.Count.ShouldBe(2);
+        var before = await world.LaunchStatesAsync(held.Id);
         fault.FailReplacement = true;
         await Should.ThrowAsync<InvalidOperationException>(() => world.Admission.RequireConsumerAsync(
             new WorkspaceReservationCommand(world.Key, WorkspaceReservationKind.Launch, held.Id, ReplacesTaskLaunches: true),
             CancellationToken.None));
         fault.Hits.ShouldBe(4);
         (await world.ActiveLaunchIdsAsync(held.Id)).ShouldBe(last);
+        (await world.LaunchStatesAsync(held.Id)).ShouldBe(before, "the renewal was rolled back with the release");
+    }
+
+    [Test]
+    public async Task Old_rows_of_a_task_end_in_one_statement()
+    {
+        var updates = new ReservationUpdates();
+        await using var world = await RaceWorld.CreateAsync(interceptor: updates);
+        var held = await world.SeedQueuedTaskAsync(WorkspaceMode.Shared);
+        for (var i = 0; i < 40; i++)
+            await world.AdmitLaunchAsync(world.Key, held.Id);
+
+        updates.Count = 0;
+        var renewed = await world.RenewLaunchAsync(held.Id);
+        updates.Count.ShouldBe(2, "one renewal and one release, however many rows an older server left");
+        (await world.ActiveLaunchIdsAsync(held.Id)).ShouldBe([renewed.Id]);
+
+        updates.Count = 0;
+        (await world.RenewLaunchAsync(held.Id)).Id.ShouldBe(renewed.Id);
+        updates.Count.ShouldBe(1, "nothing else to end");
+
+        for (var i = 0; i < 40; i++)
+            await world.SeedOwnedLaunchAsync("unattributed", aged: true);
+        updates.Count = 0;
+        (await world.Journal.ReleaseOrphanedConsumersAsync(CancellationToken.None)).ShouldBe(40);
+        updates.Count.ShouldBe(1, "the sweep ends all orphans at once");
+        (await world.ActiveLaunchIdsAsync(held.Id)).ShouldBe([renewed.Id]);
+    }
+
+    [Test]
+    public async Task A_renewed_row_alone_still_refuses_a_retirement()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var held = await world.SeedQueuedTaskAsync(WorkspaceMode.Shared);
+        var first = await world.AdmitLaunchAsync(world.Key, held.Id);
+        var renewed = await world.RenewLaunchAsync(held.Id);
+        renewed.Id.ShouldBe(first);
+        await using (var db = world.CreateDb())
+            (await db.WorkspaceUseReservations.AsNoTracking().Where(r => r.Active).Select(r => r.Id).ToListAsync())
+                .ShouldBe([first], "nothing else protects the directory");
+
+        await world.Journal.ReleaseConsumerAsync(first, renewed.Generation - 1, CancellationToken.None);
+        (await world.Journal.TryClaimRetirementAsync(world.CreateKeyCommand(), CancellationToken.None)).Reason
+            .ShouldBe("workspace_in_use");
+
+        await world.Journal.ReleaseConsumerAsync(first, renewed.Generation, CancellationToken.None);
+        (await world.Journal.TryClaimRetirementAsync(world.CreateKeyCommand(), CancellationToken.None)).Accepted.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task A_row_renewed_between_the_sweeps_choice_and_its_release_stays()
+    {
+        var updates = new ReservationUpdates();
+        await using var world = await RaceWorld.CreateAsync(interceptor: updates);
+        var task = await world.SeedQueuedTaskAsync(WorkspaceMode.Shared);
+        var row = await world.AdmitLaunchAsync(world.Key, task.Id);
+        await using (var db = world.CreateDb())
+        {
+            await db.WorkspaceUseReservations.Where(r => r.Id == row)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, DateTime.UtcNow.AddHours(-2)));
+            await db.AgentTasks.Where(t => t.Id == task.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        }
+
+        var barrier = updates.PauseNextRelease = new PauseBarrier();
+        var sweep = world.Journal.ReleaseOrphanedConsumersAsync(CancellationToken.None);
+        try
+        {
+            await barrier.WaitPausedAsync();
+            await using (var db = world.CreateDb())
+                await db.AgentTasks.Where(t => t.Id == task.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Queued));
+            (await world.RenewLaunchAsync(task.Id)).Id.ShouldBe(row);
+        }
+        finally
+        {
+            barrier.SignalRelease();
+        }
+
+        (await sweep).ShouldBe(0);
+        (await world.ActiveLaunchIdsAsync(task.Id)).ShouldBe([row], "the sweep chose the earlier claim, not this one");
     }
 
     [Test]
@@ -1707,6 +1789,22 @@ public sealed class WorktreeRetirementRaceTests
             return admitted.Snapshot!.Id;
         }
 
+        /// <summary>A dispatcher's claim, which renews the task's own row.</summary>
+        public async Task<WorkspaceReservationSnapshot> RenewLaunchAsync(Guid taskId)
+        {
+            var admitted = await Journal.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
+                Key, WorkspaceReservationKind.Launch, taskId, ReplacesTaskLaunches: true), CancellationToken.None);
+            admitted.Accepted.ShouldBeTrue();
+            return admitted.Snapshot!;
+        }
+
+        public async Task<List<(Guid Id, int Generation, DateTime CreatedAt, bool Active)>> LaunchStatesAsync(Guid taskId)
+        {
+            await using var db = CreateDb();
+            var rows = await db.WorkspaceUseReservations.AsNoTracking().Where(r => r.TaskId == taskId).OrderBy(r => r.Id).ToListAsync();
+            return rows.Select(r => (r.Id, r.Generation, r.CreatedAt, r.Active)).ToList();
+        }
+
         /// <summary>One dispatcher pass in its own scope, as the hosted loop runs it.</summary>
         public async Task<AgentTaskDispatcher.TickResult> TickAsync(CancellationToken ct = default)
         {
@@ -1992,6 +2090,27 @@ public sealed class WorktreeRetirementRaceTests
                     u => u.SetProperty(t => t.ExecutionDeadlineAt, DateTime.UtcNow.AddSeconds(-1)), cancellationToken);
             }
 
+            return result;
+        }
+    }
+
+    /// <summary>Counts the updates of reservations, and can hold the next release just before it runs.</summary>
+    private sealed class ReservationUpdates : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+        public PauseBarrier? PauseNextRelease { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("UPDATE \"WorkspaceUseReservations\"")) return result;
+            Count++;
+            if (PauseNextRelease is { } barrier && command.CommandText.Contains("\"ReleasedAt\" ="))
+            {
+                PauseNextRelease = null;
+                barrier.SignalPaused();
+                await barrier.WaitReleaseAsync();
+            }
             return result;
         }
     }
