@@ -56,6 +56,8 @@ public sealed partial class CardTaskFileService
         var skipped = new List<CardFileBoardEntry>();
         foreach (var board in lookup.Boards)
         {
+            // Nothing was ever exported there and nothing can be removed. The next sweep looks again.
+            if (!board.SyncCardFiles && HasNoCheckout(board)) continue;
             if (_boardLookup.NeedsInspection(board)) ids.Add(board.Id);
             else skipped.Add(board);
         }
@@ -342,6 +344,25 @@ public sealed partial class CardTaskFileService
         relative = "docs/cards/" + slug;
         absolute = Path.Combine(root, "docs", "cards", slug);
         return true;
+    }
+
+    /// <summary>
+    /// True when the board's folder is not set, is missing, or is outside every git checkout: neither it nor a parent
+    /// has a <c>.git</c> entry. Only the disk is asked, so a sweep can do this for every board. Any doubt says false.
+    /// </summary>
+    private static bool HasNoCheckout(CardFileBoardEntry board)
+    {
+        var configured = board.CardFilesRepositoryPath ?? board.LocalRepositoryPath;
+        if (string.IsNullOrWhiteSpace(configured)) return true;
+        try
+        {
+            var root = Path.GetFullPath(configured);
+            if (!Directory.Exists(root)) return true;
+            for (var folder = new DirectoryInfo(root); folder is not null; folder = folder.Parent)
+                if (Path.Exists(Path.Combine(folder.FullName, ".git"))) return false;
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 
     private static bool BoardUsesRepository(CardFileBoardEntry board, string repositoryPath)

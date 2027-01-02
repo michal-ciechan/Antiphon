@@ -178,8 +178,10 @@ find legacy exports. Once working-tree and Git cleanup are both confirmed clear,
 later sweeps skip the database work for those boards. Every tick still checks the
 pinned directory for `*.md` files and runs one `git ls-files -s` per repository
 for staged card paths; a hit unstages and deletes immediately. The skip is
-process-local and a full reinspection, without dropping the ownership snapshot,
-also runs on startup, on a 15-minute backstop
+process-local. An opted-out board whose folder is not set, is missing, or is in no
+git checkout costs no database work either: every tick looks at the disk, and the
+board is inspected as soon as a checkout is there. A full reinspection, without
+dropping the ownership snapshot, also runs on startup, on a 15-minute backstop
 (`CardFileSync:OptedOutReinspectionMinutes`), and after a server git command that
 can restore the working tree (checkout, pull, merge, rebase, and the same
 family). A directory watch is not used: a checkout that rewrites many files can

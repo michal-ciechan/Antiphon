@@ -371,6 +371,8 @@ public sealed class CardFileSyncAdmissionTests
         public World(bool pinned = false, bool optedIn = true, bool autoCommit = false, bool enabled = true)
         {
             Directory.CreateDirectory(Child);
+            // A sweep looks on the disk for a checkout before it asks the git port.
+            Directory.CreateDirectory(Path.Combine(A, ".git"));
             ProjectId = AddProject(Child);
             Store.Boards.Insert(new Board
             {

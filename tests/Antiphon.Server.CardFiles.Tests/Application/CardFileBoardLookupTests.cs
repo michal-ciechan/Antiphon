@@ -56,6 +56,43 @@ public partial class CardFileBoardLookupTests
     }
 
     [Test]
+    [Arguments("folder")]
+    [Arguments("git")]
+    public async Task An_opted_out_board_without_a_checkout_is_not_queried_until_the_checkout_is_there(string missing)
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var world = new CardFilePrivacyWorld(isolated.ConnectionString);
+        await world.InitializeAsync(enabledBoard: false);
+        Directory.CreateDirectory(world.DirectoryPath);
+        var export = Path.Combine(world.DirectoryPath, "CARD-0001-old.md");
+        await File.WriteAllTextAsync(export, "old export");
+        var place = missing == "folder" ? world.Repo.Path : Path.Combine(world.Repo.Path, ".git");
+        var away = world.Repo.Path + "-away";
+        Directory.Move(place, away);
+        try
+        {
+            var queries = new QueryCounter();
+            await using var db = Context(isolated.ConnectionString, queries);
+            var service = Service(world, db);
+            (await service.SyncAllAsync()).ShouldBeEmpty();
+            queries.Reads.ShouldBe(queries.Lookups, "only the shared board lookup is read");
+            queries.Reset();
+            (await service.SyncAllAsync()).ShouldBeEmpty();
+            queries.Reads.ShouldBe(0);
+
+            Directory.Move(away, place);
+            var cleaned = (await service.SyncAllAsync()).Single();
+            cleaned.Deleted.ShouldBe(1);
+            cleaned.Policy!.RemovalPending.ShouldBeFalse();
+            File.Exists(export).ShouldBeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(away)) Directory.Move(away, place);
+        }
+    }
+
+    [Test]
     public async Task Opt_out_cleanup_is_completed_before_the_board_leaves_the_sweep()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
