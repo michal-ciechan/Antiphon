@@ -2490,20 +2490,21 @@
     },
     {
       "path": "server/Application/Core/AgentTaskLandingState.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
+        "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandIndexLockControlledTests",
         "AgentTaskLandIndexLockTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandRecoveryTests",
-        "AgentTaskLandSourceFreshnessRealGitTests",
-        "AgentTaskPipelineStatusTests"
+        "AgentTaskLandSourceFreshnessRealGitTests"
       ],
       "owedClasses": [
+        "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandIndexLockControlledTests",
@@ -3460,7 +3461,7 @@
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandApprovalRecoveryTests",
         "AgentTaskLandBoundaryTests",
-        "AgentTaskLandHalfResetTests",
+        "AgentTaskLandHalfResetControlledTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRequestTests",
@@ -7117,9 +7118,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 50,
+      "classes": 51,
       "reason": "cap",
-      "owed": 25,
+      "owed": 26,
       "first": [
         "AgentTaskLandContractEndpointTests",
         "AgentTaskLandPersistenceFailureTests",
@@ -7146,6 +7147,7 @@
         "C2126EvidenceRetentionTests",
         "C2915TempSweepBudgetTests",
         "CheckpointSourceApprovalTests",
+        "ControlledLandingGitContractTests",
         "CustomBuildOutputGuardTests",
         "DispatchHeldAttentionTests",
         "LandIndexCustodyTests",
@@ -13691,7 +13693,7 @@
         "AgentTaskLandContractEndpointTests",
         "AgentTaskLandDeliveryE2ETests",
         "AgentTaskLandDispatchYieldTests",
-        "AgentTaskLandHalfResetTests",
+        "AgentTaskLandHalfResetControlledTests",
         "AgentTaskLandHeldNotificationTests",
         "AgentTaskLandHoldVisibilityTests",
         "AgentTaskLandMonitoringTests",
@@ -29596,18 +29598,20 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingProtocolHarness.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "ControlledLandingGitContractTests",
         "VerificationRoundDeliveryTests",
         "AgentTaskLandAdmissionControlledTests",
-        "ControlledLandingGitContractTests",
         "ControlledLandingGitTests",
-        "LandRefRetentionTests"
+        "LandRefRetentionTests",
+        "AgentTaskLandHalfResetControlledTests"
       ],
       "owedClasses": [
         "AgentTaskLandAdmissionControlledTests",
+        "AgentTaskLandHalfResetControlledTests",
         "ControlledLandingGitContractTests",
         "ControlledLandingGitTests",
         "LandRefRetentionTests",
@@ -34995,8 +34999,8 @@
         "AgentTaskLandApprovalRecoveryTests",
         "AgentTaskLandBareRepositoryCleanupTests",
         "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCleanupSafetyTests",
+        "AgentTaskLandHalfResetControlledTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandNestedRepositoryCleanupTests",
         "AgentTaskLandPublicationControlledTests",
@@ -54069,7 +54073,7 @@
       "classes": [
         "AgentTaskLandApprovalRequestTests",
         "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskLandHalfResetTests",
+        "AgentTaskLandHalfResetControlledTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSourceFreshnessTests",
         "AgentTaskReviewEvidenceTests",
@@ -74390,6 +74394,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/LandHalfResetControlledFixture.cs",
+      "classes": [
+        "AgentTaskLandHalfResetControlledTests",
+        "ControlledLandingGitContractTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandHalfResetFixture.cs",
       "classes": [
         "AgentTaskLandAdoptionConcurrencyTests",
@@ -74398,7 +74409,8 @@
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandHalfResetWindowsTests",
         "AgentTaskLandNestedRepositoryCleanupTests",
-        "AgentTaskLandRegistrationSafetyTests"
+        "AgentTaskLandRegistrationSafetyTests",
+        "ControlledLandingGitContractTests"
       ]
     },
     {
