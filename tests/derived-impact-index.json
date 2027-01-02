@@ -25268,13 +25268,13 @@
       "owed": 93,
       "first": [
         "C1514HostLoadHistoryTests",
+        "C1514HostLoadWireTests",
         "C1960QuarantineReleaseRouteTests",
         "C2546WorkspaceSlotRecoveryTests",
         "PhoneHomeSessionReconnectTests",
         "PhoneHomeConnectionServiceTests",
         "BlockedParkWireTests",
-        "C1677TempSweepServerTests",
-        "PhoneHomeLaunchConnectionLossTests"
+        "C1677TempSweepServerTests"
       ],
       "owedClasses": [
         "BlockedParkWireTests",
