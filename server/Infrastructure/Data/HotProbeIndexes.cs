@@ -45,6 +45,34 @@ public static class HotProbeIndexes
             ["\"AgentTaskId\"", "\"At\""], ["uuid_ops", "timestamptz_ops"]),
     ]);
 
+    /// <summary>The tasks of a pool agent. The dispatcher asks for them several times in every tick.</summary>
+    public const string TaskAgentName = "IX_AgentTasks_AgentId_Assigned";
+    public const string TaskAgentFilter = "(\"AgentId\" IS NOT NULL)";
+
+    /// <summary>The tasks a session started.</summary>
+    public const string TaskParentName = "IX_AgentTasks_ParentSessionId";
+    public const string TaskParentFilter = "(\"ParentSessionId\" IS NOT NULL)";
+
+    public static string EnsureTaskOwnerSql { get; } = Build([
+        Spec("AgentTasks", TaskAgentName, TaskAgentFilter, ["\"AgentId\""], ["uuid_ops"]),
+        Spec("AgentTasks", TaskParentName, TaskParentFilter, ["\"ParentSessionId\""], ["uuid_ops"]),
+    ]);
+
+    /// <summary>
+    /// <c>IX_AgentTasks_AgentId</c> held only the tasks with a requested alias. An index on every assigned task that an
+    /// operator built under that name already serves <see cref="EnsureTaskOwnerSql"/>, so the name alone does not decide.
+    /// </summary>
+    public const string DropAliasAgentIndexSql = """
+        DO $drop$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = to_regclass('"IX_AgentTasks_AgentId"')
+                AND pg_get_expr(i.indpred, i.indrelid) = '("RequestedModelAlias" IS NOT NULL)') THEN
+                DROP INDEX "IX_AgentTasks_AgentId";
+            END IF;
+        END
+        $drop$;
+        """;
+
     public static string EnsureCompletionHoldSql { get; } = Build([
         Spec("SessionQueuedMessages", CompletionHoldName, CompletionHoldFilter,
             ["\"AgentSessionId\"", "\"HoldUntil\""], ["uuid_ops", "timestamptz_ops"]),

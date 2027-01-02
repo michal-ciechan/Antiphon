@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270102013526_WorkerArchiveEvidence")]
-    partial class WorkerArchiveEvidence
+    [Migration("20270102015155_IndexTaskAgentAndParent")]
+    partial class IndexTaskAgentAndParent
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -186,12 +186,6 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("WorkerArchiveMarkedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("WorkerArchivedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("WorkingDirectory")
@@ -1640,8 +1634,8 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("ActiveLandingId");
 
                     b.HasIndex("AgentId")
-                        .HasDatabaseName("IX_AgentTasks_AgentId")
-                        .HasFilter("\"RequestedModelAlias\" IS NOT NULL");
+                        .HasDatabaseName("IX_AgentTasks_AgentId_Assigned")
+                        .HasFilter("(\"AgentId\" IS NOT NULL)");
 
                     b.HasIndex("AgentSessionId")
                         .HasDatabaseName("IX_AgentTasks_AgentSessionId");
@@ -1665,6 +1659,10 @@ namespace Antiphon.Server.Migrations
                         .HasFilter("\"OutboundDeliveryId\" IS NOT NULL");
 
                     b.HasIndex("OwnerLogin");
+
+                    b.HasIndex("ParentSessionId")
+                        .HasDatabaseName("IX_AgentTasks_ParentSessionId")
+                        .HasFilter("(\"ParentSessionId\" IS NOT NULL)");
 
                     b.HasIndex("ParentTaskId")
                         .HasDatabaseName("IX_AgentTasks_ParentTaskId");
@@ -15670,17 +15668,11 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("Rows")
                         .HasColumnType("integer");
 
-                    b.Property<bool?>("WorkerEndsRecorded")
-                        .HasColumnType("boolean");
-
                     b.HasKey("Id");
 
                     b.HasIndex("ArchivedAt");
 
                     b.HasIndex("RootTaskId");
-
-                    b.HasIndex("ArchivedAt", "Id")
-                        .HasFilter("\"WorkerEndsRecorded\" IS NULL");
 
                     b.ToTable("TaskRetentionArchives", (string)null);
                 });
@@ -16766,36 +16758,6 @@ namespace Antiphon.Server.Migrations
                         .IsUnique();
 
                     b.ToTable("VerificationExecutions");
-                });
-
-            modelBuilder.Entity("Antiphon.Server.Domain.Entities.WorkerTaskEnd", b =>
-                {
-                    b.Property<Guid>("TaskId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("AgentId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("CompletedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("PrunedSessionLastActivityAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("SessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("WorkCleared")
-                        .HasColumnType("boolean");
-
-                    b.HasKey("TaskId");
-
-                    b.HasIndex("AgentId");
-
-                    b.HasIndex("SessionId");
-
-                    b.ToTable("WorkerTaskEnds");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Workflow", b =>
