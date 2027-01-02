@@ -11,7 +11,7 @@ public sealed class WorktreeBaseInspectionLimitException(string reason) : Except
     public string Reason { get; } = reason;
 }
 
-/// <summary>One monotonic deadline covers discovery, gate admission and every Git observation.</summary>
+/// <summary>One monotonic budget covers discovery and every Git observation, excluding process gate waits.</summary>
 public sealed class WorktreeBaseInspection : IDisposable
 {
     private readonly ILandingGit git;
@@ -19,7 +19,8 @@ public sealed class WorktreeBaseInspection : IDisposable
     private readonly CancellationToken caller;
     private readonly TimeProvider _clock;
     private readonly GitProcessGate _gate;
-    private readonly long _started;
+    private long? _activeSince;
+    private TimeSpan _spent;
     private readonly TimeSpan _limit;
     private readonly CancellationTokenSource _deadline;
     private readonly CancellationTokenSource _budget;
@@ -32,7 +33,7 @@ public sealed class WorktreeBaseInspection : IDisposable
     public int MaxCandidates { get; }
     public int MaxInventoryRows { get; }
     public CancellationToken Token => _budget.Token;
-    public TimeSpan Elapsed => _clock.GetElapsedTime(_started);
+    public TimeSpan Elapsed => _activeSince is long start ? _spent + _clock.GetElapsedTime(start) : _spent;
     public TimeSpan Remaining => _limit - Elapsed;
     public string CommandKind { get; private set; } = "inventory";
 
@@ -57,7 +58,7 @@ public sealed class WorktreeBaseInspection : IDisposable
         this.caller = caller;
         _clock = clock;
         _gate = gate;
-        _started = clock.GetTimestamp();
+        _activeSince = clock.GetTimestamp();
         _limit = TimeSpan.FromSeconds(Math.Max(1, settings.WorktreeBaseInspectionTimeoutSeconds));
         _deadline = new CancellationTokenSource(_limit, clock);
         _budget = CancellationTokenSource.CreateLinkedTokenSource(caller, _deadline.Token);
@@ -69,54 +70,36 @@ public sealed class WorktreeBaseInspection : IDisposable
     public void CheckDeadline()
     {
         caller.ThrowIfCancellationRequested();
-        if (_clock.GetElapsedTime(_started) >= _limit || _deadline.IsCancellationRequested)
+        if (Elapsed >= _limit || _deadline.IsCancellationRequested)
             throw new WorktreeBaseInspectionLimitException("inspection_timeout");
     }
 
-    public async Task<LandingGitResult> RunAsync(string repo, params string[] args)
-    {
-        CheckDeadline();
-        if (Commands >= _maxCommands) throw new WorktreeBaseInspectionLimitException("git_command_limit");
-        try
+    public Task<LandingGitResult> RunAsync(string repo, params string[] args) =>
+        AskAsync(args[0] switch
         {
-            using var admission = await _gate.EnterAsync(_budget.Token);
-            CheckDeadline();
-            Commands++;
-            CommandKind = args[0] switch
-            {
-                "for-each-ref" => "branch-inventory", "rev-parse" => "identity", "merge-base" => "ancestry",
-                "rev-list" => "history-shape", "cherry" => "patch-containment", "log" => "description",
-                "worktree" => "checkout-inventory", "status" => "checkout-state", _ => "other",
-            };
-            var result = await git.RunAsync(repo, args, _budget.Token);
-            CheckDeadline();
-            return result;
-        }
-        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
-        { throw new WorktreeBaseInspectionLimitException("inspection_timeout"); }
-    }
+            "for-each-ref" => "branch-inventory", "rev-parse" => "identity", "merge-base" => "ancestry",
+            "rev-list" => "history-shape", "cherry" => "patch-containment", "log" => "description",
+            "worktree" => "checkout-inventory", "status" => "checkout-state", _ => "other",
+        }, 1, token => git.RunAsync(repo, args, token));
 
     /// <summary>
-    /// A question asked of an <see cref="IGitRepository"/> (answered in process or by git, which the inspection does not
-    /// see): one admission against the deadline, and <paramref name="gitCost"/> commands (what its git answer runs) against
-    /// the command budget whichever way it is answered, so the budget still bounds the git children a fallback can start.
+    /// Charge the fallback command count even when the repository can answer in process.
+    /// Admissions are sequential. Only the caller can cancel while queued.
     /// </summary>
     private async Task<T> AskAsync<T>(string kind, int gitCost, Func<CancellationToken, Task<T>> question)
     {
         CheckDeadline();
         if (Commands + gitCost > _maxCommands) throw new WorktreeBaseInspectionLimitException("git_command_limit");
-        try
-        {
-            using var admission = await _gate.EnterAsync(_budget.Token);
-            CheckDeadline();
-            Commands += gitCost;
-            CommandKind = kind;
-            var answer = await question(_budget.Token);
-            CheckDeadline();
-            return answer;
-        }
-        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
-        { throw new WorktreeBaseInspectionLimitException("inspection_timeout"); }
+        _spent = Elapsed;
+        _activeSince = null;
+        _deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+        using var admission = await _gate.EnterAsync(caller);
+        _activeSince = _clock.GetTimestamp();
+        var remaining = Remaining;
+        _deadline.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+        Commands += gitCost;
+        CommandKind = kind;
+        return await ReadAsync(question);
     }
 
     public async Task<string> CommonAsync(string repo)
@@ -164,6 +147,18 @@ public sealed class WorktreeBaseInspection : IDisposable
     {
         try { return await AskAsync("ancestry", 1, token => git.Open(repository).IsAncestorAsync(ancestor, descendant, token)); }
         catch (GitCommandException) { throw new WorktreeBaseInspectionLimitException("git_inspection_error"); }
+    }
+
+    public async Task<IReadOnlySet<string>> IndependentTipsAsync(IEnumerable<string> tips)
+    {
+        var candidates = tips.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (candidates.Count < 2) return candidates;
+        var result = await RunAsync(repository, ["merge-base", "--independent", .. candidates]);
+        var independent = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!result.Succeeded || independent.Count == 0 || !independent.IsSubsetOf(candidates))
+            throw new WorktreeBaseInspectionLimitException("git_inspection_error");
+        return independent;
     }
 
     public async Task<DelegationWorktreeService.CommitContainment> ContainsAsync(string source, string target)

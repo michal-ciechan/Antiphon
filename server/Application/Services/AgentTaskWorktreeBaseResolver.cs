@@ -345,25 +345,17 @@ public sealed class AgentTaskWorktreeBaseResolver(
                     : Result(CardWorktreeBaseDecision.Unknown, reason: "requested_source_invalid");
 
             var remaining = eligible.ToList();
-            List<(AgentTask Task, string Sha)> maximal;
+            (AgentTask Task, string Sha)[] maximal;
             while (true)
             {
                 var tips = remaining.GroupBy(x => x.Sha, StringComparer.OrdinalIgnoreCase)
                     .Select(g => g.OrderByDescending(x => x.Task.CompletedAt)
                         .ThenBy(x => x.Task.Id.ToString("D"), StringComparer.Ordinal).First()).ToArray();
-                maximal = new List<(AgentTask Task, string Sha)>();
-                foreach (var tip in tips)
-                {
-                    var dominated = false;
-                    foreach (var other in tips)
-                    {
-                        if (tip.Sha == other.Sha) continue;
-                        if (await inspection.AncestorAsync(tip.Sha, other.Sha)) { dominated = true; break; }
-                    }
-                    if (!dominated) maximal.Add(tip);
-                }
+                // Compare frozen commits. Removing an unsafe winner can expose a previously covered ancestor.
+                var independent = await inspection.IndependentTipsAsync(tips.Select(t => t.Sha));
+                maximal = tips.Where(t => independent.Contains(t.Sha)).ToArray();
                 var unsafeTip = false;
-                foreach (var tip in maximal.ToArray())
+                foreach (var tip in maximal)
                 {
                     bool safe;
                     var unknown = false;
@@ -382,13 +374,13 @@ public sealed class AgentTaskWorktreeBaseResolver(
                 }
                 if (!unsafeTip) break;
             }
-            if (maximal.Count > 1)
+            if (maximal.Length > 1)
             {
                 foreach (var tip in maximal)
                     warnings.Add($"Task {Short(tip.Task.Id)} branch {tip.Task.WorktreeBranch} @ {tip.Sha} is a competing tip.");
                 return Result(CardWorktreeBaseDecision.Ambiguous, reason: "worktree_base_ambiguous");
             }
-            if (maximal.Count == 1)
+            if (maximal.Length == 1)
             {
                 var winner = maximal[0];
                 return Result(CardWorktreeBaseDecision.Continue, winner.Task.Id,
