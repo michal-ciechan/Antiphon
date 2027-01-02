@@ -41,11 +41,18 @@ internal sealed class InMemoryModelAvailabilityStore(InMemoryRows<ModelAvailabil
         Task.FromResult(Track(h => h.Kind == kind
             && string.Equals(h.ModelAlias, alias, StringComparison.Ordinal) && h.ClearedAt == null).FirstOrDefault());
 
+    /// <summary>The (kind, alias) of every <see cref="ListOpenForAliasAsync"/> call.</summary>
+    public List<(AgentKind Kind, string Alias)> AliasReads { get; } = [];
+
     public Task<IReadOnlyList<ModelAvailabilityHold>> ListOpenForAliasAsync(
-        AgentKind kind, string alias, string kindWideAlias, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ModelAvailabilityHold>>(Track(h => h.Kind == kind && h.ClearedAt == null
+        AgentKind kind, string alias, string kindWideAlias, CancellationToken ct)
+    {
+        lock (_gate)
+            AliasReads.Add((kind, alias));
+        return Task.FromResult<IReadOnlyList<ModelAvailabilityHold>>(Track(h => h.Kind == kind && h.ClearedAt == null
             && (string.Equals(h.ModelAlias, alias, StringComparison.Ordinal)
                 || string.Equals(h.ModelAlias, kindWideAlias, StringComparison.Ordinal))).ToList());
+    }
 
     public void Add(ModelAvailabilityHold hold)
     {

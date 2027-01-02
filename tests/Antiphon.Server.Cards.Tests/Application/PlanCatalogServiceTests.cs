@@ -452,6 +452,39 @@ public class PlanCatalogServiceTests
         (await repo.ListAsync()).Plans.Count.ShouldBe(2);
     }
 
+    /// <summary>
+    /// CARD-2940: every expiry of the catalog read all plan files again (3.8 s). mutation: read the file always. red: the first
+    /// title. mutation: compare only the size. red: the second.
+    /// </summary>
+    [Test]
+    public async Task A_listing_reads_a_file_again_only_when_its_size_or_its_time_changed()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero));
+        using var repo = new TempRepo(clock: clock);
+        var written = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var file = repo.WriteSpec("2026-08-16-card-0035-a.md", "# One\n");
+        File.SetLastWriteTimeUtc(file, written);
+        async Task<string[]> Titles()
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            return [.. (await repo.ListAsync()).Plans.Select(plan => plan.Title)];
+        }
+
+        (await Titles()).ShouldBe(["One"]);
+        repo.WriteSpec("2026-08-16-card-0035-a.md", "# Two\n");
+        File.SetLastWriteTimeUtc(file, written);
+        (await Titles()).ShouldBe(["One"], "same size and time: not read again");
+
+        File.SetLastWriteTimeUtc(file, written.AddSeconds(1));
+        (await Titles()).ShouldBe(["Two"]);
+        repo.WriteSpec("2026-08-16-card-0035-a.md", "# Three\n");
+        File.SetLastWriteTimeUtc(file, written.AddSeconds(1));
+        (await Titles()).ShouldBe(["Three"]);
+
+        File.Delete(file);
+        (await Titles()).ShouldBeEmpty();
+    }
+
     // ---- 4. the retroactivity claim, against this repo's own corpus -----------------------------
 
     [Test]
@@ -497,7 +530,7 @@ public class PlanCatalogServiceTests
 
         private readonly string _base;
 
-        public TempRepo(bool createPlanRoots = true)
+        public TempRepo(bool createPlanRoots = true, TimeProvider? clock = null)
         {
             // Two levels: the escape tests need somewhere real ABOVE the root to try to reach.
             _base = Path.Combine(Path.GetTempPath(), $"antiphon-plans-{Guid.NewGuid():N}");
@@ -510,7 +543,7 @@ public class PlanCatalogServiceTests
             }
 
             Service = new PlanCatalogService(
-                TimeProvider.System,
+                clock ?? TimeProvider.System,
                 NullLogger<PlanCatalogService>.Instance,
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
         }

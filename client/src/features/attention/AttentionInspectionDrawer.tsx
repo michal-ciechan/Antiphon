@@ -64,6 +64,8 @@ function SessionInspection({ sessionId }: { sessionId: string }) {
   const transcript = useQuery({
     queryKey: ['session', sessionId, 'transcript'],
     queryFn: () => getSessionTranscript(sessionId),
+    // The whole conversation again, and the reader back at its start, for a look at another window.
+    refetchOnWindowFocus: false,
   })
   if (transcript.isPending) return <Loader aria-label="Loading session transcript" />
   if (transcript.error) return <Alert color="danger" title="Could not load session transcript">

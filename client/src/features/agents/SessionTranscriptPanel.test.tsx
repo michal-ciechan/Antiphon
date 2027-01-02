@@ -36,8 +36,10 @@ function entry(
   }
 }
 
+const hub = vi.hoisted(() => ({ reconnected: () => {} }))
+
 vi.mock('@microsoft/signalr', () => {
-  const connection = { on: () => {}, off: () => {}, onreconnected: () => {}, start: async () => {}, stop: async () => {}, invoke: async () => {}, state: 'Connected' }
+  const connection = { on: () => {}, off: () => {}, onreconnected: (run: () => void) => { hub.reconnected = run }, start: async () => {}, stop: async () => {}, invoke: async () => {}, state: 'Connected' }
   const builder = { withUrl: () => builder, withAutomaticReconnect: () => builder, configureLogging: () => builder, build: () => connection }
   return { HubConnectionBuilder: function () { return builder }, HubConnectionState: { Connected: 'Connected' }, LogLevel: { Warning: 3 } }
 })
@@ -51,6 +53,28 @@ const CONTINUATION =
   'The conversation is summarized below:'
 
 describe('SessionTranscriptPanel', () => {
+  // CARD-2940: a standing session has 80,000 lines, and every lost connection loaded them all again.
+  it('after a lost connection it asks only for what came after the last stored line', async () => {
+    Element.prototype.scrollTo ??= () => {} // jsdom has none
+    const asked: (string | null)[] = []
+    server.use(
+      http.get('/api/sessions/s1/transcript', ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('since'))
+        return HttpResponse.json(asked.length === 1
+          ? { sessionId: 's1', entries: [entry(41, 'UserPrompt', 'first question')], lastSequence: 41 }
+          : { sessionId: 's1', entries: [entry(42, 'AssistantText', 'missed while away')], lastSequence: 42 })
+      }),
+    )
+    renderWithProviders(<SessionTranscriptPanel sessionId="s1" />)
+    await screen.findAllByText(/first question/)
+
+    hub.reconnected()
+    await screen.findAllByText(/missed while away/)
+    hub.reconnected()
+    await waitFor(() => expect(asked).toEqual(['0', '41', '42']))
+    expect(screen.getAllByText(/first question/).length).toBeGreaterThan(0)
+  })
+
   it('unbound live session shows the banner and an Unbound badge, not Idle / No transcript yet', () => {
     renderWithProviders(
       <SessionTranscriptPanel

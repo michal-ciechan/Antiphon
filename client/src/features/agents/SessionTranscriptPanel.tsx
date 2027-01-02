@@ -78,10 +78,14 @@ export function SessionTranscriptPanel({
       }
     }
 
+    // The last stored line read over HTTP. A reconnect asks for what came after it: a long session is 100 MB from the start.
+    let stored = 0
     const load = async () => {
       try {
-        const data = await getSessionTranscript(sessionId)
-        if (!disposed) merge(data.entries, false)
+        const data = await getSessionTranscript(sessionId, stored)
+        if (disposed) return
+        merge(data.entries, false)
+        stored = Math.max(stored, data.lastSequence)
       } catch {
         /* keep whatever streamed live */
       } finally {

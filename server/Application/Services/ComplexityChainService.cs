@@ -72,11 +72,13 @@ public sealed class ComplexityChainService
         }
         else
         {
+            // The cells name the same few models again and again; one answer asks for each of them once.
+            var known = new Dictionary<ComplexityCandidatePair, (bool Available, string? Reason)>();
             foreach (var complexity in ComplexityRoutingService.Tiers)
-                chains.Add(await GetAsync(role: null, complexity, ct));
+                chains.Add(await GetAsync(role: null, complexity, ct, known));
 
             foreach (var cell in await _routing.ListLiveCellsAsync(ct))
-                chains.Add(await ToRowDtoAsync(cell, resolvedFrom: "role", ct));
+                chains.Add(await ToRowDtoAsync(cell, resolvedFrom: "role", ct, known));
         }
 
         return new ComplexityChainListDto(
@@ -93,10 +95,17 @@ public sealed class ComplexityChainService
     /// The row itself: the role cell, or the any-role row/config when <paramref name="role"/> is
     /// null. Does not fall through from a missing cell to the any-role row.
     /// </summary>
-    public async Task<ComplexityChainDto> GetAsync(
+    public Task<ComplexityChainDto> GetAsync(
         AgentTaskRole? role,
         TaskComplexity complexity,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        GetAsync(role, complexity, ct, known: null);
+
+    private async Task<ComplexityChainDto> GetAsync(
+        AgentTaskRole? role,
+        TaskComplexity complexity,
+        CancellationToken ct,
+        Dictionary<ComplexityCandidatePair, (bool Available, string? Reason)>? known)
     {
         if (role is { } cellRole)
             ValidateCellRole(cellRole);
@@ -107,7 +116,8 @@ public sealed class ComplexityChainService
             return await ToRowDtoAsync(
                 row,
                 resolvedFrom: role is null ? "any" : "role",
-                ct);
+                ct,
+                known);
         }
 
         if (role is not null)
@@ -124,7 +134,7 @@ public sealed class ComplexityChainService
                 "none");
         }
 
-        return await ConfigDtoAsync(complexity, ct);
+        return await ConfigDtoAsync(complexity, ct, known);
     }
 
     /// <summary>D3 resolution for one (role, complexity): cell, then any-role, then config, then none.</summary>
@@ -575,10 +585,11 @@ public sealed class ComplexityChainService
     private async Task<ComplexityChainDto> ToRowDtoAsync(
         ComplexityChain row,
         string resolvedFrom,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        Dictionary<ComplexityCandidatePair, (bool Available, string? Reason)>? known = null) =>
         new(
             row.Complexity,
-            await ToCandidateDtosAsync(row.ParseCandidates(), ct),
+            await ToCandidateDtosAsync(row.ParseCandidates(), ct, known),
             row.Provenance,
             "pin",
             row.Reason,
@@ -588,7 +599,8 @@ public sealed class ComplexityChainService
             resolvedFrom,
             ConcurrencyToken: row.ConcurrencyToken);
 
-    private async Task<ComplexityChainDto> ConfigDtoAsync(TaskComplexity complexity, CancellationToken ct)
+    private async Task<ComplexityChainDto> ConfigDtoAsync(TaskComplexity complexity, CancellationToken ct,
+        Dictionary<ComplexityCandidatePair, (bool Available, string? Reason)>? known = null)
     {
         _settings.ComplexityChains.TryGetValue(complexity.ToString(), out var config);
         var pairs = (config ?? [])
@@ -596,7 +608,7 @@ public sealed class ComplexityChainService
             .ToList();
         return new ComplexityChainDto(
             complexity,
-            await ToCandidateDtosAsync(pairs, ct),
+            await ToCandidateDtosAsync(pairs, ct, known),
             Provenance: pairs.Count == 0 ? null : RoutingPinProvenance.Auto,
             "config",
             Reason: null,
@@ -608,16 +620,18 @@ public sealed class ComplexityChainService
 
     private async Task<IReadOnlyList<ComplexityCandidateDto>> ToCandidateDtosAsync(
         IReadOnlyList<ComplexityCandidatePair> pairs,
-        CancellationToken ct)
+        CancellationToken ct,
+        Dictionary<ComplexityCandidatePair, (bool Available, string? Reason)>? known)
     {
+        known ??= [];
         var list = new List<ComplexityCandidateDto>(pairs.Count);
         foreach (var pair in pairs)
         {
             var alias = ModelLevelAliases.For(pair.AgentKind, pair.ModelLevel);
-            var (available, reason) = await _routing.EvaluateAvailabilityNowAsync(
-                pair.AgentKind, pair.ModelLevel, ct);
+            if (!known.TryGetValue(pair, out var now))
+                known[pair] = now = await _routing.EvaluateAvailabilityNowAsync(pair.AgentKind, pair.ModelLevel, ct);
             list.Add(new ComplexityCandidateDto(
-                pair.AgentKind, pair.ModelLevel, alias, available, reason));
+                pair.AgentKind, pair.ModelLevel, alias, now.Available, now.Reason));
         }
 
         return list;

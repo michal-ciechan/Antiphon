@@ -63,6 +63,12 @@ public sealed class PlanCatalogService : IResettableCache
     private readonly ConcurrentDictionary<string, (DateTime At, PlanCatalogDto Catalog)> _cache =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// What was parsed from each file, kept until its size or write time changes: a listing after <see cref="Ttl"/> then only
+    /// stats the files instead of reading the first lines of all of them.
+    /// </summary>
+    private readonly ConcurrentDictionary<(string Root, string Path), PlanSummaryDto> _parsed = new();
+
     public PlanCatalogService(
         TimeProvider timeProvider,
         ILogger<PlanCatalogService> logger,
@@ -94,6 +100,14 @@ public sealed class PlanCatalogService : IResettableCache
             var summary = await TryReadSummaryAsync(root, file, kind, ct);
             if (summary is not null)
                 plans.Add(summary);
+        }
+
+        // Files that are gone must not stay behind.
+        var listed = plans.Select(plan => plan.RelativePath).ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, kept) in _parsed)
+        {
+            if (key.Root == root && !listed.Contains(kept.RelativePath))
+                _parsed.TryRemove(key, out _);
         }
 
         plans.Sort(Newest);
@@ -171,7 +185,11 @@ public sealed class PlanCatalogService : IResettableCache
         return null;
     }
 
-    public void Clear() => _cache.Clear();
+    public void Clear()
+    {
+        _cache.Clear();
+        _parsed.Clear();
+    }
 
     private static bool HasPlanRoot(string root) =>
         Directory.Exists(Combine(root, SpecsRoot))
@@ -244,13 +262,17 @@ public sealed class PlanCatalogService : IResettableCache
             if (!info.Exists)
                 return null;
 
+            var key = (root, fullPath);
+            if (_parsed.TryGetValue(key, out var kept) && kept.SizeBytes == info.Length && kept.ModifiedAt == info.LastWriteTimeUtc)
+                return kept;
+
             var lines = await ReadHeadLinesAsync(fullPath, ScannedLines, ct);
             var fallbackName = kind == PlanKind.Proposal
                 ? Path.GetFileName(Path.GetDirectoryName(fullPath)) ?? info.Name
                 : Path.GetFileNameWithoutExtension(info.Name);
 
             var header = ParseHeader(info.Name, fallbackName, lines);
-            return new PlanSummaryDto(
+            return _parsed[key] = new PlanSummaryDto(
                 RelativePath: ToRelative(root, fullPath),
                 FileName: info.Name,
                 Kind: kind,

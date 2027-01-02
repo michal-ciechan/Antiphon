@@ -285,6 +285,36 @@ public class ComplexityChainServiceTests
             Human ? RoutingPinProvenance.Human : RoutingPinProvenance.Auto,
             Reason);
 
+    /// <summary>CARD-2940. mutation: ask for every candidate of every cell. red: a model is asked for more than once.</summary>
+    [Test]
+    public async Task The_list_asks_once_for_each_model_however_many_cells_name_it()
+    {
+        var fixture = new Fixture();
+        var put = Put(Human: true, Reason: "operator") with
+        {
+            Candidates =
+            [
+                new(AgentKind.ClaudeCode, AgentModelLevel.Frontier),
+                new(AgentKind.Grok, AgentModelLevel.Frontier),
+            ],
+        };
+        foreach (var tier in ComplexityRoutingService.Tiers)
+            await fixture.Service.UpsertAsync(tier, put, null, CancellationToken.None);
+        fixture.Holds.TryInsert(new ModelAvailabilityHold
+        {
+            Id = Guid.NewGuid(), Kind = AgentKind.Grok, ModelAlias = ModelLevelAliases.For(AgentKind.Grok, AgentModelLevel.Frontier),
+            Source = ModelAvailabilitySource.Manual, HitAt = DateTime.UtcNow,
+        }, _ => false);
+        fixture.Availability.AliasReads.Clear();
+
+        var list = await fixture.Service.ListAsync(CancellationToken.None);
+
+        fixture.Availability.AliasReads.Count.ShouldBe(2);
+        list.Chains.Count.ShouldBeGreaterThan(1);
+        foreach (var chain in list.Chains)
+            chain.Candidates.Select(candidate => candidate.AvailableNow).ShouldBe([true, false]);
+    }
+
     private sealed class Fixture
     {
         public Fixture(DelegationSettings? settings = null)
@@ -293,7 +323,7 @@ public class ComplexityChainServiceTests
             var work = new InMemoryDatabase().OpenUnitOfWork();
             var store = new InMemoryComplexityChainStore(work);
             Chains = store.Chains;
-            var availability = new ModelAvailability(new InMemoryModelAvailabilityStore(Holds), TimeProvider.System,
+            var availability = new ModelAvailability(Availability = new InMemoryModelAvailabilityStore(Holds), TimeProvider.System,
                 NullLogger<ModelAvailability>.Instance);
             var routing = new ComplexityRoutingService(store, options, TimeProvider.System, availability);
             Service = new ComplexityChainService(store, work, TimeProvider.System, routing, options,
@@ -302,6 +332,7 @@ public class ComplexityChainServiceTests
 
         public InMemoryRows<ComplexityChain> Chains { get; }
         public InMemoryRows<ModelAvailabilityHold> Holds { get; } = new(hold => hold.Id);
+        public InMemoryModelAvailabilityStore Availability { get; }
         public ComplexityChainService Service { get; }
     }
 }
