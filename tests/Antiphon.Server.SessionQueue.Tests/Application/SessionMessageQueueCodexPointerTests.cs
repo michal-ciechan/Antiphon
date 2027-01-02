@@ -19,6 +19,46 @@ namespace Antiphon.Tests.Application;
 public sealed class SessionMessageQueueCodexPointerTests
 {
     [Test]
+    [Arguments("complete")]
+    [Arguments("older-generation")]
+    [Arguments("unknown-generation")]
+    [Arguments("before-floor")]
+    [Arguments("clipped")]
+    [Arguments("queued")]
+    public async Task C2949_Ended_session_accepts_only_its_complete_late_brief(string proof)
+    {
+        await using var h = await CreateAsync();
+        var body = Pointer();
+        var generation = await GenerationAsync(h);
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1,
+            baselineSequence: proof == "before-floor" ? 1 : 0, origin: QueuedMessageOrigin.Delegation,
+            deliveryVerdict: DeliveryVerdict.NoComposerEvidence, lastDeliveryStartedAt: h.Now.AddSeconds(-35),
+            lastDeliveryGeneration: proof == "older-generation" ? generation.AddMinutes(-1) : generation,
+            legacyNullGeneration: proof == "unknown-generation");
+        await using var db = h.CreateObserverContext();
+        var task = await db.AgentTasks.SingleAsync(t => t.AgentSessionId == h.SessionId);
+        task.Status = AgentTaskStatus.Succeeded;
+        task.CompletedAt = h.Now;
+        (await db.SessionQueuedMessages.SingleAsync(m => m.Id == id)).ExecutionTaskId = task.Id;
+        (await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status = SessionStatus.Stopped;
+        await db.SaveChangesAsync();
+        var seq = await h.InsertTranscriptEntryAsync(
+            proof == "queued" ? TranscriptKinds.QueuedUserPrompt : TranscriptKinds.UserPrompt,
+            proof == "clipped" ? body[..300] : body, timestamp: h.Now);
+        seq.ShouldBe(1);
+
+        await h.Queue.FlushStrandedQueuesAsync(default);
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        var row = await RowAsync(h, id);
+        row.DeliveryAttempts.ShouldBe(1);
+        row.Status.ShouldBe(proof == "complete" ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending);
+        row.DeliveryVerdict.ShouldBe(proof == "complete" ? DeliveryVerdict.LateConfirmed : DeliveryVerdict.NoComposerEvidence);
+        if (proof == "complete")
+            (await db.Alerts.AnyAsync(a => a.SessionId == h.SessionId)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task C0682_Send_now_returns_the_receipt_after_pointer_recovery()
     {
         await using var h = await CreateAsync();
