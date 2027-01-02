@@ -481,7 +481,10 @@ list, get, clone, revise, set-board, and set-project.
 `AgentEndpoints.cs`, `SessionEndpoints.cs`
 
 ```
-GET    /api/agents  |  /api/agents/{id}
+GET    /api/agents  |  /api/agents/{id}    Bare list excludes archived workers. Detail by id always resolves.
+GET    /api/agents?includeArchived=true      Full list for name/slug searches. Only archived workers have workerArchivedAt set.
+GET    /api/agents?hideStoppedWorkers=true   Excludes stopped pool delegates even with includeArchived=true.
+POST   /api/operator/worker-archive/{id}/restore   Operator token required. Preview by default. ?execute=true clears the mark and archive once without starting a session.
 GET    /api/agents/{id}/specialist-routing   declared Check routing, exact primary alias, retained candidate reasons; null revision means no explicit chain
 PUT    /api/agents/{id}/specialist-routing   { concurrencyToken: guid|null, enabled: bool, candidates: [{ agentKind, modelLevel }] }; 1-3 unique complete ClaudeCode/Codex pairs, primary-matching head; stale revision 409 specialist_routing_stale, invalid declaration 422
 POST   /api/agents/{id}/specialist-routing/revalidate  { concurrencyToken: guid }; rotates qualification authorization only, never stamps Qualified or starts a process; disabled feature/configuration 409 specialist_routing_disabled

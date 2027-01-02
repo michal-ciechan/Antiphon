@@ -60,6 +60,7 @@ import { getApiErrorMessage } from '../../api/client'
 import { useBoards } from '../../api/boards'
 import { useProjectReadinessList, type ProjectReadinessDto } from '../../api/projectSetup'
 import { ProjectReadinessPanel } from '../settings/ProjectReadinessPanel'
+import { useSuggestion } from '../../shared/suggestions'
 import { AgentActivityBadge } from './AgentActivityBadge'
 import { HerdrStatusBadge } from './HerdrStatusBadge'
 import { SessionContextBadge } from './SessionContextBadge'
@@ -487,6 +488,7 @@ export const AgentCard = memo(function AgentCard({
   onRendered?.(agent.id)
   // CARD-0105: the terminal icon's context menu, anchored at the pointer. Null while closed, so a
   // closed card renders no menu and an open one re-renders only itself.
+  const showArchiveBadge = useSuggestion('worker-archive-badge')
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number } | null>(null)
   const terminalRef = useRef<HTMLButtonElement>(null)
   // A long-press opens the menu; the click the browser synthesises afterwards must not also open
@@ -538,6 +540,7 @@ export const AgentCard = memo(function AgentCard({
             <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
               <Group gap={4}>
                 <AgentActivityBadge agent={agent} />
+                {showArchiveBadge && agent.workerArchivedAt != null && <Badge size="xs" color="gray">archived</Badge>}
                 {agent.liveSession && <HerdrStatusBadge session={agent.liveSession} working={agent.working} size="xs" />}
                 {agent.liveSession?.agentKind === 'ClaudeCode' && (
                   <SessionContextBadge

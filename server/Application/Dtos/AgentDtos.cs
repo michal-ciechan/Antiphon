@@ -75,7 +75,8 @@ public sealed record AgentSummaryDto(
     string? HerdrWorkspaceLabel = null,
     string? HerdrTabLabel = null,
     Guid? StandingSpecialistOwnerId = null,
-    string? StandingRecovery = null);
+    string? StandingRecovery = null,
+    DateTime? WorkerArchivedAt = null);
 
 public sealed record AgentDetailDto(
     Guid Id,

@@ -39,6 +39,15 @@ export const Incidents: Story = {
   },
 }
 
+/** The existing switch includes archived workers. The proposed badge distinguishes them from recently stopped workers. */
+export const ArchivedWorkers: Story = {
+  parameters: { path: '/agents?workers=all' },
+  beforeEach: () => storyApi(agentRoutes([
+    { ...DOCS, name: 'task-a1b2c3d4', status: 'Stopped', workerArchivedAt: '2026-10-01T00:00:00Z' },
+    { ...WEBHOOKS, name: 'task-e5f6a7b8', status: 'Stopped', liveSession: null, working: false },
+  ])),
+}
+
 /** No agents yet. */
 export const Empty: Story = { parameters: { path: '/agents' }, beforeEach: () => storyApi(agentRoutes([])) }
 

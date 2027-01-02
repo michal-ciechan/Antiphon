@@ -277,7 +277,7 @@ public static class ByoaGuides
 
             | Action | Request | Scope |
             |---|---|---|
-            | List agents | `GET {{BASE_URL}}/api/agents` | agents.read |
+            | List all agents including archived workers for name or slug lookup | `GET {{BASE_URL}}/api/agents?includeArchived=true` | agents.read |
             | One agent | `GET {{BASE_URL}}/api/agents/{id}` | agents.read |
             | List agent tasks (pass projectId or boardId) | `GET {{BASE_URL}}/api/agent-tasks?projectId=<id>` | agents.read |
             | One agent task | `GET {{BASE_URL}}/api/agent-tasks/{id}` | agents.read |

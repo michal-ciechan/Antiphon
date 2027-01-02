@@ -269,7 +269,7 @@ namespace Antiphon.Nightly
             if (startup == null || !string.Equals(Str(Get(startup, "status")), "Passed", StringComparison.OrdinalIgnoreCase) || !Truthy(Get(Get(validation, "suitability"), "interactive")))
                 throw Fail("Profile validation did not establish interactive startup readiness.");
 
-            var agents = Json(s, "GET", "/api/agents");
+            var agents = Json(s, "GET", "/api/agents?includeArchived=true");
             var agent = Items(agents).FirstOrDefault(a => string.Equals(Str(Get(a, "name")), o.AgentName, StringComparison.OrdinalIgnoreCase))
                 ?? throw Fail("Agent '" + o.AgentName + "' not found");
             var agentId = Str(Get(agent, "id"));

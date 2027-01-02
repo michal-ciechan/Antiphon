@@ -27,6 +27,14 @@ public static class TaskRetentionEndpoints
 
     public static void MapTaskRetentionEndpoints(this WebApplication app)
     {
+        app.MapPost("/api/operator/worker-archive/{id:guid}/restore", async (HttpContext http, Guid id, AgentService agents,
+            IOptions<PhoneHomeRunnerSettings> settings, CancellationToken ct, bool execute = false) =>
+        {
+            OperatorCredential.Require(http, settings.Value, "Restoring a worker requires the operator token.");
+            var restore = await agents.RestoreWorkerAsync(id, execute, ct);
+            return Results.Ok(new { id, dryRun = !execute, wouldRestore = !execute && restore, restored = execute && restore });
+        }).WithTags("Operator");
+
         app.MapGet(ArchivesPath, async (HttpContext http, Guid? root, int? limit, DataRetentionService retention,
             IOptions<PhoneHomeRunnerSettings> settings, CancellationToken ct) =>
         {
