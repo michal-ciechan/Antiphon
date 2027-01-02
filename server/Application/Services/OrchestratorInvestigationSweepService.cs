@@ -209,13 +209,10 @@ public sealed class OrchestratorInvestigationSweepService
             }
         }
 
-        foreach (var at in dispatchTimes)
-        {
-            var seq = SequenceAtOrBefore(events, at);
-            events.Add(new OrchestratorInvestigationDetector.ClassifiedEvent(
-                OrchestratorInvestigationDetector.EventKind.Dispatch,
-                seq, at, null, null, []));
-        }
+        // Places come from the transcript alone: a dispatch added here carries the place of an earlier row.
+        events.AddRange(dispatchTimes.Select(at => new OrchestratorInvestigationDetector.ClassifiedEvent(
+            OrchestratorInvestigationDetector.EventKind.Dispatch,
+            SequenceAtOrBefore(events, at), at, null, null, [])).ToList());
 
         events.Sort((a, b) =>
         {

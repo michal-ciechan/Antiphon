@@ -135,6 +135,22 @@ public sealed class OrchestratorInvestigationSweepUnitTests
         world.Store.EntryReads[^1].Watermark.ShouldBe(2, "the quiet pass moved the watermark");
     }
 
+    /// <summary>mutation: look for a dispatch's place among the dispatches as well. red: the fresh one gets the old one's place.</summary>
+    [Test]
+    [Arguments(false, 1)]
+    [Arguments(true, 0)]
+    public async Task A_dispatch_just_before_the_reads_counts_although_there_is_an_older_one(bool fresh, int raised)
+    {
+        var world = new World();
+        var session = Guid.NewGuid();
+        world.Store.SeedColdRun(session);
+        world.Store.DispatchTimes.Add(Now.UtcDateTime.AddHours(-2));
+        if (fresh)
+            world.Store.DispatchTimes.Add(Now.UtcDateTime.AddMinutes(-9.5));
+
+        (await world.SweepSessionAsync(session)).ShouldBe(raised);
+    }
+
     private sealed class World
     {
         public FakeStore Store { get; }
@@ -171,6 +187,7 @@ public sealed class OrchestratorInvestigationSweepUnitTests
         public List<AgentIncident> Incidents { get; } = [];
         public List<(Guid SessionId, long Watermark)> EntryReads { get; } = [];
         public List<DateTime> Cutoffs { get; } = [];
+        public List<DateTime> DispatchTimes { get; } = [];
         public int LookbackReads { get; private set; }
         public int DispatchReads { get; private set; }
         public int ReportReads { get; private set; }
@@ -227,7 +244,7 @@ public sealed class OrchestratorInvestigationSweepUnitTests
         public Task<List<DateTime>> ListDispatchTimesAsync(Guid sessionId, CancellationToken ct)
         {
             DispatchReads++;
-            return Task.FromResult(new List<DateTime>());
+            return Task.FromResult(DispatchTimes);
         }
 
         public Task<List<(string Body, DateTime SentAt)>> ListSentReportsAsync(Guid sessionId, CancellationToken ct)
