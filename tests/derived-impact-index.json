@@ -46405,6 +46405,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/FileHashMemory.cs",
+      "classes": [
+        "FileHashMemoryTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/GatedCommitService.cs",
       "classes": [
         "AgentTaskReplyIntegrationTests",
@@ -75776,6 +75782,12 @@
       "path": "tests/Antiphon.Tests/Application/DelegationScopeHoldTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/FileHashMemoryTests.cs",
+      "classes": [
+        "CodexTestResidueTests"
       ]
     },
     {
