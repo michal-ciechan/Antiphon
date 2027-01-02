@@ -65,6 +65,16 @@ namespace Antiphon.Server.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT FROM "WorkerTaskEnds")
+                       OR EXISTS (SELECT FROM "Agents" WHERE "WorkerArchiveMarkedAt" IS NOT NULL OR "WorkerArchivedAt" IS NOT NULL)
+                    THEN RAISE EXCEPTION 'Cannot discard worker archive evidence';
+                    END IF;
+                END $$;
+                """);
+
             migrationBuilder.DropTable(
                 name: "WorkerTaskEnds");
 

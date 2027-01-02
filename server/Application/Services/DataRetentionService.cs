@@ -72,6 +72,8 @@ public sealed partial class DataRetentionService
         }, ct);
         await RunPassAsync(passes, "ChannelInboundPayloads", _settings.ChannelInboundPayloadGraceHours > 0,
             () => PruneChannelInboundPayloadsAsync(ct), ct);
+        // Preserve old task owners before this sweep can prune their sessions. No worker is marked or archived here.
+        await RunPassAsync(passes, "WorkerTaskEnds", true, () => _store.BackfillWorkerTaskEndsAsync(ct), ct);
         var sessions = await RunPassAsync(passes, "Sessions", _settings.SessionRetentionDays > 0,
             () => PruneSessionsAsync(ct), ct);
         var transcripts = await RunPassAsync(passes, "Transcripts", _settings.TranscriptRetentionDays > 0,
@@ -312,7 +314,7 @@ public sealed partial class DataRetentionService
         if (_states is null) return await mutation();
         if (_work.InTransaction || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("Transcript retention must own its commit boundary.");
-        // Same gate and reseed as cascade deletion. ExecuteDelete is its own commit.
+        // Same gate and reseed as cascade deletion. The store commits before returning.
         await using var fence = await _states.BeginMutationAsync([sessionId], ct);
         int removed;
         try { removed = await mutation(); }

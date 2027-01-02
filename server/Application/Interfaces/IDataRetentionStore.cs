@@ -169,6 +169,9 @@ public sealed record TaskRetentionRestoreAdjustment(string Table, string Constra
 
 public interface IDataRetentionStore
 {
+    /// <summary>Copy worker history from a bounded batch of pre-migration task archives.</summary>
+    Task<int> BackfillWorkerTaskEndsAsync(CancellationToken ct);
+
     /// <summary>
     /// CARD-2896 S4. In one transaction, with the archive row locked: checks the archive (not restored before unless asked again, not
     /// from a newer migration, payload equal to its manifest, every step known), refuses if any archived row exists already, then

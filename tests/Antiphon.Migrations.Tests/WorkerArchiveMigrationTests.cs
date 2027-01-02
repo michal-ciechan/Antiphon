@@ -1,6 +1,7 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -41,6 +42,14 @@ public sealed class WorkerArchiveMigrationTests
         (await db.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "WorkerTaskEnds" """)
             .SingleAsync(ct)).ShouldBe(0);
 
+        var taskId = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "WorkerTaskEnds" ("TaskId", "AgentId", "WorkCleared") VALUES ({taskId}, {worker.Id}, false)
+            """, ct);
+        var refused = await Should.ThrowAsync<PostgresException>(() => db.Database.MigrateAsync(predecessor, ct));
+        refused.MessageText.ShouldContain("Cannot discard worker archive evidence");
+        (await db.WorkerTaskEnds.SingleAsync(ct)).TaskId.ShouldBe(taskId);
+        await db.WorkerTaskEnds.ExecuteDeleteAsync(ct);
         await db.Database.MigrateAsync(predecessor, ct);
         (await db.Agents.Select(a => a.Slug).SingleAsync(ct)).ShouldBe(worker.Slug);
     }
