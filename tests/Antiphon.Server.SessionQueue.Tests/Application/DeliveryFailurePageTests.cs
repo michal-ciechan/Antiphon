@@ -95,6 +95,41 @@ public class DeliveryFailurePageTests
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 
+    [Test]
+    [Arguments(AgentTaskStatus.Succeeded, QueuedMessageOrigin.Delegation, false)]
+    [Arguments(AgentTaskStatus.Failed, QueuedMessageOrigin.Check, false)]
+    [Arguments(AgentTaskStatus.Canceled, QueuedMessageOrigin.Delegation, false)]
+    [Arguments(AgentTaskStatus.Working, QueuedMessageOrigin.Delegation, true)]
+    [Arguments(AgentTaskStatus.Blocked, QueuedMessageOrigin.Check, true)]
+    [Arguments(AgentTaskStatus.Succeeded, QueuedMessageOrigin.Ui, true)]
+    [Arguments(AgentTaskStatus.Failed, QueuedMessageOrigin.Channel, true)]
+    public async Task C2949_Only_open_task_or_human_messages_page_once_after_exit(
+        AgentTaskStatus status, QueuedMessageOrigin origin, bool page)
+    {
+        await using var h = await OpenAsync();
+        var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+        var id = await h.SeedPendingMessageAsync("still unconfirmed", deliveryAttempts: 1,
+            origin: origin, deliveryVerdict: DeliveryVerdict.NoComposerEvidence);
+        await using var db = h.CreateObserverContext();
+        (await db.AgentTasks.SingleAsync(t => t.Id == taskId)).Status = status;
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+        if (origin == QueuedMessageOrigin.Delegation) row.ExecutionTaskId = taskId;
+        else row.SourceTaskId = taskId;
+        await db.SaveChangesAsync();
+        await SetStatusAsync(h, SessionStatus.Stopped);
+
+        await h.Queue.FlushStrandedQueuesAsync(default);
+        await h.Queue.FlushStrandedQueuesAsync(default);
+
+        var alerts = await db.Alerts.Where(a => a.SessionId == h.SessionId).ToListAsync();
+        if (page) alerts.ShouldHaveSingleItem().DedupKey.ShouldBe($"supervisor:DeliveryLost:{id:D}");
+        else alerts.ShouldBeEmpty();
+        var after = await RowAsync(h, id);
+        after.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoComposerEvidence);
+        after.DeliveryAttempts.ShouldBe(1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
     // D-4: the last try alone pages, on a session that is still running. A later session end adds
     // nothing, because the page is counted by alerts sent.
     [Test]
