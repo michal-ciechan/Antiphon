@@ -396,9 +396,10 @@ public sealed class LandingGitTests
         await File.WriteAllTextAsync(config, "[broken \"synthetic-secret-marker://user:pw@host/?q=1\"\n");
         var git = new MarkerHomeGit(Path.Combine(fixture.Root, "home"), fixture.TaskId, config);
         var result = await git.InspectAsync(fixture.Coordinates, CancellationToken.None);
-        result.Reason.ShouldBe("identity_io_error");
+        // The identity of this checkout is read in process, so the status is the first git that reads the broken file.
+        result.Reason.ShouldBe("status_error");
         result.Diagnostic!.Code.ShouldBe("git_exit_128");
-        result.Diagnostic.Command.ShouldBe("git check-ref-format <ref>");
+        result.Diagnostic.Command.ShouldBe("git status --porcelain=v1");
         (result.Diagnostic.Command + result.Diagnostic.Code + (await git.RunAsync(fixture.Repository, ["rev-parse", "--absolute-git-dir"], CancellationToken.None)).Diagnostic
             + (await git.RunAsync(fixture.Repository, ["rev-parse", "--absolute-git-dir"], CancellationToken.None)).Output)
             .ShouldNotContain("synthetic-secret-marker");
@@ -504,8 +505,7 @@ public sealed class LandingGitTests
         scope.Profile.WorktreeLists.ShouldBe(4);
         scope.Profile.RegistrationHits.ShouldBe(0);
         scope.Profile.CanonicalHits.ShouldBeGreaterThan(0);
-        // Every traced call is a process except check-ref-format verdicts served from the memo.
-        scope.Profile.RefFormatHits.ShouldBe(2, "the second inspection's source and target branch checks come from the memo");
+        scope.Profile.RefFormatHits.ShouldBe(0, "plain branch names are answered in process and need no memo");
         scope.Profile.Processes.ShouldBe(fixture.Git.Trace.Count - scope.Profile.RefFormatHits - scope.Profile.InProcessHits);
     }
 

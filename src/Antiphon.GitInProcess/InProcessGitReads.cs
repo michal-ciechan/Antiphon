@@ -59,10 +59,9 @@ internal static partial class InProcessGitReads
         // pathspec magic or glob characters, which match the same path literally or not.
         if (arguments is ["--literal-pathspecs", "ls-tree", ..]) arguments = arguments.Skip(1).ToArray();
         if (!Enabled || arguments.Count < 2) return null;
-        // check-ref-format of a land ref we built ourselves needs no repository: every name of
-        // this shape is valid under git-check-ref-format(1). Any other name is git's.
+        // check-ref-format of a plain name needs no repository. Any other name is git's, valid or not.
         if (arguments.Count == 2 && arguments[0] == "check-ref-format")
-            return LandRefName.IsMatch(arguments[1]) || ProgressRefName.IsMatch(arguments[1]) ? Ok("") : null;
+            return PlainRefName.IsMatch(arguments[1]) ? Ok("") : null;
         // ls-remote of a local-path remote opens the remote, not this repository.
         if (arguments[0] == "ls-remote") return LsRemote(arguments);
         if (!Handled(arguments)) return null;
@@ -224,12 +223,12 @@ internal static partial class InProcessGitReads
     }
 
     /// <summary>
-    /// The task-progress refs: refs/antiphon/progress/&lt;task&gt;/&lt;name&gt;, the name a lowercase word followed by
-    /// hyphenated lowercase-alphanumeric parts (settlement-sync, observe-&lt;hex&gt;). Valid under git-check-ref-format(1)
-    /// for the same reasons as <see cref="LandRefName"/>. Only the format check reads it; no write is made in process.
+    /// Names that are valid under every rule of git-check-ref-format(1), which covers the branches and refs Antiphon
+    /// makes: refs/ and at least one more component, each of ASCII letters, digits, "_", "-" and single inner dots, not
+    /// starting with "-" or "." and not ending in ".lock" or ".". Only the format check reads it; no write is made in process.
     /// </summary>
-    internal static readonly System.Text.RegularExpressions.Regex ProgressRefName = new(
-        "^refs/antiphon/progress/[0-9a-f]{32}/[a-z]+(?:-[0-9a-z]+)*$",
+    internal static readonly System.Text.RegularExpressions.Regex PlainRefName = new(
+        @"^refs(?:/(?![^/]*\.lock(?:/|\z))[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*)+\z",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>

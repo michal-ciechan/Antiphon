@@ -212,7 +212,7 @@ public sealed class GitPushUrlCacheTests
     }
 
     [Test]
-    public async Task Land_ref_names_are_valid_without_git_and_others_still_ask_it()
+    public async Task Plain_ref_names_are_valid_without_git_and_others_still_ask_it()
     {
         var (fixture, git) = await CreateAsync();
         await using var _ = fixture;
@@ -224,6 +224,8 @@ public sealed class GitPushUrlCacheTests
             $"refs/antiphon/land/{task}/{op}/target-before",
             $"refs/antiphon/land/{task}/{op}/source-observed/probe",
             $"refs/antiphon/land/{task}/{op}/source-observed/{Guid.NewGuid():N}",
+            $"refs/antiphon/retirement/{op}/cleanup-observed",
+            "refs/heads/feat/card-task-" + task,
         ];
         foreach (var name in ours)
         {
@@ -231,9 +233,9 @@ public sealed class GitPushUrlCacheTests
             answer.ExitCode.ShouldBe(0, name);
             (await fixture.RequiredAsync(fixture.Repository, "check-ref-format", name)).ShouldBe("", name);
         }
-        git.Started("check-ref-format").ShouldBe(0, "the land's own names are answered in process");
+        git.Started("check-ref-format").ShouldBe(0, "the names Antiphon makes are answered in process");
 
-        string[] others = [$"refs/antiphon/land/{task}/{op}/x..y", $"refs/antiphon/land/{task}/{op}/a.lock", "refs/antiphon/land/short/id"];
+        string[] others = [$"refs/antiphon/land/{task}/{op}/x..y", $"refs/antiphon/land/{task}/{op}/a.lock", "refs/heads/a+b"];
         foreach (var name in others)
             await git.RunAsync(fixture.Repository, ["check-ref-format", name], CancellationToken.None);
         git.Started("check-ref-format").ShouldBe(others.Length, "any other shape is git's to judge");

@@ -86,23 +86,26 @@ public sealed class LandingGitProcessSavingTests
         var git = new CountingGit();
 
         (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/master"], CancellationToken.None)).ExitCode.ShouldBe(0);
-        (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/master"], CancellationToken.None)).ExitCode.ShouldBe(0);
+        git.Started("check-ref-format").ShouldBe(0, "a plain name is valid without asking git");
+
+        (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/odd+name"], CancellationToken.None)).ExitCode.ShouldBe(0);
+        (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/odd+name"], CancellationToken.None)).ExitCode.ShouldBe(0);
         (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/bad..name"], CancellationToken.None)).ExitCode.ShouldBe(1);
         (await git.RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/bad..name"], CancellationToken.None)).ExitCode.ShouldBe(1);
         git.Started("check-ref-format").ShouldBe(2, "one process per distinct branch ref");
 
-        var observation = $"refs/antiphon/land/{Guid.NewGuid():N}/remote-observed";
+        var observation = $"refs/antiphon/land/{Guid.NewGuid():N}/remote+observed";
         await git.RunAsync(fixture.Repository, ["check-ref-format", observation], CancellationToken.None);
         await git.RunAsync(fixture.Repository, ["check-ref-format", observation], CancellationToken.None);
         git.Started("check-ref-format").ShouldBe(4, "per-land refs are not memoised");
 
-        new CountingGit().RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/master"], CancellationToken.None)
+        new CountingGit().RunAsync(fixture.Repository, ["check-ref-format", "refs/heads/odd+name"], CancellationToken.None)
             .GetAwaiter().GetResult().ExitCode.ShouldBe(0);
 
         var missing = Path.Combine(fixture.Root, "no-such-dir");
         // git cannot start in a missing directory; that is never a verdict.
-        await Should.ThrowAsync<Exception>(() => git.RunAsync(missing, ["check-ref-format", "refs/heads/elsewhere"], CancellationToken.None));
-        await Should.ThrowAsync<Exception>(() => git.RunAsync(missing, ["check-ref-format", "refs/heads/elsewhere"], CancellationToken.None));
+        await Should.ThrowAsync<Exception>(() => git.RunAsync(missing, ["check-ref-format", "refs/heads/else+where"], CancellationToken.None));
+        await Should.ThrowAsync<Exception>(() => git.RunAsync(missing, ["check-ref-format", "refs/heads/else+where"], CancellationToken.None));
         git.Started("check-ref-format").ShouldBe(6, "a git that could not run is asked again, never memoised");
     }
 

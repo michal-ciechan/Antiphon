@@ -511,13 +511,24 @@ public sealed class LibGit2VsGitDifferentialTests
         await CompareAsync(repo, Expect.Fallback, "rev-list", "--count", "master..HEAD");
         (await GitAsync(repo, "rev-list", "--count", "master..HEAD")).ExitCode.ShouldBe(128);
 
-        // Task-progress ref names Antiphon builds are valid without asking git; any other name is git's.
+        // Plain ref names are valid without asking git; any other name is git's, valid or not.
         var task = Guid.NewGuid().ToString("N");
-        await CompareAsync(repo, Expect.Answered, "check-ref-format", "refs/antiphon/progress/" + task + "/settlement-sync");
-        await CompareAsync(repo, Expect.Answered, "check-ref-format", "refs/antiphon/progress/" + task + "/observe-97d35425e2a4");
-        await CompareAsync(repo, Expect.Fallback, "check-ref-format", "refs/antiphon/progress/" + task + "/Observe");
-        await CompareAsync(repo, Expect.Fallback, "check-ref-format", "refs/antiphon/progress/" + task + "/x.lock");
-        await CompareAsync(repo, Expect.Fallback, "check-ref-format", "refs/antiphon/progress/" + task + "/a/b");
+        foreach (var name in new[]
+                 {
+                     "refs/heads/master", "refs/heads/feat/card-task-" + task, "refs/heads/rc/2027-01-02", "refs/tags/v1.20270102.3-rc.4",
+                     "refs/remotes/origin/HEAD", "refs/antiphon/progress/" + task + "/observe-97d35425e2a4",
+                     "refs/antiphon/retirement/" + task + "/cleanup-observed", "refs/heads/_x", "refs/heads/a-", "refs/heads/a.LOCK",
+                     "refs/heads/a.lock.b", "refs/heads/locked", "refs/heads/con", "refs/x",
+                 })
+            await CompareAsync(repo, Expect.Answered, "check-ref-format", name);
+        foreach (var name in new[]
+                 {
+                     "refs", "refs/", "refs//x", "/refs/x", "refs/x/", "heads/x", "master", "refs/heads/a..b", "refs/heads/.a", "refs/heads/a.",
+                     "refs/heads/a/.b", "refs/heads/a.lock", "refs/heads/a.lock/b", "refs/heads/-a", "refs/heads/a b", "refs/heads/a~1",
+                     "refs/heads/a^", "refs/heads/a:b", "refs/heads/a?", "refs/heads/a*", "refs/heads/a[b", "refs/heads/a\\b", "refs/heads/a@{b",
+                     "refs/heads/@", "refs/heads/a+b", "refs/heads/caf\u00e9", "refs/heads/a\n", "refs/heads/a\u007f",
+                 })
+            await CompareAsync(repo, Expect.Fallback, "check-ref-format", name);
 
         // Path reads at a checkout root: ls-tree of one path, a blob's bytes and size, and an unverified peel.
         var source = fixture.Source;
