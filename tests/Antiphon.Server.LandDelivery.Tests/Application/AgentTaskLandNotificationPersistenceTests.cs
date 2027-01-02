@@ -123,6 +123,12 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
         var pages = sql.Where(text => text.Contains(LandNotificationReconcileQueries.CompiledTag)).ToList();
         pages.Count.ShouldBe(2);
         pages.ShouldAllBe(text => text.Contains("\"State\" IN (") && !text.Contains("NOT IN"));
+
+        foreach (var note in notes) note.Kind = LandNotificationKind.DeliveryFailure;
+        await db.SaveChangesAsync();
+        sql.Clear();
+        (await AgentTaskDispatcherStore.DueDeliveryFailureIds(db, now).ToListAsync()).ShouldBe(open, ignoreOrder: true);
+        sql.ShouldHaveSingleItem().ShouldContain("\"State\" IN (");
     }
 
     [Test]
