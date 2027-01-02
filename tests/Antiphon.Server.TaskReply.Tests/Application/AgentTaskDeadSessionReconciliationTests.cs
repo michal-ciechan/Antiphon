@@ -45,6 +45,40 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public class AgentTaskDeadSessionReconciliationTests
 {
+    [Test]
+    [Arguments(AgentTaskRole.Check, SessionStatus.Failed)]
+    [Arguments(AgentTaskRole.Distill, SessionStatus.Stopped)]
+    [Arguments(AgentTaskRole.Diagnose, SessionStatus.Failed)]
+    public async Task C2946_First_sweep_closes_blocked_specialists_after_session_loss(
+        AgentTaskRole role, SessionStatus end)
+    {
+        await using var scenario = new Scenario();
+        var task = await scenario.AddTaskAsync(AgentTaskStatus.Blocked, SessionStatus.Running,
+            role: role, replyTo: AgentTaskReplyTo.None, isPoolDelegate: false);
+        var ordinary = await scenario.AddTaskAsync(AgentTaskStatus.Blocked, end);
+        var live = await scenario.AddTaskAsync(AgentTaskStatus.Blocked, end,
+            role: role, replyTo: AgentTaskReplyTo.None, isPoolDelegate: false);
+        var harness = scenario.Harness(ordinary.SessionId, task.SessionId);
+        await harness.Dispatcher.FailDeadSessionTasksAsync(default);
+        (await scenario.ReadTaskAsync(task.Id)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        await scenario.SetSessionStatusAsync(task.SessionId, end);
+
+        // A fresh dispatcher has no in-memory observation of the session or of the block.
+        var restarted = scenario.Harness(ordinary.SessionId, task.SessionId);
+        await restarted.Dispatcher.FailDeadSessionTasksAsync(default);
+        var failed = await scenario.ReadTaskAsync(task.Id);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        failed.CompletedAt.ShouldNotBeNull();
+        failed.FailureReason.ShouldContain(task.SessionId.ToString());
+        await scenario.PastGraceAsync(restarted);
+        (await scenario.ReadTaskAsync(ordinary.Id)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        (await scenario.ReadTaskAsync(live.Id)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        restarted.Stopper.Killed.ShouldBeEmpty();
+        await using var db = CreateContext();
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Failed))
+            .ShouldBe(1);
+    }
+
     // ---- 1-5: the five ways a session is dead ----------------------------------------------------
 
     [Test]
