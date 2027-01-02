@@ -61,17 +61,12 @@ Any OS. Integration except script units and Vitest. Commit red then green. No sk
 | CP-1 | S1 | tests/Antiphon.Migrations.Tests | schema | `/*/*/WorkerArchiveMigrationTests/*` | V-1 | pass | 1 | 2 | 4 | true |
 | CP-2 | S1 | tests/Antiphon.Server.DataRetention.Tests | proof | `/*/*/WorkerArchiveEvidenceTests/*` | V-1 | pass | 4 | 3 | 6 | true |
 | CP-3 | S2 | tests/Antiphon.Server.DispatchPipeline.Tests | pool | `/*/*/WorkerArchivePoolTests/*` | V-2 | pass | 4 | 3 | 6 | true |
-| CP-9 | S1 | CP-2 | order | `/*/*/DataRetentionServiceTests/C1654_FailingPassLeavesLaterPassesRunning` | R-1 | pass | 1 | 1 | 2 | true |
-
-## Later slices
-
-The S1 backfill runs before Sessions. CP-9 checks this order now and must also check WorkerArchive before TaskMarks in S4. Move the following rows into the checkpoint table with their test classes.
-
-- CP-4 | S3 | tests/Antiphon.Tests | list | `/*/*/AgentListStoppedWorkersTests/*` | V-3 | pass | 4 | 4 | 8 | true
-- CP-5 | S3 | tests/Antiphon.Tests.Tui | smoke | `/*/*/AgentTuiSmokeScriptTests/*` | V-3 | pass | 18 | 2 | 4 | true
-- CP-6 | S3 | tests/Antiphon.Tests.Scripts | prune | `/*/*/TestDataPruneCommandTests/*` | V-3 | pass | 5 | 2 | 4 | true
-- CP-7 | S3 | n/a | client | `scripts/antiphon test-client src/features/agents/AgentsPage.test.tsx` | V-3 | gates clean, 36 pass | n/a | 3 | 6 | true
-- CP-8 | S4 | tests/Antiphon.Server.DataRetention.Tests | sweep | `/*/*/WorkerArchiveSweepTests/*` | V-4 | pass | 7 | 3 | 6 | true
+| CP-4 | S3 | tests/Antiphon.Tests | list | `/*/*/AgentListStoppedWorkersTests/*` | V-3 | pass | 4 | 4 | 8 | true |
+| CP-5 | S3 | tests/Antiphon.Tests.Tui | smoke | `/*/*/AgentTuiSmokeScriptTests/*` | V-3 | pass | 18 | 2 | 4 | true |
+| CP-6 | S3 | tests/Antiphon.Tests.Scripts | prune | `/*/*/TestDataPruneCommandTests/*` | V-3 | pass | 5 | 2 | 4 | true |
+| CP-7 | S3 | n/a | client | `scripts/antiphon test-client src/features/agents/AgentsPage.test.tsx` | V-3 | gates clean, 37 pass | n/a | 3 | 6 | true |
+| CP-8 | S4 | tests/Antiphon.Server.DataRetention.Tests | sweep | `/*/*/WorkerArchiveSweepTests/*` | V-4 | pass | 7 | 3 | 6 | true |
+| CP-9 | S4 | CP-8 | order | `/*/*/DataRetentionServiceTests/C1654_FailingPassLeavesLaterPassesRunning` | R-1 | pass | 1 | 1 | 2 | true |
 
 ## Performance budget
 

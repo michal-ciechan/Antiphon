@@ -29,7 +29,7 @@ public sealed class TestDataPruneCommandTests
         http.Calls.ShouldAllBe(call => call.Method == "GET");
         http.Calls.Select(call => call.Path).ShouldBe(
         [
-            "/api/projects?includeArchived=true", "/api/boards?includeArchived=true", "/api/agents", "/api/agent-tasks", "/api/cards/c3",
+            "/api/projects?includeArchived=true", "/api/boards?includeArchived=true", "/api/agents?includeArchived=true", "/api/agent-tasks", "/api/cards/c3",
         ], "the two open tasks on c3 read the card once; a Done task reads none");
         http.Calls.ShouldAllBe(call => call.Headers["X-Antiphon-Task-Token"] == "task-secret");
         (run.Output + run.Error).ShouldNotContain("task-secret");
@@ -157,7 +157,7 @@ public sealed class TestDataPruneCommandTests
                   { "id": "b4", "name": "Card0007 Board", "projectId": "p4" },
                   { "id": "b5", "name": "Real Board", "projectId": "p3" } ]
                 """),
-            "/api/agents" => new(200, """
+            "/api/agents" or "/api/agents?includeArchived=true" => new(200, """
                 [ { "name": "agent-x", "boardId": "b4", "liveSession": null },
                   { "name": "idle", "boardId": null } ]
                 """),

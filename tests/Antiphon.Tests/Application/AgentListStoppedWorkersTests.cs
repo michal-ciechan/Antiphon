@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
+using Antiphon.Server.Infrastructure.Security;
 using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -16,7 +18,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-2932: GET /api/agents stays every agent, as scripts and docs/ops-http.md read it; ?hideStoppedWorkers=true, the form
+/// CARD-2932: GET /api/agents includes every unarchived agent; ?hideStoppedWorkers=true, the form
 /// the list pages poll, leaves out stopped task workers (stopped pool delegates) and nothing else. The host runs without the
 /// task dispatcher and the session sweeps: the dispatcher releases idle pool delegates, which would change the seeded rows
 /// between the reads.
@@ -41,7 +43,7 @@ public class AgentListStoppedWorkersTests(AgentListStoppedWorkersTests.Factory f
     }
 
     [Test]
-    public async Task The_default_list_is_every_agent_and_the_same_as_an_explicit_false()
+    public async Task The_default_list_is_every_unarchived_agent_and_the_same_as_an_explicit_false()
     {
         var stoppedWorker = await SeedAsync("task-stopped", pool: true, AgentStatus.Stopped);
         var runningWorker = await SeedAsync("task-running", pool: true, AgentStatus.Running);
@@ -73,6 +75,84 @@ public class AgentListStoppedWorkersTests(AgentListStoppedWorkersTests.Factory f
         Ids(full).ShouldBe([stoppedWorker, runningWorker, failedWorker, stoppedAgent], ignoreOrder: true);
         Ids(light).ShouldBe([runningWorker, failedWorker, stoppedAgent], ignoreOrder: true);
         light.ShouldBe(full.Where(row => row.Id != stoppedWorker).ToList());
+    }
+
+    [Test]
+    public async Task Archived_workers_keep_detail_and_obey_both_list_filters()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var old = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 3148; i++)
+        {
+            var id = Guid.NewGuid();
+            _agents.Add(id);
+            db.Agents.Add(new Agent
+            {
+                Id = id, Name = $"worker-{i:D4}", Slug = $"worker-{id:N}", Kind = AgentKind.ClaudeCode,
+                WorkingDirectory = Path.GetTempPath(), IsPoolDelegate = i < 3115, Status = AgentStatus.Stopped,
+                CreatedAt = old, UpdatedAt = old, WorkerArchiveMarkedAt = i < 3115 ? old : null,
+                WorkerArchivedAt = i < 3114 ? old.AddDays(7) : null,
+            });
+        }
+        await db.SaveChangesAsync();
+        using var client = factory.CreateClient();
+        var ids = _agents.ToHashSet();
+        async Task<List<JsonElement>> Measure(string query)
+        {
+            factory.Counter.Reset();
+            var start = Stopwatch.GetTimestamp();
+            var bytes = await client.GetByteArrayAsync("/api/agents" + query);
+            var sql = factory.Counter.Total;
+            Console.WriteLine($"LIST {query} bytes={bytes.Length} sql={sql} httpMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
+            sql.ShouldBeGreaterThan(0);
+            return JsonSerializer.Deserialize<JsonElement[]>(bytes)!.Where(a => ids.Contains(a.GetProperty("id").GetGuid())).ToList();
+        }
+        var visible = await Measure("");
+        visible.Count.ShouldBe(34);
+        visible.First().GetProperty("id").GetGuid().ShouldBe(_agents[3114]);
+        var all = await Measure("?includeArchived=true");
+        all.Select(a => a.GetProperty("id").GetGuid()).ShouldBe(_agents);
+        all.First().GetProperty("workerArchivedAt").GetDateTime().ShouldBe(old.AddDays(7));
+        (await Measure("?includeArchived=true&hideStoppedWorkers=true")).Select(a => a.GetProperty("id").GetGuid())
+            .ShouldBe(_agents.Skip(3115));
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/agents/{_agents[0]}");
+        detail.GetProperty("id").GetGuid().ShouldBe(_agents[0]);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Only_an_operator_can_preview_or_restore_once_without_starting(bool archived)
+    {
+        var id = await SeedAsync("restore", true, AgentStatus.Stopped);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var old = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(u => u.SetProperty(a => a.WorkerArchiveMarkedAt, old)
+            .SetProperty(a => a.WorkerArchivedAt, archived ? old : (DateTime?)null).SetProperty(a => a.UpdatedAt, old));
+        Task<Agent> Read() => db.Agents.AsNoTracking().SingleAsync(a => a.Id == id);
+        using var client = factory.CreateClient();
+        var route = $"/api/operator/worker-archive/{id}/restore";
+        var apply = route + "?execute=true";
+        (await client.PostAsync(route, null)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        (await client.PostAsync(apply, null)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        client.DefaultRequestHeaders.Add(OperatorTokenFile.Header, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath));
+        (await client.PostAsync(route, null)).EnsureSuccessStatusCode();
+        var preview = await Read();
+        preview.WorkerArchiveMarkedAt.ShouldBe(old);
+        preview.WorkerArchivedAt.ShouldBe(archived ? old : null);
+        preview.UpdatedAt.ShouldBe(old);
+        (await client.PostAsync(apply, null)).EnsureSuccessStatusCode();
+        var restored = await Read();
+        restored.WorkerArchiveMarkedAt.ShouldBeNull();
+        restored.WorkerArchivedAt.ShouldBeNull();
+        restored.UpdatedAt.ShouldBeGreaterThan(old);
+        restored.Status.ShouldBe(AgentStatus.Stopped);
+        restored.PersistentSessionId.ShouldBeNull();
+        (await client.PostAsync(apply, null)).EnsureSuccessStatusCode();
+        (await Read()).UpdatedAt.ShouldBe(restored.UpdatedAt);
+        Ids(await RowsAsync(client, "/api/agents")).ShouldContain(id);
     }
 
     private static List<Guid> Ids(List<AgentRow> rows) => [.. rows.Select(row => row.Id)];
@@ -108,8 +188,11 @@ public class AgentListStoppedWorkersTests(AgentListStoppedWorkersTests.Factory f
     /// <summary>The web host without the task dispatcher and the session sweeps, as AgentTaskAssignmentEndpointTests runs it.</summary>
     public sealed class Factory : AntiphonWebAppFactory
     {
+        public FullCommandCounter Counter { get; } = new();
+
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(Counter));
             foreach (var hosted in services.Where(service => service.ServiceType == typeof(IHostedService)
                 && (service.ImplementationType == typeof(AgentTaskDispatcherHostedService)
                     || service.ImplementationType == typeof(SessionReconciliationHostedService)
