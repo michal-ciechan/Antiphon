@@ -218,6 +218,7 @@ public sealed class AgentTaskService
         public bool MayDelegate => Task is null || Task.Kind == AgentTaskKind.Orchestrator;
         // Only authentication of a running standing session sets this. A reply address is not a credential.
         internal Guid? AuthenticatedStandingAgentId { get; init; }
+        internal DateTime? AuthenticatedSessionGeneration { get; init; }
         public TaskWorkspaceContext? WorkspaceContext { get; init; }
         public string? FrozenSourceSha { get; init; }
     }
@@ -273,6 +274,7 @@ public sealed class AgentTaskService
             return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd))
             {
                 AuthenticatedStandingAgentId = session.Status == SessionStatus.Running ? session.StandingAgentId : null,
+                AuthenticatedSessionGeneration = session.StartedAt,
             };
         }
 

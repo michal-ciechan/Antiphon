@@ -746,9 +746,14 @@ public static class AgentTaskEndpoints
     }
 
     /// <summary>CARD-2719: the session a delegation token speaks for. A capability names no session.</summary>
-    private static async Task<Guid> CallerSessionAsync(HttpContext http, AgentTaskService service, CancellationToken ct) =>
-        (await service.AuthenticateAsync(http.Request.Headers[TokenHeader].FirstOrDefault(), ct)).SessionId
-        ?? throw new ForbiddenException("Held notes are read with the session's own token (ANTIPHON_TASK_TOKEN); this credential names no session.");
+    private static async Task<(Guid SessionId, DateTime? StandingGeneration)> CallerSessionAsync(
+        HttpContext http, AgentTaskService service, CancellationToken ct)
+    {
+        var caller = await service.AuthenticateAsync(http.Request.Headers[TokenHeader].FirstOrDefault(), ct);
+        if (caller.SessionId is not Guid sessionId || caller.Task is { } task && AgentTaskService.IsSettled(task.Status))
+            throw new ForbiddenException("Held notes require a live session's own token (ANTIPHON_TASK_TOKEN).");
+        return (sessionId, caller.AuthenticatedSessionGeneration);
+    }
 
     /// <summary>
     /// GET remains a public status read. A stale or settled caller cannot acknowledge a report.
