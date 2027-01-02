@@ -116,12 +116,10 @@ public sealed class TestDbFixtureIsolationTests
         (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty();
         var ops = new TestDbOperations();
         var before = await ops.ReadAppliedMigrationsAsync(isolated.ConnectionString);
+        // A schema-cache hit can leave the EF model and snapshot cold. Compare them before the hang guard.
+        db.Database.HasPendingModelChanges().ShouldBeFalse();
         recorder.Clear();
 
-        // CARD-1420: the property is "applies no migration", asserted below. The timeout is only a
-        // hang guard, not a speed bound: on a schema-cache hit no bootstrap migrate ran, so this
-        // process's first MigrateAsync pays a cold EF model differ (1-4 s of CPU on server2), which
-        // is not a migration.
         await db.Database.MigrateAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
         var commands = recorder.Commands.ToArray();
