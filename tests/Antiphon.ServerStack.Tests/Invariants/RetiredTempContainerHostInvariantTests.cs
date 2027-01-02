@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Tests.Application;
-using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.TestSupport;
@@ -13,7 +12,7 @@ namespace Antiphon.Tests.Invariants;
 [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
 [Category("Unit")]
 [Category("RepositoryInvariant")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<RetiredTempContainerHostLimit>]
 public sealed class RetiredTempContainerHostInvariantTests
 {
     [Test]
