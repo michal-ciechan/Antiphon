@@ -10,7 +10,7 @@ namespace Antiphon.Migrations.Tests;
 [MigrationTarget(Target, needsPredecessor: true)]
 public sealed class WorkerArchiveMigrationTests
 {
-    private const string Target = "20270101210219_IndexHistoricalLandEvents";
+    private const string Target = "20270102013526_WorkerArchiveEvidence";
 
     [Test]
     public async Task Upgrade_preserves_a_stopped_worker_and_leaves_both_stamps_empty(CancellationToken ct)
