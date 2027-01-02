@@ -1196,8 +1196,13 @@ The HTTP test advances C544Clock past the lease. Neither path sleeps or polls.
 Assertions read durable ids, status, debt, receipt sequence and rejection after
 state changes. The locked session read covers a stop while waiting for the queue.
 Generation filtering costs one pass over at most 50 leased rows. Existing result
-ordering can compare up to 50 by 50 ids. The tests use one report. On the loaded
-Linux host the first green fault took 8.46 s, the land cases 0.70–15.92 s each
+ordering can compare up to 50 by 50 ids. Acknowledgement projects distinct source
+task IDs once and takes at most 50 ordered task locks. The two lock-order tests use
+one or two reports and two connections in an isolated schema. The holder polls
+PostgreSQL every 10 ms until the acknowledgement waits on its task, with a 10 s
+hang guard. It probes the second row with `SKIP LOCKED` and releases the first
+before awaiting acknowledgement. No deadlock timeout or victim selection is needed.
+On the loaded Linux host the first green fault took 8.46 s, the land cases 0.70–15.92 s each
 and the extended HTTP case 19.35 s. The red methods and green classes use warm
 project builds across commits, sharing each project's build for same-source rows.
 Check the expanded C2719 and C0747 cases in the checkpoint TRX alongside the

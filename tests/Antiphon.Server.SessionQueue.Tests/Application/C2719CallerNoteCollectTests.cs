@@ -55,6 +55,7 @@ public class C2719CallerNoteCollectTests
         await using var db = harness.CreateObserverContext();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         (await new EfRowLocks(db).LockForNoKeyUpdateAsync<AgentTask>(low, ct)).ShouldBeTrue();
+        CallerNoteAckDto result;
         var ack = harness.Queue.AcknowledgeCallerNotesAsync(reader, ids, page.LeaseUntil!.Value, ct);
         try
         {
@@ -81,9 +82,9 @@ public class C2719CallerNoteCollectTests
         finally
         {
             await tx.RollbackAsync(CancellationToken.None);
-            await ack;
+            result = await ack;
         }
-        (await ack).Received.ShouldBe(ids);
+        result.Received.ShouldBe(ids);
         (await OwedAsync(harness, low, ct)).ShouldBeFalse();
         if (twoTasks) (await OwedAsync(harness, high, ct)).ShouldBeFalse();
     }

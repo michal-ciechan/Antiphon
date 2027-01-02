@@ -61,6 +61,9 @@ public partial interface ISessionMessageQueueStore
     /// </summary>
     Task<List<SessionQueuedMessage>> ListCollectableNotesAsync(Guid sessionId, DateTime now, int limit, CancellationToken ct);
 
+    /// <summary>Reserve the page's source tasks in ascending order before locking the caller session.</summary>
+    Task LockLeasedNoteTasksAsync(Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct);
+
     /// <summary>
     /// CARD-2719: of <paramref name="ids"/>, the session's rows that still pass the collect test and
     /// still carry exactly the lease the collected page set, tracked so they can be marked received.

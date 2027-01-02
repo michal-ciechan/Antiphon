@@ -104,12 +104,27 @@ public sealed partial class SessionMessageQueueStore
             .Take(limit)
             .ToListAsync(ct);
 
-    public Task<List<SessionQueuedMessage>> ListLeasedNotesAsync(
-        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct) =>
+    private IQueryable<SessionQueuedMessage> LeasedNotes(
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil) =>
         db.SessionQueuedMessages
             .Where(m => m.AgentSessionId == sessionId && ids.Contains(m.Id) && m.HoldUntil == leaseUntil)
-            .Where(CollectableNote)
+            .Where(CollectableNote);
+
+    public async Task LockLeasedNoteTasksAsync(
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct)
+    {
+        // Project only IDs so the tracker cannot serve stale notes after the lock wait.
+        var taskIds = await LeasedNotes(sessionId, ids, leaseUntil)
+            .Where(m => m.SourceTaskId != null)
+            .Select(m => m.SourceTaskId!.Value).Distinct().OrderBy(id => id)
             .ToListAsync(ct);
+        foreach (var taskId in taskIds)
+            await RowLocks.LockForNoKeyUpdateAsync<AgentTask>(taskId, ct);
+    }
+
+    public Task<List<SessionQueuedMessage>> ListLeasedNotesAsync(
+        Guid sessionId, IReadOnlyList<Guid> ids, DateTime leaseUntil, CancellationToken ct) =>
+        LeasedNotes(sessionId, ids, leaseUntil).ToListAsync(ct);
 
     public Task RecordCollectedReportReceiptsAsync(
         IReadOnlyList<SessionQueuedMessage> messages, DateTime now, CancellationToken ct) =>

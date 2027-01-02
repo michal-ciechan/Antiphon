@@ -1490,7 +1490,10 @@ isolates each item and reports errors after processing the remaining batch.
   and session locks. A standing token binds the request to its authenticated generation.
   On a never-typed row, `HoldUntil` and `LastDeliveryGeneration` identify the leased page
   and its reader. An old or unstamped page stays pending for collection after the lease
-  expires. Acknowledgement commits the page and eligible settled report receipts together.
+  expires. Acknowledgement reads the leased rows' source task IDs without locking the
+  page, reserves those tasks in ascending order, then reserves the caller session.
+  Both reservations use `FOR NO KEY UPDATE`. It checks the live generation and reads
+  the lease again before committing the page and eligible settled report receipts together.
   On failure the page can be retried. Collection alone grants no receipt, and inbox
   acknowledgement never confirms a land outcome.
 
