@@ -31,6 +31,51 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
     internal const string NativeLinuxReason = WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason;
     private const string NestedScratchPath = "claude-1654/-work-worktrees-ws-01/finished-task/scratchpad/cp11-wt";
 
+    [Test]
+    public async Task C2953_Bash_classifies_the_same_proof_rows_without_disclosing_lines()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var dir = new TemporaryDirectory("c2953-");
+        var examples = C1609PublicationRaceTests.Advertisements().ToArray();
+        var hash = new string('a', 64);
+        var name = new string('b', 64);
+        var bundle = C1609HostProof.Sha256("graph");
+        for (var i = 0; i < examples.Length; i++)
+        {
+            var file = Path.Combine(Directory.CreateDirectory(Path.Combine(dir.Path, i.ToString())).FullName, name);
+            var text = examples[i].Text;
+            File.WriteAllText(file + ".bundle", "graph");
+            File.WriteAllText(file, $"c1008-host-proof 2\noperation op\norigin {hash}\nrepo outer\ncreated 123\n" +
+                $"nonce {hash[..32]}\ninventory {hash}\nbundle {bundle}\nadvertisement {C1609HostProof.Sha256(text)}\n" +
+                $"count {text.Count(c => c == '\n')}\ncompleted 123\n{text}");
+        }
+
+        // Bind the surrounding inventory once. Run the production parser and salvage check in Bash.
+        var result = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            export LC_ALL=C
+            source scripts/c1008-content-audit.sh
+            source <(sed -n '/^c1609_is_origin_salvage_ref() {$/,/^}$/p' scripts/c590-remote.sh)
+            scratch={{VolumeRetirementFixture.Quote(dir.Path)}} audit_repo=outer top=. C1609_CONTENT_V2=1
+            C1008_OPERATION=op C1008_OPERATION_STARTED=123 C1609_PROOF_NONCE={{hash[..32]}} C1609_PROOF_INVENTORY={{hash}}
+            proof_repo() { echo outer; }
+            c1008_rel_safe() { :; }
+            path_of() { path_out=fixture; }
+            c1008_scrub_origin() { c1008_scrubbed=fixture; }
+            c1008_sha256() { echo {{hash}}; }
+            c1008_proof_name() { echo {{name}}; }
+            date() { echo 123; }
+            fail() { echo "$1$2"; exit 2; }
+            for ((i=0; i<{{examples.Length}}; i++)); do
+                C1008_HOST_PROOF="$scratch/$i"
+                (c1609_apply_host_proof && echo pass) || [ "$?" = 2 ]
+            done
+            """);
+        result.Exit.ShouldBe(0, result.Output);
+        result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(
+            examples.Select(e => e.Verdict == "pass" ? "pass" : "128 reason=" + e.Verdict));
+    }
+
     // CARD-2771. Inventory must name the hidden store itself, even where a
     // later check would independently refuse the enclosing admin directory.
     [Test]

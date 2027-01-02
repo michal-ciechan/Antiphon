@@ -9,6 +9,58 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class C1609PublicationRaceTests
 {
+    // One set of advertisements for the desktop reader and the Bash proof consumer.
+    internal static IEnumerable<(string Text, string Verdict)> Advertisements()
+    {
+        var oid = new string('1', 40);
+        var head = oid + "\trefs/heads/main";
+        var body = new string('A', 19);
+        var salvage = $"refs/antiphon/salvage/{Guid.Empty}/";
+        var rows = new (string Ref, string? Rule)[]
+        {
+            ("refs/heads/fix/card-2867-signin-live-token", null),
+            ("refs/heads/password-secret", null),
+            ("refs/tags/ghp_" + body + "-more", null),
+            ("refs/heads/gho_" + body + "_more", null),
+            ("refs/heads/github_pat_" + body, null),
+            ("refs/heads/é-GhP_" + body + "0", "credential-like"),
+            ("refs/heads/gho_" + body + "z", "credential-like"),
+            ("refs/tags/ghu_" + body + "Z^{}", "credential-like"),
+            ("refs/heads/ghs_" + body + "00", "credential-like"),
+            ("refs/heads/ghr_" + body + "0", "credential-like"),
+            ("refs/heads/GitHub_PAT_" + body + "_", "credential-like"),
+            ("refs/heads/main", "twice"),
+            ("refs/heads/space here", "format"),
+            ("refs/remotes/origin/main", "ref-kind"),
+            (salvage + oid, null),
+            (salvage + new string('2', 40), "salvage-object")
+        };
+        foreach (var (reference, rule) in rows)
+        {
+            var line = oid + "\t" + reference;
+            yield return ($"{head}\n{line}\n", rule == null ? "pass" :
+                $"advertisement rule={rule} line=2 length={System.Text.Encoding.UTF8.GetByteCount(line)}");
+        }
+        yield return (oid + "\trefs/tags/only\n", "advertisement rule=no-head line=0 length=0");
+    }
+
+    [Test]
+    public void C2953_Desktop_classifies_advertisements_without_disclosing_lines()
+    {
+        var examples = Advertisements().ToArray();
+        var actual = examples.Select(example =>
+        {
+            try
+            {
+                var rows = C1609HostProof.ReadAdvertisement(example.Text);
+                rows.ShouldBe(example.Text.TrimEnd('\n').Split('\n').Order(StringComparer.Ordinal));
+                return "pass";
+            }
+            catch (C1609Refusal e) { return e.Message; }
+        }).ToArray();
+        actual.ShouldBe(examples.Select(e => e.Verdict));
+    }
+
     [Test]
     public void Large_or_pattern_queries_keep_the_full_origin_read()
     {
