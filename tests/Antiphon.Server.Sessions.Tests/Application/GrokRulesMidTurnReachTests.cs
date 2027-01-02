@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -24,6 +25,72 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("MessageQueue")]
 public sealed class GrokRulesMidTurnReachTests
 {
+    [Test]
+    public async Task Warm_dispatch_waits_for_the_uncommitted_recovery_brief_and_reuses_it()
+    {
+        var pause = new BeforeRecoveryInsert();
+        await using var h = await CreateGrokAsync(pause);
+        await using var scope = h.Provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        var task = LongTask(h);
+        task.AgentKind = AgentKind.Grok;
+        task.Status = AgentTaskStatus.Dispatched;
+        task.DispatchedAt = h.Now;
+        db.AgentTasks.Add(task);
+        await db.SaveChangesAsync();
+        await h.MarkWorkingAsync(); // Keep the witness about the insert, before any delivery.
+
+        // Independent queue gates, as on two servers. Start warm dispatch only once recovery
+        // has decided to insert, and let it either finish or reach the actual Postgres lock.
+        var other = ActivatorUtilities.CreateInstance<SessionMessageQueueService>(h.Provider, h.Clock);
+        using var deadline = new CancellationTokenSource(CapacityLockProbe.Deadline);
+        var ct = deadline.Token;
+        await db.Database.OpenConnectionAsync(ct);
+        var holder = ((Npgsql.NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        Task<SessionMessageQueueService.DispatchBriefEnsureResult>? warm = null;
+        int? waiter = null;
+        pause.OnInsert = async () =>
+        {
+            warm = other.EnsureDispatchBriefAsync(
+                new(task.Id, task.Attempt, h.SessionId, task.DispatchedAt.Value, session.StartedAt), ct);
+            while (!warm.IsCompleted && (waiter = await CapacityLockProbe.BlockedByAsync(h.ConnectionString, holder, ct)) is null)
+                await Task.Delay(10, ct);
+        };
+        try
+        {
+            await Rules(h).QueueLaunchBriefAsync(new GrokRulesStore(db), new EfUnitOfWork(db), session, h.Queue, ct);
+        }
+        finally
+        {
+            if (warm is not null) await warm;
+        }
+
+        var briefs = await db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == h.SessionId && m.Origin == QueuedMessageOrigin.Delegation).ToListAsync(ct);
+        var brief = briefs.ShouldHaveSingleItem();
+        brief.SourceTaskId.ShouldBe(task.Id);
+        brief.Body.ShouldContain(DelegationReportFormatter.TaskMarker(task.Id));
+        waiter.ShouldNotBeNull("the second connection must wait for recovery's transaction");
+        var result = await warm.ShouldNotBeNull();
+        result.Kind.ShouldBe(DispatchBriefKind.Reuse);
+        result.MessageId.ShouldBe(brief.Id);
+    }
+
+    private sealed class BeforeRecoveryInsert : SaveChangesInterceptor
+    {
+        public Func<Task>? OnInsert { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (OnInsert is { } run && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Any(e => e.State == EntityState.Added && e.Entity.SourceTaskId is not null))
+                await run();
+            return result;
+        }
+    }
+
     [Test]
     public async Task Recovery_keeps_the_one_brief_written_by_warm_dispatch()
     {
@@ -291,10 +358,11 @@ public sealed class GrokRulesMidTurnReachTests
     private static GrokRulesRefreshService Rules(BridgeQueueHarness h) => h.Provider.GetRequiredService<GrokRulesRefreshService>();
 
     /// <summary>A running Grok session that has read its rules at the start.</summary>
-    private static async Task<BridgeQueueHarness> CreateGrokAsync()
+    private static async Task<BridgeQueueHarness> CreateGrokAsync(SaveChangesInterceptor? interceptor = null)
     {
         var h = await BridgeQueueHarness.CreateAsync(new()
         {
+            ConfigureDbContext = interceptor is null ? null : options => options.AddInterceptors(interceptor),
             ConfigureServices = services =>
             {
                 services.AddOptions<GrokRulesSettings>();
