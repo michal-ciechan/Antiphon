@@ -69,6 +69,32 @@ public sealed class C2719CallerNoteRouteTests
         (await rig.RowAsync(taskId)).Status.ShouldBe(QueuedMessageStatus.Pending);
         (await OwedAsync(rig, taskId)).ShouldBeTrue();
 
+        // CARD-2944. The caller stops between printing and acknowledging. Its credential
+        // still resolves to this session, but neither route may act for a stopped reader.
+        await using var db = rig.World.CreateContext();
+        var caller = db.AgentSessions.Where(s => s.Id == rig.World.CallerSessionId);
+        await caller.ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, SessionStatus.Stopped));
+        var printed = new { ids = new[] { row.Id }, leaseUntil = lease };
+        using var stoppedCollect = await PostAsync(http, token, "collect", new { limit = 10 });
+        using var stoppedAck = await PostAsync(http, token, "ack", printed);
+        new[] { stoppedCollect.StatusCode, stoppedAck.StatusCode }
+            .ShouldBe([HttpStatusCode.Forbidden, HttpStatusCode.Forbidden]);
+        (await OwedAsync(rig, taskId)).ShouldBeTrue();
+
+        // A same-id resume gets a new generation and credential. It must read its own page.
+        var (resumed, hash) = AgentTaskService.NewToken();
+        var started = rig.World.Clock.GetUtcNow().UtcDateTime;
+        await caller.ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, SessionStatus.Running)
+            .SetProperty(s => s.StartedAt, started).SetProperty(s => s.DelegationTokenHash, hash));
+        var stale = await JsonAsync(PostAsync(http, resumed, "ack", printed));
+        stale.GetProperty("notTaken").EnumerateArray().Select(e => e.GetGuid()).ShouldBe([row.Id]);
+        (await rig.RowAsync(taskId)).Status.ShouldBe(QueuedMessageStatus.Pending);
+        (await OwedAsync(rig, taskId)).ShouldBeTrue();
+        rig.World.Clock.Advance(SessionMessageQueueService.CallerNoteLease + TimeSpan.FromSeconds(1));
+        var fresh = await JsonAsync(PostAsync(http, resumed, "collect", new { limit = 10 }));
+        fresh.GetProperty("notes").EnumerateArray().ShouldHaveSingleItem().GetProperty("id").GetGuid().ShouldBe(row.Id);
+        token = resumed;
+        lease = fresh.GetProperty("leaseUntil").GetDateTime();
         var ack = await JsonAsync(PostAsync(http, token, "ack", new { ids = new[] { row.Id }, leaseUntil = lease }));
         ack.GetProperty("received").EnumerateArray().Select(e => e.GetGuid()).ShouldBe([row.Id]);
         ack.GetProperty("notTaken").GetArrayLength().ShouldBe(0);
