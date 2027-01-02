@@ -30,12 +30,61 @@ public sealed class QueryTelemetryTests
         var summary = log.Messages.Single(m => m.StartsWith("Request costs "));
         summary.ShouldContain("session-state.seed count=2 meanMs=7 p95Ms=7 maxMs=7");
         summary.ShouldContain("session-state.fallback count=1");
-        summary.ShouldContain("untagged count=1");
+        summary.ShouldMatch(@"select unknown #[0-9a-f]+ count=1");
         (scrape + summary).ShouldNotContain("private123");
         (scrape + summary).ShouldNotContain("sensitive");
         var lines = scrape.Split('\n').Where(l => l.Contains("query=\"session-state.seed\"")).ToArray();
         lines.Single(l => l.StartsWith("antiphon_query_duration_seconds_count{")).ShouldEndWith(" 2");
         lines.Single(l => l.StartsWith("antiphon_query_duration_seconds_sum{")).ShouldEndWith(" 0.014");
+    }
+
+    [Test]
+    public async Task Query_names_distinguish_projections_but_never_include_values_or_sql(CancellationToken ct)
+    {
+        var clock = new FakeTimeProvider();
+        var log = new RequestTelemetryTests.Lines();
+        await using var app = await RequestTelemetryTests.StartAsync(clock, log);
+        var commands = app.Services.GetRequiredService<DbCommandMetrics>();
+        const string lookup = """SELECT "Title" FROM public."AgentTasks" WHERE "Id" = @id""";
+        RequestTelemetryTests.Execute(commands, clock, lookup, "private-one");
+        RequestTelemetryTests.Execute(commands, clock, lookup, "private-two");
+        RequestTelemetryTests.Execute(commands, clock,
+            """SELECT 'FROM private_literal', "Goal" FROM public."AgentTasks" WHERE "Id" = @id""", "private-three");
+        using var client = app.GetTestClient();
+        var scrape = await client.GetStringAsync("/metrics", ct);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        var counts = scrape.Split('\n').Where(l => l.StartsWith("antiphon_query_duration_seconds_count{")).ToArray();
+        counts.Length.ShouldBe(2);
+        var summary = log.Messages.Single(m => m.StartsWith("Request costs "));
+        foreach (var count in new[] { 1, 2 })
+        {
+            var line = counts.Single(l => l.EndsWith($" {count}", StringComparison.Ordinal));
+            var label = line.Split("query=\"")[1].Split('"')[0];
+            label.ShouldMatch(@"^select AgentTasks #[0-9a-f]{6,12}$");
+            summary.ShouldContain($"{label} count={count}");
+        }
+        var exported = scrape + string.Join('\n', log.Messages);
+        foreach (var part in new[] { "private", "Title", "Goal", "@id", "WHERE" })
+            exported.ShouldNotContain(part);
+    }
+
+    [Test]
+    public async Task Query_name_limit_keeps_existing_shapes_and_groups_new_ones()
+    {
+        var clock = new FakeTimeProvider();
+        var log = new RequestTelemetryTests.Lines();
+        await using var app = await RequestTelemetryTests.StartAsync(clock, log);
+        var commands = app.Services.GetRequiredService<DbCommandMetrics>();
+        for (var i = 0; i < 2050; i++)
+            RequestTelemetryTests.Execute(commands, clock, $"SELECT \"Column{i}\" FROM \"AgentTasks\"");
+        RequestTelemetryTests.Execute(commands, clock, "SELECT \"Column0\" FROM \"AgentTasks\"");
+        clock.Advance(TimeSpan.FromMinutes(15));
+        const string marker = "Request cost data v1 ";
+        var data = log.Messages.Single(m => m.StartsWith(marker));
+        using var window = System.Text.Json.JsonDocument.Parse(data[marker.Length..]);
+        var queries = window.RootElement.GetProperty("Queries");
+        queries.EnumerateObject().Count().ShouldBe(2049);
+        queries.GetProperty("other").GetProperty("Buckets").GetProperty("7").GetInt32().ShouldBe(2);
     }
 
     [Test]

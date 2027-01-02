@@ -115,10 +115,14 @@ public sealed class RequestTelemetryTests
         return app;
     }
 
-    internal static void Command(DbCommandMetrics metrics, TimeProvider clock, string tag = "session-state.seed")
+    internal static void Command(DbCommandMetrics metrics, TimeProvider clock, string tag = "session-state.seed") =>
+        Execute(metrics, clock, $"-- {tag}\nSELECT 'sensitive'");
+
+    internal static void Execute(DbCommandMetrics metrics, TimeProvider clock, string sql, string? value = null)
     {
         using var connection = new NpgsqlConnection();
-        using var command = new NpgsqlCommand($"-- {tag}\nSELECT 'sensitive'", connection);
+        using var command = new NpgsqlCommand(sql, connection);
+        if (value is not null) command.Parameters.AddWithValue("id", value);
         var end = new CommandExecutedEventData(null!, (_, _) => "sensitive", connection, command, null,
             DbCommandMethod.ExecuteScalar, Guid.Empty, Guid.Empty, 42, false, false,
             clock.GetUtcNow(), TimeSpan.FromMilliseconds(7), CommandSource.Unknown);
