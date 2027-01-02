@@ -1402,9 +1402,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 416,
+      "classes": 417,
       "reason": "cap",
-      "owed": 391,
+      "owed": 392,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1588,6 +1588,7 @@
         "DelegationWorktreeServiceUnitTests",
         "DelegationWorktreeTests",
         "DeliveryBackendCeilingsTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnoseProvisionerTests",
@@ -2527,20 +2528,21 @@
     },
     {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "DeliveryFailurePageTests",
         "LegacyCheckNotePublicationTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
-        "RoutingExhaustedPlacementTests",
-        "SettlementLockOrderTests"
+        "RoutingExhaustedPlacementTests"
       ],
       "owedClasses": [
+        "DeliveryFailurePageTests",
         "LegacyCheckNotePublicationTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
@@ -7078,21 +7080,22 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandNotificationService.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
+        "AgentTaskDispatchBaseGuardTests",
         "C0747QueueRowExpiryTests",
         "CheckNoteDeliveryHandoffTests",
         "TaskCompletionRestartTests",
         "AgentTaskCommitEndpointTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0747LandNoteExpireEndpointTests",
-        "CompletionNoteRetentionTests",
-        "DispatchHoldVisibilityTests"
+        "CompletionNoteRetentionTests"
       ],
       "owedClasses": [
         "AgentTaskCommitEndpointTests",
+        "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationReconcileLoadTests",
         "AgentTaskLandNotificationRecoveryTests",
@@ -8249,18 +8252,18 @@
     },
     {
       "path": "server/Application/Services/CompletionNoteWork.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "AgentTaskLandSweepTests",
         "AgentTaskReplyIntegrationTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationTests",
         "PhoneHomeCatchUpTests",
-        "ReceiptScanDestinationIntegrationTests",
-        "RunnerAlarmCoordinatorTests"
+        "ReceiptScanDestinationIntegrationTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
@@ -8272,6 +8275,7 @@
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyReceiptTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "DispatchHoldVisibilityTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationTests",
@@ -8314,9 +8318,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 204,
+      "classes": 205,
       "reason": "cap",
-      "owed": 179,
+      "owed": 180,
       "first": [
         "AgentTaskLandStageOutcomeTests",
         "PostLandMutationWorktreeTests",
@@ -8414,6 +8418,7 @@
         "DelegationWorktreeTests",
         "DeliverableBundleServiceTests",
         "DeliverableBundleServiceUnitTests",
+        "DeliveryFailurePageTests",
         "DiagnoseProvisionerTests",
         "DispatchBaseNotificationTests",
         "DispatchConcurrencyAdmissionTests",
@@ -11473,10 +11478,11 @@
     },
     {
       "path": "server/Application/Services/TaskCompletionNotification.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "TerminalRunnerSeatReleaseTests",
         "TaskReferenceInventoryGuardTests",
@@ -11485,6 +11491,7 @@
         "TaskTreeArchiveTests"
       ],
       "owedClasses": [
+        "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "TaskReferenceInventoryGuardTests",
         "TaskReferenceReaderTests",
@@ -11881,9 +11888,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 416,
+      "classes": 417,
       "reason": "cap",
-      "owed": 391,
+      "owed": 392,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -12074,6 +12081,7 @@
         "DelegationWorktreeServiceUnitTests",
         "DelegationWorktreeTests",
         "DeliveryBackendCeilingsTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnoseProvisionerTests",
@@ -13209,9 +13217,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 398,
+      "classes": 399,
       "reason": "cap",
-      "owed": 373,
+      "owed": 374,
       "first": [
         "PolicyRefreshServiceUnitTests",
         "ReviewSignInApiTests",
@@ -13376,6 +13384,7 @@
         "DelegationPipelineE2ETests",
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosticsBundleServiceTests",
@@ -13632,9 +13641,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 624,
+      "classes": 625,
       "reason": "cap",
-      "owed": 599,
+      "owed": 600,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -13905,6 +13914,7 @@
         "DelegationWorktreeServiceUnitTests",
         "DeliverableBundleServiceTests",
         "DeliverableBundleServiceUnitTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DesktopLegacyReleasePolicyUnitTests",
@@ -14249,9 +14259,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "C2531HeldSyncDebtTests",
         "Card2913ReadTests",
@@ -14283,6 +14293,7 @@
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
         "CheckNoteDeliveryHandoffWorkerTests",
+        "DeliveryFailurePageTests",
         "DispatchBaseWarningIntentUnitTests",
         "EntityScalarSnapshotTests",
         "GrokSignInRuntimeTests",
@@ -16288,9 +16299,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16645,6 +16656,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -17443,9 +17455,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17799,6 +17811,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -18470,9 +18483,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18826,6 +18839,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -19485,9 +19499,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 462,
+      "classes": 463,
       "reason": "cap",
-      "owed": 437,
+      "owed": 438,
       "first": [
         "C394DuplicateQueueRowRetentionTests",
         "PhoneHomeDeferredKillTests",
@@ -19672,6 +19686,7 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationScopeHoldTests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosticsBundleServiceTests",
@@ -19960,9 +19975,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1024,
+      "classes": 1025,
       "reason": "cap",
-      "owed": 999,
+      "owed": 1000,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20317,6 +20332,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -20977,10 +20993,11 @@
     },
     {
       "path": "server/Infrastructure/Data/LandNotificationStore.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandNotificationReconcileLoadTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
@@ -20989,6 +21006,7 @@
       ],
       "owedClasses": [
         "AgentTaskLandNotificationReconcileLoadTests",
+        "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
@@ -21026,9 +21044,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1023,
+      "classes": 1024,
       "reason": "cap",
-      "owed": 998,
+      "owed": 999,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21382,6 +21400,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -22042,9 +22061,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -22398,6 +22417,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -23491,9 +23511,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1022,
+      "classes": 1023,
       "reason": "cap",
-      "owed": 997,
+      "owed": 998,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23847,6 +23867,7 @@
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
         "DelegationWorktreeTests",
+        "DeliveryFailurePageTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosisEndpointTests",
@@ -43912,7 +43933,6 @@
     {
       "path": "server/Application/Services/AgentTaskLandNotificationService.cs",
       "classes": [
-        "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandMonitoringTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
@@ -43927,6 +43947,7 @@
         "C2878PruneTests",
         "CompletionNoteDurableSweepTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "DispatchBaseNotificationTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationTests",
@@ -49424,6 +49445,7 @@
     {
       "path": "server/Application/Services/SpecialistInputPolicy.cs",
       "classes": [
+        "DeliveryFailurePageTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistToolPolicyTests",
@@ -49707,9 +49729,9 @@
         "CompletionWarningDeliveryTests",
         "ContinuationSettlementTests",
         "DelegateWatchDeliveryTests",
+        "DeliveryFailurePageTests",
         "ExpectationNoteDebtTests",
         "PhoneHomeRollingRunnerTests",
-        "PipelineHandoffPilotTests",
         "RemoteCompletionSpillTests",
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests",
@@ -54203,6 +54225,7 @@
         "AttentionServiceStoreUnitTests",
         "AttentionSettlementTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "GhostSeatReleaseTests",
         "LateFailedReportForwarderUnitTests",
         "Phase9LateFailedReportStoreTests",
@@ -57241,7 +57264,6 @@
       "path": "server/Infrastructure/Data/LandNotificationStore.cs",
       "classes": [
         "AgentTaskLandMonitoringTests",
-        "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandQueuedReceiptTests",
@@ -57255,6 +57277,7 @@
         "Card2913ReadTests",
         "CompletionNoteDurableSweepTests",
         "DataRetentionServiceTests",
+        "DeliveryFailurePageTests",
         "DispatchBaseNotificationTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationTests",
@@ -77453,6 +77476,7 @@
         "C0747LandReceiptReplayTests",
         "C0747QueueRowExpiryTests",
         "CompletionNoteDurableSweepTests",
+        "DeliveryFailurePageTests",
         "LinkedUnattemptedQueueWakeTests",
         "PostLandMutationDeliveryTests",
         "VerificationRoundDeliveryTests",
