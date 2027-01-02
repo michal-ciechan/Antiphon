@@ -54,7 +54,7 @@ public sealed partial class SessionMessageQueueService
                 }
                 if (alertStore is null || alerts is null) continue;
                 rows.RemoveAll(m => m.LastDeliveryStartedAt is null || m.LastDeliveryStartedAt < now - DeliveryFailurePage.Window);
-                await ExcludeSettledTaskMessagesAsync(store, rows, scope.ServiceProvider.GetService<IMemoryCache>(), ct);
+                await ExcludeSettledTaskMessagesAsync(store, session, rows, scope.ServiceProvider.GetService<IMemoryCache>(), ct);
                 // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
                 foreach (var row in rows.Where(WasForgotten).ToList())
                     if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
@@ -107,8 +107,7 @@ public sealed partial class SessionMessageQueueService
             if (row.SourceTaskSupervisionNoticeId is { } id && DeliveryFailurePage.SessionEnded(session))
             {
                 var notice = await store.FindSupervisionNoticeAsync(id, ct);
-                if (notice is not { Purpose: TaskSupervisionNoticePurpose.FailureDelegate }
-                    || notice.SessionId != session.Id || notice.RecipientSessionId != session.Id) continue;
+                if (notice is null || !IsOwnFailureNotice(notice, session.Id)) continue;
                 row.Status = QueuedMessageStatus.Canceled;
                 row.CanceledAt = now;
                 if (notice.State == TaskSupervisionNoticeState.Pending)
@@ -142,30 +141,44 @@ public sealed partial class SessionMessageQueueService
     private bool WasForgotten(SessionQueuedMessage row) => row.DeliveryVerdict == DeliveryVerdict.NoTranscriptRecord
         && row.DeliveryVerdictAt - row.LastDeliveryStartedAt >= InterruptedAttemptWindow;
 
-    // Filter before grouping so a parked batch can't include a closed task in somebody else's page.
-    // An unlinked delegation row can be a person's reply. Only a known terminal task retires the alert.
-    private async Task ExcludeSettledTaskMessagesAsync(ISessionMessageQueueStore store, List<SessionQueuedMessage> rows,
-        IMemoryCache? cache, CancellationToken ct)
+    private static bool IsOwnFailureNotice(TaskSupervisionNotice notice, Guid sessionId) =>
+        notice.Purpose == TaskSupervisionNoticePurpose.FailureDelegate
+        && notice.SessionId == sessionId && notice.RecipientSessionId == sessionId;
+
+    // Filter before grouping. A delegation's SourceTaskId identifies a report owed to the caller.
+    // Only ExecutionTaskId makes that row a brief for the delegate.
+    private async Task ExcludeSettledTaskMessagesAsync(ISessionMessageQueueStore store, AgentSession? session,
+        List<SessionQueuedMessage> rows, IMemoryCache? cache, CancellationToken ct)
     {
-        static Guid? TaskOf(SessionQueuedMessage m) => m.Origin is QueuedMessageOrigin.Delegation
-            or QueuedMessageOrigin.Supervision or QueuedMessageOrigin.Check or QueuedMessageOrigin.System
-            ? m.ExecutionTaskId ?? m.SourceTaskId : null;
+        static Guid? TaskOf(SessionQueuedMessage m) => m.Origin switch
+        {
+            QueuedMessageOrigin.Delegation => m.ExecutionTaskId,
+            QueuedMessageOrigin.Check or QueuedMessageOrigin.Supervision => m.SourceTaskId,
+            QueuedMessageOrigin.System => m.ExecutionTaskId ?? m.SourceTaskId,
+            _ => null,
+        };
 
         var ids = rows.Select(TaskOf).OfType<Guid>().Distinct().ToList();
         if (ids.Count == 0) return;
         var settled = (await store.ListTaskStatusesAsync(ids, ct))
             .Where(t => AgentTaskService.IsSettled(t.Status)).Select(t => t.Id).ToHashSet();
-        rows.RemoveAll(row =>
+        for (var i = rows.Count - 1; i >= 0; i--)
         {
-            if (TaskOf(row) is not { } task || !settled.Contains(task)) return false;
+            var row = rows[i];
+            if (TaskOf(row) is not { } task || !settled.Contains(task)) continue;
+            // At exit reconciliation already removed self-notices. Parent notices remain owed.
+            if (row.Origin == QueuedMessageOrigin.Supervision
+                && (DeliveryFailurePage.SessionEnded(session) || row.SourceTaskSupervisionNoticeId is not { } id
+                    || await store.FindSupervisionNoticeAsync(id, ct) is not { } notice
+                    || !IsOwnFailureNotice(notice, row.AgentSessionId))) continue;
             var key = ("settled-delivery", row.Id);
             if (cache is null || !cache.TryGetValue(key, out _))
             {
                 _logger.LogInformation("Skipped delivery alert for message {MessageId} of settled task {TaskId}", row.Id, task);
                 cache?.Set(key, true, DeliveryFailurePage.Window);
             }
-            return true;
-        });
+            rows.RemoveAt(i);
+        }
     }
 
     // CARD-2844: this process gets no second copy of a brief that names a file (CARD-1521), so no retry of it is owed. Its
