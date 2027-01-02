@@ -27346,6 +27346,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Sessions.Tests/Application/GrokRulesTransactionTests.cs",
+      "classes": 32,
+      "reason": "cap",
+      "owed": 7,
+      "first": [
+        "ReviewEvidenceRecoveryTests",
+        "RoutingExhaustedPlacementTests",
+        "SessionReconciliationExitEvidenceTests",
+        "WatchedTestRunTests",
+        "WorkspaceParkPublicationTests",
+        "WorkspaceSlotReleaseQueryTests",
+        "WorktreeBaseSelectionTests"
+      ],
+      "owedClasses": [
+        "ReviewEvidenceRecoveryTests",
+        "RoutingExhaustedPlacementTests",
+        "SessionReconciliationExitEvidenceTests",
+        "WatchedTestRunTests",
+        "WorkspaceParkPublicationTests",
+        "WorkspaceSlotReleaseQueryTests",
+        "WorktreeBaseSelectionTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.TaskReply.Tests/Application/PublishedCardCompletionTests.cs",
       "classes": 29,
       "reason": "cap",
@@ -69282,6 +69306,36 @@
         "GrokRulesPrepareLaunchReadRefusalTests",
         "RunnerGrokAdapterReadRefusalTests",
         "SessionRunnerHttpGrokRulesReadRefusalTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Sessions.Tests/Application/GrokRulesTransactionTests.cs",
+      "classes": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskPipelineStatusTests",
+        "AgentTaskWorktreeBaseResolverTests",
+        "AgentTaskWorktreeBaseSyncDebtTests",
+        "BlockedParkWireTests",
+        "C2541QuarantineAutoReleaseTests",
+        "C2667ReviewPublicationTests",
+        "Card2687HotfixCheckTests",
+        "Card2906HotProbeTests",
+        "CardFileBoardLookupTests",
+        "CheckCompactionFactLoadTests",
+        "CommandScheduleTests",
+        "DelegationDispatchRecoveryBoundaryTests",
+        "DispatchSiblingInspectionTests",
+        "EfProductionClockQueryTests",
+        "LandNotificationRescanStampTests",
+        "LandVerificationBuildSlotTests",
+        "ProjectCascadeForeignKeyTests",
+        "RcProjectSelectionTests",
+        "ReleaseImageProofTests",
+        "ReleaseImpactEnvelopeTests",
+        "RemoteWorktreeMirrorTests",
+        "RetentionEvidenceOwnerQueryTests",
+        "TestDbFixtureIsolationTests",
+        "TestSchemaSnapshotTests"
       ]
     },
     {
