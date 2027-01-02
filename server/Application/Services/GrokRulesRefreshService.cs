@@ -274,8 +274,10 @@ public sealed class GrokRulesRefreshService(
         foreach (var row in rows.Where(m => m.RulesAcknowledgedAt is null && m.RulesFailure is null && m.RulesCoveredByMessageId is null))
             Judge(row, transcript, session);
 
-        // Boundaries accumulated before delivery share one read. Keep every trigger identity.
-        var pending = rows.Where(m => m.RulesAcknowledgedAt is null && m.RulesFailure is null
+        // Only a pending read of this launch can cover another trigger before delivery.
+        var current = rows.Where(m => ParseReceipt(m.RulesReceiptJson)?.Generation == receipt.Generation).ToList();
+        var pending = current.Where(m => m.Status == QueuedMessageStatus.Pending
+            && m.RulesAcknowledgedAt is null && m.RulesFailure is null
             && m.DeliveryAttempts == 0 && m.RulesCoveredByMessageId is null).ToList();
         if (pending.Count > 1)
             foreach (var sibling in pending.Skip(1)) sibling.RulesCoveredByMessageId = pending[0].Id;
@@ -287,7 +289,6 @@ public sealed class GrokRulesRefreshService(
             covered.Status = QueuedMessageStatus.Canceled;
             covered.CanceledAt = clock.GetUtcNow().UtcDateTime;
         }
-        var current = rows.Where(m => ParseReceipt(m.RulesReceiptJson)?.Generation == receipt.Generation).ToList();
         if (session.GrokRulesState != GrokRulesState.Failed)
         {
             session.GrokRulesState = current.All(m => m.RulesAcknowledgedAt is not null) ? GrokRulesState.Ready : GrokRulesState.Pending;
