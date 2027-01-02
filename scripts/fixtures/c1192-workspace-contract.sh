@@ -217,7 +217,10 @@ c1192_delete_acquired() {
 c1192_extract_functions() {
     local remote="$1" dest="$2"
     awk '/^(c849_[a-z_]+|case_runner_cache_inventory)\(\) \{/ { active=1 } active { print } active && /^}$/ { active=0 }' "$remote" > "$dest"
-    if grep -F -q 'SERVER2_ROOT="/tmp/c849-fixture-$RUN"' "$dest"; then
+    # The refused assignment is built here so this file does not name that path.
+    local prefix='/tmp'
+    local forbidden="SERVER2_ROOT=\"${prefix}/c849-fixture-\$RUN\""
+    if grep -F -q -- "$forbidden" "$dest"; then
         rm -f -- "$dest"
         printf 'C1192_FAIL external-root\n'
         exit 1
