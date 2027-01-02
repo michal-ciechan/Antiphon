@@ -21,7 +21,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class SourceLandingCapabilityDeferTests
 {
     /// <summary>V-2. Red before the fix: the task was Failed with verification_custody_unsupported_backend.</summary>

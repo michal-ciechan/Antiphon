@@ -23,7 +23,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class PostLandMutationCustodyTests
 {
     [Test]
@@ -102,6 +102,7 @@ public sealed class PostLandMutationCustodyTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>] // a real session runner
     [Arguments(AgentTaskStatus.Succeeded, 0u)]
     [Arguments(AgentTaskStatus.Failed, 8u)]
     [Arguments(AgentTaskStatus.Canceled, 16u)]
@@ -382,6 +383,7 @@ public sealed class PostLandMutationCustodyTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>] // a real session runner
     public async Task C478_V17_RealModernHostReceiptImportsAndRemovesSnapshot()
     {
         // CARD-1185: a cmd.exe launch spec and the modern ConPTY verification-custody backend need Windows. Skip before CreateAsync.

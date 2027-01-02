@@ -6,19 +6,20 @@ namespace Antiphon.Tests.TestHelpers;
 // The linked ProductionRunnerGuardAssemblyHook runs at order 0, before database initialization.
 internal static partial class AssemblyHooks
 {
-    // The tests own their databases and repositories. The git lane of PostLandMutationDeliveryTests could use two to four.
+    // Every case owns its database and its repositories, and the cases on the shared web application run alone
+    // ([NotInParallel]). Four is the width of the git lane.
     [Before(TestDiscovery)]
     public static void LimitConcurrentTests(BeforeTestDiscoveryContext context) =>
-        context.Settings.Parallelism.MaximumParallelTests ??= 1;
+        context.Settings.Parallelism.MaximumParallelTests ??= 4;
 
     [Before(Assembly, Order = 1)]
     public static Task InitializeAsync(AssemblyHookContext context)
     {
         // Check each limiter in the assembly that owns it.
-        RequireLimiter<ProcessSpawnLimit>(typeof(DispatcherLeaseSpanTests), typeof(MutationDispatchTests), typeof(PostLandMutationCleanupTests),
-            typeof(PostLandMutationCustodyTests), typeof(PostLandMutationDeliveryWorkerTests), typeof(PostLandMutationWorktreeTests),
-            typeof(SourceLandingCapabilityDeferTests), typeof(VerificationCleanupPostgresTests));
-        RequireLimiter<GitProcessSpawnLimit>(typeof(PostLandMutationDeliveryTests));
+        RequireLimiter<ProcessSpawnLimit>(typeof(PostLandMutationDeliveryWorkerTests), typeof(VerificationCleanupPostgresTests));
+        RequireLimiter<GitProcessSpawnLimit>(typeof(DispatcherLeaseSpanTests), typeof(MutationDispatchTests), typeof(PostLandMutationCleanupTests),
+            typeof(PostLandMutationCustodyTests), typeof(PostLandMutationDeliveryTests), typeof(PostLandMutationWorktreeTests),
+            typeof(SourceLandingCapabilityDeferTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WebTestAssemblyBootstrap.WarmBridgeModel);
     }
 
