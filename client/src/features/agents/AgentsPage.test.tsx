@@ -9,6 +9,7 @@ import { fireEvent } from '@testing-library/react'
 import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { AgentCard, AgentsPage } from './AgentsPage'
+import { useByoaContextStore } from '../byoa/byoaContext'
 
 vi.mock('@mantine/notifications', () => ({
   notifications: {
@@ -283,6 +284,33 @@ describe('AgentsPage', () => {
     expect(await screen.findByText('task-1a2b3c4d')).toBeInTheDocument()
     expect(queries).toContain('')
     expect(new URLSearchParams(window.location.search).get('workers')).toBe('all')
+  })
+
+  it('a deep link to a stopped task worker keeps it as the page context selection from its loaded detail (CARD-2932)', async () => {
+    // The server's detail carries the queue and no queueLength.
+    const { queueLength: _omitted, ...detailWithoutLength } = agentDetail
+    void _omitted
+    const workerDetail = {
+      ...detailWithoutLength, id: 'agent-task', name: 'task-1a2b3c4d', slug: 'task-1a2b3c4d', status: 'Stopped',
+      queue: [{
+        cardId: 'card-9', boardId: 'board-1', boardName: 'Delivery', identifier: 'CARD-0009', title: 'Queued behind it',
+        importance: 'Normal', urgency: 'Normal', queuePosition: 1, activeWorkflowRunId: null, workflowStatus: null, currentStageName: null,
+      }],
+    } as AgentDetailDto
+    server.use(...agentHandlers([agentSummary], workerDetail))
+    window.history.pushState({}, '', '/agents?agent=agent-task')
+    try {
+      renderWithProviders(<AgentsPage />)
+
+      await waitFor(() => {
+        const contribution = useByoaContextStore.getState().page?.contribution
+        expect(contribution?.ids).toEqual({ agentId: 'agent-task' })
+        expect(contribution?.selection?.[0]).toMatchObject({ id: 'agent-task', label: 'task-1a2b3c4d', fields: { queueLength: 1 } })
+      })
+      expect(useByoaContextStore.getState().page?.contribution.title).toBe('Agents: task-1a2b3c4d')
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
   })
 
   it('renders agent roster with queue length and no badge for quiet states', async () => {

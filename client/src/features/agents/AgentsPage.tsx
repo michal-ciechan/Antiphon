@@ -87,9 +87,13 @@ export function AgentsPage() {
     () => new Map((boards.data ?? []).map((board) => [board.id, board.projectId])),
     [boards.data],
   )
-  const selectedProjectId = projectIdByBoard.get(
-    (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId)?.boardId ?? '',
-  )
+  // CARD-2932: a deep link to a stopped task worker is not in the light list; its loaded detail stands in for it. The detail
+  // sends its queue, not a queue length (review round 2).
+  const selectedSummary: AgentSummaryDto | null =
+    (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId) ??
+    (selected.data?.id === effectiveSelectedAgentId ? { ...selected.data, queueLength: selected.data.queue.length } : null) ??
+    null
+  const selectedProjectId = projectIdByBoard.get(selectedSummary?.boardId ?? '')
   const readinessQuery = useProjectReadinessList(selectedProjectId ? [selectedProjectId] : [])
   const selectedReadiness = readinessQuery.data?.find((readiness) => readiness.projectId === selectedProjectId)
   const [createOpen, setCreateOpen] = useState(false)
@@ -106,9 +110,7 @@ export function AgentsPage() {
   const attachHerdr = useAttachHerdrPane(selectedAgentId ?? '')
   const incidents = useAgentIncidents(selectedAgentId, incidentsOpen)
   // GitHub #113: the agent list and the selected agent, for the header's BYOA drawer.
-  useByoaPageContext(
-    agentsContribution(agents.data ?? [], (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId) ?? null),
-  )
+  useByoaPageContext(agentsContribution(agents.data ?? [], selectedSummary))
 
   // The transcript's "See incidents" link also arrives while this page is already open.
   const [seenIncidentsLink, setSeenIncidentsLink] = useState(incidentsLink)
