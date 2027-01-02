@@ -88,6 +88,8 @@ public sealed class ControlledLandingGitTests
             git.RunOwnedAsync(git.Repository, args,
                 (_, _, _) => { callbacks++; return Task.CompletedTask; }, CancellationToken.None));
         error.Message.ShouldStartWith("unsupported controlled git command:");
+        git.UnknownCommands.ShouldHaveSingleItem().ShouldBe(error.Message);
+        git.UnknownCommands.Clear();
         callbacks.ShouldBe(0);
         git.Trace.ShouldBeEmpty();
         git.OwnedTrace.ShouldBeEmpty();
@@ -116,9 +118,12 @@ public sealed class ControlledLandingGitTests
     [Test]
     public async Task C475_UnknownCommandsAreRejected()
     {
-        using var git = new ControlledLandingGit();
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            git.RunAsync(git.Repository, ["definitely-not-a-git-command"], CancellationToken.None));
+        var git = new ControlledLandingGit();
+        // As the product does in a cleanup: every exception becomes an ordinary refusal.
+        try { await git.RunAsync(git.Repository, ["definitely-not-a-git-command"], CancellationToken.None); }
+        catch (Exception) { }
+        Should.Throw<InvalidOperationException>(git.Dispose).Message.ShouldContain("definitely-not-a-git-command");
+        Directory.Exists(git.Root).ShouldBeFalse();
     }
 
     [Test]
@@ -300,7 +305,7 @@ public sealed class ControlledLandingGitTests
         var moved = git.AdvanceRemoteTarget();
         var rejected = await git.PushOwnedAsync(git.Repository, dest, d, static (_, _, _) => Task.CompletedTask, CancellationToken.None);
         rejected.ExitCode.ShouldBe(1);
-        rejected.Diagnostic.ShouldContain("rejected");
+        rejected.Diagnostic.ShouldBe("git_exit_1", "LandingGit passes on the exit code, not the words of Git");
         git.RemoteTarget.ShouldBe(moved);
 
         var older = await git.PushOwnedAsync(git.Repository, dest, git.SeedSha, static (_, _, _) => Task.CompletedTask, CancellationToken.None);

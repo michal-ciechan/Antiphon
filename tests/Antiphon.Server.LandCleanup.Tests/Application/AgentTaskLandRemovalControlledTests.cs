@@ -89,7 +89,7 @@ public sealed class AgentTaskLandRemovalControlledTests
         removed.IsClean.ShouldBeFalse();
         h.Git.Trace.ShouldNotContain(a => a.Contains("remove") || a[0] == "update-ref" && a.Contains("-d"));
         Directory.Exists(h.Git.Source).ShouldBeTrue();
-        if (file is not null) (await File.ReadAllTextAsync(file)).ShouldBe("new owner bytes\n");
+        if (file is not null) (await File.ReadAllBytesAsync(file)).ShouldBe("new owner bytes\n"u8.ToArray());
         (await h.Git.RequiredAsync(h.Git.Source, "ls-files", "--stage", "-z")).ShouldBe(index);
         LandingGit.ParseRegistrations(await h.Git.RequiredAsync(h.Git.Repository, "worktree", "list", "--porcelain", "-z"))
             .ShouldContain(r => LandingGit.PathsEqual(r.Path, h.Git.Source));
@@ -170,7 +170,7 @@ public sealed class AgentTaskLandRemovalControlledTests
         else
         {
             h.Git.Trace.ShouldNotContain(a => a.Contains("remove") || a.Contains("-d"));
-            (await File.ReadAllTextAsync(Path.Combine(h.Git.Source, "feature.txt"))).ShouldBe("valuable feature\n");
+            (await File.ReadAllBytesAsync(Path.Combine(h.Git.Source, "feature.txt"))).ShouldBe("valuable feature\n"u8.ToArray());
             h.Git.Refs[h.Git.SourceRef].ShouldBe(source);
         }
         h.Git.Refs["refs/heads/equal-sha"].ShouldBe(source);
@@ -240,7 +240,7 @@ public sealed class AgentTaskLandRemovalControlledTests
         if (variant != "branch-moved") h.Git.Trace.ShouldNotContain(a => a[0] == "update-ref" && a.Contains("-d"));
         h.Git.Refs[h.Git.SourceRef].ShouldBe(retained, "a refused or failed component must retain the source branch, including a raced newer tip");
         if (variant is "remove-error" or "remove-timeout" or "windows-file-handle")
-            (await File.ReadAllTextAsync(Path.Combine(h.Git.Source, "feature.txt"))).ShouldBe("valuable feature\n",
+            (await File.ReadAllBytesAsync(Path.Combine(h.Git.Source, "feature.txt"))).ShouldBe("valuable feature\n"u8.ToArray(),
                 "failed ordinary removal must preserve the remaining bytes without recursive fallback");
         if (variant == "registration-error")
         {
@@ -248,7 +248,7 @@ public sealed class AgentTaskLandRemovalControlledTests
             Directory.Exists(op.GitDirectory).ShouldBeFalse();
             Directory.Exists(h.Git.Source).ShouldBeFalse();
             var aside = WorktreeSetAside.SetAsidePath(h.Git.Source);
-            (await File.ReadAllTextAsync(Path.Combine(aside, "feature.txt"))).ShouldBe("valuable feature\n");
+            (await File.ReadAllBytesAsync(Path.Combine(aside, "feature.txt"))).ShouldBe("valuable feature\n"u8.ToArray());
             WorktreeSetAside.Read(op.CommonDirectory, h.Git.Source).ShouldNotBeNull();
             var recovered = await h.Worktrees.TryRemoveAsync(request, CancellationToken.None);
             recovered.IsClean.ShouldBeTrue(recovered.Residue);

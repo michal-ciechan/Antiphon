@@ -252,6 +252,7 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
             NpgsqlConnection.ClearPool(connection);
         }
         if (Schema is not null) await Schema.DisposeAsync();
+        Git.UnknownCommands.AddRange(Worktrees.Unsupported.Select(name => "worktree manager: " + name));
         Git.Dispose();
     }
 

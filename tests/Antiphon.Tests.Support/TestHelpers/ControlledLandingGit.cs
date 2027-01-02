@@ -568,6 +568,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["ls-files", "-z"] => true,
             ["ls-files", "--stage", "-z"] => true,
             ["ls-tree", "-r", "-z", "--full-tree", var revision] => IsRevision(revision),
+            // Asked in the root of a checkout, where it lists the same as with --full-tree.
+            ["ls-tree", "-r", "-z", var revision] => IsRevision(revision),
+            ["show", "--no-textconv", var blob] => blob.Split(':', 2) is [var commit, var path] && LooksOid(commit) && IsRelativeFile(path),
             ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff",
                 "--no-textconv", "--find-renames", var from, var to, "--"] => LooksOid(from) && LooksOid(to),
             ["-c", "core.safecrlf=false", "hash-object", "--", ..] =>
@@ -746,6 +749,9 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (args.Count == 0) throw Unsupported(args);
         if (args[0] == "ls-files") return ListFiles(repository, args);
         if (args[0] == "ls-tree") return ListTree(repository, args[^1]);
+        if (args[0] == "show")
+            return args[^1].Split(':', 2) is var blob && _objects.TryGetValue(blob[0], out var shown) && shown.Tree.TryGetValue(blob[1], out var content)
+                ? new(0, content.Content, "") : new(128, "", "git_exit_128") { WroteStandardError = true };
         if (args[0] == "diff-tree") return DiffTree(args[^3], args[^2]);
         if (args[0] == "-c" && args[2] == "hash-object") return HashObjects(repository, args.Skip(4));
         if (LandAt(repository) is { } landTree) return DispatchLand(landTree, args);
@@ -804,6 +810,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
                 var from = dest[..colon];
                 var pin = dest[(colon + 1)..];
                 if (from == TargetRef && RemoteTargetMissing) return new(128, "", "git_exit_128");
+                if (File.Exists(Path.Combine(CommonDir, pin + ".lock"))) return new(1, "", "git_exit_1");
                 _refs[pin] = from == SourceRef || from.StartsWith(SourceRef, StringComparison.Ordinal) ? _remoteSource : _remoteTarget;
             }
             return new(0, "", "");
@@ -1005,7 +1012,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         {
             var (was, now, there) = (before.GetValueOrDefault(path), ours.GetValueOrDefault(path), theirs.GetValueOrDefault(path));
             if (now == was || now == there) continue;
-            if (there != was) throw new InvalidOperationException($"ControlledLandingGit does not model a rebase conflict: {path}");
+            if (there != was) throw Unknown($"ControlledLandingGit does not model a rebase conflict: {path}");
             result = now is null ? result.Remove(path) : result.SetItem(path, now);
         }
         return result;
@@ -1103,7 +1110,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     private LandingGitResult UpdateRemoteTarget(IReadOnlyList<string> args)
     {
         if (!args.Contains(TargetRef)) throw Unsupported(args);
-        if (args is [_, "--no-deref", _, _, var expected] && expected != _remoteTarget) return new(1, "", "cas_failed");
+        if (args is [_, "--no-deref", _, _, var expected] && expected != _remoteTarget) return new(1, "", "git_exit_1") { WroteStandardError = true };
         RemoteTargetMissing = args.Contains("-d");
         if (!RemoteTargetMissing) _remoteTarget = args[2];
         return new(0, "", "");
@@ -1118,7 +1125,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             {
                 var expected = args.Last();
                 if (LooksOid(expected) && _refs.TryGetValue(name, out var have) && have != expected)
-                    return new(1, "", "cas_failed");
+                    return new(1, "", "git_exit_1") { WroteStandardError = true };
             }
             _refs.Remove(name);
             if (name == SourceRef) _sourcePresent = false;
@@ -1133,7 +1140,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             {
                 var expected = parts[2];
                 var current = _refs.TryGetValue(name, out var have) ? have : new string('0', sha.Length);
-                if (current != expected) return new(1, "", "cas_failed");
+                if (current != expected) return new(128, "", "git_exit_128") { WroteStandardError = true };
             }
             _refs[name] = sha;
             if (name == TargetRef) _targetHead = sha;
@@ -1335,6 +1342,14 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
     /// </summary>
     public void Dispose()
     {
+        DeleteRoot();
+        if (UnknownCommands.Count != 0)
+            throw new InvalidOperationException("The test passed over a question ControlledLandingGit cannot answer. Teach it the answer and "
+                + "compare that with real Git in ControlledLandingGitContractTests: " + string.Join("; ", UnknownCommands));
+    }
+
+    private void DeleteRoot()
+    {
         var full = Path.GetFullPath(Root);
         var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
         if (!full.StartsWith(temp, StringComparison.OrdinalIgnoreCase)
@@ -1349,8 +1364,18 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         catch (IOException) { /* best effort */ }
     }
 
-    private static InvalidOperationException Unsupported(IReadOnlyList<string> args) =>
-        new("unsupported controlled git command: " + string.Join(' ', args));
+    /// <summary>Questions this model has no answer to. The product turns any exception of a cleanup into a refusal, so an
+    /// unknown command could end as the very result a test expects; <see cref="Dispose"/> fails the test instead.</summary>
+    public List<string> UnknownCommands { get; } = [];
+
+    private InvalidOperationException Unsupported(IReadOnlyList<string> args) =>
+        Unknown("unsupported controlled git command: " + string.Join(' ', args));
+
+    private InvalidOperationException Unknown(string what)
+    {
+        lock (UnknownCommands) UnknownCommands.Add(what);
+        return new(what);
+    }
 
     private sealed record TrackedFile(string Mode, string Content);
     private sealed record Commit(string Sha, string[] Parents, ImmutableDictionary<string, TrackedFile> Tree);
