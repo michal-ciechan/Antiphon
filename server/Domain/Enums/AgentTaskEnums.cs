@@ -459,6 +459,10 @@ public static class AgentTaskRoles
     public static bool IsSpecialist(AgentTaskRole role) =>
         role is AgentTaskRole.Check or AgentTaskRole.Distill or AgentTaskRole.Diagnose;
 
+    /// <summary>The same set for membership tests in database queries.</summary>
+    public static IReadOnlyList<AgentTaskRole> Specialists { get; } =
+        Enum.GetValues<AgentTaskRole>().Where(IsSpecialist).ToArray();
+
     /// <summary>
     /// Pipeline stages (CARD-0146). Helpers (Debug, Test, Coverage, Docs, Commit, Deploy, Merge,
     /// Custom) and specialists are not stages. Keys the handoff block, stage bundles, and ready

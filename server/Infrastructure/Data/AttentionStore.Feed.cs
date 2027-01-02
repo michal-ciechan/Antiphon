@@ -608,11 +608,11 @@ public sealed partial class AttentionStore
         (from task in db.AgentTasks.AsNoTracking()
          join agent in db.Agents on task.AgentId equals agent.Id
          where task.Status == AgentTaskStatus.Blocked && task.AgentSessionId != null
-            && (task.Role == AgentTaskRole.Check || task.Role == AgentTaskRole.Distill || task.Role == AgentTaskRole.Diagnose)
+            && AgentTaskRoles.Specialists.Contains(task.Role)
             && agent.PersistentSessionId == task.AgentSessionId.Value.ToString()
          let blocked = task.Events.Where(e => e.Type == AgentTaskEventType.Blocked).Max(e => (DateTime?)e.At)
          select new AttentionSpecialistBlock(task.Id, task.Role, agent.Id, agent.StandingSpecialistOwnerId ?? agent.Id,
-             task.AgentSessionId.Value, blocked ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt))
+             task.AgentSessionId!.Value, blocked ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt))
         .ToListAsync(ct);
 
     public Task<List<AttentionCheckEventRow>> LatestChecksAsync(int count, CancellationToken ct) =>
