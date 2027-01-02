@@ -38,7 +38,9 @@ public sealed class VolumeRetirementDockerTests(RecycleDockerEnvironment environ
         await environment.RunAsync("N3", cancellationToken);
     }
 
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    // Both crash cuts already run together. Keep the assembly's shell models
+    // out of the timed preview, crash and resume sequence.
+    [Test, NotInParallel, ParallelLimiter<ProcessSpawnLimit>]
     public async Task Replacement_and_unattributed_absence_refuse_resume(CancellationToken cancellationToken)
     {
         NativeLinuxGate.Require(NativeLinuxReason);
