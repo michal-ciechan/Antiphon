@@ -10,7 +10,7 @@ namespace Antiphon.Tests.Invariants;
 [Category("Integration")]
 [Category("RepositoryInvariant")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<ScriptModelSpawnLimit>]
 [Timeout(420_000)]
 public sealed class VolumeRetirementPublicationInvariantTests
 {
