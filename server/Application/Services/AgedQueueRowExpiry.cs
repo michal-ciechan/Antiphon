@@ -20,10 +20,16 @@ namespace Antiphon.Server.Application.Services;
 /// Cancel marks the row Canceled under the session's queue lock and never deletes it. Running it
 /// again finds nothing: a canceled row is no longer Pending.
 /// </summary>
-public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMessageQueueService queue)
+/// <remarks>
+/// CARD-2941: <see cref="AgedQueueRowRule.SessionEnded"/> runs the same pass over the rows of sessions that ended, most of
+/// which name no source task. A row typed by a person, from a channel or a schedule, and a rules read is counted as
+/// <see cref="Outcome.ListedOnly"/> and stays Pending.
+/// </remarks>
+public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMessageQueueService queue,
+    AgedQueueRowRule rule = AgedQueueRowRule.SourceTaskEnded)
 {
     /// <summary>What happened, or would happen, to one scanned row.</summary>
-    public enum Outcome { TypedPending, Busy, Changed, WouldCancel, Canceled }
+    public enum Outcome { TypedPending, Busy, Changed, WouldCancel, Canceled, ListedOnly }
 
     internal const int BatchSize = IAgedQueueRowExpiryStore.BatchSize;
 
@@ -42,11 +48,12 @@ public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMe
         Guid? cursor = null;
         while (true)
         {
-            var page = await store.ListCandidatePageAsync(cutoff, cursor, ct);
+            var page = await store.ListCandidatePageAsync(rule, cutoff, cursor, ct);
             scanned += page.Count;
             var typed = page.Count(r => r.DeliveryAttempts > 0);
             if (typed > 0) outcomes[nameof(Outcome.TypedPending)] = outcomes.GetValueOrDefault(nameof(Outcome.TypedPending)) + typed;
-            foreach (var session in page.Where(r => r.DeliveryAttempts == 0).GroupBy(r => r.SessionId))
+            foreach (var _ in page.Where(r => r.DeliveryAttempts == 0 && r.ListedOnly)) Increment(outcomes, nameof(Outcome.ListedOnly));
+            foreach (var session in page.Where(r => r.DeliveryAttempts == 0 && !r.ListedOnly).GroupBy(r => r.SessionId))
             {
                 var rows = session.ToList();
                 if (!apply)
@@ -62,7 +69,7 @@ public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMe
                 try
                 {
                     var canceled = (await queue.CancelPendingIfUntypedAsync(
-                        session.Key, rows.Select(r => r.Id).ToList(), ct, lockWait, cutoff))
+                        session.Key, rows.Select(r => r.Id).ToList(), ct, lockWait, cutoff, rule))
                         .ToHashSet();
                     foreach (var row in rows)
                     {
@@ -100,7 +107,7 @@ public sealed class AgedQueueRowExpiry(IAgedQueueRowExpiryStore store, SessionMe
 
 /// <summary>
 /// CARD-0747 aged queue rows. <c>Outcomes</c> counts every scanned row (<c>WouldCancel</c> on a dry run,
-/// <c>Canceled</c> on apply, otherwise <c>TypedPending</c>, <c>Busy</c> or <c>Changed</c>);
+/// <c>Canceled</c> on apply, otherwise <c>TypedPending</c>, <c>ListedOnly</c>, <c>Busy</c> or <c>Changed</c>);
 /// <c>EligibleByKind</c> breaks the canceled (or would-cancel) rows down by queue origin, and
 /// <c>Oldest</c>/<c>Newest</c> are their creation times.
 /// </summary>

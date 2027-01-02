@@ -394,6 +394,15 @@ public sealed class DeliveryVerificationSettings
     public int LandNoteReceiptExpiryDays { get; set; } = 7;
 
     /// <summary>
+    /// CARD-2941. Off by default (zero). The hosted cleanup that applies <see cref="LandNoteReceiptExpiryDays"/> then also
+    /// cancels the never-typed rows Antiphon wrote for a session that ended at least this many days ago, when no standing
+    /// agent and no open or blocked task can bring that session back. Never below seven days. Messages from a person, a
+    /// channel, a schedule or a mention and rules reads stay Pending. Data retention later deletes a canceled row as it
+    /// does every canceled row. The dry run of the operator sweep reports them as <c>endedSessionRows</c> also while this is off.
+    /// </summary>
+    public int EndedSessionMessageExpiryDays { get; set; }
+
+    /// <summary>
     /// CARD-0055 kill switch. With it off, a delivery is Delivered as soon as the output sequence
     /// advances after Enter — which any redraw satisfies, including the composer re-rendering the
     /// text it is STILL HOLDING. That is how a note sat unsubmitted for 104 minutes and how a

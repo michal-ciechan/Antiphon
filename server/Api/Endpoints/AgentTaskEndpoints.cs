@@ -208,7 +208,8 @@ public static class AgentTaskEndpoints
                     throw new ConflictException("Land-note expiry is off (LandNoteReceiptExpiryDays is 0); apply settles nothing.",
                         "land_note_expiry_disabled");
             }
-            return Results.Ok(await sweep.SweepAsync(apply, request?.OlderThanDays, ct));
+            return Results.Ok(await sweep.SweepAsync(apply, request?.OlderThanDays, ct,
+                endedSessions: supervision.Value.DeliveryVerification.EndedSessionMessageExpiryDays > 0));
         });
 
         // CARD-0459. Static residue routes before /{id}.

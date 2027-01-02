@@ -1726,18 +1726,19 @@ public sealed partial class SessionMessageQueueService
     /// deleted. Returns the ids it canceled.
     /// </summary>
     public async Task<IReadOnlyList<Guid>> CancelPendingIfUntypedAsync(Guid sessionId, IReadOnlyCollection<Guid> messageIds,
-        CancellationToken ct, TimeSpan? lockWait, DateTime eligibilityCutoff)
+        CancellationToken ct, TimeSpan? lockWait, DateTime eligibilityCutoff,
+        AgedQueueRowRule rule = AgedQueueRowRule.SourceTaskEnded)
     {
         var canceled = new List<Guid>();
         if (messageIds.Count == 0)
             return canceled;
         foreach (var page in messageIds.Chunk(AgedQueueRowExpiry.BatchSize))
-            canceled.AddRange(await CancelEligiblePageAsync(sessionId, page, ct, lockWait, eligibilityCutoff));
+            canceled.AddRange(await CancelEligiblePageAsync(sessionId, page, ct, lockWait, eligibilityCutoff, rule));
         return canceled;
     }
 
     private async Task<IReadOnlyList<Guid>> CancelEligiblePageAsync(Guid sessionId, Guid[] page, CancellationToken ct,
-        TimeSpan? lockWait, DateTime eligibilityCutoff)
+        TimeSpan? lockWait, DateTime eligibilityCutoff, AgedQueueRowRule rule)
     {
         var canceled = new List<Guid>();
         var sem = GetLock(sessionId);
@@ -1756,10 +1757,10 @@ public sealed partial class SessionMessageQueueService
                 await mutate(store, ct);
             var now = UtcNow();
             var ids = page.ToList();
-            var eligibleIds = await store.ListAgedEligibleIdsAsync(eligibilityCutoff, sessionId, ids, ct);
+            var eligibleIds = await store.ListAgedEligibleIdsAsync(rule, eligibilityCutoff, sessionId, ids, ct);
             if (eligibleIds.Count > 0)
             {
-                var written = await store.CancelAgedEligibleAsync(eligibilityCutoff, sessionId, eligibleIds, now, ct);
+                var written = await store.CancelAgedEligibleAsync(rule, eligibilityCutoff, sessionId, eligibleIds, now, ct);
                 if (written == eligibleIds.Count)
                     canceled.AddRange(eligibleIds);
                 else

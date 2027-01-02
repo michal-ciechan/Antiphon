@@ -110,9 +110,9 @@ public partial interface ISessionMessageQueueStore
 
     Task<List<SchedulePendingRef>> ListPendingByScheduleAsync(Guid sourceScheduleId, CancellationToken ct);
 
-    Task<List<Guid>> ListAgedEligibleIdsAsync(DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct);
+    Task<List<Guid>> ListAgedEligibleIdsAsync(AgedQueueRowRule rule, DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct);
 
-    Task<int> CancelAgedEligibleAsync(DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct);
+    Task<int> CancelAgedEligibleAsync(AgedQueueRowRule rule, DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct);
 
     Task<List<Guid>> ListNowCanceledAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 

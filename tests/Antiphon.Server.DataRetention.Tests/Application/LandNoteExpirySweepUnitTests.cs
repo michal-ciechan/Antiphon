@@ -67,6 +67,22 @@ public sealed class LandNoteExpirySweepUnitTests
         world.Runner.Calls.ShouldBe([(cutoff, true, (TimeSpan?)null)]);
     }
 
+    /// <summary>CARD-2941. mutation: pass <c>apply</c> through. red: an apply cancels rows of ended sessions while that rule is off.</summary>
+    [Test]
+    [Arguments(false, false, false)]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, true)]
+    public async Task Rows_of_ended_sessions_are_only_reported_unless_their_own_rule_is_on(bool apply, bool on, bool writes)
+    {
+        var world = new World();
+
+        await world.Sweep.SweepAsync(apply, olderThanDays: null, default, endedSessions: on);
+
+        world.Runner.EndedCalls.Single().Apply.ShouldBe(writes);
+        world.Runner.Calls.Single().Apply.ShouldBe(apply);
+    }
+
     private sealed class World
     {
         public FakeStore Store { get; } = new();
@@ -97,11 +113,12 @@ public sealed class LandNoteExpirySweepUnitTests
     {
         public AgedQueueRowExpiryDto Result { get; } = new(0, new Dictionary<string, int>(), new Dictionary<string, int>(), null, null, 0);
         public List<(DateTime Cutoff, bool Apply, TimeSpan? LockWait)> Calls { get; } = [];
+        public List<(DateTime Cutoff, bool Apply, TimeSpan? LockWait)> EndedCalls { get; } = [];
 
         public Task<AgedQueueRowExpiryDto> ExpireAsync(IServiceProvider queueServices, DateTime cutoff, bool apply,
-            TimeSpan? lockWait, CancellationToken ct)
+            TimeSpan? lockWait, CancellationToken ct, AgedQueueRowRule rule = AgedQueueRowRule.SourceTaskEnded)
         {
-            Calls.Add((cutoff, apply, lockWait));
+            (rule == AgedQueueRowRule.SessionEnded ? EndedCalls : Calls).Add((cutoff, apply, lockWait));
             return Task.FromResult(Result);
         }
     }

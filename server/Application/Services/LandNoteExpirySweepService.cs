@@ -22,7 +22,8 @@ public sealed class LandNoteExpirySweepService(ILandNoteExpirySweepStore store, 
     public const int MinimumDays = 7;
     private const int PageSize = ILandNoteExpirySweepStore.PageSize;
 
-    public async Task<LandNoteExpirySweepDto> SweepAsync(bool apply, int? olderThanDays, CancellationToken ct)
+    /// <param name="endedSessions">CARD-2941: false only reports the rows of ended sessions, also when the rest is applied.</param>
+    public async Task<LandNoteExpirySweepDto> SweepAsync(bool apply, int? olderThanDays, CancellationToken ct, bool endedSessions = false)
     {
         var days = olderThanDays ?? MinimumDays;
         if (days < MinimumDays)
@@ -65,7 +66,9 @@ public sealed class LandNoteExpirySweepService(ILandNoteExpirySweepStore store, 
         // Rows with no open land note: the notes above settle their own rows first, so nothing is counted twice.
         await using var queueScope = scopes.CreateAsyncScope();
         var queued = await queueRows.ExpireAsync(queueScope.ServiceProvider, cutoff, apply, lockWait: null, ct);
-        return new LandNoteExpirySweepDto(apply, days, cutoff, scanned, outcomes, settledByKind, settledByState, failures, queued);
+        var ended = await queueRows.ExpireAsync(queueScope.ServiceProvider, cutoff, apply && endedSessions, lockWait: null, ct,
+            AgedQueueRowRule.SessionEnded);
+        return new LandNoteExpirySweepDto(apply, days, cutoff, scanned, outcomes, settledByKind, settledByState, failures, queued, ended);
     }
 
     private static void Increment(Dictionary<string, int> counts, string key) =>
@@ -77,10 +80,13 @@ public sealed class LandNoteExpirySweepService(ILandNoteExpirySweepStore store, 
 /// (<c>WouldSettle</c> on a dry run, <c>Settled</c> on apply, otherwise why it was left);
 /// <c>EligibleByKind</c> and <c>EligibleByState</c> break down the settled (or would-settle) ones.
 /// <c>QueueRows</c> (Debug 3b0adade, additive) is the aged queue-row rule over rows no open note owns.
+/// <c>EndedSessionRows</c> (CARD-2941) is what is left of that age in sessions that ended; it shares rows with
+/// <c>QueueRows</c> on a dry run.
 /// </summary>
 public sealed record LandNoteExpirySweepDto(bool Apply, int OlderThanDays, DateTime Cutoff, int Scanned,
     IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> EligibleByKind,
-    IReadOnlyDictionary<string, int> EligibleByState, int Failures, AgedQueueRowExpiryDto QueueRows);
+    IReadOnlyDictionary<string, int> EligibleByState, int Failures, AgedQueueRowExpiryDto QueueRows,
+    AgedQueueRowExpiryDto EndedSessionRows);
 
 public sealed record LandNoteExpirySweepRequest(bool? Apply, int? OlderThanDays);
 
@@ -91,5 +97,5 @@ public sealed record LandNoteExpirySweepRequest(bool? Apply, int? OlderThanDays)
 public interface IAgedQueueRowExpiryRunner
 {
     Task<AgedQueueRowExpiryDto> ExpireAsync(IServiceProvider queueServices, DateTime cutoff, bool apply, TimeSpan? lockWait,
-        CancellationToken ct);
+        CancellationToken ct, AgedQueueRowRule rule = AgedQueueRowRule.SourceTaskEnded);
 }

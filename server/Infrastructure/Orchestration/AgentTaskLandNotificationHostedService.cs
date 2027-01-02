@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -139,19 +140,26 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
             if (now < _nextQueueRowExpiryAt) return;
             _nextQueueRowExpiryAt = now + QueueRowExpiryPeriod;
-            var days = (services.GetService<IOptions<SupervisionSettings>>()?.Value ?? new SupervisionSettings())
-                .DeliveryVerification.LandNoteReceiptExpiryDays;
-            if (days <= 0) return;
-            var result = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(services.GetRequiredService<AppDbContext>()),
-                    services.GetRequiredService<SessionMessageQueueService>())
-                .ExpireAsync(now.AddDays(-days), apply: true, AgentTaskLandNotificationService.ScanQueueLockWait, ct);
-            if (result.Outcomes.GetValueOrDefault(nameof(AgedQueueRowExpiry.Outcome.Busy)) > 0)
-                _nextQueueRowExpiryAt = now + QueueRowExpiryBusyRetry;
-            if (result.Scanned > 0)
-                logger.LogInformation(
-                    "Aged queue-row expiry: {Scanned} scanned, {Canceled} canceled ({Outcomes}), {Failures} failed",
-                    result.Scanned, result.Outcomes.GetValueOrDefault(nameof(AgedQueueRowExpiry.Outcome.Canceled)),
-                    string.Join(", ", result.Outcomes.Select(o => $"{o.Key}={o.Value}")), result.Failures);
+            var settings = (services.GetService<IOptions<SupervisionSettings>>()?.Value ?? new SupervisionSettings()).DeliveryVerification;
+            if (settings.LandNoteReceiptExpiryDays > 0)
+                await ExpireAsync(AgedQueueRowRule.SourceTaskEnded, settings.LandNoteReceiptExpiryDays);
+            if (settings.EndedSessionMessageExpiryDays > 0)
+                await ExpireAsync(AgedQueueRowRule.SessionEnded,
+                    Math.Max(LandNoteExpirySweepService.MinimumDays, settings.EndedSessionMessageExpiryDays));
+
+            async Task ExpireAsync(AgedQueueRowRule rule, int days)
+            {
+                var result = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(services.GetRequiredService<AppDbContext>()),
+                        services.GetRequiredService<SessionMessageQueueService>(), rule)
+                    .ExpireAsync(now.AddDays(-days), apply: true, AgentTaskLandNotificationService.ScanQueueLockWait, ct);
+                if (result.Outcomes.GetValueOrDefault(nameof(AgedQueueRowExpiry.Outcome.Busy)) > 0)
+                    _nextQueueRowExpiryAt = now + QueueRowExpiryBusyRetry;
+                if (result.Scanned > 0)
+                    logger.LogInformation(
+                        "Aged queue-row expiry ({Rule}): {Scanned} scanned, {Canceled} canceled ({Outcomes}), {Failures} failed",
+                        rule, result.Scanned, result.Outcomes.GetValueOrDefault(nameof(AgedQueueRowExpiry.Outcome.Canceled)),
+                        string.Join(", ", result.Outcomes.Select(o => $"{o.Key}={o.Value}")), result.Failures);
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         { logger.LogWarning(ex, "Aged queue-row expiry failed"); }

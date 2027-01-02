@@ -59,7 +59,8 @@ public sealed class AgedQueueRowExpiryUnitTests
         public List<Guid?> Cursors { get; } = [];
         public List<DateTime> Cutoffs { get; } = [];
 
-        public Task<List<AgedQueueCandidateRow>> ListCandidatePageAsync(DateTime cutoff, Guid? cursor, CancellationToken ct)
+        public Task<List<AgedQueueCandidateRow>> ListCandidatePageAsync(
+            AgedQueueRowRule rule, DateTime cutoff, Guid? cursor, CancellationToken ct)
         {
             Cutoffs.Add(cutoff);
             Cursors.Add(cursor);

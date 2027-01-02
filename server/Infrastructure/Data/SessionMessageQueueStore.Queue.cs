@@ -151,12 +151,12 @@ public sealed partial class SessionMessageQueueStore
             .ToListAsync(ct);
 
     public Task<List<Guid>> ListAgedEligibleIdsAsync(
-        DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct) =>
-        AgedEligible(cutoff, sessionId, ids.ToList(), untypedOnly: true).Select(m => m.Id).ToListAsync(ct);
+        AgedQueueRowRule rule, DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, CancellationToken ct) =>
+        AgedEligible(rule, cutoff, sessionId, ids.ToList()).Select(m => m.Id).ToListAsync(ct);
 
     public Task<int> CancelAgedEligibleAsync(
-        DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>
-        CancelAsync(AgedEligible(cutoff, sessionId, ids.ToList(), untypedOnly: true), now, ct);
+        AgedQueueRowRule rule, DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>
+        CancelAsync(AgedEligible(rule, cutoff, sessionId, ids.ToList()), now, ct);
 
     public Task<List<Guid>> ListNowCanceledAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
@@ -589,6 +589,12 @@ public sealed partial class SessionMessageQueueStore
             && m.MaintenanceKind == RemoteControlMaintenanceKind.None
             && db.AgentSessions.Any(s => s.Id == m.AgentSessionId && s.Status == SessionStatus.Running
                 && s.AgentKind != AgentKind.ClaudeCode && s.AgentKind != AgentKind.Codex));
+
+    private IQueryable<SessionQueuedMessage> AgedEligible(AgedQueueRowRule rule, DateTime cutoff, Guid sessionId, List<Guid> ids) =>
+        rule == AgedQueueRowRule.SessionEnded
+            ? AgedQueueRowQueries.OfEndedSessions(db, cutoff).Where(AgedQueueRowQueries.MayCancelOfEndedSession)
+                .Where(m => m.DeliveryAttempts == 0 && m.AgentSessionId == sessionId && ids.Contains(m.Id))
+            : AgedEligible(cutoff, sessionId, ids, untypedOnly: true);
 
     /// <summary>Copy of <see cref="AgedQueueRowQueries.Eligible"/>. The aged cancel re-runs it under the lock.</summary>
     private IQueryable<SessionQueuedMessage> AgedEligible(

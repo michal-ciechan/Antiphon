@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -71,14 +72,14 @@ public sealed class Phase9AgedQueueRowExpiryStoreTests
         var store = new AgedQueueRowExpiryStore(db);
 
         var expected = new[] { plain, typedCheck, settledNote }.OrderBy(m => m.Id.ToString(), StringComparer.Ordinal).ToList();
-        var page = await store.ListCandidatePageAsync(cutoff, null, default);
+        var page = await store.ListCandidatePageAsync(AgedQueueRowRule.SourceTaskEnded, cutoff, null, default);
 
         page.Select(r => r.Id).ShouldBe(expected.Select(m => m.Id));
         page.Single(r => r.Id == typedCheck.Id).ShouldBe(new Antiphon.Server.Application.Interfaces.AgedQueueCandidateRow(
             typedCheck.Id, session.Id, QueuedMessageOrigin.Check, 2, cutoff));
-        (await store.ListCandidatePageAsync(cutoff, expected[0].Id, default)).Select(r => r.Id)
+        (await store.ListCandidatePageAsync(AgedQueueRowRule.SourceTaskEnded, cutoff, expected[0].Id, default)).Select(r => r.Id)
             .ShouldBe(expected.Skip(1).Select(m => m.Id));
-        (await store.ListCandidatePageAsync(cutoff.AddDays(-1), null, default)).Select(r => r.Id).ShouldBe([settledNote.Id]);
+        (await store.ListCandidatePageAsync(AgedQueueRowRule.SourceTaskEnded, cutoff.AddDays(-1), null, default)).Select(r => r.Id).ShouldBe([settledNote.Id]);
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
 }
