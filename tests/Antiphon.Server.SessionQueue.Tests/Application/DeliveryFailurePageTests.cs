@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -49,6 +50,128 @@ public class DeliveryFailurePageTests
         $"{who}: task message {Short(id)} was not delivered before session {Short(h.SessionId)} ended. "
         + "It stays queued and goes out only if that session resumes; delete it there and resend it "
         + "where it is still needed.";
+
+    [Test]
+    [Arguments(LandNotificationKind.TaskCompletion)]
+    [Arguments(LandNotificationKind.Outcome)]
+    public async Task C2949_Parked_caller_note_pages_once_for_a_settled_task(LandNotificationKind kind)
+    {
+        await using var h = await OpenAsync();
+        await using var db = h.CreateObserverContext();
+        AgentTaskLandNotification note;
+        if (kind == LandNotificationKind.Outcome)
+            note = await LandReceiptFixture.SeedAsync(db, h.SessionId, detail: "The landing was refused.");
+        else
+        {
+            var id = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == id);
+            task.ParentSessionId = h.SessionId;
+            task.ReplyTo = AgentTaskReplyTo.Session;
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = h.Now;
+            task.Result = "The work is complete.";
+            var end = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = id,
+                Type = AgentTaskEventType.Completed, At = h.Now };
+            var settings = new DelegationSettings();
+            note = TaskCompletionNotification.Create(task, end, task.Result,
+                DelegationReportFormatter.BuildCompletionNote(task, settings, task.Result),
+                settings, h.Clock.GetUtcNow(), inspectStoppedMirror: false);
+            db.AddRange(end, note);
+        }
+        note.NextAttemptAt = h.Now;
+        await db.SaveChangesAsync();
+        await new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db),
+            h.Queue, new CompletionNoteFlushQueue(), h.Runtime, h.Clock).ReconcileAsync(note.Id, default);
+
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        row.SourceTaskId.ShouldBe(note.TaskId);
+        row.ExecutionTaskId.ShouldBeNull();
+        await AssertParkedCallerPageAsync(h, db, row);
+    }
+
+    [Test]
+    public async Task C2949_Late_failed_parent_notice_pages_once_when_the_caller_stops()
+    {
+        await using var h = await OpenAsync();
+        await h.MarkWorkingAsync();
+        await using var db = h.CreateObserverContext();
+        var parent = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        var source = new AgentSession { Id = Guid.NewGuid(), StartedAt = parent.StartedAt, Status = SessionStatus.Stopped };
+        var failure = await LandReceiptFixture.SeedDeliveryFailureAsync(db, h.SessionId);
+        var task = db.AgentTasks.Local.Single(t => t.Id == failure.TaskId);
+        task.AgentSessionId = source.Id;
+        var id = Guid.NewGuid();
+        var body = $"[task-supervision:{id:D}] A late report arrived for the failed task.";
+        var notice = new TaskSupervisionNotice
+        {
+            Id = id, TaskId = task.Id, Attempt = task.Attempt, SourceEventId = failure.SourceEventId,
+            Purpose = TaskSupervisionNoticePurpose.LateFailedParent, State = TaskSupervisionNoticeState.Pending,
+            SessionId = source.Id, SessionStartedAt = source.StartedAt,
+            ParentSessionId = parent.Id, ParentStartedAt = parent.StartedAt,
+            RecipientSessionId = parent.Id, RecipientStartedAt = parent.StartedAt,
+            Body = body, Digest = DelegationNoteDigest.Compute(body), CreatedAt = h.Now,
+        };
+        db.AddRange(source, notice);
+        await db.SaveChangesAsync();
+        await h.Queue.EnqueueSupervisionNoticeAsync(notice, message => notice.QueueMessageId = message, default);
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id);
+        parent.Status = SessionStatus.Stopped;
+        await AssertParkedCallerPageAsync(h, db, row);
+    }
+
+    private static async Task AssertParkedCallerPageAsync(BridgeQueueHarness h, AppDbContext db, SessionQueuedMessage row)
+    {
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts = 3;
+        row.LastDeliveryStartedAt = h.Now;
+        row.DeliveryVerdict = DeliveryVerdict.NoComposerEvidence;
+        row.DeliveryVerdictAt = h.Now;
+        await db.SaveChangesAsync();
+
+        (await h.Queue.PageLostDeliveriesAsync(h.SessionId, default)).ShouldBe(1);
+        (await h.Queue.PageLostDeliveriesAsync(h.SessionId, default)).ShouldBe(0);
+        (await db.Alerts.SingleAsync(a => a.SessionId == h.SessionId)).DedupKey.ShouldBe($"supervisor:DeliveryLost:{row.Id:D}");
+        (await RowAsync(h, row.Id)).Status.ShouldBe(QueuedMessageStatus.Pending);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("specialist-extra")]
+    [Arguments("specialist-exact")]
+    [Arguments("compact")]
+    [Arguments("short")]
+    public async Task C2949_Late_brief_requires_the_right_kind_of_proof(string proof)
+    {
+        await using var h = await OpenAsync();
+        var taskId = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h, kind: AgentKind.ClaudeCode);
+        var body = proof switch
+        {
+            "compact" => "/compact keep the task details",
+            "short" => "ok",
+            _ => $"{DelegationReportFormatter.TaskMarker(taskId)} Check this report.",
+        };
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 3, baselineSequence: 0,
+            origin: QueuedMessageOrigin.Delegation, deliveryVerdict: DeliveryVerdict.Mismatched);
+        await using var db = h.CreateObserverContext();
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+        row.ExecutionTaskId = taskId;
+        if (proof.StartsWith("specialist", StringComparison.Ordinal))
+            row.SpecialistInputPolicyJson = new SpecialistInputPolicy(1, taskId, h.SessionId,
+                row.LastDeliveryGeneration!.Value, AgentKind.ClaudeCode, DeliveryBackend.ModernConPty, 4096, "fixture").Serialize();
+        await db.SaveChangesAsync();
+        await SetStatusAsync(h, SessionStatus.Stopped);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt,
+            proof == "specialist-extra" ? "other text " + body : body, timestamp: h.Now);
+
+        await h.Queue.FlushStrandedQueuesAsync(default);
+
+        var after = await RowAsync(h, id);
+        var exact = proof == "specialist-exact";
+        after.DeliveryVerdict.ShouldBe(exact ? DeliveryVerdict.LateConfirmed : DeliveryVerdict.Mismatched);
+        after.Status.ShouldBe(exact ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending);
+        (await TitlesAsync(h)).Count.ShouldBe(exact ? 0 : 1);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
 
     [Test]
     [Arguments(0)]
