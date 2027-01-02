@@ -22,6 +22,57 @@ namespace Antiphon.Tests.Application;
 public sealed class GrokRulesInitializationTests
 {
     [Test]
+    [Arguments(QueuedMessageStatus.Canceled)]
+    [Arguments(QueuedMessageStatus.Pending)]
+    public async Task A_previous_launch_cannot_cover_the_new_read_or_hide_its_deadline(QueuedMessageStatus status)
+    {
+        await using var f = new MemoryFixture();
+        var previous = CreateReceipt(f.Id);
+        var id = Guid.NewGuid();
+        f.Rows.Insert(new()
+        {
+            Id = id, AgentSessionId = f.Id, Sequence = 1, Origin = QueuedMessageOrigin.System,
+            CreatedAt = f.Now.AddMinutes(-1), Status = status,
+            CanceledAt = status == QueuedMessageStatus.Canceled ? f.Now : null,
+            Body = GrokRulesRefreshService.Prompt(id, previous),
+            RulesRefreshKey = $"launch:{previous.Generation:N}", RulesReceiptJson = JsonSerializer.Serialize(previous),
+        });
+
+        await f.Rules.ReconcileAsync(f.Id, CancellationToken.None);
+
+        var launch = f.Rows.Snapshot().Single(m => m.RulesRefreshKey == $"launch:{f.Receipt.Generation:N}");
+        launch.Status.ShouldBe(QueuedMessageStatus.Pending);
+        launch.RulesCoveredByMessageId.ShouldBeNull();
+        f.Clock.SetUtcNow(launch.RulesDeadlineAt.ShouldNotBeNull());
+        await f.Rules.ReconcileAsync(f.Id, CancellationToken.None);
+        f.Session.GrokRulesFailure.ShouldBe("grok_rules_initialization_failed: timeout");
+        f.Rows.Snapshot().Single(m => m.Id == id).Status.ShouldBe(status);
+    }
+
+    [Test]
+    public async Task A_canceled_read_cannot_cover_a_later_boundary_in_the_same_launch()
+    {
+        await using var f = new MemoryFixture();
+        await f.Rules.ReconcileAsync(f.Id, CancellationToken.None);
+        var launch = f.Rows.Snapshot().Single();
+        launch.Status = QueuedMessageStatus.Canceled;
+        launch.CanceledAt = f.Now;
+        f.Rows.Update(launch);
+        f.Transcript.Insert(new()
+        {
+            Id = Guid.NewGuid(), AgentSessionId = f.Id, Sequence = 1, Kind = TranscriptKinds.CompactBoundary,
+            CreatedAt = f.Now, Timestamp = f.Now,
+        });
+
+        await f.Rules.ReconcileAsync(f.Id, CancellationToken.None);
+
+        var rows = f.Rows.Snapshot();
+        rows.Single(m => m.RulesBoundarySequence == 1).RulesCoveredByMessageId.ShouldBeNull();
+        rows.Single(m => m.Id == launch.Id).Status.ShouldBe(QueuedMessageStatus.Canceled);
+        f.Session.GrokRulesState.ShouldBe(GrokRulesState.Pending);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Native_split_ack_and_late_owning_prompt_release_once_after_successful_turn(bool latePrompt)
