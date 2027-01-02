@@ -1,10 +1,51 @@
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { notifications } from '@mantine/notifications'
+import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { SmartComposer } from './SmartComposer'
 
 describe('SmartComposer', () => {
+  // CARD-2932 review round 3: a job's box sends to the task (refine), never to the session; it offers no raw keystrokes,
+  // and on a 409 keeps the text, says why and asks the pane to read the job again.
+  it("a job's message goes to its task, and a refusal keeps the text and reads the job again", async () => {
+    const posts: unknown[] = []
+    let sessionPosts = 0
+    let refuse = true
+    server.use(
+      http.post('/api/agent-tasks/t1/refine', async ({ request }) => {
+        posts.push(await request.json())
+        if (refuse) return HttpResponse.json({ title: 'The task has settled.', detail: 'The task has settled.' }, { status: 409 })
+        return HttpResponse.json({ id: 't1' })
+      }),
+      http.post('/api/sessions/s1/messages', () => { sessionPosts++; return HttpResponse.json({}) }),
+    )
+    let changed = 0
+    const shown = vi.spyOn(notifications, 'show')
+    const user = userEvent.setup()
+    renderWithProviders(<SmartComposer sessionId="s1" task={{ taskId: 't1', onWorkerChanged: () => changed++ }} />)
+    expect(screen.queryByLabelText('Type into terminal')).not.toBeInTheDocument()
+
+    await user.type(screen.getByPlaceholderText(/Message to the agent/), 'for the task{Enter}')
+    await waitFor(() => expect(changed).toBe(1))
+    expect(shown).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/Nothing was sent/) }))
+    expect(screen.getByPlaceholderText(/Message to the agent/)).toHaveValue('for the task')
+    expect(posts).toEqual([{ message: 'for the task', now: true }])
+
+    refuse = false
+    await user.type(screen.getByPlaceholderText(/Message to the agent/), '{Enter}')
+    await waitFor(() => expect(screen.getByPlaceholderText(/Message to the agent/)).toHaveValue(''))
+    expect(changed).toBe(1)
+    expect(posts).toHaveLength(2)
+    expect(sessionPosts).toBe(0)
+    shown.mockRestore()
+  })
+
+  it('a box without a job sends no task and keeps raw keystrokes', async () => {
+    renderWithProviders(<SmartComposer sessionId="s1" />)
+    expect(screen.getByLabelText('Type into terminal')).toBeInTheDocument()
+  })
+
   it('renders the textbox immediately when not collapsible', () => {
     renderWithProviders(<SmartComposer sessionId="s1" />)
     expect(screen.getByPlaceholderText(/Message to the agent/)).toBeInTheDocument()

@@ -7,6 +7,7 @@ import { getNewestTranscript, getSessionTranscript, type SessionTranscriptPayloa
 import { useSuggestion } from '../../shared/suggestions'
 import { SessionTranscriptReader } from './SessionTranscriptReader'
 import { SmartComposer } from './SmartComposer'
+import type { TaskMessageTarget } from '../../api/agentTasks'
 import { useNow } from '../trace-viewer/useNow'
 import { formatDuration, mergeTranscriptEntries } from './transcriptModel'
 
@@ -25,10 +26,16 @@ export function SessionTranscriptPanel({
   startedAt = null,
   agentId = null,
   traceToggle = initialEntries == null,
+  task,
 }: {
   sessionId: string
   /** Show a message-entry composer at the bottom (send now / queue when idle / raw keystrokes). */
   withComposer?: boolean
+  /**
+   * CARD-2932 review round 3: the task this transcript is shown for. The box then sends to the task (refine), never to
+   * this session, and offers no raw keystrokes or slash commands.
+   */
+  task?: TaskMessageTarget
   /** Composer starts as a single action row — the textbox only appears when pressed. */
   composerCollapsed?: boolean
   /** Fill the parent's height (flex) instead of the fixed embedded height. */
@@ -217,7 +224,8 @@ export function SessionTranscriptPanel({
       )}
       {/* One message box for both states: a second one would lose what is typed when the first line arrives. */}
       {withComposer ? (
-        <SmartComposer sessionId={sessionId} defaultMode="send-now" collapsible={composerCollapsed} actions={empty ? statusBadge : undefined} />
+        <SmartComposer sessionId={sessionId} defaultMode="send-now" collapsible={composerCollapsed} actions={empty ? statusBadge : undefined}
+          task={task} />
       ) : (
         empty && <Group gap="xs">{statusBadge}</Group>
       )}

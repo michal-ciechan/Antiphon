@@ -1,12 +1,15 @@
 import { ActionIcon, Anchor, Box, Group, Loader, Paper, ScrollArea, SegmentedControl, Stack, Text, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { IconType } from 'react-icons'
 import { TbArrowLeft, TbFiles, TbLayoutKanban, TbLayoutSidebarRight, TbListDetails, TbMap, TbNotes, TbTerminal2, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
-import type { AgentSummaryDto } from '../../../api/agents'
+import { agentKeys, type AgentSummaryDto } from '../../../api/agents'
+import { homeTaskKeys } from '../../../api/homeTasks'
 import { useAgentFiles } from '../../../api/review'
 import { useAgentTask, type AgentTaskDetailDto } from '../../../api/agentTasks'
+import type { TaskMessageTarget } from '../../../api/agentTasks'
 import { cardNumber } from '../../../shared/cardIdentifier'
 import { RenderedMarkdown } from '../../../shared/RenderedMarkdown'
 import type { FileViewMode } from '../../agents/filesReviewModel'
@@ -14,13 +17,13 @@ import { FilesReviewPanel, type FilesPanelHeights } from '../../agents/FilesRevi
 import { SessionTranscriptPanel } from '../../agents/SessionTranscriptPanel'
 import { BlockedQuestionCard } from '../../delegations/BlockedQuestionCard'
 import { TaskDetailBody } from '../../delegations/TaskDetailBody'
-import { isSettled } from '../../delegations/taskVisuals'
 import { ReportBugButton } from '../../diagnostics/ReportBugButton'
 import { ChangeLinksLine } from '../../teamHome/ChangeLinksLine'
 import { ago, lastCheck, purposeOf, readTarget, type Job } from './cockpitModel'
 import classes from './cockpit.module.css'
 import { AgentFacts, ContextShare, Fact, JobClock, JobFacts, StateMark } from './JobFacts'
 import { JobMenu } from './JobMenu'
+import { jobWorker, type JobWorker } from './jobWorker'
 
 function Go({ to, icon: Icon, says }: { to: string; icon: IconType; says: string }) {
   return (
@@ -47,9 +50,10 @@ function Links({ job, agent }: { job: Job | null; agent: AgentSummaryDto | null 
   )
 }
 
-function Head({ job, agent, detail, now, narrow, onBack, onOpenFull }: {
+function Head({ job, agent, workerName, detail, now, narrow, onBack, onOpenFull }: {
   job: Job | null
   agent: AgentSummaryDto | null
+  workerName: string | null
   detail?: AgentTaskDetailDto
   now: number
   narrow: boolean
@@ -73,7 +77,7 @@ function Head({ job, agent, detail, now, narrow, onBack, onOpenFull }: {
       <Group gap="4px 10px" mt={2} pl={34}>
         {job && narrow && <JobClock job={job} />}
         {job && <JobFacts job={job} words />}
-        {job && agent && <Fact icon={TbTerminal2} says={`Agent ${agent.name}`}>{agent.name}</Fact>}
+        {job && workerName && <Fact icon={TbTerminal2} says={`Agent ${workerName}`}>{workerName}</Fact>}
         {!job && agent && <AgentFacts agent={agent} words />}
         {job && full != null && <ContextShare full={full} />}
         {job?.taskId && <ChangeLinksLine taskId={job.taskId} />}
@@ -122,6 +126,24 @@ const Heading = ({ children }: { children: ReactNode }) => <Text size="xs" tt="u
 
 type View = 'live' | 'files' | 'brief' | 'all'
 
+/** The live session's own facts, only when the agent's live session is the worker's session. */
+function liveSessionOf(worker: JobWorker) {
+  const live = worker.agent?.liveSession
+  return live && live.id === worker.sessionId
+    ? { transcriptBinding: live.transcriptBinding, liveStatus: live.status, startedAt: live.startedAt, agentId: worker.agent!.id }
+    : {}
+}
+
+function emptyLine(worker: JobWorker): string {
+  switch (worker.state) {
+    case 'agent': return 'This agent is not running. Start it from its own page to talk to it here.'
+    case 'loading': return 'Loading who works on this…'
+    case 'failed': return 'Could not read this task. Try again in a moment.'
+    case 'waiting': return worker.attempt && worker.attempt > 1 ? 'Waiting for its new session.' : 'No agent is on this yet.'
+    default: return 'No agent is on this yet.'
+  }
+}
+
 const HEIGHTS: FilesPanelHeights = { viewer: 'max(240px, calc(100vh - 360px))' }
 
 /** One job, or one agent, with everything about it on this page: state, question, files, report, live transcript and a message box. */
@@ -135,14 +157,35 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
   const narrow = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false }) ?? false
   const query = useAgentTask(job?.taskId ?? null)
   const detail = query.data
-  const settled = job?.task ? isSettled(job.task.status) : false
-  const sessionId = agent ? (agent.liveSession?.id ?? agent.persistentSessionId) : (job?.task?.agentSessionId ?? null)
+  // CARD-2932, CARD-2935: worker, session, name and state come together from one attempt (see jobWorker). Sources that
+  // disagree only withhold the message box; the detail is read again once per disagreement so they can agree again.
+  const worker = jobWorker(job, agent, detail, { detailFailed: query.isError })
+  const asked = useRef<string | null>(null)
+  const { refetch } = query
+  useEffect(() => {
+    const doubt = worker.doubt
+    if (!doubt || asked.current === doubt) return
+    asked.current = doubt
+    void refetch()
+  }, [worker.doubt, refetch])
+  const queryClient = useQueryClient()
+  // Review round 3: the task refused a message (settled, blocked, between workers); read everything the pane joins again.
+  const onWorkerChanged = useCallback(() => {
+    void refetch()
+    void queryClient.invalidateQueries({ queryKey: ['agentTasks'] })
+    void queryClient.invalidateQueries({ queryKey: homeTaskKeys.list })
+    void queryClient.invalidateQueries({ queryKey: agentKeys.all })
+  }, [refetch, queryClient])
+  // A job with a task sends to the task; the server picks its current worker.
+  const taskTarget: TaskMessageTarget | undefined = job?.taskId ? { taskId: job.taskId, onWorkerChanged } : undefined
+  const paneAgent = job ? worker.agent : agent
+  const { settled, sessionId } = worker
   const [picked, setPicked] = useState<View | null>(null)
-  const start: View = narrow && sessionId && !settled ? 'live' : agent && !settled && !narrow ? 'files' : 'brief'
+  const start: View = narrow && sessionId && !settled ? 'live' : paneAgent && !settled && !narrow ? 'files' : 'brief'
   const view = picked ?? start
   const [path, setPath] = useState<string | null>(null)
   const [mode, setMode] = useState<FileViewMode | null>(null)
-  const files = useAgentFiles(agent && !narrow ? agent.id : null)
+  const files = useAgentFiles(paneAgent && !narrow ? paneAgent.id : null)
   const fileCount = files.data?.files.length ?? 0
   // An open file needs the room, so the live side gives way until it is asked for.
   const [dockWanted, setDockWanted] = useState<boolean | null>(null)
@@ -150,7 +193,7 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
   const dock = !narrow && (dockWanted ?? !fileOpen)
   const views = [
     ...(narrow && sessionId ? [{ value: 'live', label: 'Live' }] : []),
-    ...(agent && !narrow ? [{ value: 'files', label: fileCount > 0 ? `Files ${fileCount}` : 'Files' }] : []),
+    ...(paneAgent && !narrow ? [{ value: 'files', label: fileCount > 0 ? `Files ${fileCount}` : 'Files' }] : []),
     ...(job ? [{ value: 'brief', label: settled ? 'Report' : 'Brief and events' }] : []),
     ...(job?.taskId ? [{ value: 'all', label: 'All details' }] : []),
   ]
@@ -167,25 +210,22 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
       )}
       {sessionId ? (
         <Box style={{ flex: `1 0 ${least}px`, minHeight: least, height: least, display: 'flex', flexDirection: 'column' }}>
-          <SessionTranscriptPanel key={sessionId} sessionId={sessionId} withComposer={!settled} composerCollapsed fitHeight
-            transcriptBinding={agent?.liveSession?.transcriptBinding} liveStatus={agent?.liveSession?.status}
-            startedAt={agent?.liveSession?.startedAt} agentId={agent?.id} />
+          <SessionTranscriptPanel key={sessionId} sessionId={sessionId} withComposer={worker.canMessage} composerCollapsed fitHeight
+            task={taskTarget} {...liveSessionOf(worker)} />
         </Box>
       ) : (
-        <Text size="sm" c="dimmed" ta="center" py="lg">
-          {job ? 'No agent is on this yet.' : 'This agent is not running. Start it from its own page to talk to it here.'}
-        </Text>
+        <Text size="sm" c="dimmed" ta="center" py="lg" data-testid="job-worker-state">{emptyLine(worker)}</Text>
       )}
     </Stack>
   )
 
   const brief = <ScrollArea h="100%">{query.isLoading ? <Loader size="sm" /> : <Brief job={job} detail={detail} />}</ScrollArea>
-  const body = view === 'files' && agent
+  const body = view === 'files' && paneAgent
     ? (
       <Stack gap="xs" h="100%">
         <Box className={fileOpen ? undefined : classes.treeOnly}
           style={{ flex: fileOpen || !job ? '1 1 0' : '0 0 42%', minHeight: 0, overflow: 'auto' }}>
-          <FilesReviewPanel key={agent.id} agentId={agent.id} heights={HEIGHTS} layout="sidebar"
+          <FilesReviewPanel key={paneAgent.id} agentId={paneAgent.id} heights={HEIGHTS} layout="sidebar"
             selection={{ selectedPath: path, view: mode, select: (next) => { setPath(next); setMode(null) }, setView: setMode }} />
         </Box>
         {!fileOpen && job && <Paper withBorder p="sm" style={{ flex: 1, minHeight: 0 }}>{brief}</Paper>}
@@ -201,7 +241,7 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
 
   return (
     <Stack gap="xs" h="100%" style={{ minHeight: 0, minWidth: 0 }} data-testid="job-pane">
-      <Head job={job} agent={agent} detail={detail} now={now} narrow={narrow} onBack={onBack} onOpenFull={onOpenFull} />
+      <Head job={job} agent={paneAgent} workerName={job ? worker.name : null} detail={detail} now={now} narrow={narrow} onBack={onBack} onOpenFull={onOpenFull} />
       <Group align="stretch" gap="xs" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
         <Stack gap={6} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           <Group justify="space-between" wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -236,7 +276,7 @@ export function JobPane({ job, agent, now, onBack, onOpenFull }: {
             data-testid="home-dock">
             <Group justify="space-between" wrap="nowrap" pb={4} style={{ flexShrink: 0 }}>
               <Text size="xs" tt="uppercase" fw={700} c="dimmed">{settled ? 'What it did' : 'Live'}</Text>
-              <ReportBugButton agentId={agent?.id} sessionId={sessionId ?? undefined} />
+              <ReportBugButton agentId={paneAgent?.id} sessionId={sessionId ?? undefined} />
             </Group>
             <Box style={{ flex: 1, minHeight: 0 }}>{live}</Box>
           </Paper>

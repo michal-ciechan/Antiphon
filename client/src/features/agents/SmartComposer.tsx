@@ -21,7 +21,8 @@ import {
   type DeliveryReceiptDto,
   type SlashCommandDto,
 } from '../../api/sessions'
-import { getApiErrorMessage } from '../../api/client'
+import { refineAgentTask, type TaskMessageTarget } from '../../api/agentTasks'
+import { ApiError, getApiErrorMessage } from '../../api/client'
 import { matchRanges } from './matchRanges'
 
 export type ComposerMode = 'raw' | 'send-now' | 'queue'
@@ -38,6 +39,12 @@ interface SmartComposerProps {
   collapsible?: boolean
   /** Extra items rendered at the start of the action row (e.g. the working/idle status pill). */
   actions?: React.ReactNode
+  /**
+   * CARD-2932 review round 3: the task this box belongs to. Its messages go to the task (refine), never to a session, so
+   * the server picks the task's current worker. Raw keystrokes and slash commands are not offered: the task route
+   * delivers a marked refinement, not keystrokes.
+   */
+  task?: TaskMessageTarget
 }
 
 const MODES: Record<ComposerMode, { icon: typeof TbSend; label: string; hint: string }> = {
@@ -72,9 +79,11 @@ export function SmartComposer({
   variant = 'messages',
   collapsible = false,
   actions,
+  task,
 }: SmartComposerProps) {
   const [value, setValue] = useState('')
-  const [mode, setMode] = useState<ComposerMode>(defaultMode)
+  const [mode, setMode] = useState<ComposerMode>(task && defaultMode === 'raw' ? 'send-now' : defaultMode)
+  const modes = (Object.keys(MODES) as ComposerMode[]).filter((m) => !(task && m === 'raw'))
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(!collapsible)
   const [lastReceipt, setLastReceipt] = useState<
@@ -91,9 +100,9 @@ export function SmartComposer({
   // The leading token is a slash command only while it starts with "/" and has no whitespace yet
   // (a space means the user is writing arguments → stop suggesting).
   const slashToken = useMemo(() => {
-    if (!value.startsWith('/') || /\s/.test(value)) return null
+    if (task || !value.startsWith('/') || /\s/.test(value)) return null
     return value
-  }, [value])
+  }, [value, task])
 
   const { data: commands } = useSessionCommands(sessionId, slashToken != null)
 
@@ -116,7 +125,10 @@ export function SmartComposer({
   const dispatch = async (text: string, target: ComposerMode) => {
     setBusy(true)
     try {
-      if (target === 'raw') {
+      if (task) {
+        await refineAgentTask(task.taskId, text, target === 'send-now')
+        setLastReceipt(target === 'queue' ? { kind: 'queued' } : null)
+      } else if (target === 'raw') {
         await sendSessionInput(sessionId, text + '\r')
         setLastReceipt(null)
       } else {
@@ -133,7 +145,16 @@ export function SmartComposer({
       setValue('')
       combobox.closeDropdown()
     } catch (error) {
-      notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Could not send the message') })
+      if (task && error instanceof ApiError && error.status === 409) {
+        // The task refused (settled, blocked, between workers): the text stays, and the pane reads the job again.
+        notifications.show({
+          color: 'orange',
+          message: `Nothing was sent: ${getApiErrorMessage(error, 'the task cannot take a message now')} Reading the job again.`,
+        })
+        task.onWorkerChanged()
+      } else {
+        notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Could not send the message') })
+      }
     } finally {
       setBusy(false)
     }
@@ -198,7 +219,7 @@ export function SmartComposer({
       size="xs"
       value={mode}
       onChange={(v) => setMode(v as ComposerMode)}
-      data={(Object.keys(MODES) as ComposerMode[]).map((m) => {
+      data={modes.map((m) => {
         const Icon = MODES[m].icon
         return {
           value: m,

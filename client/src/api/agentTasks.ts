@@ -986,6 +986,21 @@ export function useReplyToAgentTask() {
 }
 
 /**
+ * CARD-2932 review round 3: a job's message box addresses the TASK, not a session. The server carries the task to
+ * delivery and picks its current worker; a task that is settled, blocked or between workers refuses (409) and nothing is
+ * sent. The box keeps the text and asks the pane to read the job again.
+ */
+export interface TaskMessageTarget {
+  taskId: string
+  onWorkerChanged: () => void
+}
+
+/** `POST /agent-tasks/{id}/refine`: tell a running task something (queued until its turn ends, or `now`). */
+export function refineAgentTask(taskId: string, message: string, now: boolean) {
+  return apiPost<AgentTaskSummaryDto>(`/agent-tasks/${taskId}/refine`, { message, now })
+}
+
+/**
  * CARD-1610 S4a: answer a ceiling hold. Never `useReplyToAgentTask`: that adds message/origin, which the
  * server refuses beside a typed action. The session continues; nothing is typed into it.
  */
