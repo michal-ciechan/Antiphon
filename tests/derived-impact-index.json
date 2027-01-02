@@ -3064,24 +3064,25 @@
     },
     {
       "path": "server/Application/Dtos/BoardDtos.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
+        "CardEstimateTests",
         "CardServiceTrackerPushUnitTests",
         "DiagnosisEndpointTests",
         "ReviewSignInApiTests",
         "WorktreeDefaultCallerTests",
         "CardDoneWorktreeCleanupTests",
         "CardGrillApiTests",
-        "ScheduleCardActionTests",
-        "AgentSessionLaunchFailureTests"
+        "ScheduleCardActionTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
         "AgentSessionLaunchFailureTests",
         "CapacityObsoleteQueueTests",
         "CardDoneWorktreeCleanupTests",
+        "CardEstimateTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
         "CardGrillApiTests",
         "CardListPaginationApiTests",
@@ -8108,20 +8109,21 @@
     },
     {
       "path": "server/Application/Services/BoardService.cs",
-      "classes": 54,
+      "classes": 55,
       "reason": "cap",
-      "owed": 29,
+      "owed": 30,
       "first": [
+        "AgentStartRecoveryTests",
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
         "BoardProjectArchiveApiTests",
         "C2667ReviewPublicationTests",
         "Card1619ExitConsumerTests",
         "Card1619ExitPersistenceTests",
-        "CardAliasApiTests",
-        "CardCommentApiTests"
+        "CardAliasApiTests"
       ],
       "owedClasses": [
+        "AgentStartRecoveryTests",
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
         "BoardProjectArchiveApiTests",
@@ -14677,9 +14679,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "CardTaskSettlementUnitTests",
         "HomeTaskServiceIntegrationTests",
@@ -14708,6 +14710,7 @@
         "AttentionSettlementTests",
         "BoardProjectArchiveTests",
         "BoardServiceNeedsHumanReviewTests",
+        "BoardSummaryTerminalCapTests",
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyLandingTests",
         "C2526ReviewSubjectTests",
@@ -16135,9 +16138,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 1014,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 989,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -16294,6 +16297,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -17276,9 +17280,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -17435,6 +17439,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -18293,9 +18298,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -18452,6 +18457,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -19771,9 +19777,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 1014,
+      "classes": 1015,
       "reason": "cap",
-      "owed": 989,
+      "owed": 990,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -19930,6 +19936,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -20827,9 +20834,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 1013,
+      "classes": 1014,
       "reason": "cap",
-      "owed": 988,
+      "owed": 989,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -20986,6 +20993,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -21833,9 +21841,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -21992,6 +22000,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -23268,9 +23277,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 1012,
+      "classes": 1013,
       "reason": "cap",
-      "owed": 987,
+      "owed": 988,
       "first": [
         "AgentBundleAttachmentTests",
         "SeatOccupancySamplerPostgresTests",
@@ -23427,6 +23436,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
@@ -27925,18 +27935,18 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 116,
+      "classes": 117,
       "reason": "cap",
-      "owed": 91,
+      "owed": 92,
       "first": [
+        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
         "DispatcherSweepLifetimeRegistrationTests",
         "DistillationEndpointTests",
-        "FileSystemBrowseApiTests",
-        "HangfireStartupSafetyTests"
+        "FileSystemBrowseApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -27949,6 +27959,7 @@
         "ByoaKeyApiTests",
         "CallerWakeTests",
         "CardGrillApiTests",
+        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ChangeApiTests",
         "ChannelOutboundEndpointTests",
@@ -28465,9 +28476,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 888,
+      "classes": 889,
       "reason": "cap",
-      "owed": 863,
+      "owed": 864,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -28580,6 +28591,7 @@
         "BlockedTaskSyncRecoveryTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "BootLivenessProbeScopeTests",
         "BootReplyWatchdogServiceUnitTests",
         "BootReplyWatchdogTests",
@@ -36006,12 +36018,12 @@
         "BoardProjectArchiveTests",
         "BoardServiceDefaultsTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "C2667ReviewPublicationTests",
         "CardAliasApiTests",
         "CardCommentApiTests",
         "CardCorrectionApiTests",
         "CardCorrectionIntegrationTests",
-        "CardEstimateTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
         "CardRelationshipApiTests",
@@ -37622,6 +37634,12 @@
       "classes": [
         "AttentionServiceStoreUnitTests",
         "Phase9AttentionStoreTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IBoardStore.cs",
+      "classes": [
+        "BoardServiceDefaultsTests"
       ]
     },
     {
@@ -44568,11 +44586,11 @@
         "AgentAttachHerdrTests",
         "AgentControlServiceIntegrationTests",
         "AgentSessionLaunchFailureTests",
-        "AgentStartRecoveryTests",
         "BoardProjectArchiveTests",
         "BoardServiceDefaultsTests",
         "BoardServiceIntegrationTests",
         "BoardServiceNeedsHumanReviewTests",
+        "BoardSummaryTerminalCapTests",
         "CardAliasNormalizationTests",
         "CardCorrectionApiTests",
         "CardCorrectionIntegrationTests",
@@ -50187,6 +50205,7 @@
     {
       "path": "server/Application/Settings/CardsSettings.cs",
       "classes": [
+        "BoardSummaryTerminalCapTests",
         "CardListPaginationApiTests"
       ]
     },
@@ -55352,6 +55371,7 @@
         "AgentStartRecoveryTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardSummaryTerminalCapTests",
         "CardCorrectionIntegrationTests",
         "CardFileBoardLookupTests",
         "CardFilePrivacyOwnershipAcceptanceTests",
@@ -72828,13 +72848,13 @@
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
         "BoardProjectArchiveApiTests",
+        "BoardSummaryTerminalCapTests",
         "CardAliasApiTests",
         "CardCommentApiTests",
         "CardCorrectionApiTests",
         "CardIdentifierResolutionTests",
         "CardRelationshipApiTests",
         "CardReorderApiTests",
-        "CardReorderIntegrationTests",
         "CardWorktreeMirrorCleanupTests",
         "ExpectationStatusTests",
         "HomeTaskServiceIntegrationTests",
