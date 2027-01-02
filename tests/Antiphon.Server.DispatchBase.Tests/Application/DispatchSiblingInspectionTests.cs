@@ -233,7 +233,7 @@ public class DispatchSiblingInspectionTests
 
     [Test]
     [Arguments("DB deadline")]
-    [Arguments("Git-gate deadline")]
+    [Arguments("Git-gate cancellation")]
     [Arguments("in-command deadline")]
     [Arguments("cumulative phases")]
     [Arguments("command cap")]
@@ -294,7 +294,7 @@ public class DispatchSiblingInspectionTests
                 continue;
             }
             (string? Reason, bool Incomplete) result;
-            if (scenario == "Git-gate deadline")
+            if (scenario == "Git-gate cancellation")
             {
                 using var held = await gate.EnterAsync(default);
                 var pending = ReadAsync();
@@ -305,10 +305,13 @@ public class DispatchSiblingInspectionTests
                     escape.Token.ThrowIfCancellationRequested();
                     await Task.Yield();
                 }
-                clock.Advance(TimeSpan.FromSeconds(5));
-                result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
-                gate.Waiting.ShouldBe(0, "deadline must cancel the waiter while the fixture still owns its lease");
+                clock.Advance(TimeSpan.FromSeconds(6));
+                caller.Cancel();
+                await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(escape.Token));
+                gate.Waiting.ShouldBe(0, "caller cancellation must release the waiter while the fixture still owns its lease");
                 gate.Started.ShouldBe(1);
+                git.Calls.ShouldBe(0);
+                continue;
             }
             else result = await ReadAsync();
             result.Incomplete.ShouldBeTrue();
@@ -336,6 +339,26 @@ public class DispatchSiblingInspectionTests
                 git.Calls.ShouldBe(0);
             }
         }
+    }
+
+    [Test]
+    public async Task C924_Gate_wait_preserves_only_the_remaining_budget_for_raw_commands()
+    {
+        using var repo = new ScratchGitRepo("c924-gate");
+        var clock = new FakeTimeProvider();
+        var gate = new GitProcessGate(1);
+        using var inspection = new WorktreeBaseInspection(new LandingGit(), repo.Path, new GitSettings(), clock, gate, default);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        using var held = await gate.EnterAsync(default);
+        var pending = inspection.RunAsync(repo.Path, "rev-parse", "--show-object-format");
+        gate.Waiting.ShouldBe(1);
+        clock.Advance(TimeSpan.FromSeconds(6));
+        held.Dispose();
+        (await pending).Succeeded.ShouldBeTrue();
+        inspection.Remaining.ShouldBe(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        inspection.Token.IsCancellationRequested.ShouldBeTrue();
+        Should.Throw<WorktreeBaseInspectionLimitException>(inspection.CheckDeadline).Reason.ShouldBe("inspection_timeout");
     }
 
     [Test]
