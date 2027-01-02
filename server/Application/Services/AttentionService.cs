@@ -346,7 +346,8 @@ public sealed partial class AttentionService
         var modelHolds = reads.Read("model holds", (s, c) => s.BuildModelAvailabilityHoldItemsAsync(now, c));
         var exhaustedCapacity = reads.Read("exhausted capacity", (s, c) => s.BuildCapacityRecoveryExhaustedItemsAsync(now, c));
         var compactions = reads.Read("compactions", (s, c) => s.BuildCompactionContinuationItemsAsync(c));
-        var specialists = reads.Read("specialist health", (s, c) => s.BuildStandingSpecialistHealthItemsAsync(c));
+        var specialists = reads.Read("specialist health",
+            (s, c) => s.BuildStandingSpecialistHealthItemsAsync(openRead.Result, now, c), openRead);
         var misfires = reads.Read("schedule misfires", (s, c) => s.BuildScheduleMisfireItemsAsync(now, c));
         var capabilities = reads.Read("delegation capabilities", (s, c) => s.BuildDelegationCapabilityItemsAsync(since, c));
         // Asked unconditionally, because RunnerConsulted is a claim about whether anybody asked and a
@@ -2736,18 +2737,52 @@ public sealed partial class AttentionService
         return items;
     }
 
-    /// <summary>
-    /// CARD-0412: exhausted capacity-recovery waits. Derived from the durable wait so incident
-    /// pruning cannot hide a still-blocked episode.
-    /// </summary>
-    private async Task<List<AttentionItemDto>> BuildStandingSpecialistHealthItemsAsync(CancellationToken ct)
+    private async Task<List<AttentionItemDto>> BuildStandingSpecialistHealthItemsAsync(
+        IReadOnlyList<AgentTask> open, DateTime now, CancellationToken ct)
     {
-        if (!_delegation.Enabled || !_delegation.CheckEnabled || !_delegation.CheckInterpreterEnabled) return [];
-        var rows = await _store.ListUnhealthySpecialistsAsync(ct);
+        if (!_delegation.Enabled) return [];
+        var checksEnabled = _delegation.CheckEnabled && _delegation.CheckInterpreterEnabled;
+        // Both routed and legacy checks publish one Check event on the subject, even
+        // when a timed-out interpretation never finishes or no run could be queued.
+        const int limit = 3;
+        var checks = checksEnabled ? await _store.LatestChecksAsync(limit, ct) : [];
+        var missed = checks.Count == limit && checks.All(e => AgentTaskCheckService.TryReadInterpretation(e.Detail) is null);
+        var blocks = await _store.ListSpecialistBlocksAsync(ct);
         var items = new List<AttentionItemDto>();
+        var covered = new HashSet<Guid>();
+        foreach (var block in blocks.OrderBy(b => b.Since))
+        {
+            var noReading = missed && block.Role == AgentTaskRole.Check;
+            if (!noReading && now - block.Since <= TimeSpan.FromMinutes(10)) continue;
+            if (!covered.Add(block.OwnerId)) continue;
+            items.Add(new(AttentionKind.StandingSpecialistHealth, AlertSeverity.Error,
+                block.TaskId, block.SessionId, block.AgentId, null,
+                $"{block.Role} seat held by task {DelegationReportFormatter.Short(block.TaskId)}",
+                noReading ? "Three consecutive checks returned no reading." : "Blocked for more than ten minutes.",
+                $"Task {block.TaskId:D} has held this session since {block.Since:O}.",
+                block.Since, null, [AttentionAction.OpenAgent, AttentionAction.OpenDrawer],
+                ConditionKey: $"specialist-blocked:{block.TaskId:N}"));
+        }
+        if (!checksEnabled) return items;
+        if (missed && !blocks.Any(b => b.Role == AgentTaskRole.Check))
+        {
+            var occupant = open.Where(t => t.Role == AgentTaskRole.Check).MinBy(t => t.DispatchedAt);
+            var id = occupant?.Id ?? checks[0].AgentTaskId;
+            var label = occupant is null ? "Last checked task" : "Interpreter task";
+            items.Add(new(AttentionKind.StandingSpecialistHealth, AlertSeverity.Error,
+                id, occupant?.AgentSessionId, occupant?.AgentId, null,
+                $"{label} {DelegationReportFormatter.Short(id)}",
+                "Three consecutive checks returned no reading.",
+                $"Most recent check at {checks[0].At:O}.", checks[^1].At, null,
+                [AttentionAction.OpenDrawer], ConditionKey: "specialist-check-missed"));
+        }
+
+        if (missed) return items;
+        var rows = await _store.ListUnhealthySpecialistsAsync(ct);
         foreach (var row in rows)
         {
-            if (!await _store.AgentIsAlwaysOnAsync(row.AgentId, ct)
+            if (covered.Contains(row.AgentId)
+                || !await _store.AgentIsAlwaysOnAsync(row.AgentId, ct)
                 || await _store.SpecialistRoutingDisabledAsync(row.AgentId, ct)
                 || await _store.SpecialistSupervisionBlockedAsync(row.AgentId, ct)) continue;
             items.Add(new(AttentionKind.StandingSpecialistHealth,
