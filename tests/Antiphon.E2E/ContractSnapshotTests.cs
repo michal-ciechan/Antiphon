@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.E2E.Fixtures;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -658,6 +659,9 @@ public class ContractSnapshotTests
             await db.SaveChangesAsync();
         }
 
+        // Seed the observation before capture regardless of when the periodic poll first runs.
+        await app.Services.GetRequiredService<ISessionRunnerDirectory>()
+            .DescribeForPollingAsync(null, CancellationToken.None);
         await SnapshotPipelineAsync(
             app,
             new HashSet<Guid> { PipelineHolderTaskId, PipelineQueuedTaskId, PipelinePlanTaskId, PipelineBlockedTaskId },
