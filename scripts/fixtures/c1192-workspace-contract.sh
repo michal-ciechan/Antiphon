@@ -211,6 +211,24 @@ c1192_delete_acquired() {
     )
 }
 
+# One awk pass writes the function file. The old per-line copy rewrote an external
+# /tmp root that the pinned source does not contain. A source that brings that
+# assignment back is refused instead of sourced.
+c1192_extract_functions() {
+    local remote="$1" dest="$2"
+    awk '/^(c849_[a-z_]+|case_runner_cache_inventory)\(\) \{/ { active=1 } active { print } active && /^}$/ { active=0 }' "$remote" > "$dest"
+    if grep -F -q 'SERVER2_ROOT="/tmp/c849-fixture-$RUN"' "$dest"; then
+        rm -f -- "$dest"
+        printf 'C1192_FAIL external-root\n'
+        exit 1
+    fi
+}
+
+if [ "${1:-}" = "extract" ]; then
+    c1192_extract_functions "${2:?remote}" "${3:?dest}"
+    exit 0
+fi
+
 if [ "${1:-}" = "claim" ]; then
     if c1192_claim_fresh "${3:?candidate}"; then
         printf '%s\n' "$C1192_CLAIM_CANON"
@@ -327,15 +345,7 @@ export PATH="$root/bin:$PATH"
 : > "$root/run-log"
 : > "$root/sleeps"
 remote="$repo/scripts/c590-remote.sh"
-awk '/^(c849_[a-z_]+|case_runner_cache_inventory)\(\) \{/ { active=1 } active { print } active && /^}$/ { active=0 }' "$remote" \
-    | while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            *'SERVER2_ROOT="/tmp/c849-fixture-$RUN"'*)
-                printf '%s\n' '    SERVER2_ROOT="${C1192_FIXTURE_TREE:?}"'
-                ;;
-            *) printf '%s\n' "$line" ;;
-        esac
-    done > "$root/functions"
+c1192_extract_functions "$remote" "$root/functions"
 c1192_apply_mutation "$root/functions"
 # shellcheck disable=SC1091
 source "$root/functions"
