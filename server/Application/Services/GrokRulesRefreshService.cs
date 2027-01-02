@@ -196,8 +196,12 @@ public sealed class GrokRulesRefreshService(
         await store.LockLaunchBriefAsync(lockKey, ct);
         var task = await store.FindActiveTaskAsync(session.Id, ct);
         if (task is null) return;
-        // Durable task goal is the recovery source; no brief is constructed until receipt/ack commit.
-        if (await store.HasDelegationBriefAsync(session.Id, task.Id, ct)) return;
+        // Warm dispatch and rules recovery stamp different task columns. Use dispatch's attempt window
+        // and marker for both, keeping the whole task history when a legacy dispatch has no timestamp.
+        var request = new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id,
+            task.DispatchedAt ?? task.CreatedAt, session.StartedAt);
+        var candidates = await store.ReadBriefCandidatesAsync(session.Id, task.Id, ct);
+        if (candidates.Any(m => DispatchBriefEvidence.IsCurrentBrief(SessionMessageQueueService.ToBriefEvidence(m), request))) return;
         using var scope = scopes.CreateScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var profile = scope.ServiceProvider.GetService<PtyDeliveryProfile>();
