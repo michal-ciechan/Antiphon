@@ -105,4 +105,38 @@ public sealed class C590BridgeTests
         source.ShouldNotContain("\"pwsh\"");
         source.ShouldContain("DockerStackVerify.Run(");
     }
+
+    [Test]
+    public void Retirement_refusal_line_reaches_diagnosis_and_receipt_without_journal_content()
+    {
+        using var world = new C590BridgeWorld();
+        var folder = "c1008" + new string('a', 32);
+        var line = "retirement-refusal folder=" + folder + " condition=lifecycle-invalid";
+        const string secret = "SECRET_JOURNAL_BODY";
+        Directory.CreateDirectory(world.Remote);
+        File.WriteAllText(Path.Combine(world.Remote, "c590-result.json"),
+            "{\"accepted\":false,\"diagnosis\":\"TempRetirementJournalUnknown\",\"exit\":2}");
+        var rules = new JsonArray
+        {
+            new JsonObject
+            {
+                ["name"] = "ssh",
+                ["match"] = "c590-remote\\.sh'",
+                ["exit"] = 2,
+                ["stdout"] = new JsonArray("DIAGNOSIS=TempRetirementJournalUnknown"),
+                ["stderr"] = new JsonArray(
+                    line,
+                    secret,
+                    "retirement-refusal folder=../" + secret + " condition=lifecycle-invalid",
+                    line + " " + secret),
+            },
+        };
+        var run = world.RunCase("deploy-temp-runner", Manifest(), rules: rules);
+        run.Exit.ShouldBe(2, run.Output + run.Error);
+        run.Output.ShouldContain("DIAGNOSIS=TempRetirementJournalUnknown " + line);
+        run.Output.ShouldNotContain(secret);
+        var receipt = File.ReadAllText(Path.Combine(world.Checkout, ".antiphon", "evidence", "remote-output.txt"));
+        receipt.ShouldContain(line);
+        receipt.ShouldNotContain(secret);
+    }
 }

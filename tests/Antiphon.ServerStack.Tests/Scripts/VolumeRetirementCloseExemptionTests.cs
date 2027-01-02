@@ -153,6 +153,64 @@ public sealed class VolumeRetirementCloseExemptionTests
         printf 'CLEARABLE_EXIT=%s REASON=%s\n' "$code" "${c1609_clear_reason:-}"
         """;
 
+    // The reader is replaced after the retirement script is sourced. A disappeared
+    // process is the first presence check succeeding and the read then failing.
+    private const string OwnerLookShell = """
+        set -euo pipefail
+        umask 077
+        root="$(mktemp -d)"
+        root="$(readlink -e -- "$root")"
+        trap 'rm -rf -- "$root"' EXIT
+        export SERVER2_ROOT="$root/server"
+        # shellcheck disable=SC1090
+        source "$RETIREMENT"
+        c1609_retirement_loaded=1
+        present_calls=0
+        read_calls=0
+        c1609_proc_present() {
+            present_calls=$((present_calls + 1))
+            case "$MODE" in
+                gone) [ "$present_calls" -eq 1 ]; return ;;
+                live|read-error) return 0 ;;
+                *) return 1 ;;
+            esac
+        }
+        c1609_proc_read_start_ticks() {
+            read_calls=$((read_calls + 1))
+            case "$MODE" in
+                live) printf '%s\n' 42; return 0 ;;
+                *) return 1 ;;
+            esac
+        }
+        # shellcheck disable=SC1090
+        source <(sed -n '/^c1008_volume() {$/,/^}$/p; /^c1609_load_retirement() {$/,/^}$/p; /^c1609_temp_retirement_clearable() {$/,/^}$/p' "$REMOTE")
+        c1008_volume() { printf 'null\n'; }
+        id=c1008aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        op="$SERVER2_ROOT/retirement/$id"
+        mkdir -p -- "$op"
+        case "$MODE" in
+            damaged)
+                printf 'SECRET_JOURNAL_BODY\n' > "$op/lifecycle.json"
+                ;;
+            custody)
+                jq -ncS --arg op "$id" '{
+                  schema:1,active:false,children:[],complete:true,daemon:"fixture-daemon",
+                  nonce:("a"*32),operationId:$op,owner:{pid:99999999,startTicks:"0"},readyPublished:false}' \
+                  > "$op/lifecycle.json"
+                chmod 0777 -- "$op"
+                ;;
+            *)
+                jq -ncS --arg op "$id" '{
+                  schema:1,active:false,children:[],complete:true,daemon:"fixture-daemon",
+                  nonce:("a"*32),operationId:$op,owner:{pid:99999999,startTicks:"42"},readyPublished:false}' \
+                  > "$op/lifecycle.json"
+                ;;
+        esac
+        code=0
+        c1609_temp_retirement_clearable || code=$?
+        printf 'CLEARABLE_EXIT=%s REASON=%s PRESENT=%s READS=%s\n' "$code" "${c1609_clear_reason:-}" "$present_calls" "$read_calls"
+        """;
+
     [Test]
     [Arguments("exempt", 0, null)]
     [Arguments("live", 1, "TempRetirementOwnerActive")]
@@ -169,6 +227,76 @@ public sealed class VolumeRetirementCloseExemptionTests
         run.Output.ShouldContain($"CLEARABLE_EXIT={exit} ");
         if (refusal is not null)
             run.Output.ShouldContain($"REASON={refusal}");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Clearable_accepts_an_owner_that_disappears_between_the_proc_checks()
+    {
+        var run = await Run(OwnerLookShell, "gone");
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("CLEARABLE_EXIT=0 ");
+        run.Output.ShouldContain("PRESENT=");
+        var present = PresentCalls(run.Output);
+        present.ShouldBeGreaterThanOrEqualTo(2, run.Output);
+        run.Output.ShouldNotContain("retirement-refusal ");
+        run.Output.ShouldNotContain("SECRET_JOURNAL_BODY");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Clearable_refuses_a_living_owner_by_folder_and_condition()
+    {
+        var run = await Run(OwnerLookShell, "live");
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("CLEARABLE_EXIT=1 ");
+        run.Output.ShouldContain("REASON=TempRetirementOwnerActive");
+        run.Output.ShouldContain("retirement-refusal folder=c1008aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa condition=TempRetirementOwnerActive");
+        run.Output.ShouldNotContain("SECRET_JOURNAL_BODY");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Clearable_names_a_damaged_lifecycle()
+    {
+        var run = await Run(OwnerLookShell, "damaged");
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("CLEARABLE_EXIT=1 ");
+        run.Output.ShouldContain("retirement-refusal folder=c1008aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa condition=lifecycle-invalid");
+        run.Output.ShouldNotContain("SECRET_JOURNAL_BODY");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Clearable_names_a_folder_with_the_wrong_owner()
+    {
+        var run = await Run(OwnerLookShell, "custody");
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("CLEARABLE_EXIT=1 ");
+        run.Output.ShouldContain("retirement-refusal folder=c1008aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa condition=journal-custody");
+        run.Output.ShouldNotContain("SECRET_JOURNAL_BODY");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Clearable_refuses_when_the_proc_read_fails_and_the_process_remains()
+    {
+        var run = await Run(OwnerLookShell, "read-error");
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("CLEARABLE_EXIT=1 ");
+        run.Output.ShouldContain("retirement-refusal folder=c1008aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa condition=proc-read");
+        run.Output.ShouldNotContain("SECRET_JOURNAL_BODY");
+    }
+
+    private static int PresentCalls(string output)
+    {
+        var marker = "PRESENT=";
+        var at = output.LastIndexOf(marker, StringComparison.Ordinal);
+        at.ShouldBeGreaterThanOrEqualTo(0, output);
+        var tail = output[(at + marker.Length)..];
+        var end = tail.IndexOf(' ');
+        end.ShouldBeGreaterThan(0, output);
+        return int.Parse(tail[..end], System.Globalization.CultureInfo.InvariantCulture);
     }
 
     [Test]
