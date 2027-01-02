@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -217,7 +216,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
                 {
                     var info = new FileInfo(abs);
                     size = info.Length;
-                    hash = HashFile(abs);
+                    hash = FileHashMemory.Read(info);
                 }
                 catch (Exception ex)
                 {
@@ -644,12 +643,6 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     private static bool IsMarkdown(string path) =>
         path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase);
-
-    private static string HashFile(string absolutePath)
-    {
-        using var stream = File.OpenRead(absolutePath);
-        return Convert.ToHexString(SHA256.HashData(stream))[..16].ToLowerInvariant();
-    }
 
     private static bool LooksBinary(byte[] bytes)
     {

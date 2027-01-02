@@ -107,7 +107,8 @@ export function useAgentFiles(agentId: string | null, since: string = 'checkpoin
     queryFn: () =>
       apiGet<AgentFilesDto>(`/agents/${agentId}/files?since=${encodeURIComponent(since)}`),
     enabled: agentId !== null,
-    refetchInterval: 15_000,
+    // A standing agent's list since an old checkpoint has 15,000 files, 4 MB: nobody follows that by the second.
+    refetchInterval: (query) => ((query.state.data?.files.length ?? 0) > 2_000 ? 60_000 : 15_000),
   })
 }
 
