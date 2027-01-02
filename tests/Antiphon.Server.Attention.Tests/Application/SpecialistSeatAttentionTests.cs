@@ -73,8 +73,9 @@ public class SpecialistSeatAttentionTests
         {
             var checkId = await db.AgentTaskEvents.Where(e => e.AgentTaskId == subject.Id)
                 .OrderByDescending(e => e.At).Select(e => e.Id).FirstAsync();
+            var queue = new SessionMessageQueueStore(db);
             foreach (var marker in new[] { "nudge", "operator", "hold-released" })
-                await ExpectationAuditWriter.AddAsync(db, Guid.NewGuid(), $"[\"{checkId:D}\"]",
+                await queue.AddExpectationAuditAsync(Guid.NewGuid(), $"[\"{checkId:D}\"]",
                     $"[expectation-{marker}:{Guid.NewGuid():D}] audit", ExpectationLedger.AuditAuthor,
                     now.AddMinutes(2).AddSeconds(30), default);
             await db.SaveChangesAsync();
