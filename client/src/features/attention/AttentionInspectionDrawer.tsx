@@ -1,8 +1,8 @@
 import { Alert, Anchor, Code, Drawer, Loader, Paper, Stack, Text } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import type { AttentionItemDto } from '../../api/attention'
-import { getSessionTranscript } from '../../api/sessions'
+import { getSessionTranscriptFrom, type SessionTranscriptDto } from '../../api/sessions'
 import { SessionTranscriptPanel } from '../agents/SessionTranscriptPanel'
 
 /** Read-only inspection for leak rows that have no task or agent drawer. */
@@ -61,16 +61,16 @@ export function AttentionInspectionDrawer({ items }: { items: AttentionItemDto[]
 }
 
 function SessionInspection({ sessionId }: { sessionId: string }) {
+  const client = useQueryClient()
+  const queryKey = ['session', sessionId, 'transcript']
+  // Asked again when the window gets the focus: then only for the lines after the last one.
   const transcript = useQuery({
-    queryKey: ['session', sessionId, 'transcript'],
-    queryFn: () => getSessionTranscript(sessionId),
-    // The whole conversation again, and the reader back at its start, for a look at another window.
-    refetchOnWindowFocus: false,
+    queryKey, queryFn: () => getSessionTranscriptFrom(sessionId, client.getQueryData<SessionTranscriptDto>(queryKey)),
   })
   if (transcript.isPending) return <Loader aria-label="Loading session transcript" />
   if (transcript.error) return <Alert color="danger" title="Could not load session transcript">
     {transcript.error.message}
   </Alert>
   if (!transcript.data.entries.length) return <Text>No transcript entries are available for this session.</Text>
-  return <SessionTranscriptPanel key={transcript.dataUpdatedAt} sessionId={sessionId} initialEntries={transcript.data.entries} />
+  return <SessionTranscriptPanel key={`${transcript.data.entries.length}:${transcript.data.lastSequence}`} sessionId={sessionId} initialEntries={transcript.data.entries} />
 }

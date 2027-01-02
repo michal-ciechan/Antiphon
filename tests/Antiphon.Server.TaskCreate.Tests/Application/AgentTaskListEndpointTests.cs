@@ -173,16 +173,42 @@ public class AgentTaskListEndpointTests
         return document.RootElement.GetProperty("items").EnumerateArray().Select(e => e.Clone()).ToList();
     }
 
-    private async Task<Guid> SeedAsync(Guid root, AgentTaskStatus status, AgentTaskRole role = AgentTaskRole.Code)
+    /// <summary>
+    /// CARD-2940. mutation: add up only the listed rows. red: 2 instead of 7. mutation: all roles in the family. red: the check's
+    /// cost is in it without includeChecks.
+    /// </summary>
+    [Test]
+    public async Task a_filtered_list_still_counts_the_cost_of_children_it_leaves_out()
     {
-        var id = Guid.NewGuid();
+        var root = Guid.NewGuid();
+        await SeedAsync(root, AgentTaskStatus.Working, id: root, cost: 2m);
+        await SeedAsync(root, AgentTaskStatus.Succeeded, parent: root, cost: 5m, endedDaysAgo: 3);
+        await SeedAsync(root, AgentTaskStatus.Succeeded, AgentTaskRole.Check, parent: root, cost: 1m, endedDaysAgo: 3);
+
+        using var client = _factory.CreateClient();
+        var since = Uri.EscapeDataString(DateTime.UtcNow.AddDays(-1).ToString("O"));
+        foreach (var (query, cost, children) in new[]
+            { ($"since={since}", 7m, 1), ("status=Working", 7m, 1), ($"since={since}&includeChecks=true", 8m, 2) })
+        {
+            var row = (await ListAsync(client, $"/api/agent-tasks?rootId={root}&{query}")).Single();
+            row.GetProperty("subtreeCostUsd").GetDecimal().ShouldBe(cost, query);
+            row.GetProperty("childCount").GetInt32().ShouldBe(children, query);
+        }
+    }
+
+    private async Task<Guid> SeedAsync(Guid root, AgentTaskStatus status, AgentTaskRole role = AgentTaskRole.Code,
+        Guid? id = null, Guid? parent = null, decimal cost = 0m, int endedDaysAgo = 0)
+    {
+        var taskId = id ?? Guid.NewGuid();
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.AgentTasks.Add(new AgentTask
         {
-            Id = id,
+            Id = taskId,
             RootTaskId = root,
-            Title = $"list-endpoint {status} {id:N}",
+            ParentTaskId = parent,
+            CostUsd = cost,
+            Title = $"list-endpoint {status} {taskId:N}",
             Goal = $"list-endpoint {status}",
             Kind = AgentTaskKind.Worker,
             Role = role,
@@ -191,10 +217,10 @@ public class AgentTaskListEndpointTests
             WorkingDirectory = @"C:\tmp\list-endpoint",
             CreatedAt = DateTime.UtcNow,
             CompletedAt = status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled
-                ? DateTime.UtcNow
+                ? DateTime.UtcNow.AddDays(-endedDaysAgo)
                 : null,
         });
         await db.SaveChangesAsync();
-        return id;
+        return taskId;
     }
 }

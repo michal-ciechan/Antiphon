@@ -367,7 +367,7 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     /// The long texts of a task, which no list shows: a week of tasks has 35 MB of them, and every listing read them all
     /// (CARD-2940).
     /// </summary>
-    internal static readonly IReadOnlyList<string> NotListed =
+    private static readonly string[] NotListed =
     [
         nameof(AgentTask.Goal), nameof(AgentTask.Result), nameof(AgentTask.CheckFactsSnapshotJson),
         nameof(AgentTask.WorktreeBasePreviewJson), nameof(AgentTask.ProgressBaselineJson), nameof(AgentTask.NextHandoff),
@@ -387,6 +387,15 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
             .Select(property => Expression.Bind(property, Expression.Property(task, property)));
         return s_listRow = Expression.Lambda<Func<AgentTask, AgentTask>>(
             Expression.MemberInit(Expression.New(typeof(AgentTask)), columns), task);
+    }
+
+    public Task<List<AgentTask>> LoadFamilyCostsAsync(
+        IReadOnlyCollection<Guid> rootIds, bool includeChecks, CancellationToken ct)
+    {
+        var roots = rootIds.ToArray();
+        var family = db.AgentTasks.AsNoTracking().Where(t => roots.Contains(t.RootTaskId));
+        if (!includeChecks) family = family.Where(AgentTaskRoles.NotSpecialist);
+        return family.Select(t => new AgentTask { Id = t.Id, ParentTaskId = t.ParentTaskId, CostUsd = t.CostUsd }).ToListAsync(ct);
     }
 
     public async Task<Guid> ResolveTaskIdAsync(string idOrShortId, TaskLookupScope scope, CancellationToken ct)

@@ -151,11 +151,10 @@ public sealed class PlanCatalogService : IResettableCache
                 nameof(file), $"'{file}' is {info.Length} bytes; plans are prose and are capped at {MaxContentBytes}.");
         }
 
-        var kind = KindOf(root, fullPath);
-        var summary = await TryReadSummaryAsync(root, fullPath, kind, ct)
-            ?? throw new NotFoundException("Plan", file);
+        // From the text just read, not from the list's memory: its card is the one a hand-back names.
         var content = await File.ReadAllTextAsync(fullPath, ct);
-        return new PlanContentDto(summary, content);
+        var summary = SummaryFromContent(root, ToRelative(root, fullPath), content, info.LastWriteTimeUtc);
+        return new PlanContentDto(summary with { SizeBytes = info.Length }, content);
     }
 
     /// <summary>

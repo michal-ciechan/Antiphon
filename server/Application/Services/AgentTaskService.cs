@@ -2876,7 +2876,12 @@ public sealed class AgentTaskService
         var labels = await LoadScopeLabelsAsync(candidates, scope, ct);
         var (items, excluded) = AgentTaskScope.Partition(candidates, labels, scope);
         var models = await LoadEffectiveModelIdsAsync(items, ct);
-        var rollup = AgentTaskCostWalk.Rollup(candidates);
+        // A filter can leave children out whose cost still belongs to a listed parent.
+        var filtered = since is not null || landPending || statuses is { Count: > 0 };
+        var family = filtered && items.Count > 0
+            ? await _store.LoadFamilyCostsAsync(items.Select(t => t.RootTaskId).ToHashSet(), includeChecks, ct)
+            : candidates;
+        var rollup = AgentTaskCostWalk.Rollup(family);
         return new AgentTaskListEnvelopeDto(
             AgentTaskScope.Echo(scope, labels),
             items.Select(t => ToSummary(t, rollup, labels, RecordedEffectiveModel(t, models))).ToList(),

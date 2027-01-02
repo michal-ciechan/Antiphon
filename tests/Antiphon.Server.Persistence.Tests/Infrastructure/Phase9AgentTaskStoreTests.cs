@@ -110,7 +110,8 @@ public sealed class Phase9AgentTaskStoreTests
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
         foreach (var property in columns.Select(column => column.PropertyInfo!))
         {
-            if (AgentTaskStore.NotListed.Contains(property.Name))
+            if (property.Name is "Goal" or "Result" or "CheckFactsSnapshotJson" or "WorktreeBasePreviewJson" or "ProgressBaselineJson"
+                or "NextHandoff")
                 (property.GetValue(listed) as string).ShouldBeNullOrEmpty(property.Name);
             else
                 property.GetValue(listed).ShouldBe(property.GetValue(stored), property.Name);

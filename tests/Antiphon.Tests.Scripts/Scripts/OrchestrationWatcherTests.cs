@@ -235,29 +235,76 @@ public sealed class OrchestrationWatcherTests
         http.Calls.Count.ShouldBe(3);
     }
 
+    /// <summary>A server with its own clock that answers as the real one does: open tasks, and those that ended since a time.</summary>
+    private sealed class TaskServer
+    {
+        public DateTimeOffset Now = Start.ToUniversalTime();
+        public readonly Dictionary<string, (string Status, DateTimeOffset? Ended)> Tasks = [];
+
+        public RecordingOperatorHttp Http()
+        {
+            return new RecordingOperatorHttp(call =>
+            {
+                var query = call.Uri.Split("&since=");
+                query[0].ShouldBe(StubApi + "/api/agent-tasks?projectId=" + ScopeId, "a scoped request only");
+                var since = query.Length == 1 ? DateTimeOffset.MinValue : DateTimeOffset.Parse(query[1], System.Globalization.CultureInfo.InvariantCulture);
+                var items = Tasks.Where(task => task.Value.Ended is null || task.Value.Ended >= since)
+                    .Select(task => $$"""{"id":"{{task.Key}}","status":"{{task.Value.Status}}","role":"Code","title":"t"}""");
+                return new NightlyReportHttpResponse(200, $$"""{"items":[{{string.Join(',', items)}}]}""") { Date = Now };
+            });
+        }
+    }
+
+    private static string[] News(TaskWatch watch) => [.. watch.Output.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("TASK-"))];
+
     /// <summary>
-    /// CARD-2940. mutation: ask without a window. red: the first assertion on the address. mutation: trust the window alone.
-    /// red: the task that settled with an old end time is never reported.
+    /// CARD-2940. mutation: ask without a window. red: the third assertion. mutation: trust the window alone. red: the task that
+    /// settled with an old end time is not reported. mutation: take the whole list as news. red: the old tasks are reported too.
     /// </summary>
     [Test]
-    public void Task_polls_ask_for_a_window_and_for_everything_only_when_an_open_task_is_missing_from_it()
+    public void Task_polls_ask_for_a_window_and_look_up_only_a_missing_open_task_in_the_whole_list()
     {
         var files = new MockFileSystem();
         files.AddDirectory(P(files, "scratch"));
-        var window = "&since=" + Start.AddHours(-1).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
-        var inWindow = OneTask("Blocked");
-        var http = new RecordingOperatorHttp(call => new NightlyReportHttpResponse(200,
-            call.Uri.EndsWith(window, StringComparison.Ordinal) ? inWindow : OneTask("Succeeded")));
+        var server = new TaskServer();
+        server.Tasks["old-1"] = ("Succeeded", server.Now.AddDays(-9));
+        server.Tasks["old-2"] = ("Failed", server.Now.AddDays(-8));
+        server.Tasks["known"] = ("Blocked", null);
+        var http = server.Http();
 
-        WatchTasksOnce(files, http);
-        WatchTasksOnce(files, http).Output.ShouldNotContain("TASK-SUCCEEDED");
-        http.Calls.Select(call => call.Uri).ShouldAllBe(uri => uri.EndsWith(window));
+        News(WatchTasksOnce(files, http)).ShouldBeEmpty();
+        News(WatchTasksOnce(files, http)).ShouldBeEmpty();
+        http.Calls.ShouldAllBe(call => call.Uri.Contains("&since="));
 
-        inWindow = """{"items":[]}""";
-        WatchTasksOnce(files, http).Output.ShouldContain("TASK-SUCCEEDED synthetic-task Debug fixture");
-        http.Calls.Count(call => !call.Uri.Contains("since=")).ShouldBe(1);
-        WatchTasksOnce(files, http).Output.ShouldNotContain("TASK-SUCCEEDED");
+        server.Tasks["known"] = ("Succeeded", server.Now.AddDays(-2));
+        News(WatchTasksOnce(files, http)).ShouldBe(["TASK-SUCCEEDED known Code t"]);
+        http.Calls.Count(call => !call.Uri.Contains("&since=")).ShouldBe(1);
+        News(WatchTasksOnce(files, http)).ShouldBeEmpty();
         http.Calls.Count.ShouldBe(5, "a settled task may be missing");
+    }
+
+    /// <summary>
+    /// mutation: this machine's clock as the time of a poll. red: with the clock ahead, the quick task is missed. mutation: no
+    /// second baseline read. red: with the clock ahead, the task that ended before the watch is reported.
+    /// </summary>
+    [Test]
+    [Arguments(-5)]
+    [Arguments(0)]
+    [Arguments(2)]
+    [Arguments(30)]
+    public void Task_polls_go_by_the_clock_of_the_server(int hoursAhead)
+    {
+        var files = new MockFileSystem();
+        files.AddDirectory(P(files, "scratch"));
+        var server = new TaskServer { Now = Start.ToUniversalTime().AddHours(-hoursAhead) };
+        server.Tasks["just-ended"] = ("Succeeded", server.Now.AddMinutes(-20));
+        var http = server.Http();
+        News(WatchTasksOnce(files, http)).ShouldBeEmpty();
+
+        server.Tasks["quick"] = ("Failed", server.Now.AddSeconds(20));
+        server.Now = server.Now.AddSeconds(45);
+
+        News(WatchTasksOnce(files, http)).ShouldBe(["TASK-FAILED quick Code t"]);
     }
 
     [Test]

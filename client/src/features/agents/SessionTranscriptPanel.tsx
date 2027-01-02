@@ -82,10 +82,19 @@ export function SessionTranscriptPanel({
     let stored = 0
     const load = async () => {
       try {
-        const data = await getSessionTranscript(sessionId, stored)
+        let data = await getSessionTranscript(sessionId, stored)
+        if (data.lastSequence < stored) {
+          // Retention removed the conversation and the session began to count again: what we have is gone from the server.
+          data = await getSessionTranscript(sessionId)
+          if (disposed) return
+          entriesRef.current = []
+          seenRef.current = new Set()
+          counterRef.current = { maxSeq: 0 }
+          setEntries([])
+        }
         if (disposed) return
         merge(data.entries, false)
-        stored = Math.max(stored, data.lastSequence)
+        stored = data.lastSequence
       } catch {
         /* keep whatever streamed live */
       } finally {

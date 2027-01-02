@@ -891,9 +891,9 @@ public class AgentTaskServiceIntegrationTests
     [Test]
     public async Task list_subtree_cost_keeps_a_scope_excluded_child_and_drops_filtered_rows()
     {
-        // ListAsync at 2b471b21c rolled up candidates: the rows left after status, specialist,
-        // since and land-pending. Scope partitioned that set afterwards, so a scope-excluded
-        // child still counted. A child removed by those earlier filters did not.
+        // The filters drop rows from the list, not their cost from the parent (CARD-2940): with a time
+        // window a running parent would otherwise seem cheaper every day. Until then a child removed
+        // by status, since or land-pending did not count. Specialists count only when they are asked for.
         using var workspace = new TempWorkspace();
         var projectX = Guid.NewGuid();
         var projectY = Guid.NewGuid();
@@ -962,8 +962,8 @@ public class AgentTaskServiceIntegrationTests
 
         var listedRoot = listed.Items.Single(t => t.Id == root.Id);
         listedRoot.CostUsd.ShouldBe(1.00m);
-        listedRoot.SubtreeCostUsd.ShouldBe(1.68m, "1.00 + 0.20 + the scope-excluded 0.40 + grandchild 0.08");
-        listedRoot.ChildCount.ShouldBe(2, "the scope-excluded child is a direct child; filtered rows are not");
+        listedRoot.SubtreeCostUsd.ShouldBe(5.68m, "1.00 + 0.20 + the scope-excluded 0.40 + grandchild 0.08 + failed 0.80 + older 3.20");
+        listedRoot.ChildCount.ShouldBe(4, "every direct child but the specialist");
         listed.Items.Single(t => t.Id == inScope.Id).SubtreeCostUsd.ShouldBe(0.20m);
         listed.Items.Single(t => t.Id == grandchild.Id).SubtreeCostUsd.ShouldBe(0.08m);
     }

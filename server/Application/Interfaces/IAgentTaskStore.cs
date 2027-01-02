@@ -238,6 +238,9 @@ public interface IAgentTaskStore
         Guid? rootId, IReadOnlyCollection<AgentTaskStatus>? statuses, bool includeChecks, DateTime? since,
         bool landPending, CancellationToken ct);
 
+    /// <summary>Id, parent and cost of every task of these families; nothing else is set. For AgentTaskCostWalk.</summary>
+    Task<List<AgentTask>> LoadFamilyCostsAsync(IReadOnlyCollection<Guid> rootIds, bool includeChecks, CancellationToken ct);
+
     Task<Guid> ResolveTaskIdAsync(string idOrShortId, TaskLookupScope scope, CancellationToken ct);
 
     Task<AgentTask?> FindTaskInScopeAsync(Guid id, TaskLookupScope scope, CancellationToken ct);

@@ -10,7 +10,7 @@
 // caller-owned state file, {"scope":"projectId=<guid>","polledAt":"<UTC>","lastStatus":{"<task id>":"<status>",...}}, after
 // every successful poll, and reuses it on re-arm. A poll asks only for open tasks and those that settled since an hour before
 // the last poll (CARD-2940: the whole list of a project is tens of MB). When a task last seen open is not in that answer, or the
-// state names no poll time, it reads the whole list once. The first successful poll of a new state baselines the tasks it finds; later polls print
+// state names no poll time, it reads the whole list once. polledAt is the server's time. The first successful poll of a new state baselines the tasks it finds; later polls print
 // "TASK-<STATUS> <id> <role> <title>" when a task's status changes to Succeeded, Failed, Blocked or Canceled (ids and
 // statuses compared ignoring case, as the script's hashtable did), so a re-Blocked or re-Failed after Working is reported
 // and an unchanged repeat is not. A state of the legacy shape {"scope":...,"seen":[...]} prints
@@ -97,7 +97,7 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Settled = { "Succeeded", "Failed", "Canceled" };
 
-        // The server stamps the end of a task and this machine the time of a poll.
+        // A poll's time is the server's own (its Date header), like the end times of the tasks: this machine's clock may be hours off.
         private static readonly TimeSpan Overlap = TimeSpan.FromHours(1);
 
         /// <summary>Polls on host.Out until the window ends or --once; 0, or 1 after one host.Error line for an unusable state file.</summary>
@@ -145,12 +145,8 @@ namespace Antiphon.Nightly
             do
             {
                 var started = new DateTimeOffset(DateTime.SpecifyKind(host.UtcNow, DateTimeKind.Utc));
-                var error = Poll(options, host, files, http, headers, lastStatus, first, first ? started : polledAt, started);
-                if (error == null)
-                {
-                    first = false;
-                    polledAt = started;
-                }
+                var error = Poll(options, host, files, http, headers, lastStatus, first, started, ref polledAt);
+                if (error == null) first = false;
                 else host.Out.WriteLine("TASK-WATCH-ERROR " + error);
                 if (options.Once || host.UtcNow >= deadline) break;
                 var remaining = Math.Max(0.0, Math.Floor((deadline - host.UtcNow).TotalMilliseconds));
@@ -163,15 +159,21 @@ namespace Antiphon.Nightly
 
         // One poll: the transitions printed and the state written; null, or the reason it failed (the state then unchanged).
         private static string Poll(WatchTasksOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers,
-            Dictionary<string, string> lastStatus, bool first, DateTimeOffset? since, DateTimeOffset started)
+            Dictionary<string, string> lastStatus, bool first, DateTimeOffset started, ref DateTimeOffset? polledAt)
         {
-            var error = Read(options, http, headers, since - Overlap, out var tasks);
+            // The baseline must reach further back than the next poll asks; no server time is known yet.
+            var since = first ? started - Overlap - Overlap : polledAt - Overlap;
+            var error = Read(options, http, headers, since, out var tasks, out var answered);
+            if (error == null && first && answered - Overlap < since)
+                error = Read(options, http, headers, answered - Overlap - Overlap, out tasks, out answered);
             if (error != null) return error;
-            if (since != null && MissingOpen(lastStatus, tasks).Count > 0)
+            var missing = since == null ? new List<string>() : MissingOpen(lastStatus, tasks);
+            if (missing.Count > 0)
             {
-                // Some settlements keep an older end time, so the window does not show them.
-                error = Read(options, http, headers, null, out tasks);
+                // Some settlements keep an older end time, so the window does not show them. Only these are news in the whole list.
+                error = Read(options, http, headers, null, out var all, out _);
                 if (error != null) return error;
+                tasks.AddRange(all.Where(task => missing.Contains(BoardCli.Text(BoardCli.Get(task, "id")), StringComparer.OrdinalIgnoreCase)));
                 foreach (var gone in MissingOpen(lastStatus, tasks)) lastStatus.Remove(gone);
             }
             foreach (var task in tasks)
@@ -186,7 +188,7 @@ namespace Antiphon.Nightly
             }
             var map = new JsonObject();
             foreach (var entry in lastStatus) map[entry.Key] = entry.Value;
-            var state = new JsonObject { ["scope"] = options.Scope, ["polledAt"] = started.ToString("O", CultureInfo.InvariantCulture), ["lastStatus"] = map };
+            var state = new JsonObject { ["scope"] = options.Scope, ["polledAt"] = (answered ?? started).ToString("O", CultureInfo.InvariantCulture), ["lastStatus"] = map };
             try
             {
                 // Default escaping keeps the file ASCII (the script wrote it with -Encoding ASCII).
@@ -196,13 +198,16 @@ namespace Antiphon.Nightly
             {
                 return e.Message;
             }
+            polledAt = answered ?? started;
             return null;
         }
 
-        // The tasks of the scope: all of them, or the open ones and those settled since the given time. Null, or the failure.
-        private static string Read(WatchTasksOptions options, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers, DateTimeOffset? since, out List<JsonNode> tasks)
+        // The tasks of the scope: all of them, or the open ones and those settled since the given time, with the server's time. Null, or the failure.
+        private static string Read(WatchTasksOptions options, NightlyReportHttp http, IReadOnlyDictionary<string, string> headers, DateTimeOffset? since,
+            out List<JsonNode> tasks, out DateTimeOffset? answered)
         {
             tasks = new List<JsonNode>();
+            answered = null;
             NightlyReportHttpResponse response;
             try
             {
@@ -225,6 +230,7 @@ namespace Antiphon.Nightly
             }
             if (!(reply is JsonObject envelope) || !envelope.ContainsKey("items")) return "Task list envelope has no items.";
             tasks.AddRange(BoardCli.Items(envelope["items"]));
+            answered = response.Date;
             return null;
         }
 

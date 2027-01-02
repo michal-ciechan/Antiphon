@@ -474,6 +474,8 @@ public class PlanCatalogServiceTests
         repo.WriteSpec("2026-08-16-card-0035-a.md", "# Two\n");
         File.SetLastWriteTimeUtc(file, written);
         (await Titles()).ShouldBe(["One"], "same size and time: not read again");
+        (await repo.Service.ReadAsync(repo.Root, "docs/superpowers/specs/2026-08-16-card-0035-a.md", null, CancellationToken.None))
+            .Plan.Title.ShouldBe("Two", "the plan itself goes by the text just read");
 
         File.SetLastWriteTimeUtc(file, written.AddSeconds(1));
         (await Titles()).ShouldBe(["Two"]);

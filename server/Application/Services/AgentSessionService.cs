@@ -3009,7 +3009,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         var entries = await _store.TranscriptSinceAsync(sessionId, since, ct);
 
-        var last = entries.Count > 0 ? entries[^1].Sequence : since;
+        // Lower than `since` when retention removed the conversation and its numbers began again: the caller then starts over.
+        var last = entries.Count > 0 ? entries[^1].Sequence
+            : since > 0 ? Math.Min(since, await _store.MaxTranscriptSequenceAsync(sessionId, ct) ?? 0) : since;
         return new SessionTranscriptDto(sessionId, entries.Select(SessionTranscriptRedaction.Mask).ToList(), last);
     }
 

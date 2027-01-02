@@ -75,6 +75,25 @@ describe('SessionTranscriptPanel', () => {
     expect(screen.getAllByText(/first question/).length).toBeGreaterThan(0)
   })
 
+  it('starts over when the session was numbered anew after its conversation was removed', async () => {
+    Element.prototype.scrollTo ??= () => {} // jsdom has none
+    let lines = [entry(41, 'UserPrompt', 'the removed question', { uuid: 'a' })]
+    server.use(
+      http.get('/api/sessions/s1/transcript', ({ request }) => {
+        const since = Number(new URL(request.url).searchParams.get('since'))
+        const last = lines.at(-1)!.sequence
+        return HttpResponse.json({ sessionId: 's1', entries: lines.filter((l) => l.sequence > since), lastSequence: last })
+      }),
+    )
+    renderWithProviders(<SessionTranscriptPanel sessionId="s1" />)
+    await screen.findAllByText(/the removed question/)
+
+    lines = [entry(1, 'UserPrompt', 'the new question', { uuid: 'b' })]
+    hub.reconnected()
+    await screen.findAllByText(/the new question/)
+    expect(screen.queryByText(/the removed question/)).not.toBeInTheDocument()
+  })
+
   it('unbound live session shows the banner and an Unbound badge, not Idle / No transcript yet', () => {
     renderWithProviders(
       <SessionTranscriptPanel
