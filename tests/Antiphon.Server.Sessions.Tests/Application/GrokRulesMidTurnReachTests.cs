@@ -25,6 +25,64 @@ namespace Antiphon.Tests.Application;
 public sealed class GrokRulesMidTurnReachTests
 {
     [Test]
+    public async Task Recovery_keeps_the_one_brief_written_by_warm_dispatch()
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        var started = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.StartedAt).SingleAsync();
+        var task = LongTask(h);
+        task.AgentKind = AgentKind.Grok;
+        task.Status = AgentTaskStatus.Dispatched;
+        task.DispatchedAt = h.Now;
+        db.AgentTasks.Add(task);
+        await db.SaveChangesAsync();
+        var warm = await h.Queue.EnsureDispatchBriefAsync(
+            new(task.Id, task.Attempt, h.SessionId, task.DispatchedAt.Value, started), CancellationToken.None);
+        warm.Inserted.ShouldBeTrue();
+        var briefs = db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == h.SessionId && m.Origin == QueuedMessageOrigin.Delegation);
+        var original = await briefs.SingleAsync();
+        original.ExecutionTaskId.ShouldBe(task.Id);
+        original.SourceTaskId.ShouldBeNull();
+        task.Status = AgentTaskStatus.Working;
+        await db.SaveChangesAsync();
+
+        await Rules(h).RecoverSessionAsync(h.SessionId, CancellationToken.None);
+
+        (await briefs.Select(m => m.Id).ToListAsync()).ShouldBe([original.Id]);
+        h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(DelegationReportFormatter.TaskMarker(task.Id));
+    }
+
+    [Test]
+    public async Task Recovery_ignores_the_previous_attempt_and_keeps_its_own_current_brief()
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        var task = LongTask(h);
+        task.AgentKind = AgentKind.Grok;
+        task.Status = AgentTaskStatus.Dispatched;
+        task.Attempt = 2;
+        task.DispatchedAt = h.Now;
+        db.AgentTasks.Add(task);
+        var marker = DelegationReportFormatter.TaskMarker(task.Id);
+        db.SessionQueuedMessages.Add(new()
+        {
+            Id = Guid.NewGuid(), AgentSessionId = h.SessionId, Sequence = 2, Origin = QueuedMessageOrigin.Delegation,
+            SourceTaskId = task.Id, CreatedAt = task.DispatchedAt.Value.AddMinutes(-1),
+            Body = marker + " earlier brief", Status = QueuedMessageStatus.Sent, DeliveryVerdict = DeliveryVerdict.Delivered,
+        });
+        await db.SaveChangesAsync();
+
+        await Rules(h).RecoverSessionAsync(h.SessionId, CancellationToken.None);
+        await Rules(h).RecoverSessionAsync(h.SessionId, CancellationToken.None);
+
+        var current = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId
+            && m.Origin == QueuedMessageOrigin.Delegation && m.Sequence > 2).ToListAsync();
+        current.ShouldHaveSingleItem().Body.ShouldContain(marker);
+        h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(task.Goal);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task A_rules_read_that_a_long_turn_holds_back_is_reported_once(bool isTask)
