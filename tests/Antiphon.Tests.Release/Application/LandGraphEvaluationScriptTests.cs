@@ -615,10 +615,10 @@ public sealed partial class LandGraphEvaluationTests
         var shim = Path.Combine(shimDir, "dotnet");
         var shimBody = UnixHeldDotnetShim(shimSdk, hold);
         shimBody.ShouldNotContain("approved", Case.Sensitive);
-        await File.WriteAllTextAsync(shim, shimBody);
-        File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
+            // A concurrent fork must never inherit a writable handle to the executable.
+            await FixtureExecutable.WriteAsync(shim, shimBody, "700");
             environment["PATH"] = shimDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
             return await RunGraphScriptAsync(root, arguments, environment, timeoutSeconds: 60);
         }

@@ -16,7 +16,7 @@ namespace Antiphon.Tests.Application;
 /// tools/Antiphon.LandGraphAudit (MSBuild API through MSBuildLocator) against it.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<LandGraphEvaluationLimit>]
 public sealed partial class LandGraphEvaluationTests
 {
     internal static string NativeLinkTarget(string target, bool windows) =>
