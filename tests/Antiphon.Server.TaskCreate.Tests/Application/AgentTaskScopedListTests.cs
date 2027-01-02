@@ -352,6 +352,54 @@ public class AgentTaskScopedListTests
     }
 
     [Test]
+    public async Task Unscoped_totals_count_all_seven_statuses_distinct_roots_and_exact_decimal_cost_without_specialists()
+    {
+        // CARD-2933 review: one grouped statement must agree with the three aggregates it replaced on every edge: each
+        // status, a root shared by several tasks, a root whose only tasks are specialists (no run), costs with six decimals.
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var (shared, single, self, specialistsOnly) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var rows = new (AgentTaskStatus Status, AgentTaskRole Role, Guid Root, decimal Cost)[]
+        {
+            (AgentTaskStatus.Queued, AgentTaskRole.Code, shared, 0.123456m),
+            (AgentTaskStatus.Dispatched, AgentTaskRole.Plan, shared, 0.000001m),
+            (AgentTaskStatus.Working, AgentTaskRole.Review, shared, 1.005005m),
+            (AgentTaskStatus.Working, AgentTaskRole.Check, shared, 50m),
+            (AgentTaskStatus.Blocked, AgentTaskRole.Debug, single, 2.5m),
+            (AgentTaskStatus.Succeeded, AgentTaskRole.Custom, single, 0m),
+            (AgentTaskStatus.Failed, AgentTaskRole.Test, self, 3.333333m),
+            (AgentTaskStatus.Canceled, AgentTaskRole.Merge, Guid.Empty, 0.1m),
+            (AgentTaskStatus.Succeeded, AgentTaskRole.Check, specialistsOnly, 100m),
+            (AgentTaskStatus.Failed, AgentTaskRole.Distill, specialistsOnly, 100m),
+            (AgentTaskStatus.Queued, AgentTaskRole.Diagnose, specialistsOnly, 100m),
+        };
+        await using (var seed = ScopedAgentTaskListFixture.CreateContext(schema.ConnectionString))
+        {
+            var i = 0;
+            foreach (var row in rows)
+            {
+                var id = row.Root == self && row.Status == AgentTaskStatus.Failed ? self : Guid.NewGuid();
+                var root = row.Root == Guid.Empty ? id : row.Root;
+                seed.Add(ScopedAgentTaskListFixture.TaskRow(id, null, null, ScopedAgentTaskListFixture.XPath, null,
+                    ScopedAgentTaskListFixture.T.AddSeconds(++i), root, row.Status, row.Role, costUsd: row.Cost));
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var counter = new ScopeQueryCounter();
+        await using var measure = ScopedAgentTaskListFixture.CreateContext(schema.ConnectionString, counter);
+        counter.Reset();
+        var summary = await ScopedAgentTaskListFixture.CreateService(measure).GetListSummaryAsync(CancellationToken.None);
+
+        counter.Commands.Count.ShouldBe(1);
+        summary.ByStatus.OrderBy(p => p.Key).ShouldBe(Enum.GetNames<AgentTaskStatus>()
+            .Select(name => new KeyValuePair<string, int>(name, 1)).OrderBy(p => p.Key), "one non-specialist task in each of the seven");
+        summary.Active.ShouldBe(2, "Dispatched and Working; the Check beside them is a specialist");
+        summary.Blocked.ShouldBe(1);
+        summary.Runs.ShouldBe(4, "shared, single, self and the Canceled task's own root; the specialists-only root is no run");
+        summary.TotalCostUsd.ShouldBe(0.123456m + 0.000001m + 1.005005m + 2.5m + 0m + 3.333333m + 0.1m);
+    }
+
+    [Test]
     public async Task Unscoped_summary_of_no_tasks_is_all_zero()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

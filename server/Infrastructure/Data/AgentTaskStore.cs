@@ -318,8 +318,12 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
 
     public async Task<AgentTaskTotals> LoadNonSpecialistTotalsAsync(CancellationToken ct)
     {
-        // One grouped row over a constant key: conditional counts per status, COUNT(DISTINCT root) and SUM(cost). No rows
-        // at all gives no group, read as empty totals.
+        // One statement: conditional counts per status and SUM(cost) in one grouped row over a constant key, and the distinct
+        // roots in a scalar subquery. CARD-2933 review: COUNT(DISTINCT root) inside the grouped row made Postgres sort every
+        // row (spilling to disk at 200,000 tasks, with no parallel workers) and was slower than the three statements it
+        // replaced; the subquery keeps the counts a parallel aggregate and hashes the roots. No rows gives no group, read as
+        // empty totals.
+        var roots = db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist).Select(t => t.RootTaskId).Distinct();
         var row = await db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
             .GroupBy(t => 1)
             .Select(g => new
@@ -331,7 +335,7 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
                 Succeeded = g.Count(t => t.Status == AgentTaskStatus.Succeeded),
                 Failed = g.Count(t => t.Status == AgentTaskStatus.Failed),
                 Canceled = g.Count(t => t.Status == AgentTaskStatus.Canceled),
-                Runs = g.Select(t => t.RootTaskId).Distinct().Count(),
+                Runs = roots.Count(),
                 Cost = g.Sum(t => t.CostUsd),
             })
             .FirstOrDefaultAsync(ct);
