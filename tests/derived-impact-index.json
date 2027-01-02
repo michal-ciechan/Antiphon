@@ -71018,7 +71018,8 @@
     {
       "path": "tests/Antiphon.ServerStack.Tests/Scripts/ComposeFixtureRoot.cs",
       "classes": [
-        "RunnerLinuxCompilerPolicyTests"
+        "RunnerLinuxCompilerPolicyTests",
+        "VolumeRetirementPublicationTests"
       ]
     },
     {
@@ -77951,13 +77952,16 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScriptModelSpawnLimit.cs",
       "classes": [
+        "C1364BoundLandWaitProofTests",
         "HostJqPrerequisiteScriptTests",
         "RollingProductionMountInvariantTests",
         "RollingProductionMountTests",
         "RollingVolumeRecycleCensusChurnTests",
         "RollingVolumeRecycleScriptTests",
         "RunCheckpointSourceScriptTests",
-        "ScriptModelSpawnLaneTests"
+        "ScriptModelSpawnLaneTests",
+        "VolumeRetirementPublicationInvariantTests",
+        "VolumeRetirementPublicationTests"
       ]
     },
     {
