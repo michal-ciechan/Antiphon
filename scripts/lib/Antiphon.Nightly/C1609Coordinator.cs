@@ -396,6 +396,13 @@ namespace Antiphon.Nightly
                     var reason = failure.Message;
                     if (failureScript == C1609HostProof.Site && Token.IsMatch(_proof.LiveProofReason ?? "")) reason = _proof.LiveProofReason;
                     failureReason = reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
+                    if (failure is C1609Refusal { AdvertisementReason: not null } advertisement)
+                    {
+                        // Staged proof indexing can refuse before a repository is bound.
+                        proofRefusal = advertisement.Message == advertisement.AdvertisementReason
+                            ? advertisement.AtRepo(null).Message : advertisement.Message;
+                        failureReason = "advertisement";
+                    }
                 }
                 finally
                 {
@@ -576,7 +583,7 @@ namespace Antiphon.Nightly
                     catch (Exception e) when (!(e is C590Exit))
                     {
                         var message = e is C1609Refusal ? e.Message : "";
-                        if (RollingPs.ProofLimit.IsMatch(message))
+                        if (e is C1609Refusal { AdvertisementReason: not null } || RollingPs.ProofLimit.IsMatch(message))
                         {
                             if (coordinated) throw;
                         }

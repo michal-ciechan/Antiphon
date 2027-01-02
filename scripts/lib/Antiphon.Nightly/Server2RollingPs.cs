@@ -392,13 +392,14 @@ namespace Antiphon.Nightly
         private static readonly Regex AuditStatus = new Regex(@"\ARecycleGitAuditUnknown audit check=worktree-status status=[0-9]+ repo=[A-Za-z0-9._/-]+ stderr=(?:redacted|missing-executable:([A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}))\z");
         private static readonly Regex AuditSecret = new Regex(@"credential|token|secret|password|^(?:gh[pousr]_|github_pat_|glpat-|xox|sk-|akia|eyj)", RegexOptions.IgnoreCase);
         private static readonly Regex AuditGeneric = new Regex(@"^Recycle[A-Za-z0-9]+( audit check=[A-Za-z0-9_-]+ status=[0-9]* repo=[A-Za-z0-9._/-]+( reason=[A-Za-z0-9_-]+)?)?$");
+        private static readonly Regex AuditAdvertisement = new Regex(@"\ARecycleGitAuditUnknown(?: audit check=(?:host-)?ls-remote status=[0-9]+ repo=[A-Za-z0-9._/-]+)? reason=advertisement rule=(?:format|ref-kind|salvage-object|twice|credential-like|no-head) line=[0-9]{1,10} length=[0-9]{1,10}\z");
 
         /// <summary>Test-C1008SafeAuditDiagnosis: whether a host's audit refusal text may cross into the wrapper's refusal.</summary>
         public static bool TestC1008SafeAuditDiagnosis(string diagnosis)
         {
             if (string.IsNullOrEmpty(diagnosis)) return false;
             if (diagnosis.IndexOf('@') >= 0 || diagnosis.IndexOf("://", StringComparison.Ordinal) >= 0) return false;
-            if (AuditMoved.IsMatch(diagnosis) || ProofLimit.IsMatch(diagnosis)) return true;
+            if (AuditMoved.IsMatch(diagnosis) || ProofLimit.IsMatch(diagnosis) || AuditAdvertisement.IsMatch(diagnosis)) return true;
             if (Regex.IsMatch(diagnosis, @"\ARecycleGitAuditUnknown reason=proof-stale took -?[0-9]{1,16} of 11000 ms, load (?:[0-9]+\.[0-9]+|unknown)\z")) return true;
             var status = AuditStatus.Match(diagnosis);
             if (status.Success) return !AuditSecret.IsMatch(status.Groups[1].Value);
