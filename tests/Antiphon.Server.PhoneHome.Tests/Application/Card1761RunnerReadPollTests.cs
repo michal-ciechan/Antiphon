@@ -32,6 +32,10 @@ public class Card1761RunnerReadPollTests
         var client = new CountingRunner { Sequence = 11 };
         var terminal = new RunnerTerminalSession(client);
         await terminal.StartAsync(Spec(), CancellationToken.None);
+        // The exit watcher reads the session at once and again after 250ms. Stop it before
+        // counting, or that poll is a second Get on a busy host.
+        terminal.StopWatching();
+        (await terminal.Exited).ShouldBe(-1);
         client.Reset();
 
         var sequence = await terminal.GetLastSequenceAsync(CancellationToken.None);
